@@ -6,9 +6,9 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
-let run = func(value: class) -> bool => value is UniquePointer<Point>;
+const run = func(value: class) -> bool => value is UniquePointer<Point>;

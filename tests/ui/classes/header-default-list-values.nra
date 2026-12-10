@@ -1,0 +1,4 @@
+// A header component's default is a constant (E0485): a list built from
+// values is a field of the class body instead, kept unexported as the
+// component was.
+const Bag = class (export size: int, let items: List<int> = new([1, 2]));

@@ -1,12 +1,12 @@
 // An escaping closure that captures a value holding a borrow of a local outlives the borrow (E0452).
-let S = enum (Empty, Borrow(&int));
+const S = enum (Empty, Borrow(&int));
 
-let peek = func(s: S) -> int => match (s) {
+const peek = func(s: S) -> int => match (s) {
     S.Borrow(value) => value,
     S.Empty => 0,
 };
 
-let make = func() -> func() -> int {
+const make = func() -> func() -> int {
     let local: int = 41;
     let slot = S.Borrow(&local);
     return new func() -> int => peek(slot);

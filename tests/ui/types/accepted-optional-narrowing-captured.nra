@@ -3,9 +3,9 @@
 // of a `last` field does; so does a `last` field read through it.
 let Leaf = class ( export let n: int = 1; );
 let Config = class ( export last endpoint: Leaf? = nil; );
-let note = func() {};
+const note = func() {};
 
-let read = func(c: Config) -> func() -> int {
+const read = func(c: Config) -> func() -> int {
     return new func() -> int {
         if (c.endpoint != nil) {
             note();
@@ -15,7 +15,7 @@ let read = func(c: Config) -> func() -> int {
     };
 };
 
-let held = func(leaf: Leaf?) -> int {
+const held = func(leaf: Leaf?) -> int {
     let x: Leaf? = leaf;
     let g = func() -> int {
         if (x == nil) {
@@ -28,7 +28,7 @@ let held = func(leaf: Leaf?) -> int {
     return g();
 };
 
-let yielded = func(leaf: Leaf?) -> int {
+const yielded = func(leaf: Leaf?) -> int {
     let x: Leaf? = leaf;
     let items = iterator() -> int {
         if (x != nil) {

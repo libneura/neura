@@ -1,15 +1,15 @@
 // A literal in square brackets that lowering makes a tuple is retired
 // (E0288): each position gets the fix that writes parentheses, or '(a,)'
 // for one element. A bracket literal that is an array stays one.
-let take = func(p: (int32, string)) -> int32 => p[0];
+const take = func(p: (int32, string)) -> int32 => p[0];
 
-let pair = func(a: int32) -> (int32, string) {
+const pair = func(a: int32) -> (int32, string) {
     return (a,
             // the label
             "x");
 };
 
-let main = func() -> int32 {
+const main = func() -> int32 {
     let one: (int32,) = (7,);
     let (a, b) = (1,
                   2);

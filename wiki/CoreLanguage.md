@@ -23,7 +23,7 @@ let count: int32 = 0;
 const Limit: int32 = 3;
 count = count + 1;
 
-let describe = func(value: int32) -> string {
+const describe = func(value: int32) -> string {
     last sign: string;
     if (value < 0) {
         sign = "negative";
@@ -37,7 +37,7 @@ let describe = func(value: int32) -> string {
 
 `last x = e;` and `last x: T = e;` behave like a local `const`: assigning `x` again is error `E0401`. `last x: T;` declares `x` without a value; its type is required (`E0444`). `last` is a [reserved word](#reserved-words). It introduces a declaration where a statement or member can start and an identifier follows it, as in `last x`, `export last x`, and `static last x`; it names only a member, so `items.last()` is a call and `let last = 3;` is [E0284](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0284.md). `last` does not destructure: `last (a, b) = e;` and `last [a]: (T,) = e;` are error `E0536`, because an index into a binding named `last` cannot contain `,` or be followed by `:`; destructure with `const (a, b) = e;` instead. `last [i] = e;` stays an assignment to an element of `last`.
 
-An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle#target-typed-new)), a destructuring declaration can annotate its names with a tuple type and give each name its own value ([typed and listed destructuring](Types#typed-and-listed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types#anonymous-classes)).
+An annotation names the type, so the value need not repeat it. `new` without a class constructs the annotated type ([target-typed `new`](ObjectLifecycle#target-typed-new)), a [multiple declaration](#multiple-declarations) gives each name its own type and value, and a destructuring declaration can annotate its names with a tuple type ([typed destructuring](Types#typed-destructuring)), and a class body can be written where a type is expected ([anonymous classes](Types#anonymous-classes)).
 
 <!-- example: check -->
 ```neura
@@ -46,7 +46,7 @@ let Counter = class (
 );
 
 let first: Counter = new;
-let (low, high): (Counter, int) = new, 10;
+let low: Counter, high: int = new, 10;
 let point: class (
     export let x: int = 0;
     export let y: int = 0;
@@ -69,9 +69,9 @@ Anything else a program names with one (a local, a parameter, a file-level decla
 
 <!-- example: check -->
 ```neura
-let Span = record (first: int, last: int);
+const Span = record (first: int, last: int);
 
-let widen = func(span: Span) -> Span => new Span(first: span.first, last: span.last + 1);
+const widen = func(span: Span) -> Span => new Span(first: span.first, last: span.last + 1);
 ```
 
 ### Modifiers
@@ -95,10 +95,10 @@ The parser accepts the modifiers in any order. `neura fmt` writes them in the ca
 | --- | --- |
 | `static` | `override`, `extension`, `synchronized` |
 | `override` | `static`, `extension`, `sealed`, `last` |
-| `extension` | `static`, `override`, `const` or `last` |
+| `extension` | `static`, `override`, `last` |
 | `proof` | every modifier but `export`, and `const` or `last` |
 
-`sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `.Final` with `sealed` ([E0907](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)).
+`sealed` and `synchronized` stand for the tags `Sealed` and `Synchronized`: the compiler records them as those tags, after the tags written above the declaration, and the tag rules that name them apply, such as `sealed` with a `const` class ([E0907](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0907.md)). The tags `.Sealed` and `.Synchronized` are retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)).
 
 A few words are modifiers in one position only, and nowhere else: `virtual` and `override` before the `get` or `set` of an accessor clause (`| virtual get:`, `| override set:`), `invariant` before `law` (`invariant law (...)`), and `reverse` before `rewrite` in a proof (`reverse rewrite`). The earlier spellings that wrote a modifier after a dot, such as `let.override`, `get.virtual` and `law.invariant`, are retired ([E0273](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0273.md)); writing the word both before and after the dot is E0274. `neura check --fix` rewrites each retired form, putting the word among the modifiers already written in the canonical order.
 
@@ -121,6 +121,33 @@ synchronized let Counter = class (
 );
 ```
 
+### Closed and open declarations
+
+On a definition, the introducer also says whether it can be replaced. `const` is closed: a class declared `const` cannot be extended ([E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md)), and a method declared `const` cannot be overridden, nor implemented again where an interface gives it a body ([E0913](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0913.md)). `let` is open: a class or interface can be extended or implemented, and a method can be overridden. `last` is never a definition's introducer: `last` on a function, a method or a type is [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md), with no fix. A local function value (`last f = func ...` in a block) is a value, and `last` may introduce it.
+
+| Declaration | `const` | `let` |
+| --- | --- | --- |
+| class | cannot be extended | can be extended |
+| method of a class or module | cannot be overridden | can be overridden |
+| `override` method | overrides and closes (`override const`) | overrides and stays open (`override let`) |
+
+Some definitions can only be closed, because nothing extends or overrides them, and are written `const`: a function at file level, a static function, an extension function, the function members of a `const` class (its constructor and destructor included) and of a `const` module, an enum, a record, a singleton and the function members of a singleton. `let` there is [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md), whose fix writes `const`. An interface is open and is written `let`, and so is an interface's requirement without a body, which each class that implements the interface gives one; `const` on either is [E0583](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0583.md). A `let` function of a `let` class or module stays open, and nothing reports it. `let Alias = Type;` binds a name to a type that exists and is no definition, so neither error applies to it.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+    export const name = func -> string => "shape";
+);
+
+const Square = class:Shape (
+    export last side: int = 2;
+    export override const area = func -> int => side * side;
+);
+```
+
+`Square` cannot be extended, `Shape.name` cannot be overridden, and `Square.area` overrides `Shape.area` and closes it. A `const` class still dispatches through an interface it implements: `const` closes subclassing, not interface dispatch. A member whose type is written as a function type, `let f: func(int) -> int`, is a field that holds a function value, not a method: `let` makes it assignable. The tag `.Final`, which closed a class or method before, is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)).
+
 ### Deferred assignment
 
 A local `last x: T;` is assigned by a plain assignment `x = value;`. The compiler checks each such binding with a definite-assignment analysis over the function body, before lowering. At each point the binding is unassigned, assigned, or assigned on some paths but not others. Branches merge as follows: after an `if` with an `else`, a `match`, or a `select`, a binding is assigned when every arm that can reach the end of the statement assigned it. An arm that ends in `return`, `break`, `continue`, or `trap_with_message(...)` does not reach the end. An `if` without an `else` merges with the path on which its condition is false. A Boolean literal condition selects one arm, so `while (true)` without a `break` does not end. A loop leaves the state as it was before the loop.
@@ -133,7 +160,84 @@ A local `last x: T;` is assigned by a plain assignment `x = value;`. The compile
 
 The analysis follows the syntax, not values: it treats every condition other than a Boolean literal as possibly true and possibly false, and a `&&` or `||` right operand as possibly skipped. A binding that is declared and never read need not be assigned. NeuraIR records a deferred local as a declaration without a value ([NeuraIR 1.10](NirFormat#deferred-initialization)); the runtime traps a read before the first store in a frame, which the analysis rules out.
 
-A `last` instance field follows the same rules within each `init`; [Object lifecycle](ObjectLifecycle#last-fields) states them. A module, file, or static binding cannot be deferred (`E0447`).
+A `last` instance field follows the same rules within each `init`; [Object lifecycle](ObjectLifecycle#last-fields) states them. A module, file, or static binding cannot be deferred (`E0447`). A [multiple assignment](#multiple-assignment) assigns each of its deferred places by these rules, in the order of its stores.
+
+### Multiple declarations
+
+One `let`, `const`, or `last` declaration can declare several names: `let a, b = x, y;`. It is a statement of a block or a file, or the initializer of an `if` or a `for` loop: `for (let i, j = 0, n - 1; i < j; i, j = i + 1, j - 1) { }`. A multiple declaration is a statement, not a member list: a class or module member, a class header's component, and a declaration with modifiers or tags declare one name each, so each member is declared on its own (`E0202`, and `E0909` for tags).
+
+```text
+multiple-declaration := ("let" | "const" | "last") group ("," group)* ["=" value ("," value)*] ";"
+group                := name ("," name)* [":" type]
+```
+
+- **Types.** The names are grouped as [grouped parameters](#grouped-parameters) are: a type written after a name belongs to that name and to the names before it back to the previous type. `let x, y: int = 1, 2;` gives both names `int`, and `let id: int64, name: string = get();` gives each its own type. Names after the last type have none, and take the type of their value: `let a: int, b = 1, "x";` gives `b` the type `string`. This is the one difference from grouped parameters, where a name after the last type is `E0214`.
+- **Values.** There is one value for each name, in order, or a single tuple of as many elements, which is taken apart as `let (a, b) = pair;` takes it ([Tuples](Types#tuples)). A value is checked against its name's type, which it takes as its expected type, so `new` without a class constructs the named type. A single tuple is checked element by element: each element against its name's type, so an element may be of a subclass of it, as one value may. Any other count is `E0436`; a single value that is not such a tuple is `E0426`.
+- **Order.** In a block, the values are evaluated from left to right, and then the names are bound, so no name is in scope in the values. At file level, the names are globals, which every initializer of the file can read; each global is initialized as the single declarations `let a = x; let b = y;` would be, in the order of the names, so a constant value is set before any initializer runs. A single tuple is evaluated where the declaration stands, before its first name is initialized.
+- **`_`** declares no name: its value is evaluated and dropped.
+- **Deferred.** `last a, b: T;` declares each name without a value, to be assigned exactly once later, by the rules of [deferred assignment](#deferred-assignment); every name needs a type (`E0444`). `let` and `const` need values (`E0404`). A primitive reference (`&T`) is declared in a declaration of its own (`E0428`).
+- **Values, not definitions.** A multiple declaration declares values. A value that the name's single declaration would make a definition is [E0204](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0204.md), whatever the declaring word: a type form anywhere, and at file level a function literal for a name without a written type, which `const f = func ...;` would make a function. Each definition is declared on its own. A call that returns functions (`const f, g = make_pair();`), a written function type, and a function literal in a block give values.
+
+<!-- example: check -->
+```neura
+let Point = class (
+    export let x: int = 0;
+);
+
+let width, height = 640, 480;
+const origin, corner: Point = new, new;
+let label: string, scale: float64 = "zoom", 2.0;
+
+const split = func(total: int) -> (int, int) {
+    return (total / 2, total % 2);
+};
+
+const describe = func() -> int {
+    let half, rest = split(width);
+    last low, high: int;
+    low, high = half - rest, half + rest;
+    return low + high;
+};
+```
+
+The listed destructuring of 0.3.0, `let (a, b) = x, y;`, is retired: it is [E0224](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0224.md), whose fix writes `let a, b = x, y;`. Names in parentheses take a single tuple.
+
+### Multiple assignment
+
+`a, b = x, y;` assigns several places in one statement: two or more places, `=`, and one value for each place or a single tuple of as many elements. A place is anything a plain assignment can assign: a binding, a field, an element of an array or a list, a field with a setter, or a deferred `last` binding; `_` takes a value and drops it. Only `=` assigns several places (`E0202` for `a, b += 1, 2;`). It is a statement, and may be the initializer or the step of a `for` loop: `for (let i = 0; i < j; i, j = i + 1, j - 1) { }`.
+
+The statement runs in three phases:
+
+1. **Places**, from left to right: the receivers and indices of each place are evaluated and kept. An element place keeps its collection and its index, never the address of an element. The object that holds a field place is of a class type, which never holds nil ([Optional types](Types#optional-types)), so it is not checked: a place reached through an optional, `opt.x` with `opt: C?`, is `E0592` until a test narrows `opt`, as in a single assignment, and `opt?.x` is not a place (`E0233`).
+2. **Values**, from left to right.
+3. **Stores**, from left to right: each place is stored, or its setter called, with its value. An element's index is checked against its collection's length at its store, not before.
+
+A trap in the first or second phase leaves every place as it was. A trap at the store of place *k* leaves the stores of places 1 to *k* − 1 done and the others not. Each store forgets what a test proved of its place, as a single assignment's does: after `a, b = nil, 1;` a read through `a`, an optional tested before, is `E0592` again.
+
+Since every value is computed before any store, `a, b = b, a;` swaps two bindings and `xs[i], xs[j] = xs[j], xs[i];` two elements, also when `i == j`. A function a value calls sees the places as they were: in `xs[0], xs[1] = 10, shrink(xs);`, where `shrink` removes the list's first element, both indices are those of the list after `shrink` ran, and a store past its new end traps.
+
+The same binding, or the same chain of fields from one binding, written twice among the places is `E0598`: `a, a = 1, 2;` and `p.x, p.x = 1, 2;`. Elements are not compared, since their indices are known only when the statement runs.
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a, b = 1, 2;
+        a, b = b, a;
+        let xs: List<int> = new([1, 2, 3]);
+        xs[0], xs[2] = xs[2], xs[0];
+        console.print_line($"{a} {b} {xs[0]} {xs[2]}");
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+2 1 3 1
+```
 
 ### Documentation comments
 
@@ -144,7 +248,7 @@ Start each line of a documentation comment with `///` and place it immediately a
 /// @brief Doubles an integer.
 /// @param value The input to double.
 /// @return The result of adding the input to itself.
-let twice = func(value: int) -> int => value + value;
+const twice = func(value: int) -> int => value + value;
 ```
 
 Documentation attaches to bindings, functions, modules, classes, interfaces, enums and their variants, and class casts. Place a separate block immediately above the `or` of an overload alternative to document that signature. Destructured bindings share the comment above the declaration. These comments have no effect on type checking or execution.
@@ -170,7 +274,7 @@ A [primitive reference parameter](Types#primitive-references) such as `value: &i
 
 <!-- example: check -->
 ```neura
-let sum_to = func(limit: int32) -> int32 {
+const sum_to = func(limit: int32) -> int32 {
     let total: int32 = 0;
     let current: int32 = 1;
     while (current <= limit) {
@@ -180,9 +284,9 @@ let sum_to = func(limit: int32) -> int32 {
     return total;
 };
 
-let twice = func(value: int) -> int => value * 2;
-let forty_two = func -> int => twice(21);
-let reset = func {
+const twice = func(value: int) -> int => value * 2;
+const forty_two = func -> int => twice(21);
+const reset = func {
     // A zero-parameter void function.
 };
 ```
@@ -199,7 +303,7 @@ Join alternatives with `or func` in one file, module, or class declaration. Each
 ```neura
 import Std.Io.Console as console;
 
-let write = func(text: string) {
+const write = func(text: string) {
     write(text, text.byte_length);
 } or func(text: string, byte_count: int) {
     console.print_line(text.slice(0, byte_count));
@@ -227,11 +331,11 @@ A parameter list is a sequence of groups. A group is one or more names separated
 
 <!-- example: check -->
 ```neura
-let distance = func(x, y: float64, label: string) -> string {
+const distance = func(x, y: float64, label: string) -> string {
     return label + (x + y).to_string();
 };
 
-let clamp = func(
+const clamp = func(
     // The bounds share one type.
     low, high: int,
     .Note("the value to limit") value: int
@@ -246,10 +350,10 @@ let clamp = func(
 };
 
 // A group takes a type of any shape, and one anonymous class is one class.
-let same = func(a, b: class (export let count: int;)) {
+const same = func(a, b: class (export let count: int;)) {
     a.count = b.count;
 };
-let apply = func(f, g: func(int, int) -> int, pair: (int, string)[]) -> int => f(1, 2) + g(3, 4);
+const apply = func(f, g: func(int, int) -> int, pair: (int, string)[]) -> int => f(1, 2) + g(3, 4);
 ```
 
 | Rule | Detail |
@@ -273,7 +377,7 @@ An argument written `name: value` is a named argument: it gives its value to the
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
+const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return job + " " + retries.to_string() + " " + urgent.to_string();
 };
 
@@ -300,7 +404,7 @@ restore 0 true
 | Some calls are positional only (`E0484`). | A call through a function value, whose type carries neither names nor defaults; a call of an intrinsic member such as `append` or `slice`; an enum constructor, whose named payload is written `Variant { name: value }`; a call of a function with a variadic parameter; and a call that would pass a [primitive reference](Types#primitive-references) argument out of parameter order. A named function read as a value loses its labels and defaults. |
 | An override keeps its base's parameter names. | The parameter names of an override equal those of the method it overrides, position by position, and the names of an implementation equal those of the interface method (`E0560`). A call therefore means the same whatever the static type of its receiver. |
 
-A named call is evaluated in the order it is written, not in parameter order. The receiver of a method call is evaluated first. Then each written argument is evaluated, left to right, and admitted to its parameter: a selected [object cast](Types#object-casts) runs, or a primitive reference is bound, before the next argument is evaluated. Then each omitted parameter receives its default, in declaration order, and the call is made. A parameter with a class setter runs that setter at admission. For a spawned call the parent admits the arguments before starting the task. [Class hooks](Types#class-hooks) A trap in an argument ends the run there, so no later argument is evaluated. A call whose written order is the parameter order compiles to the positional call, and builds the same image apart from its source map.
+A named call is evaluated in the order it is written, not in parameter order. The receiver of a method call is evaluated first. Then each written argument is evaluated, left to right, and admitted to its parameter: a selected [object cast](Types#object-casts) runs, or a primitive reference is bound, before the next argument is evaluated. Then each omitted parameter receives its default, in declaration order, and the call is made. For a spawned call the parent admits the arguments before starting the task. A trap in an argument ends the run there, so no later argument is evaluated. A call whose written order is the parameter order compiles to the positional call, and builds the same image apart from its source map.
 
 ### Default values
 
@@ -308,10 +412,10 @@ A parameter may give a default, `name: Type = constant`, which a caller that lea
 
 <!-- example: check -->
 ```neura
-let Light = enum (Red, Yellow, Green);
+const Light = enum (Red, Yellow, Green);
 
-let paint = func(color: Light = Light.Red, width: int = 1, label: string = "") -> int => width;
-let later = func(first: int = 1, second: int) -> int => first + second;
+const paint = func(color: Light = Light.Red, width: int = 1, label: string = "") -> int => width;
+const later = func(first: int = 1, second: int) -> int => first + second;
 
 let narrow = paint();
 let wide = paint(width: 3);
@@ -320,7 +424,7 @@ let both = later(second: 2) + later(5, 6);
 
 | Rule | Detail |
 | --- | --- |
-| A default is a literal constant of the parameter's type. | A Boolean, integer, float or string literal, a numeric literal with unary `-`, `nil` for an optional type (its `None`; a class or interface type is never absent, so `nil` is no default of one, `E0425`), or a variant without payload written with its enum (`Light.Red`, `Optional<int>.None`). It contains no call, no `new`, no name of a binding, and no other parameter (`E0485`). It is checked once, at the declaration, with the rules of a literal initializer. |
+| A default is a literal constant of the parameter's type. | A Boolean, integer, float or string literal, a numeric literal with unary `-`, `nil` for an optional type (its `None`; a class or interface type is never absent, so `nil` is no default of one, `E0425`), or a variant without payload written with its enum (`Light.Red`, `Optional<int>.None`). On an optional parameter `T?` a constant of `T` is lifted as an argument is ([Optional types](Types#optional-types)): `text: string? = "x"` and `light: Light? = Light.Red` pass a present value; on `T??` only `nil` and constants of `T??` itself are defaults. It contains no call, no `new`, no name of a binding, and no other parameter (`E0485`). It is checked once, at the declaration, with the rules of a literal initializer. |
 | A default belongs to one parameter of a named function, method or constructor. | A group of several names takes none: `func(x, y: int = 1)` is `E0226`; write `x: int, y: int = 1`. Neither does a variadic parameter, any parameter of a function that has one, a primitive reference parameter, a parameter of a lambda or of a function type, an enum payload field, or a parameter of a host, kernel, scheduler or callback binding. A type that mentions a type parameter takes only the literal `nil` as its default, and only when the type is optional, `Cell<T>?` or `T?`. |
 | The caller inserts the default. | A caller built against an earlier default keeps it until it is rebuilt. A `.nir` module records each default on its parameter, so a program built against the module inserts it too ([NeuraIR format](NirFormat#revision-110-symbol-attributes-and-deferred-initialization)). |
 | An override keeps its base's defaults. | A literal `nil` default of an optional parameter is inherited when omitted in an override or an interface implementation whose parameter has the same optional type. Other defaults must be written with the same value, and adding or changing a default remains an error (`E0561`). A call through either static type passes the shared default. |
@@ -332,7 +436,7 @@ A named function can mark its final parameter `items: ...T` to accept zero or mo
 
 <!-- example: check -->
 ```neura
-let count = func(items: ...int) -> int => items.length;
+const count = func(items: ...int) -> int => items.length;
 let three = count(10, 20, 30);
 ```
 
@@ -342,15 +446,15 @@ A bare `items: ...` packs mixed types into an array of `Std.Core.Variadic.Argume
 
 ### If initializers
 
-An `if` condition may open with one `let` declaration and a `;` before the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and every `else` branch, and nowhere after the statement.
+An `if` condition may open with one `let` or `const` declaration and a `;` before the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and every `else` branch, and nowhere after the statement.
 
 <!-- example: check -->
 ```neura
-let lookup = func(key: int32) -> (bool, int32) {
+const lookup = func(key: int32) -> (bool, int32) {
     return (key > 0, key * 2);
 };
 
-let describe = func(key: int32) -> int32 {
+const describe = func(key: int32) -> int32 {
     if (let (found, value) = lookup(key); found) {
         return value;
     } else {
@@ -359,7 +463,7 @@ let describe = func(key: int32) -> int32 {
 };
 ```
 
-The declaration is a `let` that binds one name or destructures, under the ordinary rules for `let`. `const`, `last`, a second declaration, and any other statement are rejected there. An `else if` may carry its own initializer, and it also sees the names of the initializers before it. `while` and `return if` take no initializer.
+The declaration is a `let` or a `const` that binds one name, binds [several names](#multiple-declarations), or destructures, under the ordinary rules for that word: a `const` name is a constant scoped to the `if`, as in a `for` initializer. `last` ([E0202](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0202.md)), a second declaration, and any other statement are rejected there. An `else if` may carry its own initializer, and it also sees the names of the initializers before it. `while` and `return if` take no initializer.
 
 ### Nil conditions
 
@@ -371,9 +475,9 @@ let Node = class (
     export let next: Node? = nil;
 );
 
-let length = func(first: Node?) -> int32 {
+const length = func(first: Node?) -> int32 {
     let count = 0;
-    let node = first;
+    let node: Node? = first;
     while (node) {
         count += 1;
         node = node.next;
@@ -388,7 +492,7 @@ A test narrows as [Narrowing](Types#narrowing) states: an optional local or para
 
 ### Nil-access and nil-argument warnings
 
-A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types#optional-types)). A member read through a `C?` is [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) or [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), so the warnings [`nil-access`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) and [`nil-argument`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md) have no case left in a program that type-checks and are no longer reported. Their `-W` options are still accepted.
+A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types#optional-types)). A member read through a `C?` is [E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md) or [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), so the warnings [`nil-access`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0006.md) and [`nil-argument`](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0007.md), and the nil analysis that reported them, are retired. Their names are still accepted by `-W`, `-Wno-`, `#Allow` and `#Deny`.
 
 ### Function values and closures
 
@@ -396,7 +500,7 @@ A lambda is a function expression with parameters and a body. Its type lists the
 
 <!-- example: check -->
 ```neura
-let make_adder = func(offset: int) -> func(int) -> int {
+const make_adder = func(offset: int) -> func(int) -> int {
     return new func(value: int) -> int {
         return value + offset;
     };
@@ -410,16 +514,16 @@ A lambda may leave all of its parameters untyped, `func(a, b) => a + b`, where a
 
 <!-- example: check -->
 ```neura
-let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
     return result;
 };
 
-let words: string[list] = new(["a", "bc"]);
-let lengths = transform(words, func(word) => word.byte_length);   // int32[list]
+let words: List<string> = new(["a", "bc"]);
+let lengths = transform(words, func(word) => word.byte_length);   // List<int32>
 let add: func(int, int) -> int = func(a, b) => a + b;
 ```
 
@@ -449,7 +553,7 @@ let Audit = class (
     };
 );
 
-let import_items = func(audit: Audit, count: int) -> int {
+const import_items = func(audit: Audit, count: int) -> int {
     defer audit.end_section("import");
     for (let index = 0; index < count; index++) {
         defer console.print_line("item " + index.to_string() + " done");
@@ -475,7 +579,7 @@ import Std.Fs.File as files;
 import Std.Fs.Path as paths;
 import * from Std.Core.Result;
 
-let first_bytes = func(path: paths.Path) -> Result<int> {
+const first_bytes = func(path: paths.Path) -> Result<int> {
     using (const source = files.open(path, files.OpenMode.Read)?) {
         let data = source.read(16)?;
         return Result<int>.Ok(data.length);
@@ -499,13 +603,13 @@ A generator that reads outer bindings keeps them in its state, which lives as lo
 ```neura
 import Std.Collections.Sequence as sequence;
 
-let squares = iterator(count: int) -> int {
+const squares = iterator(count: int) -> int {
     for (let index = 0; index < count; index++) {
         yield index * index;
     }
 };
 
-let small = func() -> int {
+const small = func() -> int {
     let total = 0;
     for (let square: int in squares(10).filter(func(value: int) -> bool => value < 30)) {
         total = total + square;
@@ -513,7 +617,7 @@ let small = func() -> int {
     return total;
 };
 
-let counting_from = func(base: int) -> func() -> sequence.Sequence<int> {
+const counting_from = func(base: int) -> func() -> sequence.Sequence<int> {
     return new iterator() -> int {
         yield base;
         yield base + 1;
@@ -529,7 +633,7 @@ Neura supports pre-test, post-test, infinite, three-part, and for-each loops. Th
 ```neura
 import Std.Io.Console as console;
 
-let sum_to = func(limit: int32, names: string[list]) -> int32 {
+const sum_to = func(limit: int32, names: List<string>) -> int32 {
     let total: int32 = 0;
     let current: int32 = 0;
 
@@ -603,12 +707,12 @@ The parent evaluates the callee, a method's receiver, and then the arguments fro
 ```neura
 import Std.Io.Console as console;
 
-let say = func(text: string) -> int {
+const say = func(text: string) -> int {
     console.print_line(text);
     return text.byte_length;
 };
 
-let report = func -> int {
+const report = func -> int {
     scope {
         let left = spawn say("left task");
         let right = spawn say("right task");
@@ -636,7 +740,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
+const drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>) {
     for (let round: int = 0; round < 3; round++) {
         select {
             let first = inbox.receive() => {
@@ -686,7 +790,7 @@ A `Task<T>` or `Scope`, and an array, list, or tuple of them, is *scope-bound* a
 ```neura
 import Std.Concurrent.Cancellation as cancellation;
 
-let count_until_stopped = func -> int {
+const count_until_stopped = func -> int {
     let laps = 0;
     while (!cancellation.requested()) {
         laps = laps + 1;
@@ -694,7 +798,7 @@ let count_until_stopped = func -> int {
     return laps;
 };
 
-let stop_early = func -> bool {
+const stop_early = func -> bool {
     scope (group) {
         let counter = spawn count_until_stopped();
         group.cancel();
@@ -735,7 +839,7 @@ Assignments are statements. `=` stores a value and `+=`, `-=`, `*=`, `/=`, `%=`,
 
 <!-- example: check -->
 ```neura
-let banner = func(name: string) -> string {
+const banner = func(name: string) -> string {
     let line = "Hello";
     line += ", " + name;
     line += "!";
@@ -752,7 +856,7 @@ Prefix and postfix increment and decrement require a mutable numeric binding, fi
 let Shape = class ( export let sides: int = 0; );
 let Circle = class : Shape ( export let radius: int = 1; );
 
-let plain = func(shape: Shape, ready: bool) -> bool => shape !is Circle && !ready;
+const plain = func(shape: Shape, ready: bool) -> bool => shape !is Circle && !ready;
 ```
 
 `a === b` calls `a.equals(b)` and requires its result to be Boolean. This uses the normal method selection and dispatch rules, including class overrides and value members on built-in types.
@@ -761,9 +865,9 @@ let plain = func(shape: Shape, ready: bool) -> bool => shape !is Circle && !read
 
 <!-- example: check -->
 ```neura
-let Point = record (x: int, y: int);
+const Point = record (x: int, y: int);
 
-let moved = func(from: Point, to: Point) -> bool => from !== to;
+const moved = func(from: Point, to: Point) -> bool => from !== to;
 ```
 
 ### Conditional values
@@ -774,8 +878,8 @@ An `if` expression stands wherever an expression does, except at the start of a 
 
 <!-- example: check -->
 ```neura
-let larger = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
-let grade = func(x: int32) -> string => if (x > 9) "high" else if (x > 4) "mid" else "low";
+const larger = func(a: int32, b: int32) -> int32 => if (a > b) a else b;
+const grade = func(x: int32) -> string => if (x > 9) "high" else if (x > 4) "mid" else "low";
 ```
 
 The conditional operator `c ? a : b` is retired: it is [E0278](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0278.md), and `neura check --fix` writes `if (c) a else b`, which builds the same program. A conditional used as a whole statement, `c ? f() : g();`, becomes `if (c) { f(); } else { g(); }`.
@@ -789,7 +893,7 @@ Strings are joined with `+` and appended with `+=`. The string chain `a .. b .. 
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let greet = func(name: string, count: int) -> string =>
+const greet = func(name: string, count: int) -> string =>
     "Hello, " + name + "! You have " + count.to_string() + " messages.";
 
 export let Main = module : program.Entry (
@@ -830,7 +934,7 @@ The character literal without the `b`, `'A'`, is retired in 0.3.1: every one is 
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let count = func(text: string, wanted: byte) -> int {
+const count = func(text: string, wanted: byte) -> int {
     let found = 0;
     for (let value: byte in text.to_bytes()) {
         if (value == wanted) {
@@ -903,8 +1007,8 @@ In a function whose result is optional, postfix `operand?` on an optional return
 let Owner = class ( export let name: string = ""; );
 let Pet = class ( export let owner: Owner? = nil; );
 
-let owner_name = func(pet: Pet?) -> string => pet?.owner?.name ?? "nobody";
-let greeting = func(pet: Pet?) -> string? {
+const owner_name = func(pet: Pet?) -> string => pet?.owner?.name ?? "nobody";
+const greeting = func(pet: Pet?) -> string? {
     let name = pet?.owner?.name?;
     return "hello, " + name;
 };
@@ -919,7 +1023,7 @@ let greeting = func(pet: Pet?) -> string? {
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let report = func(name: string, paid: float64, items: int) -> string {
+const report = func(name: string, paid: float64, items: int) -> string {
     return $"{name}: {items:>4} items, {paid:.2f} paid, {{braces}}";
 };
 
@@ -949,22 +1053,22 @@ order:    3 items, 12.50 paid, {braces}
 
 `$` begins an interpolated string only directly before `"`; anywhere else it is `E0101`.
 
-An interpolated string whose holes have no specification is the text of its pieces joined: each hole is evaluated once, in written order, into a constant, and then each is turned into text in written order, a string as it is, a class or interface reference by its `to_string()`, chosen by the hole's static type, an optional one, `C?`, as `nil` when it is absent and by `C`'s `to_string()` when it is present, and any other value by its `to_string()`. With `item` of type `Item?`, `$"{name}: {count} of {item}"` is `name + ": " + count.to_string() + " of " + (if (item == nil) "nil" else item.to_string())` with the holes evaluated first, and writes the same text as the formatter. It therefore does what those calls do and nothing more: a [`.Pure`](Tags#pure) function or the worker of a [parallel map](Concurrency#12-multicore-parallelmap) may interpolate scalars, strings, tuples, records, enums and objects whose class overrides `to_string()` without effects. An object whose class does not override `to_string()` is written with its identity, which a `.Pure` function and a parallel worker cannot use (`E0917`, `E0601`); override `to_string()` or interpolate a value read from the object.
+An interpolated string whose holes have no specification is the text of its pieces joined: each hole is evaluated once, in written order, into a constant, and then each is turned into text in written order, a string as it is, a class or interface reference by its `to_string()`, chosen by the hole's static type, an optional one, `C?`, as `nil` when it is absent and by `C`'s `to_string()` when it is present, and any other value by its `to_string()`. With `item` of type `Item?`, `$"{name}: {count} of {item}"` is `name + ": " + count.to_string() + " of " + (if (item == nil) "nil" else item.to_string())` with the holes evaluated first, and writes the same text as the formatter. It therefore does what those calls do and nothing more: a [`.Pure`](Tags#pure) function or the worker of a [parallel map](Concurrency#12-multicore-parallelmap) may interpolate scalars, strings, tuples, records, enums and objects whose class overrides `to_string()` without effects. An object whose class does not override `to_string()` is written with its identity, which a `.Pure` function and a parallel worker cannot use (`E0917`, `E0601`); override `to_string()` or interpolate a value read from the object. In a generic function or class, a hole whose type is a type parameter is turned into text by the `to_string()` of each type argument, and the function is pure or fit for a worker separately for each set of type arguments it is used with, as for any call through a type parameter ([Pure](Tags#pure)): `describe<int>` of `.Pure const describe = func<T>(x: T) -> string => $"<{x}>";` is pure, while `describe<Loud>`, for a class whose `to_string()` prints, is `E0917` with a note naming the specialization.
 
-An interpolated string with a specification or a nested hole, or with a hole whose type is a type parameter, is a call of `Std.Io.Console.vformat` with a constant pattern that numbers the holes and an array of the packed values. `vformat` formats an object argument with whatever `to_string()` its class has, so such an interpolation can reach any class's `to_string()`, and a `.Pure` function or a parallel worker cannot use it; turn the value into text before the interpolation, or write the hole without a specification.
+An interpolated string with a specification or a nested hole is a call of `Std.Io.Console.vformat` with a constant pattern that numbers the holes and an array of the packed values. `vformat` formats an object argument with whatever `to_string()` its class has, so such an interpolation can reach any class's `to_string()`, and a `.Pure` function or a parallel worker cannot use it; turn the value into text before the interpolation, or write the hole without a specification.
 
 <!-- example: check -->
 ```neura
-let Size = class (
+const Size = class (
     export last width: int;
-    export let init = func(width: int) {
+    export const init = func(width: int) {
         instance.width = width;
     };
-    export override let to_string = func -> string => "size " + width.to_string();
+    export override const to_string = func -> string => "size " + width.to_string();
 );
 
 .Pure
-let describe = func(name: string, count: int, size: Size) -> string => $"{name}: {count} at {size}";
+const describe = func(name: string, count: int, size: Size) -> string => $"{name}: {count} at {size}";
 ```
 
 ### nameof
@@ -984,7 +1088,7 @@ let kind = nameof(Invoice);          // "Invoice"
 | Rule | Detail |
 | --- | --- |
 | `path` is a name or a dotted path, with type arguments where a generic type is applied. | It may name a local, a parameter, a function or overload group, a field, a method, a class, an interface, an enum, a variant, a module, a type parameter, or an import alias, which gives the alias. A member is found on the static type of what precedes it. |
-| Nothing is evaluated. | No receiver, getter, hook, initializer or allocation. A use in `nameof` is not a read for definite assignment or for the unused-binding warning. |
+| Nothing is evaluated. | No receiver, getter, initializer or allocation. A use in `nameof` is not a read for definite assignment or for the unused-binding warning. |
 | The operand resolves to one accessible declaration. | An unknown name is `E0304`, an unknown or inaccessible member `E0305`, and a built-in type, a literal, a call, an index or any other expression `E0487`. |
 | The string is program data. | It is in the image and stays when names and source maps are stripped. It changes when the declaration is renamed, so it is not a stable name for stored data. |
 | `nameof` is an operator where an expression starts and `(` follows. | No declaration may be named `nameof` (`E0311`). |
@@ -1022,8 +1126,8 @@ true
 
 | Rule | Detail |
 | --- | --- |
-| A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. An optional, absent or present, is described by its static type, such as `Shape?` of kind `Enum`; `typeof` never traps. |
-| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`int32[list]`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
+| A class or interface reference, `class` and `any` are described dynamically. | `typeof(shape)` of a `Circle` held as `Shape` is `Circle`; an `any` describes the value it holds. An optional, absent or present, is described by its static type, such as `Shape?` of kind `Enum`; once a test narrows it, it is a class reference again and is described by its class. `typeof` never traps. |
+| Every other value is described by its static type. | Scalars, `string`, tuples (`(int32, string)`), arrays (`int32[]`), lists (`List<int32>`), enums (`Optional<int32>`) and function values (`func(int32) -> int32`). In a generic function, `typeof(value)` and `typeof(T)` describe the type argument of each specialization. |
 | A type operand is described statically. | A built-in type name, a class, interface, record, enum or type parameter, a dotted path to one, an applied generic (`Box<int32>`), an array or a tuple type. A name that is both a type and a value is the type. |
 | `===` compares types. | `TypeInfo` is a record, so `typeof(a) === typeof(b)` compares kind and names and `==` compares identity. |
 | The description is program data. | The kind and names are constants of the image: they stay when names and source maps are stripped and are the same through `.nir`. |
@@ -1038,13 +1142,13 @@ true
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let sign = func(x: int) -> string {
+const sign = func(x: int) -> string {
     return if (x > 0) "Positive"
     else if (x == 0) "Zero"
     else "Negative";
 };
 
-let label = func(name: string) -> string {
+const label = func(name: string) -> string {
     return unless (name == "") name;
     return "anonymous";
 };

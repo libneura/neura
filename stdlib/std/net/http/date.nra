@@ -107,8 +107,8 @@ export let Date = module (
     };
 
     /// @brief A cursor over the bytes of a date text that records the first failure.
-    .[Final, NotThreadSafe]
-    let Reader = class (
+    .[NotThreadSafe]
+    const Reader = class (
         /// @brief The text being read.
         last text: string;
         /// @brief Whether names match without regard to ASCII case.
@@ -121,25 +121,25 @@ export let Date = module (
         let problem: Error = Error.Parse { kind: ParseErrorKind.Syntax, offset: 0, message: "" };
 
         /// @brief Reads `source` from its start.
-        export let init = func(source: string, fold: bool) {
+        export const init = func(source: string, fold: bool) {
             text = source;
             ignore_case = fold;
         };
 
         /// @brief Whether no failure was recorded.
-        export let ok = func -> bool => !failed;
+        export const ok = func -> bool => !failed;
 
         /// @brief The offset of the next byte.
-        export let position = func -> int => pos;
+        export const position = func -> int => pos;
 
         /// @brief The recorded failure.
-        export let error = func -> Error => problem;
+        export const error = func -> Error => problem;
 
         /// @brief The byte at the cursor, or -1 at the end.
-        export let peek = func -> int => if (pos < text.byte_length) text.byte_at(pos) as int else -1;
+        export const peek = func -> int => if (pos < text.byte_length) text.byte_at(pos) as int else -1;
 
         /// @brief Records a failure unless one is recorded already.
-        export let fail = func(kind: ParseErrorKind, offset: int, message: string) {
+        export const fail = func(kind: ParseErrorKind, offset: int, message: string) {
             if (!failed) {
                 failed = true;
                 problem = failure(kind, offset, message);
@@ -147,7 +147,7 @@ export let Date = module (
         };
 
         /// @brief Consumes byte `b` or records a failure naming `what`.
-        export let expect = func(b: uint8, what: string) {
+        export const expect = func(b: uint8, what: string) {
             if (failed) {
                 return;
             }
@@ -163,7 +163,7 @@ export let Date = module (
         };
 
         /// @brief Consumes `count` decimal digits and returns their value, or records a failure and returns -1.
-        export let digits = func(count: int) -> int {
+        export const digits = func(count: int) -> int {
             if (failed) {
                 return -1;
             }
@@ -186,7 +186,7 @@ export let Date = module (
 
         /// @brief Consumes the first name of `table` found at the cursor and returns its index, or records a failure
         /// naming `what` and returns -1.
-        export let name = func(table: int, what: string) -> int {
+        export const name = func(table: int, what: string) -> int {
             if (failed) {
                 return -1;
             }
@@ -202,7 +202,7 @@ export let Date = module (
         };
 
         /// @brief Consumes the literal `word` (case as configured) or records a failure.
-        export let word = func(literal: string) {
+        export const word = func(literal: string) {
             if (failed) {
                 return;
             }
@@ -214,14 +214,14 @@ export let Date = module (
         };
 
         /// @brief Records a failure unless the whole text was read.
-        export let finish = func {
+        export const finish = func {
             if (!failed && pos != text.byte_length) {
                 fail(ParseErrorKind.InvalidCharacter, pos, "text after the date");
             }
         };
 
         /// @brief Whether `literal` appears at the cursor.
-        let matches_at = func(literal: string) -> bool {
+        const matches_at = func(literal: string) -> bool {
             if (pos + literal.byte_length > text.byte_length) {
                 return false;
             }
@@ -240,7 +240,7 @@ export let Date = module (
         };
 
         /// @brief "Reader".
-        export override let to_string = func -> string => "Reader";
+        export override const to_string = func -> string => "Reader";
     );
 
     /// @brief Dispatches on the shape of the text: a comma after three bytes is IMF-fixdate, a comma later is

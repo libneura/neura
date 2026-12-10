@@ -4,7 +4,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Enums = module:program.Entry (
-    export let Light = enum (Red, Yellow, Green);
+    export const Light = enum (Red, Yellow, Green);
 
     let next = func(current: Light) -> Light {
         if (current == Light.Red) {
@@ -23,9 +23,7 @@ let Enums = module:program.Entry (
         };
     );
 
-    let Holder = class<T> (
-        export let item: T;
-    );
+    let Holder = class<T> (export let item: T);
 
     export override let main = func(args: string[]) -> program.ExitCode {
         let signal = new Signal();
@@ -40,8 +38,7 @@ let Enums = module:program.Entry (
         if (Light.Red as int32 == 0 && Light.Yellow as uint8 == 1 && Light.Green as int64 == 2) {
             console.print_line("ordinals follow declaration order");
         }
-        let holder = new Holder<Light>();
-        holder.item = next(Light.Yellow);
+        let holder = new Holder<Light>(next(Light.Yellow));
         if (holder.item == Light.Red) {
             console.print_line("an enum in a generic box");
         }

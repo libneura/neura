@@ -6,7 +6,7 @@ import Std.Collections.Sequence as sequences;
 import * from Std.Collections.Iterator;
 
 let Holder = class (
-    export let items: Iterator<int> = nil;
+    export let items: Iterator<int>? = nil;
 );
 
 let GeneratorReentry = module:program.Entry (
@@ -19,7 +19,7 @@ let GeneratorReentry = module:program.Entry (
         if (!items) {
             trap_with_message("expected a generator iterator");
         }
-        yield items.next();
+        yield (items as Iterator<int>).next();
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {

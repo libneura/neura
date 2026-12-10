@@ -2,16 +2,16 @@
 // error is at the tag, with the call chain to the write.
 let calls: int64 = 0;
 
-let count_call = func() -> void {
+const count_call = func() -> void {
     calls = calls + 1;
 };
 
-let scale = func(value: int64) -> int64 {
+const scale = func(value: int64) -> int64 {
     count_call();
     return value * 3;
 };
 
 .Pure
-let area = func(width: int64, height: int64) -> int64 {
+const area = func(width: int64, height: int64) -> int64 {
     return scale(width) * height;
 };

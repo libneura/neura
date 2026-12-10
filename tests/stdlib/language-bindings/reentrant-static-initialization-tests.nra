@@ -1,50 +1,28 @@
+// Reentrant static initialization (docs/lang/Types.md, Static initialization): the active initializer
+// continues without running again; a store during reentry initializes the field and the field's own
+// initializer then stores over it. A read of a pending field ends the run
+// (traps/static-read-before-initializer, traps/static-reentry-through-base).
 import Std.Test as test;
 
 let reads = 0;
+let stored_during_reentry = 0;
 
 let Reentrant = class (
-    export static let value: int = read_pending();
+    export static let value: int = store_pending();
 
-    static let read_pending = func -> int {
+    static const store_pending = func -> int {
         reads++;
-        return value + 7;
+        value = 3;
+        stored_during_reentry = value;
+        return 7;
     };
-);
-
-let BaseOfCycle = class (
-    export static let observed = read_derived();
-);
-
-let DerivedOfCycle = class:BaseOfCycle (
-    export static let actual = next_value();
-);
-
-let read_derived = func -> int => DerivedOfCycle.actual;
-let next_value = func -> int => ++reads;
-
-let Marker = class ();
-
-let Defaults = class (
-    export static let seen: bool = inspect_pending();
-    static let reference: Marker = new Marker();
-
-    static let inspect_pending = func -> bool => !seen && reference == nil;
 );
 
 let ReentrantStaticInitializationTests = module (
-    export let test_initializer_can_read_its_own_pending_field = func {
+    export let test_a_store_during_reentry_is_overwritten_by_the_initializer = func {
         test.assert_equal_int32(7, Reentrant.value);
         test.assert_equal_int32(7, Reentrant.value);
+        test.assert_equal_int32(3, stored_during_reentry);
         test.assert_equal_int32(1, reads);
-    };
-
-    export let test_base_can_reenter_derived_class_before_its_fields_run = func {
-        test.assert_equal_int32(1, DerivedOfCycle.actual);
-        test.assert_equal_int32(0, BaseOfCycle.observed);
-        test.assert_equal_int32(1, reads);
-    };
-
-    export let test_pending_booleans_and_references_have_defaults = func {
-        test.assert(Defaults.seen);
     };
 );

@@ -48,6 +48,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #endif
 
@@ -66,6 +67,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <cstdio>
 #include <iostream>
 #include <map>
@@ -230,6 +232,31 @@ std::int64_t first_int(const HostCompletion& completion) {
     return as_int64(completion.value.elements.at(0));
 }
 
+// Whether a datagram waits on `socket`, without waiting.
+bool readable(int socket) {
+#ifdef _WIN32
+    WSAPOLLFD item{static_cast<SOCKET>(socket), POLLRDNORM, 0};
+    return ::WSAPoll(&item, 1, 0) > 0 && (item.revents & POLLRDNORM) != 0;
+#else
+    pollfd item{socket, POLLIN, 0};
+    return ::poll(&item, 1, 0) > 0 && (item.revents & POLLIN) != 0;
+#endif
+}
+
+// A failed check that names its numbers, also where the run cannot be
+// watched (an assert's message loses them, and a buffered stdout is lost at
+// the abort).
+void require(bool holds, const std::string& what) {
+    if (holds) return;
+    std::cout << std::flush;
+    std::cerr << "FAIL " << what << '\n' << std::flush;
+    std::exit(1);
+}
+
+void require_equal(std::int64_t expected, std::int64_t actual, const std::string& what) {
+    require(expected == actual, what + ": expected " + std::to_string(expected) + ", got " + std::to_string(actual));
+}
+
 // An OpenSSL QUIC client from `local` (a numeric IPv4 address) to
 // 127.0.0.1:`port`, which only the caller drives (SSL_connect), so it goes
 // silent when the caller stops. Null when `local` cannot be bound (macOS has
@@ -262,28 +289,30 @@ std::unique_ptr<SilentClient> silent_client(const char* local, int port) {
     auto client = std::make_unique<SilentClient>();
     const auto from = ipv4_address(local, 0);
     const auto to = ipv4_address("127.0.0.1", port);
-    assert(from && to);
+    require(from != nullptr && to != nullptr, "silent client: addresses");
     client->socket = BIO_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP, BIO_SOCK_NONBLOCK);
-    assert(client->socket >= 0);
+    require(client->socket >= 0, "silent client: socket");
     if (BIO_bind(client->socket, from.get(), 0) != 1) return nullptr;
     client->context = SSL_CTX_new(OSSL_QUIC_client_method());
     client->ssl = client->context ? SSL_new(client->context) : nullptr;
     BIO* datagram = client->ssl ? BIO_new_dgram(client->socket, BIO_NOCLOSE) : nullptr;
-    assert(datagram);
+    require(datagram != nullptr, "silent client: datagram BIO");
     SSL_set_bio(client->ssl, datagram, datagram);
     static const unsigned char alpn[] = {5, 's', 'p', 'i', 'k', 'e'};
-    assert(SSL_set_alpn_protos(client->ssl, alpn, sizeof alpn) == 0);
-    assert(SSL_set_tlsext_host_name(client->ssl, "localhost") == 1);
-    assert(SSL_set1_initial_peer_addr(client->ssl, to.get()) == 1);
-    assert(SSL_set_blocking_mode(client->ssl, 0) == 1);
+    require(SSL_set_alpn_protos(client->ssl, alpn, sizeof alpn) == 0, "silent client: ALPN");
+    require(SSL_set_tlsext_host_name(client->ssl, "localhost") == 1, "silent client: SNI");
+    require(SSL_set1_initial_peer_addr(client->ssl, to.get()) == 1, "silent client: peer address");
+    require(SSL_set_blocking_mode(client->ssl, 0) == 1, "silent client: nonblocking mode");
     // No idle timeout from this side either.
-    assert(SSL_set_feature_request_uint(client->ssl, SSL_VALUE_QUIC_IDLE_TIMEOUT, 0) == 1);
+    require(SSL_set_feature_request_uint(client->ssl, SSL_VALUE_QUIC_IDLE_TIMEOUT, 0) == 1, "silent client: idle timeout 0");
     return client;
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
+    // Every progress line reaches the log at once, even when a check aborts.
+    std::cout.setf(std::ios::unitbuf);
     // Registered only in builds with the TLS provider, which serves QUIC.
     assert(argc == 2);
     // A directory of this run's own, named by the steady clock, which needs
@@ -1158,24 +1187,92 @@ int main(int argc, char** argv) {
         // timeout 0 on both sides). Silent clients are OpenSSL clients driven
         // twice: their Initial, then their Initial after the server's Retry,
         // which makes the server hold their handshake; then never again.
+        //
+        // The flood is driven by state, not by time: after each round the
+        // driver runs until every client of the batch has the server's answer
+        // waiting (the Retry, then the server's Initial or its refusal), so a
+        // coarse sleep (about 15.6 ms on Windows) changes how long the flood
+        // takes, not what the server holds. NEURA_QUIC_TEST_PAUSE_MS sets the
+        // pause between driver runs (0: yield), to imitate such a machine.
         Fixture f;
         const auto handshake = 2 * seconds;
         const auto listened = f.now("listen@2", {text("127.0.0.1"), int32_value(0), text(cert), text(key),
                                                  texts({"spike"}), number(0), int32_value(1200), text(""),
                                                  number(handshake)});
-        assert(listened.success);
+        require(listened.success, "listen@2 for the flood");
         const auto endpoint = as_int64(listened.value.elements.at(0));
         const auto port = as_int32(listened.value.elements.at(1));
-        const auto held = [&] { return quic_handshakes_for_testing(f.tables, endpoint); };
+        const auto held = [&] { return static_cast<std::int64_t>(quic_handshakes_for_testing(f.tables, endpoint)); };
+        const int pause_ms = [] {
+            const char* text = std::getenv("NEURA_QUIC_TEST_PAUSE_MS");
+            return text ? std::atoi(text) : 0;
+        }();
+        if (pause_ms > 0) std::cout << "  (a pause of " << pause_ms << " ms between driver runs)\n";
+        const auto pause = [&] {
+            if (pause_ms > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(pause_ms));
+            } else {
+                std::this_thread::yield();
+            }
+        };
         const auto pump = [&](int milliseconds) {
             const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
             while (std::chrono::steady_clock::now() < end) {
                 f.background->run();
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                pause();
             }
         };
-        // Starts `count` silent clients, each from local[i % local.size()];
-        // empty when an address cannot be bound.
+        // Drives `clients` (SSL_connect, twice in all) in batches of sixteen
+        // (a burst of all their Initials would overflow the server socket's
+        // receive buffer, which holds about 46 on Linux), running the driver
+        // after each round until each client of the batch has an answer
+        // waiting. A client still without one after 300 ms is driven again,
+        // so OpenSSL retransmits a datagram a small buffer dropped; after 3 s
+        // the run fails with the counts. Then runs the driver until `count`
+        // (the held handshakes) is the same for three runs in a row.
+        const auto drive = [&](std::vector<std::unique_ptr<SilentClient>>& clients, const std::string& what,
+                               const std::function<std::int64_t()>& count) {
+            for (std::size_t first = 0; first < clients.size(); first += 16) {
+                const auto last = std::min(first + 16, clients.size());
+                for (int round = 0; round < 2; ++round) {
+                    for (std::size_t at = first; at < last; ++at) {
+                        ERR_clear_error();
+                        static_cast<void>(SSL_connect(clients[at]->ssl));
+                    }
+                    const auto began = std::chrono::steady_clock::now();
+                    auto nudged = began;
+                    for (;;) {
+                        f.background->run();
+                        std::size_t waiting = 0;
+                        for (std::size_t at = first; at < last; ++at) waiting += readable(clients[at]->socket) ? 0 : 1;
+                        if (waiting == 0) break;
+                        const auto now = std::chrono::steady_clock::now();
+                        require(now - began < std::chrono::seconds(3),
+                                what + ": " + std::to_string(waiting) + " of clients " + std::to_string(first) + " to " +
+                                    std::to_string(last - 1) + " have no answer to round " + std::to_string(round + 1) +
+                                    " after 3 s");
+                        if (now - nudged >= std::chrono::milliseconds(300)) {
+                            nudged = now;
+                            for (std::size_t at = first; at < last; ++at) {
+                                if (readable(clients[at]->socket)) continue;
+                                ERR_clear_error();
+                                static_cast<void>(SSL_connect(clients[at]->ssl));
+                            }
+                        }
+                        pause();
+                    }
+                }
+            }
+            auto before = count();
+            for (int same = 0; same < 3;) {
+                f.background->run();
+                const auto now = count();
+                same = now == before ? same + 1 : 0;
+                before = now;
+            }
+        };
+        // Starts `count` silent clients, each from local[i % local.size()],
+        // and drives them; empty when an address cannot be bound.
         const auto flood = [&](std::vector<std::string> local, int count) {
             const auto started = std::chrono::steady_clock::now();
             std::vector<std::unique_ptr<SilentClient>> clients;
@@ -1184,20 +1281,13 @@ int main(int argc, char** argv) {
                 if (!client) return std::vector<std::unique_ptr<SilentClient>>{};
                 clients.push_back(std::move(client));
             }
-            // Sixteen at a time: a burst of all their Initials would overflow
-            // the server socket's receive buffer, which holds about 46.
-            for (std::size_t first = 0; first < clients.size(); first += 16) {
-                for (int round = 0; round < 2; ++round) {
-                    for (std::size_t at = first; at < std::min(first + 16, clients.size()); ++at) {
-                        ERR_clear_error();
-                        static_cast<void>(SSL_connect(clients[at]->ssl));
-                    }
-                    pump(20);
-                }
-            }
+            drive(clients, std::to_string(count) + " silent clients from " + local.front(), held);
+            const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started).count();
+            std::cout << "  (" << count << " silent clients from " << local.front() << " driven in " << took << " ms)\n";
             // The first handshakes held must not have expired yet.
-            assert(std::chrono::steady_clock::now() - started < std::chrono::nanoseconds(handshake) &&
-                   "the flood outlasted the handshake timeout");
+            require(took < handshake / 1'000'000, "the flood of " + std::to_string(count) + " took " +
+                                                      std::to_string(took) + " ms, more than the handshake timeout");
             return clients;
         };
         // An honest client: connects (idle timeout 0, each attempt within
@@ -1229,8 +1319,12 @@ int main(int argc, char** argv) {
                           << " ms and " << attempts << " connects\n";
                 std::exit(1);
             }
-            assert(f.now("close", {number(first_int(accepted)), number(0), text(""), number(seconds / 10)}).success);
-            if (client >= 0) assert(f.now("close", {number(client), number(0), text(""), number(seconds / 10)}).success);
+            require(f.now("close", {number(first_int(accepted)), number(0), text(""), number(seconds / 10)}).success,
+                    "closing the accepted honest connection");
+            if (client >= 0) {
+                require(f.now("close", {number(client), number(0), text(""), number(seconds / 10)}).success,
+                        "closing the honest client");
+            }
             std::cout << "  (honest client accepted after " << waited << " ms, " << attempts << " connect(s))\n";
             return waited;
         };
@@ -1242,7 +1336,8 @@ int main(int argc, char** argv) {
             // deadline and frees every held handshake, without spinning.
             const auto quiet = f.wakeups(static_cast<int>(handshake / 1'000'000) + 500);
             std::cout << "  (" << quiet << " driver wakeups until the deadline passed)\n";
-            assert(held() == 0 && quiet < 60);
+            require_equal(0, held(), "handshakes held after the deadline");
+            require(quiet < 60, "driver wakeups until the deadline: expected fewer than 60, got " + std::to_string(quiet));
         };
         // From another loopback address where it can be bound: one source
         // holds 8 handshakes at most, and the rest of its flood is refused.
@@ -1254,8 +1349,10 @@ int main(int argc, char** argv) {
                 break;
             }
             std::cout << "  (" << count << " silent clients from 127.0.0.2: " << held() << " handshakes held)\n";
-            assert(held() == 8);
-            assert(honest(10 * seconds) < within_ms);
+            require_equal(8, held(), std::to_string(count) + " silent clients from 127.0.0.2: handshakes held");
+            const auto waited = honest(10 * seconds);
+            require(waited < within_ms, "honest client after the flood from 127.0.0.2: expected under " +
+                                            std::to_string(within_ms) + " ms, took " + std::to_string(waited));
             expired();
             std::cout << "PASS " << count << " silent clients from one other address hold 8 handshakes, and an "
                          "honest client is accepted\n";
@@ -1264,8 +1361,10 @@ int main(int argc, char** argv) {
         {
             auto clients = flood({"127.0.0.1"}, 66);
             std::cout << "  (66 silent clients from 127.0.0.1: " << held() << " handshakes held)\n";
-            assert(held() == 8);
-            assert(honest(seconds / 2) < within_ms);
+            require_equal(8, held(), "66 silent clients from 127.0.0.1: handshakes held");
+            const auto waited = honest(seconds / 2);
+            require(waited < within_ms, "honest client after the flood from 127.0.0.1: expected under " +
+                                            std::to_string(within_ms) + " ms, took " + std::to_string(waited));
             expired();
             std::cout << "PASS 66 silent clients from the honest client's address are freed at the handshake "
                          "timeout, and the honest client is then accepted\n";
@@ -1279,14 +1378,16 @@ int main(int argc, char** argv) {
                 std::cout << "  (127.0.0.10 to .75 cannot be bound here: the total limit is not checked)\n";
             } else {
                 std::cout << "  (66 silent clients from 66 addresses: " << held() << " handshakes held)\n";
-                assert(held() == 64);
-                assert(honest(10 * seconds) < within_ms);
+                require_equal(64, held(), "66 silent clients from 66 addresses: handshakes held");
+                const auto waited = honest(10 * seconds);
+                require(waited < within_ms, "honest client after the flood from 66 addresses: expected under " +
+                                                std::to_string(within_ms) + " ms, took " + std::to_string(waited));
                 expired();
                 std::cout << "PASS 66 silent clients from 66 addresses hold 64 handshakes, and an honest client "
                              "is accepted once they expire\n";
             }
         }
-        assert(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success);
+        require(f.now("close", {number(endpoint), number(0), text(""), number(seconds)}).success, "closing the endpoint");
 
         // Lowered handshake limits (listen version 3): 4 in total, 2 per
         // source.
@@ -1294,10 +1395,10 @@ int main(int argc, char** argv) {
                                                 texts({"spike"}), number(0), int32_value(1200), text(""),
                                                 number(handshake), number(4), number(2), number(1024),
                                                 number(100'000)});
-        assert(lowered.success);
+        require(lowered.success, "listen@3 with lowered handshake limits");
         const auto small = as_int64(lowered.value.elements.at(0));
         const auto small_port = as_int32(lowered.value.elements.at(1));
-        const auto small_held = [&] { return quic_handshakes_for_testing(f.tables, small); };
+        const auto small_held = [&] { return static_cast<std::int64_t>(quic_handshakes_for_testing(f.tables, small)); };
         const auto small_flood = [&](std::vector<std::string> local, int count) {
             std::vector<std::unique_ptr<SilentClient>> clients;
             for (int i = 0; i < count; ++i) {
@@ -1305,22 +1406,16 @@ int main(int argc, char** argv) {
                 if (!client) return std::vector<std::unique_ptr<SilentClient>>{};
                 clients.push_back(std::move(client));
             }
-            for (int round = 0; round < 2; ++round) {
-                for (auto& client : clients) {
-                    ERR_clear_error();
-                    static_cast<void>(SSL_connect(client->ssl));
-                }
-                pump(20);
-            }
+            drive(clients, std::to_string(count) + " silent clients to the lowered endpoint", small_held);
             return clients;
         };
         {
             auto clients = small_flood({"127.0.0.1"}, 10);
             std::cout << "  (10 silent clients from 127.0.0.1, limits 4 and 2: " << small_held() << " held)\n";
-            assert(small_held() == 2);
+            require_equal(2, small_held(), "10 silent clients from 127.0.0.1, limits 4 and 2: handshakes held");
         }
         pump(static_cast<int>(handshake / 1'000'000) + 300);
-        assert(small_held() == 0);
+        require_equal(0, small_held(), "handshakes held by the lowered endpoint after the deadline");
         {
             std::vector<std::string> sources;
             for (int last = 10; last < 20; ++last) sources.push_back("127.0.0." + std::to_string(last));
@@ -1329,12 +1424,13 @@ int main(int argc, char** argv) {
                 std::cout << "  (127.0.0.10 to .19 cannot be bound here: the lowered total is not checked)\n";
             } else {
                 std::cout << "  (10 silent clients from 10 addresses, limits 4 and 2: " << small_held() << " held)\n";
-                assert(small_held() == 4);
+                require_equal(4, small_held(), "10 silent clients from 10 addresses, limits 4 and 2: handshakes held");
             }
         }
         std::cout << "PASS lowered handshake limits, 4 in total and 2 per source, hold 2 from one source and 4 in "
                      "all\n";
-        assert(f.now("close", {number(small), number(0), text(""), number(seconds)}).success);
+        require(f.now("close", {number(small), number(0), text(""), number(seconds)}).success,
+                "closing the lowered endpoint");
     }
     fs::remove_all(dir);
     return 0;

@@ -9,7 +9,7 @@
 export let NetAddress = module (
     /// @brief The family of a network address.
     .Since("0.3.0")
-    export let AddressFamily = enum (Ipv4, Ipv6, Unix);
+    export const AddressFamily = enum (Ipv4, Ipv6, Unix);
 
     /// @brief Any network address: it names its family, and `to_string` gives its text.
     .Since("0.3.0")

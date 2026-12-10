@@ -22,9 +22,9 @@ import Std.Io.Console as console;
 import * from Std.Core.Optional;
 
 let Box = class (export let n: int = 1;);
-let Maybe = enum (Nothing, Just(Box));
+const Maybe = enum (Nothing, Just(Box));
 
-let pick = func(i: int, b: Box) -> {result} => if (i % 3 == 0) {absent} else {present};
+const pick = func(i: int, b: Box) -> {result} => if (i % 3 == 0) {absent} else {present};
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
@@ -55,11 +55,11 @@ SHAPES = {
 EXPECTED_STEPS = 7691
 
 
-def steps(directory, name, shape):
+def steps(directory, name, shape, flags=()):
     source = directory / f"{name}.nra"
     source.write_text(PROGRAM.format(**shape), encoding="utf-8")
-    image = directory / f"{name}.nvr"
-    built = subprocess.run([NEURA, "build", source, "-o", image], capture_output=True, text=True, timeout=300)
+    image = directory / f"{name}{''.join(flags)}.nvr"
+    built = subprocess.run([NEURA, "build", *flags, source, "-o", image], capture_output=True, text=True, timeout=300)
     assert built.returncode == 0, (name, built.stderr)
     ran = subprocess.run([NEURA, "run", "--tier=0", "--stats", image], capture_output=True, text=True, timeout=300)
     assert ran.returncode == 0 and ran.stdout == "1334\n", (name, ran.stdout, ran.stderr)
@@ -68,8 +68,20 @@ def steps(directory, name, shape):
     return int(found.group(1))
 
 
+# A tag the program writes, `(o == nil) ? 0 : 1`, and a test of it decide o:
+# the nil proof compares the integers by value, and removes the unwrap's test
+# where the tag says present. Arms of equal value in another spelling (`0`,
+# `00`) are no tag (tests/backend/traps/unwrap-absent-tag-*.nra).
+TAGGED = dict(OPTIONAL, test="let k = if (o == nil) 0 else 1; if (k == 1) { t += (o as Box).n; } else { t += 2; }")
+TAGGED_SUFFIX = dict(OPTIONAL,
+                     test="let k = if (o == nil) 0s32 else 1; if (k == 0'1) { t += (o as Box).n; } else { t += 2; }")
+
 with tempfile.TemporaryDirectory(prefix="neura-optional-steps-") as scratch:
     counts = {name: steps(Path(scratch), name, shape) for name, shape in SHAPES.items()}
+    for name, shape in (("tagged", TAGGED), ("tagged-suffix", TAGGED_SUFFIX)):
+        removed = steps(Path(scratch), name, shape)
+        kept = steps(Path(scratch), name, shape, ("--no-nil-check-elision",))
+        assert removed < kept, f"{name}: the unwrap's test was not removed: {removed} steps, {kept} without elision"
 for name, count in counts.items():
     assert count == EXPECTED_STEPS, f"{name}: {count} tier-0 steps, expected {EXPECTED_STEPS} ({counts})"
 print("optional-steps: " + ", ".join(f"{name} {count}" for name, count in counts.items()))

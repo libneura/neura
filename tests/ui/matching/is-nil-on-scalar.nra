@@ -11,7 +11,7 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let width = func(x: int32) -> int32 => match.is (x) {
+const width = func(x: int32) -> int32 => match.is (x) {
     nil => 0,
     _ => 1,
 };

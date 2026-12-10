@@ -19,7 +19,7 @@ let LinkedListModelTests = module (
         return ordering.Ordering.Equal;
     };
 
-    let check = func(actual: linked_list.LinkedList<int>, model: int[list]) -> void {
+    let check = func(actual: linked_list.LinkedList<int>, model: List<int>) -> void {
         actual.validate();
         test.assert_equal_int32(model.length, actual.size());
         let walk = actual.iterator();
@@ -31,8 +31,8 @@ let LinkedListModelTests = module (
         test.assert_equal_int32(model.length, i);
     };
 
-    let inserted = func(model: int[list], index: int, value: int) -> int[list] {
-        let result: int[list] = new;
+    let inserted = func(model: List<int>, index: int, value: int) -> List<int> {
+        let result: List<int> = new;
         let i = 0;
         while (i < model.length) {
             if (i == index) {
@@ -47,8 +47,8 @@ let LinkedListModelTests = module (
         return result;
     };
 
-    let without = func(model: int[list], index: int) -> int[list] {
-        let result: int[list] = new;
+    let without = func(model: List<int>, index: int) -> List<int> {
+        let result: List<int> = new;
         let i = 0;
         while (i < model.length) {
             if (i != index) {
@@ -59,7 +59,7 @@ let LinkedListModelTests = module (
         return result;
     };
 
-    let first_index = func(model: int[list], value: int) -> int {
+    let first_index = func(model: List<int>, value: int) -> int {
         let i = 0;
         while (i < model.length) {
             if (model[i] == value) {
@@ -70,7 +70,7 @@ let LinkedListModelTests = module (
         return -1;
     };
 
-    let last_index = func(model: int[list], value: int) -> int {
+    let last_index = func(model: List<int>, value: int) -> int {
         let i = model.length - 1;
         while (i >= 0) {
             if (model[i] == value) {
@@ -81,8 +81,8 @@ let LinkedListModelTests = module (
         return -1;
     };
 
-    let sorted = func(model: int[list]) -> int[list] {
-        let result: int[list] = new;
+    let sorted = func(model: List<int>) -> List<int> {
+        let result: List<int> = new;
         for (let value in model) {
             result.append(value);
         }
@@ -100,7 +100,7 @@ let LinkedListModelTests = module (
         return result;
     };
 
-    let search = func(model: int[list], value: int) -> int {
+    let search = func(model: List<int>, value: int) -> int {
         let i = 0;
         while (i < model.length && model[i] < value) {
             i = i + 1;
@@ -114,7 +114,7 @@ let LinkedListModelTests = module (
     let run = func(seed: uint64, operations: int) -> void {
         let random = model_random.seeded(seed);
         let actual = linked_list.create<int>();
-        let model: int[list] = new;
+        let model: List<int> = new;
         let step = 0;
         while (step < operations) {
             let choice = random.below(100);
@@ -178,7 +178,7 @@ let LinkedListModelTests = module (
                 }
             } else if (choice < 67) {
                 actual.reverse();
-                let reversed: int[list] = new;
+                let reversed: List<int> = new;
                 let i = size - 1;
                 while (i >= 0) {
                     reversed.append(model[i]);
@@ -195,7 +195,7 @@ let LinkedListModelTests = module (
             } else if (choice < 70) {
                 let keep = random.below(size + 1);
                 actual.truncate(keep);
-                let shorter: int[list] = new;
+                let shorter: List<int> = new;
                 let i = 0;
                 while (i < keep) {
                     shorter.append(model[i]);
@@ -204,12 +204,12 @@ let LinkedListModelTests = module (
                 model = shorter;
             } else if (choice < 71) {
                 actual.clear();
-                let empty: int[list] = new;
+                let empty: List<int> = new;
                 model = empty;
             } else if (choice < 75) {
                 let divisor = value % 5 + 2;
                 let remove = choice < 73;
-                let kept: int[list] = new;
+                let kept: List<int> = new;
                 for (let element in model) {
                     if ((element % divisor == 0) != remove) {
                         kept.append(element);
@@ -269,7 +269,7 @@ let LinkedListModelTests = module (
                 test.assert(actual.equals(linked_list.of<int>(model)));
                 test.assert_equal_int64(model.hash_code() as int64, actual.hash_code() as int64);
             } else if (choice < 91) {
-                let extra: int[list] = new([value, value + 1]);
+                let extra: List<int> = new([value, value + 1]);
                 actual.add_all(extra);
                 model.append(value);
                 model.append(value + 1);

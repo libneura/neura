@@ -8,11 +8,11 @@ Neura is a statically typed language organized around modules, classes, and expl
 
 - **Every declaration ends with `;`**, including a function, class, or module whose body ends at `}` or `)`. Statement blocks take none. `neura check --fix` adds a missing one ([Core language](CoreLanguage.md#functions-and-control-flow)).
 - **`last`** declares a binding that is assigned exactly once, at its declaration or later on every path before it is read ([Core language](CoreLanguage.md#source-and-bindings), [`last` fields](ObjectLifecycle.md#last-fields)).
-- **Target-typed `new`**: `let origin: Point = new;` constructs the type that the annotation, the assignment, the result type, or the parameter names ([Object lifecycle](ObjectLifecycle.md#target-typed-new)). A destructuring declaration can annotate its names and give each its own value ([Types](Types.md#typed-and-listed-destructuring)).
+- **Target-typed `new`**: `let origin: Point = new;` constructs the type that the annotation, the assignment, the result type, or the parameter names ([Object lifecycle](ObjectLifecycle.md#target-typed-new)). A declaration of several names gives each its own type and value ([Core language](CoreLanguage.md#multiple-declarations)).
 - **Anonymous classes**: a class body can be written where a type is expected ([Types](Types.md#anonymous-classes)).
 - **Modifiers**: words before `let`, `const` or `last`, such as `export override let` and `sealed let`, written in any order ([Core language](CoreLanguage.md#modifiers)).
 - **Accessors**: an exported field can have `| get:` and `| set:` clauses, which `object.field` and `object.field = value` call from outside the class ([Types](Types.md#accessors)).
-- **Tags**: `#Deprecated`, `#NoDiscard`, `#Final`, `#Pure`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
+- **Tags**: `#Deprecated`, `#NoDiscard`, `#Pure`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
 - **Monitors**: a class whose methods are `synchronized` can be shared by tasks ([Concurrency](Concurrency.md#81-monitors)).
 - **Diagnostics** have codes, source snippets, labels, and suggested fixes; `neura explain <CODE>` prints the page of a code ([Tooling](Tooling.md#diagnostics), [Diagnostic codes](../diagnostics/README.md)).
 - **Kernels and execution tiers**: parts of the standard library run on built-in C [kernels](../runtime/Kernels.md), and the runtime runs proven blocks as native operations and regions of them together, as machine code on x86-64 Linux ([execution tiers](../runtime/NVM.md#execution-tiers)). Neither changes what a program computes.
@@ -25,8 +25,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 /// An account whose balance only its own methods change.
-.Final
-let Account = class (
+const Account = class (
     export last owner: string;
 
     /// The balance in cents: read-only outside the class.
@@ -34,16 +33,16 @@ let Account = class (
     export let balance: int64 = 0;
         | get: balance;
 
-    export let init = func(name: string) {
+    export const init = func(name: string) {
         owner = name;
     };
 
-    export let deposit = func(amount: int64) {
+    export const deposit = func(amount: int64) {
         balance += amount;
     };
 
     .NoDiscard(reason: "the result says whether the money moved")
-    export let withdraw = func(amount: int64) -> bool {
+    export const withdraw = func(amount: int64) -> bool {
         if (amount > balance) {
             return false;
         }
@@ -74,7 +73,7 @@ let App = module:program.Entry (
 Ada has 150 EUR, paid: true, daily limit 500
 ```
 
-`Account` is `#Final`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `#NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is an object of an anonymous class built from its field initializers.
+`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `#NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is an object of an anonymous class built from its field initializers.
 
 ## Reading order
 

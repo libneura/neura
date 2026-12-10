@@ -693,13 +693,13 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
     check(event.kind == nvm::Event::Kind::Trapped && event.trap.kind == nvm::TrapKind::Program &&
               event.trap.reason == 5,
           "the version fixture traps with reason 5");
-    const auto path = fs::temp_directory_path() / "neura-vm-tests" / "versions.nra";
+    const auto path = scratch_path("neura-vm-tests") / "versions.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let values: int32[list] = new([1, 2]);
+        let values: List<int32> = new([1, 2]);
         let seen: int32 = 0;
         for (let value in values) {
             values[1] = 5;
@@ -734,7 +734,7 @@ namespace neura::testing {
 // Built optimized and unoptimized. The counts are the heap's
 // test-only counters (RunResult::text_allocations), not the heap peak.
 NEURA_TEST(vm, string_chains_allocate_once) {
-    const auto directory = fs::temp_directory_path() / "neura-vm-tests";
+    const auto directory = scratch_path("neura-vm-tests");
     fs::create_directories(directory);
     const auto program = [&](std::string_view name, std::string_view op) {
         const auto chain = [&](std::initializer_list<std::string_view> operands) {
@@ -748,10 +748,10 @@ NEURA_TEST(vm, string_chains_allocate_once) {
         const auto path = directory / (std::string(name) + ".nra");
         std::ofstream out(path);
         out << "import Std.Program as program;\n\n"
-            << "let two = func(a: string, b: string) -> string => " << chain({"a", "b"}) << ";\n"
-            << "let four = func(a: string, b: string, c: string, d: string) -> string => "
+            << "const two = func(a: string, b: string) -> string => " << chain({"a", "b"}) << ";\n"
+            << "const four = func(a: string, b: string, c: string, d: string) -> string => "
             << chain({"a", "b", "c", "d"}) << ";\n"
-            << "let sixteen = func(a: string, b: string) -> string => "
+            << "const sixteen = func(a: string, b: string) -> string => "
             << chain({"a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}) << ";\n\n"
             << "export let Main = module : program.Entry (\n"
             << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
@@ -785,12 +785,12 @@ NEURA_TEST(vm, string_chains_allocate_once) {
 // Edge case 41: a chain whose one allocation exceeds the heap budget traps
 // with resource exhaustion after every operand ran, and stores nothing.
 NEURA_TEST(vm, string_chain_heap_budget_traps_after_operands) {
-    const auto path = fs::temp_directory_path() / "neura-vm-tests" / "text-chain-budget.nra";
+    const auto path = scratch_path("neura-vm-tests") / "text-chain-budget.nra";
     fs::create_directories(path.parent_path());
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string, label: string) -> string {
+const note = func(text: string, label: string) -> string {
     console.print_line(label);
     return text;
 };
@@ -996,9 +996,9 @@ NEURA_TEST(vm, a_host_answer_must_use_exactly_its_types_representation) {
         cases.push_back({name, {t}, HostValue{1, {}, {}}, {{text, "text"}, {list, "a list"}}});
     cases.push_back({"text", {{Kind::Text}}, HostValue{0, "ok", {}}, {{number, "a number"}, {list, "a list"}}});
     cases.push_back({"bytes", {{Kind::Bytes}}, HostValue{0, "ab", {}}, {{number, "a number"}, {list, "a list"}}});
-    cases.push_back({"uint8[list]", {{Kind::Unsigned, 8}, {Kind::List, 0, 8}}, HostValue{0, "ab", {}},
+    cases.push_back({"List<uint8>", {{Kind::Unsigned, 8}, {Kind::List, 0, 8}}, HostValue{0, "ab", {}},
                      {{number, "a number"}}});
-    cases.push_back({"int32[list]", {{Kind::List, 0, 1}}, HostValue{0, {}, {HostValue{1, {}, {}}, HostValue{2, {}, {}}}},
+    cases.push_back({"List<int32>", {{Kind::List, 0, 1}}, HostValue{0, {}, {HostValue{1, {}, {}}, HostValue{2, {}, {}}}},
                      {{number, "a number"}}});
     cases.push_back({"text[]", {{Kind::Array, 0, 2}}, HostValue{0, {}, {HostValue{0, "a", {}}}}, {{number, "a number"}}});
     const HostValue tuple{0, {}, {HostValue{7, {}, {}}, HostValue{0, "a", {}}}};
@@ -1372,7 +1372,7 @@ namespace {
 struct ParallelProgram {
     // `body` is the worker's body; `limit_expression` the ItemLimits it runs under.
     static fs::path write(const std::string& name, const std::string& worker, const std::string& main_body) {
-        const auto path = fs::temp_directory_path() / "neura-vm-tests" / (name + ".nra");
+        const auto path = scratch_path("neura-vm-tests") / (name + ".nra");
         fs::create_directories(path.parent_path());
         std::ofstream(path) << "import Std.Program as program;\nimport Std.Concurrent.Parallel as parallel;\n\n"
                             << worker << "\nlet Main = module : program.Entry (\n"
@@ -1382,7 +1382,7 @@ struct ParallelProgram {
     }
 };
 
-const char* spin_worker = R"(let spin = func(start: int) -> int {
+const char* spin_worker = R"(const spin = func(start: int) -> int {
     let total = start;
     while (true) {
         total = total + 1;
@@ -1441,7 +1441,7 @@ NEURA_TEST(vm, a_parallel_items_own_smaller_limit_still_traps_as_the_item) {
 NEURA_TEST(vm, parallel_items_inside_their_clamp_but_over_the_sum_trap_at_the_join) {
     // Control: each of 20 items takes a few hundred steps, well inside what the run has left at its
     // start; together they pass the run's 20,000. The run's trap comes at the join, as before.
-    const auto path = ParallelProgram::write("parallel-sum", R"(let work = func(start: int) -> int {
+    const auto path = ParallelProgram::write("parallel-sum", R"(const work = func(start: int) -> int {
     let total = start;
     for (let i = 0; i < 300; i++) {
         total = total + i;
@@ -1470,8 +1470,8 @@ NEURA_TEST(vm, parallel_items_inside_their_clamp_but_over_the_sum_trap_at_the_jo
 // run's heap-limit trap.
 namespace {
 
-const char* build_worker = R"(let build = func(count: int) -> int {
-    let values: int[list] = new;
+const char* build_worker = R"(const build = func(count: int) -> int {
+    let values: List<int> = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
     }
@@ -1532,7 +1532,7 @@ NEURA_TEST(vm, parallel_items_inside_their_heap_clamp_but_over_the_run_limit_tra
     // and the trap is the run's own, as before.
     const auto path = ParallelProgram::write("parallel-heap-sum", R"(import Std.Text.Strings as strings;
 
-let make = func(count: int) -> string {
+const make = func(count: int) -> string {
     let text = "";
     for (let i = 0; i < count; i++) {
         text = text + "x";
@@ -1557,8 +1557,8 @@ let make = func(count: int) -> string {
 // Every heap limit from 1 to the unconstrained peak of a parallel program: each run equals the
 // unconstrained one or ends on the heap limit, and the answer does not depend on the worker count.
 NEURA_TEST(vm, every_heap_limit_of_a_parallel_program_ends_as_the_free_run_did_or_on_the_heap_limit) {
-    const auto path = ParallelProgram::write("parallel-heap-sweep", R"(let make = func(count: int) -> int {
-    let values: int[list] = new;
+    const auto path = ParallelProgram::write("parallel-heap-sweep", R"(const make = func(count: int) -> int {
+    let values: List<int> = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
     }

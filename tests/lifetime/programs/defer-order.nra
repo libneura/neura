@@ -3,9 +3,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Log = class (
-    let lines: string[list];
+    let lines: List<string>;
     export let init = func() -> void {
-        lines = new string[list]();
+        lines = new List<string>();
     };
 
     export let write = func(line: string) -> void {

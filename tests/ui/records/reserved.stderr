@@ -1,8 +1,8 @@
 error[E0570]: invalid record declaration
- --> $DIR/reserved.nra:2:17
+ --> $DIR/reserved.nra:2:19
   |
-2 | let P = record (init: int);
-  |                 ^^^^ a record component cannot be named 'init'
+2 | const P = record (init: int);
+  |                   ^^^^ a record component cannot be named 'init'
   |
   = help: rename the component
 

@@ -14,12 +14,12 @@ from a `.nir` module, and without names and a source map, each at the
 default tier and at tier 0. A program that traps keeps the output printed
 before the trap.
 
-A suite can record deliberate nil diagnostics in `nil-warnings.json`.
-Map each source name to warning codes with their primary lines and columns.
+With --every-mode, every program of the directory runs in every mode that
+the `hook-` programs run in (each tier, the JIT on and off, the tier 3
+interpreter and the shadow check), and the directory may have no pairs.
 
-Usage: equivalence.py <neura> <directory>
+Usage: equivalence.py <neura> <directory> [--every-mode]
 """
-import json
 import os
 import pathlib
 import subprocess
@@ -29,6 +29,7 @@ import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 DIRECTORY = pathlib.Path(sys.argv[2]).resolve()
+EVERY_MODE = sys.argv[3:] == ['--every-mode']
 
 # Keep Windows' launch environment. POSIX cases use the fixed executable search path.
 BASE_ENV = dict(os.environ) if os.name == 'nt' else {'PATH': '/usr/bin:/bin'}
@@ -43,6 +44,16 @@ if not NATIVE_JIT:
 TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 
 
+# Pairs whose written-out form cannot be written yet, by suite and
+# program, with the reason. A record's generated value members compare, hash
+# and print an optional field as one value, which source cannot spell: a member
+# call through `T?` is E0592. Whether a record still has a written-out class
+# form is decided with value records, which replace records as classes.
+WAITING_PAIRS = {
+    ('records', 'records'): 'the fields `next: Node?` and `owner: Node?` are optional',
+}
+
+
 def run(*arguments, env=None):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, encoding='utf-8', timeout=TIMEOUT,
                           env={**BASE_ENV, 'NEURA_GPU': 'off', **(env or {})})
@@ -55,11 +66,14 @@ class EquivalenceTests(unittest.TestCase):
 
     def test_grouped_and_expanded_forms_build_the_same_image(self):
         pairs = sorted(path for path in DIRECTORY.glob('*.*.nra') if not path.name.endswith('.expanded.nra'))
-        self.assertGreaterEqual(len(pairs), 3)
+        self.assertGreaterEqual(len(pairs), 0 if EVERY_MODE else 3)
         with tempfile.TemporaryDirectory() as scratch:
             for grouped in pairs:
                 expanded = grouped.with_name(grouped.name.split('.')[0] + '.expanded.nra')
                 with self.subTest(program=grouped.name.split('.')[0]):
+                    waiting = WAITING_PAIRS.get((DIRECTORY.parent.name, grouped.name.split('.')[0]))
+                    if waiting:
+                        self.skipTest(f'no written-out form yet: {waiting}')
                     images = []
                     for source in (grouped, expanded):
                         image = pathlib.Path(scratch) / (source.name + '.nvr')
@@ -102,9 +116,12 @@ class EquivalenceTests(unittest.TestCase):
                         with pathlib.Path(str(image) + '.nvra').open(encoding='utf-8', newline=None) as stream:
                             self.assertNotIn('section "NAME"', stream.read())
                     modes = [([], {}), (['--tier=0'], {})]
-                    # Hooks, optionals, narrowing and static stores run at every
-                    # tier and with native code on and off.
-                    if source.name.startswith(('hook-', 'optional-', 'narrowing-', 'static-store-reentry')):
+                    # Argument admission, optionals, narrowing, static stores, a
+                    # header's constructor, programs marked tiers- and every program
+                    # of a suite run with --every-mode run at every tier and with
+                    # native code on and off.
+                    if source.name.startswith(('admission-', 'optional-', 'narrowing-', 'static-store-reentry', 'tiers-',
+                                               'header-')) or EVERY_MODE:
                         modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {}),
                                   *([(['--jit=on'], {})] if NATIVE_JIT else []),
                                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
@@ -117,29 +134,6 @@ class EquivalenceTests(unittest.TestCase):
                             self.assertEqual(result.stdout, expected_stdout)
                             if trap:
                                 self.assertIn(trap, result.stderr)
-
-    def test_nil_warning_expectations(self):
-        manifest = DIRECTORY / 'nil-warnings.json'
-        if not manifest.is_file():
-            self.skipTest('this equivalence suite does not record nil warnings')
-
-        expected = json.loads(manifest.read_text(encoding='utf-8'))
-        sources = sorted(DIRECTORY.glob('*.nra'))
-        self.assertLessEqual(expected.keys(), {source.name for source in sources})
-        for source in sources:
-            with self.subTest(program=source.name):
-                checked = run('check', '--error-format=json', str(source))
-                self.assertEqual(checked.returncode, 0, checked.stderr)
-                observed = []
-                for line in checked.stderr.splitlines():
-                    if not line.startswith('{'):
-                        continue
-                    diagnostic = json.loads(line)
-                    if diagnostic['code'] not in {'W0006', 'W0007'}:
-                        continue
-                    primary = next(span for span in diagnostic['spans'] if span['primary'])
-                    observed.append([diagnostic['code'], primary['line'], primary['column']])
-                self.assertEqual(sorted(observed), sorted(expected.get(source.name, [])))
 
     def test_default_images_differ_only_in_what_records_the_source(self):
         # The grouped spelling is a different text, so the default image,

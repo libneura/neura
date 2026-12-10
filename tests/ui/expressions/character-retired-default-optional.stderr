@@ -1,12 +1,12 @@
 error[E0290]: a character literal is retired; write a byte literal
- --> $DIR/character-retired-default-optional.nra:3:31
+ --> $DIR/character-retired-default-optional.nra:3:33
   |
-3 | let pad = func(fill: uint8? = 'A') -> bool => fill != nil;
-  |                               ^^^ write b'A'
+3 | const pad = func(fill: uint8? = 'A') -> bool => fill != nil;
+  |                                 ^^^ write b'A'
   |
 help: write the byte literal
   |
-3 | let pad = func(fill: uint8? = b'A') -> bool => fill != nil;
-  |                               ~~~~
+3 | const pad = func(fill: uint8? = b'A') -> bool => fill != nil;
+  |                                 ~~~~
 
 For more information about this error, try `neura explain E0290`.

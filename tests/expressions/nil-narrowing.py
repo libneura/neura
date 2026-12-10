@@ -1,122 +1,88 @@
 #!/usr/bin/env python3
-"""Check lowered nil-narrowing use spans, persistence and image erasure."""
+"""Check that typing narrows an optional where the nil analysis proved a read non-nil.
 
+Each line of the fixture marked `// non-nil NAME` reads a member of an optional
+binding that a test, an early exit or a pattern has narrowed, so the fixture
+checks. Each line marked `// maybe-nil NAME` unwraps the binding with `as
+Entry`; without the unwrap the read is E0592 at the binding's span.
+
+Two marks follow rules that are easy to misread. In `captured`, the lambda's
+test of `entry` narrows it, as a captured binding is narrowed by a test inside
+the lambda (docs/lang/Types.md, optional types). In `exhaustive`, a `nil` arm of
+`match.is` does not yet narrow the arms after it, so that read unwraps.
+"""
+
+import json
 import pathlib
 import re
-import struct
 import subprocess
 import sys
 import tempfile
 
 
-def run(neura, *args, error=None):
-    result = subprocess.run([neura, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            encoding="utf-8", timeout=120)
-    if error is not None:
-        if result.returncode == 0 or error not in result.stderr:
-            raise AssertionError(f"expected {error!r} from {args}: {result.stderr}")
-    elif result.returncode:
-        raise AssertionError(f"{args} failed: {result.stderr}")
-    return result.stdout
+def run(neura, *args):
+    return subprocess.run([neura, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          encoding="utf-8", timeout=120)
 
 
-def source_facts(ir, filename):
-    symbols = dict(re.findall(r'^  %(\d+) (?:parameter|local|global) "([^"]+)"', ir, re.MULTILINE))
-    uses = set()
-    for result in re.finditer(r'^  non_nil %(\d+) at "(.+)":(\d+):(\d+)\+(\d+)$', ir, re.MULTILINE):
-        binding, path, line, column, length = result.groups()
-        if pathlib.PurePosixPath(path.replace("\\", "/")).name == filename:
-            uses.add((symbols[binding], int(line), int(column), int(length)))
-    return uses
-
-
-def compare_annotations(source, facts):
-    proved = 0
-    unproved = 0
-    for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+def annotations(text):
+    for number, line in enumerate(text.splitlines(), start=1):
         code, sep, annotation = line.partition("//")
-        if not sep:
-            continue
-        expectation, name = annotation.strip().split()
-        columns = list(re.finditer(rf"\b{re.escape(name)}\b", code))
-        if not columns:
-            raise AssertionError(f"no use of {name!r} on line {number}")
-        fact = name, number, columns[-1].start() + 1, len(name)
-        if (fact in facts) != (expectation == "non-nil"):
-            raise AssertionError(f"expected {expectation} at {source.name}:{number}:{fact[2]} for {name}")
-        proved += expectation == "non-nil"
-        unproved += expectation == "maybe-nil"
-    print(f"{proved} proven and {unproved} unproven use spans matched")
-
-
-def check_linkage(neura, directory):
-    prelude = directory / "prelude.nra"
-    prelude.write_text("export let Prelude = module ( export const Flag = true; );\n", encoding="utf-8")
-    library = directory / "library.nra"
-    library.write_text("""export let Library = module (
-    export let Entry = class ( export last ready = true; );
-    export let ready = func(entry: Entry) -> bool {
-        if (entry) {
-            return entry.ready;
-        }
-        return false;
-    };
-);
-""", encoding="utf-8")
-    for path in (prelude, library):
-        run(neura, "emit-ir", path, "-o", path.with_suffix(".nir"))
-    consumer = directory / "consumer.nra"
-    consumer.write_text('import "prelude.nir".Prelude as prelude;\n'
-                        'import "library.nir".Library as library;\n', encoding="utf-8")
-    linked = run(neura, "emit-ir", "--no-optimize", consumer)
-    if source_facts(linked, library.name) != {("entry", 5, 20, 5)}:
-        raise AssertionError("prebuilt library's proof of a non-nil read was lost during symbol remapping")
+        if sep and annotation.strip().split()[0] in ("non-nil", "maybe-nil"):
+            expectation, name = annotation.strip().split()
+            yield number, code, expectation, name
 
 
 def main():
     neura = pathlib.Path(sys.argv[1]).resolve()
     source = pathlib.Path(sys.argv[2]).resolve()
-    ir = run(neura, "emit-ir", "--no-optimize", source)
-    facts = source_facts(ir, source.name)
-    compare_annotations(source, facts)
+    text = source.read_text(encoding="utf-8")
+    checked = run(neura, "check", source)
+    if checked.returncode:
+        raise AssertionError(f"the fixture's narrowed reads must check:\n{checked.stderr}")
+    narrowed = 0
+    rejected = 0
+    lines = text.splitlines(keepends=True)
     with tempfile.TemporaryDirectory(prefix="neura-nil-narrowing-") as directory:
         output = pathlib.Path(directory)
+        for number, code, expectation, name in annotations(text):
+            if expectation == "non-nil":
+                if not re.search(rf"\b{re.escape(name)}\b", code):
+                    raise AssertionError(f"no use of {name!r} on line {number}")
+                narrowed += 1
+                continue
+            unwrap = re.search(rf"\((?P<operand>[\w.]*\b{re.escape(name)})\s+as\s+Entry\)", code)
+            if not unwrap:
+                raise AssertionError(f"line {number} does not unwrap {name!r} with 'as Entry'")
+            variant = list(lines)
+            variant[number - 1] = (lines[number - 1][:unwrap.start()] + unwrap.group("operand") +
+                                   lines[number - 1][unwrap.end():])
+            changed = output / source.name
+            changed.write_text("".join(variant), encoding="utf-8")
+            result = run(neura, "check", "--error-format=json", changed)
+            if result.returncode == 0:
+                raise AssertionError(f"line {number}: reading through {unwrap.group('operand')} without the unwrap "
+                                     "was accepted")
+            diagnostic = json.loads(result.stderr.splitlines()[0])
+            if diagnostic["code"] != "E0592":
+                raise AssertionError(f"line {number}: expected E0592, got {result.stderr}")
+            column = unwrap.start() + 1
+            spans = [(span["line"], span["column"], span["length"]) for span in diagnostic["spans"]]
+            if (number, column, len(unwrap.group("operand"))) not in spans:
+                raise AssertionError(f"line {number}: E0592 does not mark {unwrap.group('operand')} at column "
+                                     f"{column}: {spans}")
+            rejected += 1
+        # Narrowing leaves nothing in the artifact: the source and its NeuraIR build the same image.
         nir = output / "lowered.nir"
-        stripped = output / "stripped.nir"
-        old_minor = output / "old-minor.nir"
-        malformed = output / "malformed.nir"
-        run(neura, "emit-ir", source, "-o", nir)
-        read = source_facts(run(neura, "emit-ir", "--no-optimize", nir), source.name)
-        if read != facts:
-            raise AssertionError("binary NeuraIR did not preserve the set of use spans")
-
-        data = nir.read_bytes()
-        if struct.unpack_from("<HH", data, 4) != (1, 16):
-            raise AssertionError("facts must use NeuraIR 1.16")
-        # NNIL is the last optional table. Each record is one 36-byte Span
-        # followed by one 4-byte symbol reference.
-        tag = data.rindex(b"NNIL")
-        count, = struct.unpack_from("<I", data, tag + 4)
-        if count < len(facts) or tag + 8 + 40 * count != len(data):
-            raise AssertionError("invalid table size or record count")
-        summaries = data.rfind(b"NILS", 0, tag)
-        stripped.write_bytes(data[:summaries if summaries >= 0 else tag])
-        if source_facts(run(neura, "emit-ir", "--no-optimize", stripped), source.name):
-            raise AssertionError("stripping the metadata left some reported facts")
-
-        old_minor.write_bytes(data[:6] + struct.pack("<H", 15) + data[8:])
-        run(neura, "emit-ir", "--no-optimize", old_minor, error="require NeuraIR format 1.16")
-        malformed.write_bytes(data[:-4] + b"\xff\xff\xff\xff")
-        run(neura, "emit-ir", "--no-optimize", malformed, error="missing symbol reference")
-        images = []
-        for index, file in enumerate((source, nir, stripped)):
-            image = output / f"image-{index}.nvr"
-            run(neura, "build", file, "-o", image)
-            images.append(image.read_bytes())
-        if not images[0] == images[1] == images[2]:
-            raise AssertionError("source, full NIR and stripped NIR built different images")
-        check_linkage(neura, output)
-    print("NeuraIR 1.16 round-trip, linking, invalid records, and byte-identical images verified")
+        images = [output / "source.nvr", output / "nir.nvr"]
+        for arguments in (("emit-ir", source, "-o", nir), ("build", source, "-o", images[0]),
+                          ("build", nir, "-o", images[1])):
+            result = run(neura, *arguments)
+            if result.returncode:
+                raise AssertionError(f"{arguments} failed: {result.stderr}")
+        if images[0].read_bytes() != images[1].read_bytes():
+            raise AssertionError("the source and its NeuraIR built different images")
+    print(f"{narrowed} narrowed reads checked and {rejected} unwrapped reads are E0592 without the unwrap")
 
 
 if __name__ == "__main__":

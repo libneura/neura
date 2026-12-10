@@ -3,11 +3,11 @@ import * from Std.Core.Optional;
 import * from Std.Core.Result;
 import Std.Core.Error as errors;
 import * from Std.Core.Error;
-let parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
-let check = func() -> Result<bool> => Result<bool>.Ok(true);
-let nested = func() -> Result<Result<int>> => Result<Result<int>>.Ok(Result<int>.Ok(1));
-let add = func(a: int, b: int) -> int => a + b;
-let forms = func(ok: bool, text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
+const check = func() -> Result<bool> => Result<bool>.Ok(true);
+const nested = func() -> Result<Result<int>> => Result<Result<int>>.Ok(Result<int>.Ok(1));
+const add = func(a: int, b: int) -> int => a + b;
+const forms = func(ok: bool, text: string) -> Result<int> {
     let a = parse(text)? + 1;
     let b = if (ok) parse(text)? else parse(text)?;
     let c = nested()? ?;
@@ -19,7 +19,7 @@ let forms = func(ok: bool, text: string) -> Result<int> {
     check()?;
     return Result<int>.Ok(a + b + c + d + f + g);
 };
-let typed = func() -> Result<int> {
+const typed = func() -> Result<int> {
     let run: func(string) -> Result<int> = func(text) => Result<int>.Ok(parse(text)?);
     return run("1");
 };

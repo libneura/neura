@@ -1,7 +1,7 @@
 // 'html(' followed by a conditional is a call of a function named 'html',
 // not a template, though the conditional holds a ':': the retired
 // conditional there is E0278 with its fix, as anywhere.
-let html = func(x: int) -> int { return x; };
+const html = func(x: int) -> int { return x; };
 let first = 1;
 let other = 2;
 let chosen = html(if (true) first else other);

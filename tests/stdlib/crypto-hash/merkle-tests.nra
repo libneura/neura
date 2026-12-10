@@ -10,15 +10,15 @@ import MerkleVectors as vectors;
 // Merkle trees against an independent Python reference of RFC 6962, section 2.1 (no standard vectors exist;
 // support/merkle-vectors.nra, scripts/crypto-vectors/gen-merkle.py).
 let MerkleTests = module (
-    let leaf_data = func(i: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let leaf_data = func(i: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let k = 0; k < i; k++) {
             out.append(((k * 7 + i) % 256) as uint8);
         }
         return out;
     };
 
-    let joined = func(proof: uint8[list][list]) -> string {
+    let joined = func(proof: List<List<uint8>>) -> string {
         let text = "";
         for (let node in proof) {
             text += hex.encode(node);
@@ -28,8 +28,8 @@ let MerkleTests = module (
 
     let parse = func(text: string) -> int => test.assert_ok(int32s.parse(text));
 
-    let split32 = func(text: string) -> uint8[list][list] {
-        let out: uint8[list][list] = new;
+    let split32 = func(text: string) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
         for (let i = 0; i < text.byte_length; i += 64) {
             out.append(test.assert_ok(hex.decode(text.slice(i, i + 64))));
         }
@@ -60,7 +60,7 @@ let MerkleTests = module (
             test.assert(merkle.verify_inclusion<H>(tree.leaf(m), m, n, proof, root));
             test.assert(!merkle.verify_inclusion<H>(tree.leaf((m + 1) % 13), m, n, proof, root));
             if (proof.length > 0) {
-                let tampered: uint8[list][list] = new;
+                let tampered: List<List<uint8>> = new;
                 for (let node in proof) {
                     tampered.append(test.assert_ok(hex.decode(hex.encode(node))));
                 }

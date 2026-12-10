@@ -9,7 +9,7 @@ export let Main = module:program.Entry (
         let map = int_map.create<int>();
         map.set(1, 1);
         map.set(2, 2);
-        map.compute(1, func(key: int, current: optional.Optional<int>) -> optional.Optional<int> {
+        map.compute(1, func(key: int, current: int?) -> int? {
             map.clear();
             return current;
         });

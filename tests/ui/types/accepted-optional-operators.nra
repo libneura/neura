@@ -6,15 +6,15 @@ let Box = class (
 );
 // `?.` gives an optional of the member's type, and an optional member is
 // not wrapped again.
-let size_of = func(box: Box?) -> int? => box?.size;
-let label_of = func(box: Box?) -> string? => box?.label;
-let grown = func(box: Box?) -> int? => box?.grow();
+const size_of = func(box: Box?) -> int? => box?.size;
+const label_of = func(box: Box?) -> string? => box?.label;
+const grown = func(box: Box?) -> int? => box?.grow();
 // `??` unwraps one layer.
-let or_zero = func(value: int?) -> int => value ?? 0;
-let outer = func(value: int??) -> int? => value ?? nil;
+const or_zero = func(value: int?) -> int => value ?? 0;
+const outer = func(value: int??) -> int? => value ?? nil;
 // Postfix `?` returns nil from a function whose result is optional.
-let doubled = func(value: int?) -> int? {
+const doubled = func(value: int?) -> int? {
     let present = value?;
     return present * 2;
 };
-let read = func(box: Box?) -> string? => box?.label?;
+const read = func(box: Box?) -> string? => box?.label?;

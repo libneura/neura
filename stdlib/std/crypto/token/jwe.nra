@@ -47,17 +47,17 @@ export let Jwe = module (
     /// @brief The content encryption algorithm bound to a JWE key.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export let ContentEncryption = enum (A128Gcm, A192Gcm, A256Gcm, A128CbcHs256, A192CbcHs384, A256CbcHs512);
+    export const ContentEncryption = enum (A128Gcm, A192Gcm, A256Gcm, A128CbcHs256, A192CbcHs384, A256CbcHs512);
 
     /// @brief The AES Key Wrap algorithm bound to a JWE wrapping key.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export let WrapAlgorithm = enum (A128Kw, A192Kw, A256Kw);
+    export const WrapAlgorithm = enum (A128Kw, A192Kw, A256Kw);
 
     /// @brief ECDH-ES direct key agreement and ECDH-ES with AES Key Wrap (RFC 7518, section 4.6).
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export let EcdhAlgorithm = enum (Es, EsA128Kw, EsA192Kw, EsA256Kw);
+    export const EcdhAlgorithm = enum (Es, EsA128Kw, EsA192Kw, EsA256Kw);
 
     const InvalidJwe = "crypto.invalid_jwe";
 
@@ -135,8 +135,8 @@ export let Jwe = module (
 
     /// @brief A direct JWE content encryption key. The only permitted key management algorithm is dir.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let DirectKey = class implements SecretMemory<uint8[list]> (
+    .[Since("0.3.0")]
+    export const DirectKey = class implements SecretMemory<List<uint8>> (
         /// @brief The expected content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -146,7 +146,7 @@ export let Jwe = module (
         /// @brief Copies the key. Its length must match the specified encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(enc: ContentEncryption, bytes: uint8[list]) {
+        export const init = func(enc: ContentEncryption, bytes: List<uint8>) {
             require_encryption(enc);
             if (bytes.length != cek_length(enc)) {
                 trap_with_message("invalid argument: wrong length for JWE direct key");
@@ -158,33 +158,33 @@ export let Jwe = module (
         /// @brief A copy of the key. Exposing a wiped key traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let expose = func -> uint8[list] => words.copy(material.expose());
+        export const expose = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let wipe = func => material.wipe();
+        export const wipe = func => material.wipe();
 
         /// @brief Whether the stored key has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let is_wiped = func -> bool => material.is_wiped();
+        export const is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let lock = func => material.lock();
+        export const lock = func => material.lock();
 
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.DirectKey(<redacted>)";
+        export override const to_string = func -> string => "Jwe.DirectKey(<redacted>)";
     );
 
     /// @brief An AES JWE key-encryption key with both expected algorithms fixed by the caller.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let WrappingKey = class implements SecretMemory<uint8[list]> (
+    .[Since("0.3.0")]
+    export const WrappingKey = class implements SecretMemory<List<uint8>> (
         /// @brief The expected key wrap algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -198,7 +198,7 @@ export let Jwe = module (
         /// @brief Copies the wrapping key. Its length must match the specified wrap algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(alg: WrapAlgorithm, enc: ContentEncryption, bytes: uint8[list]) {
+        export const init = func(alg: WrapAlgorithm, enc: ContentEncryption, bytes: List<uint8>) {
             require_wrap(alg);
             require_encryption(enc);
             if (bytes.length != kek_length(alg)) {
@@ -212,38 +212,38 @@ export let Jwe = module (
         /// @brief A copy of the key. Exposing a wiped key traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let expose = func -> uint8[list] => words.copy(material.expose());
+        export const expose = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let wipe = func => material.wipe();
+        export const wipe = func => material.wipe();
 
         /// @brief Whether the stored key has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let is_wiped = func -> bool => material.is_wiped();
+        export const is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let lock = func => material.lock();
+        export const lock = func => material.lock();
 
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.WrappingKey(<redacted>)";
+        export override const to_string = func -> string => "Jwe.WrappingKey(<redacted>)";
     );
 
     /// @brief The AES-GCM key encryption algorithm bound to a JWE wrapping key.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export let GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw);
+    export const GcmWrapAlgorithm = enum (A128GcmKw, A192GcmKw, A256GcmKw);
 
     /// @brief The PBES2 HMAC and AES Key Wrap algorithms bound to a password.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .Since("0.3.0")
-    export let Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw);
+    export const Pbes2Algorithm = enum (Hs256A128Kw, Hs384A192Kw, Hs512A256Kw);
 
     let gcm_wrap_name = func(alg: GcmWrapAlgorithm) -> string => match (alg) {
         GcmWrapAlgorithm.A128GcmKw => "A128GCMKW",
@@ -273,8 +273,8 @@ export let Jwe = module (
     /// A wrapping IV must never repeat under a KEK. RFC 7518 limits AES-GCM to 2^32 encryption operations per KEK
     /// across its users. The caller manages that limit across key objects and processes.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let GcmWrappingKey = class implements SecretMemory<uint8[list]> (
+    .[Since("0.3.0")]
+    export const GcmWrappingKey = class implements SecretMemory<List<uint8>> (
         /// @brief The expected key encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -289,7 +289,7 @@ export let Jwe = module (
         /// @brief Copies the wrapping key. Its byte count must match the key encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(enc: ContentEncryption, alg: GcmWrapAlgorithm, bytes: uint8[list]) {
+        export const init = func(enc: ContentEncryption, alg: GcmWrapAlgorithm, bytes: List<uint8>) {
             require_encryption(enc);
             crypto_policy.require(match (alg) {
                 GcmWrapAlgorithm.A128GcmKw => Algorithm.Aes128Gcm,
@@ -307,33 +307,33 @@ export let Jwe = module (
         /// @brief Copies the key. Exposing a wiped key traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let expose = func -> uint8[list] => words.copy(material.expose());
+        export const expose = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let wipe = func => material.wipe();
+        export const wipe = func => material.wipe();
 
         /// @brief Whether the stored key has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let is_wiped = func -> bool => material.is_wiped();
+        export const is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let lock = func => material.lock();
+        export const lock = func => material.lock();
 
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.GcmWrappingKey(<redacted>)";
+        export override const to_string = func -> string => "Jwe.GcmWrappingKey(<redacted>)";
     );
 
     /// @brief A password bound to a PBES2 algorithm, a content algorithm, and a PBKDF2 iteration budget.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let Pbes2Key = class implements SecretMemory<uint8[list]> (
+    .[Since("0.3.0")]
+    export const Pbes2Key = class implements SecretMemory<List<uint8>> (
         /// @brief The expected key management algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -354,7 +354,7 @@ export let Jwe = module (
         /// Supply a positive maximum count independently of token data.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(enc: ContentEncryption, alg: Pbes2Algorithm, password: uint8[list], max_iterations: int) {
+        export const init = func(enc: ContentEncryption, alg: Pbes2Algorithm, password: List<uint8>, max_iterations: int) {
             require_encryption(enc);
             require_wrap(pbes2_wrap(alg));
             crypto_policy.require(Algorithm.Pbkdf2);
@@ -376,27 +376,27 @@ export let Jwe = module (
         /// @brief Copies the password. Exposing a wiped password traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let expose = func -> uint8[list] => words.copy(material.expose());
+        export const expose = func -> List<uint8> => words.copy(material.expose());
 
         /// @brief Overwrites and invalidates the stored password.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let wipe = func => material.wipe();
+        export const wipe = func => material.wipe();
 
         /// @brief Whether the stored password has been invalidated.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let is_wiped = func -> bool => material.is_wiped();
+        export const is_wiped = func -> bool => material.is_wiped();
 
         /// @brief Requests the underlying SecretBytes storage lock.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let lock = func => material.lock();
+        export const lock = func => material.lock();
 
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.Pbes2Key(<redacted>)";
+        export override const to_string = func -> string => "Jwe.Pbes2Key(<redacted>)";
     );
 
     const RsaOaep256 = "RSA-OAEP-256";
@@ -412,8 +412,8 @@ export let Jwe = module (
 
     /// @brief An RSA public key bound to RSA-OAEP-256 and one content encryption algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let RsaWrappingKey = class (
+    .[Since("0.3.0")]
+    export const RsaWrappingKey = class (
         /// @brief The expected content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -427,7 +427,7 @@ export let Jwe = module (
         /// @brief Binds the public key. A modulus shorter than 2048 bits traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPublicKey) {
+        export const init = func(enc: ContentEncryption, rsa_key: rsa.RsaPublicKey) {
             require_rsa(rsa_key.bits(), enc);
             encryption = enc;
             public_key = rsa_key;
@@ -436,7 +436,7 @@ export let Jwe = module (
         /// @brief Whether the key and the content encryption algorithm are equal.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is right: RsaWrappingKey) {
                 return false;
             }
@@ -446,31 +446,31 @@ export let Jwe = module (
         /// @brief A hash of the public key and the content algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => hashing.combine(public_key.hash_code(), (encryption as int) as uint32);
+        export override const hash_code = func -> uint32 => hashing.combine(public_key.hash_code(), (encryption as int) as uint32);
 
         /// @brief The key management and content encryption names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.RsaWrappingKey(" + content_name(encryption) + ")";
+        export override const to_string = func -> string => "Jwe.RsaWrappingKey(" + content_name(encryption) + ")";
     );
 
     /// @brief An RSA private key bound to RSA-OAEP-256 and one content encryption algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let RsaUnwrappingKey = class (
+    .[Since("0.3.0")]
+    export const RsaUnwrappingKey = class (
         /// @brief The expected content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
         export last encryption: ContentEncryption;
         last key: rsa.RsaPrivateKey;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief Retains the private key, with blinding factors from `Entropy.os_bytes`, or (since 0.3.1) from
         /// the given generator. A modulus shorter than 2048 bits traps.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey) {
+        export const init = func(enc: ContentEncryption, rsa_key: rsa.RsaPrivateKey) {
             require_rsa(rsa_key.bits(), enc);
             crypto_policy.require(Algorithm.Sha512);
             encryption = enc;
@@ -491,34 +491,34 @@ export let Jwe = module (
         /// `Entropy.os_bytes` and returns that call's error, before reading the token, when it fails.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let open = func(compact: string) -> Result<uint8[list]> {
+        export const open = func(compact: string) -> Result<List<uint8>> {
             require_live();
             return open_fields(parse(compact, RsaOaep256, encryption, (key.bits() + 7) / 8)?);
         };
 
         .[Internal, Hidden]
-        export let open_json = func(serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> {
+        export const open_json = func(serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> {
             require_live();
             return open_fields(parse_json(serialized, recipient_index, aad, RsaOaep256, encryption, (key.bits() + 7) / 8)?);
         };
 
-        let seeded = func -> Result<drbg.ChaCha20Drbg> {
+        const seeded = func -> Result<drbg.ChaCha20Drbg> {
             let blinding_seed = entropy.os_bytes(32)?;
             last random = new drbg.ChaCha20Drbg(blinding_seed);
             words.wipe(blinding_seed);
             return Result<drbg.ChaCha20Drbg>.Ok(random);
         };
 
-        let require_live = func {
+        const require_live = func {
             if (key.is_wiped()) {
                 trap_with_message("invalid state: JWE RSA key is wiped");
             }
         };
 
-        let open_fields = func(fields: OpenFields) -> Result<uint8[list]> {
+        const open_fields = func(fields: OpenFields) -> Result<List<uint8>> {
             // Without a generator, one is seeded before the ciphertext is read, so an entropy failure is returned
             // as it is and every decryption failure stays the one authentication error.
-            last oaep = if (has_generator) new rsa_oaep.RsaOaep(Algorithm.Sha256, generator)
+            last oaep = if (has_generator) new rsa_oaep.RsaOaep(Algorithm.Sha256, generator as drbg.ChaCha20Drbg)
                 else new rsa_oaep.RsaOaep(Algorithm.Sha256, seeded()?);
             last size = cek_length(encryption);
             let seed_input = words.utf8("Neura JWE RSA-OAEP-256 substitute key");
@@ -541,13 +541,13 @@ export let Jwe = module (
             }
             last result = open_and_inflate(encryption, cek, fields);
             words.wipe(cek);
-            return if (accepted) result else auth_error<uint8[list]>();
+            return if (accepted) result else auth_error<List<uint8>>();
         };
 
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.RsaUnwrappingKey(<redacted>)";
+        export override const to_string = func -> string => "Jwe.RsaUnwrappingKey(<redacted>)";
     );
 
     let ecdh_name = func(alg: EcdhAlgorithm) -> string => match (alg) {
@@ -590,8 +590,8 @@ export let Jwe = module (
 
     /// @brief A P-256, P-384, or P-521 recipient public key bound to ECDH-ES and the expected content algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let EcdhEncryptionKey = class (
+    .[Since("0.3.0")]
+    export const EcdhEncryptionKey = class (
         /// @brief The recipient's public key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
@@ -610,7 +610,7 @@ export let Jwe = module (
         /// @brief Binds the recipient public key to one key-management and one content encryption algorithm.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
+        export const init = func(key: ecdsa.EcPublicKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
             require_ecdh(key.curve, alg, enc);
             public_key = key;
             algorithm = alg;
@@ -620,7 +620,7 @@ export let Jwe = module (
         /// @brief Whether the recipient and both algorithms are equal.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is right: EcdhEncryptionKey) {
                 return false;
             }
@@ -630,20 +630,20 @@ export let Jwe = module (
         /// @brief A hash of the recipient and both algorithms.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(public_key.hash_code(), (algorithm as int) as uint32), (encryption as int) as uint32);
 
         /// @brief The configured algorithm names.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "Jwe.EcdhEncryptionKey(" + ecdh_name(algorithm) + ", " + content_name(encryption) + ")";
     );
 
     /// @brief An ECDH-ES recipient private key with a bound key-management and content algorithm.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
-    .[Final, Since("0.3.0")]
-    export let EcdhDecryptionKey = class (
+    .[Since("0.3.0")]
+    export const EcdhDecryptionKey = class (
         last key: ecdsa.EcPrivateKey;
 
         /// @brief The expected key-management algorithm.
@@ -659,7 +659,7 @@ export let Jwe = module (
         /// @brief Retains the recipient's private key. Wiping that key also disables this decryption key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export let init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
+        export const init = func(recipient: ecdsa.EcPrivateKey, alg: EcdhAlgorithm, enc: ContentEncryption) {
             require_ecdh(recipient.curve, alg, enc);
             key = recipient;
             algorithm = alg;
@@ -669,28 +669,28 @@ export let Jwe = module (
         /// @brief Authenticates and decrypts a compact JWE. Traps after the underlying private key is wiped.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .[NoDiscard, Since("0.3.0")]
-        export let open = func(compact: string) -> Result<uint8[list]> {
+        export const open = func(compact: string) -> Result<List<uint8>> {
             require_live();
             last fields = parse(compact, ecdh_name(algorithm), encryption, wrapped_length())?;
             return open_fields(fields, jwe_ecdh.parse(fields.protected_bytes, key.curve)?);
         };
 
         .[Internal, Hidden]
-        export let open_json = func(serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> {
+        export const open_json = func(serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> {
             require_live();
             last fields = parse_json(serialized, recipient_index, aad, ecdh_name(algorithm), encryption, wrapped_length())?;
             return open_fields(fields, jwe_ecdh.parse_members(fields.members, key.curve)?);
         };
 
-        let require_live = func {
+        const require_live = func {
             if (key.is_wiped()) {
                 trap_with_message("invalid state: JWE ECDH key is wiped");
             }
         };
 
-        let wrapped_length = func -> int => if (algorithm == EcdhAlgorithm.Es) 0 else cek_length(encryption) + 8;
+        const wrapped_length = func -> int => if (algorithm == EcdhAlgorithm.Es) 0 else cek_length(encryption) + 8;
 
-        let open_fields = func(fields: OpenFields, parameters: jwe_ecdh.Parameters) -> Result<uint8[list]> {
+        const open_fields = func(fields: OpenFields, parameters: jwe_ecdh.Parameters) -> Result<List<uint8>> {
             let agreed = jwe_ecdh.derive(key, parameters.public_key, ecdh_id(algorithm, encryption),
                 parameters.apu, parameters.apv, ecdh_key_length(algorithm, encryption))?;
             let cek = agreed;
@@ -707,16 +707,16 @@ export let Jwe = module (
         /// @brief A fixed placeholder for the key.
         /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Jwe.EcdhDecryptionKey(<redacted>)";
+        export override const to_string = func -> string => "Jwe.EcdhDecryptionKey(<redacted>)";
     );
 
     let auth_error = func<T> -> Result<T> => Result<T>.Err(error.custom("crypto.authentication_failed",
         "JWE authentication failed"));
 
-    let wrap_iv = func -> uint8[list] => new([166, 166, 166, 166, 166, 166, 166, 166]);
+    let wrap_iv = func -> List<uint8> => new([166, 166, 166, 166, 166, 166, 166, 166]);
 
     // RFC 3394 section 2.2.1.
-    let wrap = func(cipher: aes_block.AesBlock, cek: uint8[list]) -> uint8[list] {
+    let wrap = func(cipher: aes_block.AesBlock, cek: List<uint8>) -> List<uint8> {
         last count = cek.length / 8;
         let out = words.concat(wrap_iv(), cek);
         for (let j in 0 .. 6) {
@@ -725,7 +725,7 @@ export let Jwe = module (
                 let input = words.slice(out, 0, 8);
                 words.append_all(input, words.slice(out, offset, offset + 8));
                 let block = cipher.encrypt_block(input);
-                let first: uint8[list] = new;
+                let first: List<uint8> = new;
                 words.append64_be(first, words.load64_be(block, 0) ^ (count * j + i) as uint64);
                 for (let k in 0 .. 8) {
                     out[k] = first[k];
@@ -739,13 +739,13 @@ export let Jwe = module (
     };
 
     // RFC 3394 section 2.2.2. Discard all unwrapped bytes if the integrity value differs.
-    let unwrap = func(cipher: aes_block.AesBlock, wrapped: uint8[list]) -> Result<uint8[list]> {
+    let unwrap = func(cipher: aes_block.AesBlock, wrapped: List<uint8>) -> Result<List<uint8>> {
         last count = wrapped.length / 8 - 1;
         let data = words.copy(wrapped);
         for (let j in 5 ..= 0 : -1) {
             for (let i in count .. 0 : -1) {
                 last offset = i * 8;
-                let input: uint8[list] = new;
+                let input: List<uint8> = new;
                 words.append64_be(input, words.load64_be(data, 0) ^ (count * j + i) as uint64);
                 words.append_all(input, words.slice(data, offset, offset + 8));
                 let block = cipher.decrypt_block(input);
@@ -759,15 +759,15 @@ export let Jwe = module (
         }
         if (!constant_time.ct_eq(words.slice(data, 0, 8), wrap_iv())) {
             words.wipe(data);
-            return auth_error<uint8[list]>();
+            return auth_error<List<uint8>>();
         }
         last cek = words.slice(data, 8, data.length);
         words.wipe(data);
-        return Result<uint8[list]>.Ok(cek);
+        return Result<List<uint8>>.Ok(cek);
     };
 
-    let cbc_tag = func(enc: ContentEncryption, cek: uint8[list], aad: uint8[list], iv: uint8[list],
-        ciphertext: uint8[list]) -> uint8[list] {
+    let cbc_tag = func(enc: ContentEncryption, cek: List<uint8>, aad: List<uint8>, iv: List<uint8>,
+        ciphertext: List<uint8>) -> List<uint8> {
         last size = tag_length(enc);
         let mac_key = words.slice(cek, 0, size);
         let input = words.concat(aad, iv);
@@ -784,8 +784,8 @@ export let Jwe = module (
         return truncated;
     };
 
-    let seal_content = func(enc: ContentEncryption, cek: uint8[list], iv: uint8[list], plaintext: uint8[list],
-        aad: uint8[list]) -> uint8[list] {
+    let seal_content = func(enc: ContentEncryption, cek: List<uint8>, iv: List<uint8>, plaintext: List<uint8>,
+        aad: List<uint8>) -> List<uint8> {
         require_encryption(enc);
         if (!cbc_mode(enc)) {
             return new aes_gcm.AesGcm(cek).seal(iv, plaintext, aad);
@@ -797,35 +797,35 @@ export let Jwe = module (
         return ciphertext;
     };
 
-    let open_content = func(enc: ContentEncryption, cek: uint8[list], iv: uint8[list], ciphertext: uint8[list],
-        tag: uint8[list], aad: uint8[list]) -> Result<uint8[list]> {
+    let open_content = func(enc: ContentEncryption, cek: List<uint8>, iv: List<uint8>, ciphertext: List<uint8>,
+        tag: List<uint8>, aad: List<uint8>) -> Result<List<uint8>> {
         require_encryption(enc);
         if (!cbc_mode(enc)) {
             match (new aes_gcm.AesGcm(cek).open(iv, words.concat(ciphertext, tag), aad)) {
                 Result.Ok(plaintext) => {
-                    return Result<uint8[list]>.Ok(plaintext);
+                    return Result<List<uint8>>.Ok(plaintext);
                 },
                 Result.Err(_) => {
-                    return auth_error<uint8[list]>();
+                    return auth_error<List<uint8>>();
                 },
             }
         }
         if (!constant_time.ct_eq(cbc_tag(enc, cek, aad, iv, ciphertext), tag)) {
-            return auth_error<uint8[list]>();
+            return auth_error<List<uint8>>();
         }
         let aes_key = words.slice(cek, tag_length(enc), cek.length);
         last plaintext = cbc.decrypt(aes_key, iv, ciphertext);
         words.wipe(aes_key);
         return match (plaintext) {
-            Optional.Some(bytes) => Result<uint8[list]>.Ok(bytes),
-            Optional.None => auth_error<uint8[list]>(),
+            Optional.Some(bytes) => Result<List<uint8>>.Ok(bytes),
+            Optional.None => auth_error<List<uint8>>(),
         };
     };
 
-    let validate_header = func(bytes: uint8[list], expected_alg: string, expected_enc: ContentEncryption)
+    let validate_header = func(bytes: List<uint8>, expected_alg: string, expected_enc: ContentEncryption)
         -> Result<Unit> => validate_header_members(jose.parse_object_bytes(bytes, InvalidJwe)?, expected_alg, expected_enc);
 
-    let validate_header_members = func(members: (string, json.JsonValue)[list], expected_alg: string,
+    let validate_header_members = func(members: List<(string, json.JsonValue)>, expected_alg: string,
         expected_enc: ContentEncryption) -> Result<Unit> {
         last alg = jose.required_text(members, "alg", InvalidJwe)?;
         last enc = jose.required_text(members, "enc", InvalidJwe)?;
@@ -844,8 +844,8 @@ export let Jwe = module (
     let header = func(alg: string, enc: ContentEncryption) -> string =>
         "{\"alg\":" + jose.quote(alg) + ",\"enc\":" + jose.quote(content_name(enc)) + "}";
 
-    let encode = func(protected: uint8[list], enc: ContentEncryption, cek: uint8[list], encrypted_key: uint8[list],
-        iv: uint8[list], plaintext: uint8[list]) -> string {
+    let encode = func(protected: List<uint8>, enc: ContentEncryption, cek: List<uint8>, encrypted_key: List<uint8>,
+        iv: List<uint8>, plaintext: List<uint8>) -> string {
         last header_part = jose.encode(protected);
         // RFC 7516 section 5.1, step 13: compress before encrypting when the header asks for it.
         last zipped = zip_requested(protected);
@@ -860,16 +860,16 @@ export let Jwe = module (
     };
 
     let OpenFields = class (
-        export last protected_bytes: uint8[list];
-        export last members: (string, json.JsonValue)[list];
-        export last aad: uint8[list];
-        export last wrapped: uint8[list];
-        export last iv: uint8[list];
-        export last ciphertext: uint8[list];
-        export last tag: uint8[list];
+        export last protected_bytes: List<uint8>;
+        export last members: List<(string, json.JsonValue)>;
+        export last aad: List<uint8>;
+        export last wrapped: List<uint8>;
+        export last iv: List<uint8>;
+        export last ciphertext: List<uint8>;
+        export last tag: List<uint8>;
 
-        export let init = func(protected: uint8[list], header_members: (string, json.JsonValue)[list],
-            content_aad, encrypted_key, nonce, body, authentication_tag: uint8[list]) {
+        export let init = func(protected: List<uint8>, header_members: List<(string, json.JsonValue)>,
+            content_aad, encrypted_key, nonce, body, authentication_tag: List<uint8>) {
             protected_bytes = protected;
             members = header_members;
             aad = content_aad;
@@ -882,18 +882,18 @@ export let Jwe = module (
         export override let to_string = func -> string => "Jwe.OpenFields";
     );
 
-    let decode_part = func(part: string, message: string) -> Result<uint8[list]> =>
+    let decode_part = func(part: string, message: string) -> Result<List<uint8>> =>
         jose.decode(part, InvalidJwe, message);
 
-    let decode_encrypted_key = func(part: string, expected_length: int) -> Result<uint8[list]> {
+    let decode_encrypted_key = func(part: string, expected_length: int) -> Result<List<uint8>> {
         if (expected_length == 0) {
-            return if (part == "") Result<uint8[list]>.Ok(new)
-                else jose.fail<uint8[list]>(InvalidJwe, "a direct JWE must have an empty encrypted-key segment");
+            return if (part == "") Result<List<uint8>>.Ok(new)
+                else jose.fail<List<uint8>>(InvalidJwe, "a direct JWE must have an empty encrypted-key segment");
         }
         // RFC 7516 section 11.5 requires one failure for an invalid encrypted key.
         return match (decode_part(part, "invalid encrypted key")) {
-            Result.Ok(bytes) if bytes.length == expected_length => Result<uint8[list]>.Ok(bytes),
-            _ => auth_error<uint8[list]>(),
+            Result.Ok(bytes) if bytes.length == expected_length => Result<List<uint8>>.Ok(bytes),
+            _ => auth_error<List<uint8>>(),
         };
     };
 
@@ -910,7 +910,7 @@ export let Jwe = module (
             expected_enc, wrapped_length);
     };
 
-    let parse_json = func(serialized: string, recipient_index: int, aad: uint8[list], expected_alg: string,
+    let parse_json = func(serialized: string, recipient_index: int, aad: List<uint8>, expected_alg: string,
         expected_enc: ContentEncryption, wrapped_length: int) -> Result<OpenFields> {
         last envelope = jwe_json.parse(serialized, recipient_index, content_name(expected_enc))?;
         validate_header_members(envelope.members, expected_alg, expected_enc)?;
@@ -921,7 +921,7 @@ export let Jwe = module (
             envelope.tag, expected_enc, wrapped_length);
     };
 
-    let decode_fields = func(protected: uint8[list], members: (string, json.JsonValue)[list], aad: uint8[list],
+    let decode_fields = func(protected: List<uint8>, members: List<(string, json.JsonValue)>, aad: List<uint8>,
         key_segment, iv_segment, body_segment, tag_segment: string, expected_enc: ContentEncryption, wrapped_length: int)
         -> Result<OpenFields> {
         last wrapped = decode_encrypted_key(key_segment, wrapped_length)?;
@@ -937,30 +937,30 @@ export let Jwe = module (
         return Result<OpenFields>.Ok(new OpenFields(protected, members, aad, wrapped, iv, ciphertext, tag));
     };
 
-    let check_content_material = func(enc: ContentEncryption, cek, iv: uint8[list]) {
+    let check_content_material = func(enc: ContentEncryption, cek, iv: List<uint8>) {
         check_iv(enc, iv);
         if (cek.length != cek_length(enc)) {
             trap_with_message("invalid argument: wrong length for JWE content encryption key");
         }
     };
 
-    let gcm_parameters = func(members: (string, json.JsonValue)[list]) -> Result<(uint8[list], uint8[list])> {
+    let gcm_parameters = func(members: List<(string, json.JsonValue)>) -> Result<(List<uint8>, List<uint8>)> {
         last iv = jose.required_bytes(members, "iv", InvalidJwe)?;
         last tag = jose.required_bytes(members, "tag", InvalidJwe)?;
         if (iv.length != 12 || tag.length != 16) {
-            return jose.fail<(uint8[list], uint8[list])>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
+            return jose.fail<(List<uint8>, List<uint8>)>(InvalidJwe, "incorrect JWE AES-GCM wrapping IV or tag length");
         }
-        return Result<(uint8[list], uint8[list])>.Ok((iv, tag));
+        return Result<(List<uint8>, List<uint8>)>.Ok((iv, tag));
     };
 
-    let check_gcm_material = func(enc: ContentEncryption, cek, content_iv, wrapping_iv: uint8[list]) {
+    let check_gcm_material = func(enc: ContentEncryption, cek, content_iv, wrapping_iv: List<uint8>) {
         check_content_material(enc, cek, content_iv);
         if (wrapping_iv.length != 12) {
             trap_with_message("invalid argument: JWE AES-GCM wrapping IV must be 12 bytes");
         }
     };
 
-    let wrap_gcm = func(key: GcmWrappingKey, cek, wrapping_iv: uint8[list]) -> (uint8[list], uint8[list]) {
+    let wrap_gcm = func(key: GcmWrappingKey, cek, wrapping_iv: List<uint8>) -> (List<uint8>, List<uint8>) {
         let kek = key.expose();
         if (constant_time.ct_eq(cek, kek)) {
             words.wipe(kek);
@@ -971,7 +971,7 @@ export let Jwe = module (
         return (words.slice(sealed_bytes, 0, cek.length), words.slice(sealed_bytes, cek.length, sealed_bytes.length));
     };
 
-    let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list]) -> Result<string> {
+    let seal_gcm = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: List<uint8>) -> Result<string> {
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
         let (encrypted_key, tag) = wrap_gcm(key, cek, wrapping_iv);
         last protected = words.utf8("{\"alg\":" + jose.quote(gcm_wrap_name(key.algorithm))
@@ -980,7 +980,7 @@ export let Jwe = module (
         return Result<string>.Ok(encode(protected, key.encryption, cek, encrypted_key, content_iv, plaintext));
     };
 
-    let seal_gcm_protected = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: uint8[list],
+    let seal_gcm_protected = func(key: GcmWrappingKey, plaintext, cek, content_iv, wrapping_iv: List<uint8>,
         header_text: string) -> Result<string> {
         check_gcm_material(key.encryption, cek, content_iv, wrapping_iv);
         last protected = words.utf8(header_text);
@@ -996,7 +996,7 @@ export let Jwe = module (
         return Result<string>.Ok(encode(protected, key.encryption, cek, encrypted_key, content_iv, plaintext));
     };
 
-    let seal_gcm_random = func(key: GcmWrappingKey, plaintext: uint8[list], random: uint8[list]) -> Result<string> {
+    let seal_gcm_random = func(key: GcmWrappingKey, plaintext: List<uint8>, random: List<uint8>) -> Result<string> {
         defer words.wipe(random);
         last split = cek_length(key.encryption);
         last iv_end = split + iv_length(key.encryption);
@@ -1007,7 +1007,7 @@ export let Jwe = module (
         return seal_gcm(key, plaintext, cek, iv, wrapping_iv);
     };
 
-    let open_gcm = func(key: GcmWrappingKey, fields: OpenFields) -> Result<uint8[list]> {
+    let open_gcm = func(key: GcmWrappingKey, fields: OpenFields) -> Result<List<uint8>> {
         let (wrapping_iv, wrapping_tag) = gcm_parameters(fields.members)?;
         let kek = key.expose();
         defer words.wipe(kek);
@@ -1018,12 +1018,12 @@ export let Jwe = module (
                 return open_and_inflate(key.encryption, cek, fields);
             },
             Result.Err(_) => {
-                return auth_error<uint8[list]>();
+                return auth_error<List<uint8>>();
             },
         }
     };
 
-    let pbes2_iterations = func(members: (string, json.JsonValue)[list], limit: int) -> Result<int> {
+    let pbes2_iterations = func(members: List<(string, json.JsonValue)>, limit: int) -> Result<int> {
         match (json.member(members, "p2c")) {
             Optional.Some(json.JsonValue.Number(text)) => {
                 match (json.number_to_int64(text)) {
@@ -1041,16 +1041,16 @@ export let Jwe = module (
         return jose.fail<int>(InvalidJwe, "JWE PBES2 p2c must be a positive JSON integer");
     };
 
-    let pbes2_parameters = func(members: (string, json.JsonValue)[list], limit: int) -> Result<(uint8[list], int)> {
+    let pbes2_parameters = func(members: List<(string, json.JsonValue)>, limit: int) -> Result<(List<uint8>, int)> {
         last iterations = pbes2_iterations(members, limit)?;
         last salt = jose.required_bytes(members, "p2s", InvalidJwe)?;
         if (salt.length < 8) {
-            return jose.fail<(uint8[list], int)>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
+            return jose.fail<(List<uint8>, int)>(InvalidJwe, "JWE PBES2 salt input must be at least 8 bytes");
         }
-        return Result<(uint8[list], int)>.Ok((salt, iterations));
+        return Result<(List<uint8>, int)>.Ok((salt, iterations));
     };
 
-    let derive_pbes2 = func(key: Pbes2Key, salt_input: uint8[list], iterations: int) -> uint8[list] {
+    let derive_pbes2 = func(key: Pbes2Key, salt_input: List<uint8>, iterations: int) -> List<uint8> {
         let salt = words.utf8(pbes2_name(key.algorithm));
         salt.append(0);
         words.append_all(salt, salt_input);
@@ -1069,7 +1069,7 @@ export let Jwe = module (
         }
     };
 
-    let seal_pbes2_protected = func(key: Pbes2Key, plaintext, cek, iv, salt: uint8[list], iterations: int,
+    let seal_pbes2_protected = func(key: Pbes2Key, plaintext, cek, iv, salt: List<uint8>, iterations: int,
         header_text: string) -> Result<string> {
         check_content_material(key.encryption, cek, iv);
         check_pbes2_iterations(key, iterations);
@@ -1088,7 +1088,7 @@ export let Jwe = module (
         return Result<string>.Ok(encode(protected, key.encryption, cek, encrypted_key, iv, plaintext));
     };
 
-    let seal_pbes2 = func(key: Pbes2Key, plaintext, cek, iv, salt: uint8[list], iterations: int)
+    let seal_pbes2 = func(key: Pbes2Key, plaintext, cek, iv, salt: List<uint8>, iterations: int)
         -> Result<string> {
         last protected = "{\"alg\":" + jose.quote(pbes2_name(key.algorithm))
             + ",\"enc\":" + jose.quote(content_name(key.encryption)) + ",\"p2s\":" + jose.quote(jose.encode(salt))
@@ -1096,7 +1096,7 @@ export let Jwe = module (
         return seal_pbes2_protected(key, plaintext, cek, iv, salt, iterations, protected);
     };
 
-    let seal_pbes2_random = func(key: Pbes2Key, plaintext: uint8[list], iterations: int, random: uint8[list])
+    let seal_pbes2_random = func(key: Pbes2Key, plaintext: List<uint8>, iterations: int, random: List<uint8>)
         -> Result<string> {
         defer words.wipe(random);
         last split = cek_length(key.encryption);
@@ -1108,7 +1108,7 @@ export let Jwe = module (
         return seal_pbes2(key, plaintext, cek, iv, salt, iterations);
     };
 
-    let open_pbes2 = func(key: Pbes2Key, fields: OpenFields) -> Result<uint8[list]> {
+    let open_pbes2 = func(key: Pbes2Key, fields: OpenFields) -> Result<List<uint8>> {
         let (salt, iterations) = pbes2_parameters(fields.members, key.iteration_limit)?;
         let kek = derive_pbes2(key, salt, iterations);
         defer words.wipe(kek);
@@ -1118,23 +1118,23 @@ export let Jwe = module (
     };
 
     /// @brief Whether a protected header asks for compression; validation has already refused any value but DEF.
-    let zip_requested = func(protected: uint8[list]) -> bool => match (jose.parse_object_bytes(protected, InvalidJwe)) {
+    let zip_requested = func(protected: List<uint8>) -> bool => match (jose.parse_object_bytes(protected, InvalidJwe)) {
         Result.Ok(members) => jose.has(members, "zip"),
         Result.Err(_) => false,
     };
 
     /// @brief Checks the tag and decrypts, then, only when that succeeded and the header has `"zip":"DEF"`,
     /// inflates the plaintext to at most MaxDecompressedSize bytes (RFC 7516 section 5.2, step 17).
-    let open_and_inflate = func(enc: ContentEncryption, cek: uint8[list], fields: OpenFields) -> Result<uint8[list]> {
+    let open_and_inflate = func(enc: ContentEncryption, cek: List<uint8>, fields: OpenFields) -> Result<List<uint8>> {
         last opened = open_content(enc, cek, fields.iv, fields.ciphertext, fields.tag, fields.aad)?;
         if (!jose.has(fields.members, "zip")) {
-            return Result<uint8[list]>.Ok(opened);
+            return Result<List<uint8>>.Ok(opened);
         }
         last inflated = core.decompress_raw(opened, MaxDecompressedSize);
         words.wipe(opened);
         return match (inflated) {
-            Result.Ok(bytes) => Result<uint8[list]>.Ok(bytes),
-            Result.Err(problem) => jose.fail<uint8[list]>(InvalidJwe, if (is_output_limit(problem))
+            Result.Ok(bytes) => Result<List<uint8>>.Ok(bytes),
+            Result.Err(problem) => jose.fail<List<uint8>>(InvalidJwe, if (is_output_limit(problem))
                 "decompressed JWE plaintext exceeds " + MaxDecompressedSize.to_string() + " bytes"
                 else "invalid compressed JWE plaintext"),
         };
@@ -1145,7 +1145,7 @@ export let Jwe = module (
         _ => false,
     };
 
-    let check_iv = func(enc: ContentEncryption, iv: uint8[list]) {
+    let check_iv = func(enc: ContentEncryption, iv: List<uint8>) {
         if (iv.length != iv_length(enc)) {
             trap_with_message("invalid argument: wrong length for JWE initialization vector");
         }
@@ -1157,7 +1157,7 @@ export let Jwe = module (
     let ecdh_cek_input_length = func(key: EcdhEncryptionKey) -> int =>
         if (key.algorithm == EcdhAlgorithm.Es) 0 else cek_length(key.encryption);
 
-    let check_ephemeral = func(key: EcdhEncryptionKey, ephemeral: ecdsa.EcPrivateKey, cek, iv: uint8[list]) {
+    let check_ephemeral = func(key: EcdhEncryptionKey, ephemeral: ecdsa.EcPrivateKey, cek, iv: List<uint8>) {
         if (ephemeral.is_wiped()) {
             trap_with_message("invalid state: JWE ECDH ephemeral key is wiped");
         }
@@ -1173,8 +1173,8 @@ export let Jwe = module (
         }
     };
 
-    let seal_ecdh_body = func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-        cek, iv, protected, apu, apv: uint8[list]) -> Result<string> {
+    let seal_ecdh_body = func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+        cek, iv, protected, apu, apv: List<uint8>) -> Result<string> {
         let agreed = jwe_ecdh.derive(ephemeral, key.public_key, ecdh_id(key.algorithm, key.encryption), apu, apv,
             ecdh_key_length(key.algorithm, key.encryption))?;
         if (key.algorithm == EcdhAlgorithm.Es) {
@@ -1187,14 +1187,14 @@ export let Jwe = module (
         return Result<string>.Ok(encode(protected, key.encryption, cek, wrapped, iv, plaintext));
     };
 
-    let seal_ecdh = func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-        cek, iv, apu, apv: uint8[list]) -> Result<string> {
+    let seal_ecdh = func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+        cek, iv, apu, apv: List<uint8>) -> Result<string> {
         check_ephemeral(key, ephemeral, cek, iv);
         jwe_ecdh.check_parties(apu, apv, apu.length > 0 && apv.length > 0)?;
         last protected = jwe_ecdh.header(ecdh_name(key.algorithm), content_name(key.encryption), ephemeral, apu, apv);
         return seal_ecdh_body(key, plaintext, ephemeral, cek, iv, protected, apu, apv);
-    } or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-        cek, iv: uint8[list], protected: string) -> Result<string> {
+    } or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+        cek, iv: List<uint8>, protected: string) -> Result<string> {
         check_ephemeral(key, ephemeral, cek, iv);
         last bytes = words.utf8(protected);
         validate_header(bytes, ecdh_name(key.algorithm), key.encryption)?;
@@ -1205,8 +1205,8 @@ export let Jwe = module (
         return seal_ecdh_body(key, plaintext, ephemeral, cek, iv, bytes, parameters.apu, parameters.apv);
     };
 
-    let seal_ecdh_random = func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-        apu, apv: uint8[list], random: Result<uint8[list]>) -> Result<string> {
+    let seal_ecdh_random = func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+        apu, apv: List<uint8>, random: Result<List<uint8>>) -> Result<string> {
         match (random) {
             Result.Err(cause) => {
                 ephemeral.wipe();
@@ -1237,9 +1237,9 @@ export let Jwe = module (
     /// the recipient's limit. An incorrect length or out-of-policy sealing count traps.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .[NoDiscard, Since("0.3.0")]
-    export let seal_with = func(key: DirectKey, plaintext: uint8[list], iv: uint8[list]) -> Result<string> =>
+    export let seal_with = func(key: DirectKey, plaintext: List<uint8>, iv: List<uint8>) -> Result<string> =>
         seal_with(key, plaintext, iv, header("dir", key.encryption))
-        or func(key: DirectKey, plaintext: uint8[list], iv: uint8[list], protected: string) -> Result<string> {
+        or func(key: DirectKey, plaintext: List<uint8>, iv: List<uint8>, protected: string) -> Result<string> {
             check_iv(key.encryption, iv);
             last bytes = words.utf8(protected);
             validate_header(bytes, "dir", key.encryption)?;
@@ -1247,9 +1247,9 @@ export let Jwe = module (
             last compact = encode(bytes, key.encryption, cek, new, iv, plaintext);
             words.wipe(cek);
             return Result<string>.Ok(compact);
-        } or func(key: WrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list]) -> Result<string> =>
+        } or func(key: WrappingKey, plaintext: List<uint8>, cek: List<uint8>, iv: List<uint8>) -> Result<string> =>
             seal_with(key, plaintext, cek, iv, header(wrap_name(key.algorithm), key.encryption))
-            or func(key: WrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list], protected: string) -> Result<string> {
+            or func(key: WrappingKey, plaintext: List<uint8>, cek: List<uint8>, iv: List<uint8>, protected: string) -> Result<string> {
                 check_iv(key.encryption, iv);
                 if (cek.length != cek_length(key.encryption)) {
                     trap_with_message("invalid argument: wrong length for JWE content encryption key");
@@ -1260,11 +1260,11 @@ export let Jwe = module (
                 last wrapped = wrap(new aes_block.AesBlock(kek), cek);
                 words.wipe(kek);
                 return Result<string>.Ok(encode(bytes, key.encryption, cek, wrapped, iv, plaintext));
-            } or func(key: RsaWrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list],
-                oaep_seed: uint8[list]) -> Result<string> =>
+            } or func(key: RsaWrappingKey, plaintext: List<uint8>, cek: List<uint8>, iv: List<uint8>,
+                oaep_seed: List<uint8>) -> Result<string> =>
                     seal_with(key, plaintext, cek, iv, oaep_seed, header(RsaOaep256, key.encryption))
-                or func(key: RsaWrappingKey, plaintext: uint8[list], cek: uint8[list], iv: uint8[list],
-                    oaep_seed: uint8[list], protected: string) -> Result<string> {
+                or func(key: RsaWrappingKey, plaintext: List<uint8>, cek: List<uint8>, iv: List<uint8>,
+                    oaep_seed: List<uint8>, protected: string) -> Result<string> {
                     check_iv(key.encryption, iv);
                     if (cek.length != cek_length(key.encryption)) {
                         trap_with_message("invalid argument: wrong length for JWE content encryption key");
@@ -1276,24 +1276,24 @@ export let Jwe = module (
                     validate_header(bytes, RsaOaep256, key.encryption)?;
                     last wrapped = new rsa_oaep.RsaOaep().encrypt_with_seed(key.public_key, cek, new, oaep_seed);
                     return Result<string>.Ok(encode(bytes, key.encryption, cek, wrapped, iv, plaintext));
-                } or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-                    iv, apu, apv: uint8[list]) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, new, iv, apu, apv)
-                    or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-                        iv: uint8[list], protected: string) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, new, iv, protected)
-                    or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-                        cek, iv, apu, apv: uint8[list]) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, cek, iv, apu, apv)
-                    or func(key: EcdhEncryptionKey, plaintext: uint8[list], ephemeral: ecdsa.EcPrivateKey,
-                        cek, iv: uint8[list], protected: string) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, cek, iv, protected)
-                    or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: uint8[list]) -> Result<string> =>
+                } or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+                    iv, apu, apv: List<uint8>) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, new, iv, apu, apv)
+                    or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+                        iv: List<uint8>, protected: string) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, new, iv, protected)
+                    or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+                        cek, iv, apu, apv: List<uint8>) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, cek, iv, apu, apv)
+                    or func(key: EcdhEncryptionKey, plaintext: List<uint8>, ephemeral: ecdsa.EcPrivateKey,
+                        cek, iv: List<uint8>, protected: string) -> Result<string> => seal_ecdh(key, plaintext, ephemeral, cek, iv, protected)
+                    or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: List<uint8>) -> Result<string> =>
                         seal_gcm(key, plaintext, cek, iv, wrapping_iv)
-                    or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: uint8[list], protected: string) -> Result<string> =>
+                    or func(key: GcmWrappingKey, plaintext, cek, iv, wrapping_iv: List<uint8>, protected: string) -> Result<string> =>
                         seal_gcm_protected(key, plaintext, cek, iv, wrapping_iv, protected)
-                    or func(key: Pbes2Key, plaintext, cek, iv, salt_input: uint8[list], iterations: int) -> Result<string> =>
+                    or func(key: Pbes2Key, plaintext, cek, iv, salt_input: List<uint8>, iterations: int) -> Result<string> =>
                         seal_pbes2(key, plaintext, cek, iv, salt_input, iterations)
-                    or func(key: Pbes2Key, plaintext, cek, iv, salt_input: uint8[list], iterations: int, protected: string) -> Result<string> =>
+                    or func(key: Pbes2Key, plaintext, cek, iv, salt_input: List<uint8>, iterations: int, protected: string) -> Result<string> =>
                         seal_pbes2_protected(key, plaintext, cek, iv, salt_input, iterations, protected);
 
-    let seal_rsa_random = func(key: RsaWrappingKey, plaintext: uint8[list], random: uint8[list]) -> Result<string> {
+    let seal_rsa_random = func(key: RsaWrappingKey, plaintext: List<uint8>, random: List<uint8>) -> Result<string> {
         last split = cek_length(key.encryption);
         last iv_end = split + iv_length(key.encryption);
         let cek = words.slice(random, 0, split);
@@ -1306,7 +1306,7 @@ export let Jwe = module (
         return result;
     };
 
-    let seal_with_random = func(key: WrappingKey, plaintext: uint8[list], random: uint8[list]) -> Result<string> {
+    let seal_with_random = func(key: WrappingKey, plaintext: List<uint8>, random: List<uint8>) -> Result<string> {
         last split = cek_length(key.encryption);
         let cek = words.slice(random, 0, split);
         last iv = words.slice(random, split, random.length);
@@ -1324,52 +1324,52 @@ export let Jwe = module (
     /// and takes an explicit sealing count.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .[NoDiscard, Since("0.3.0")]
-    export let seal = func(key: DirectKey, plaintext: uint8[list]) -> Result<string> =>
+    export let seal = func(key: DirectKey, plaintext: List<uint8>) -> Result<string> =>
         seal_with(key, plaintext, entropy.os_bytes(iv_length(key.encryption))?)
-        or func(key: DirectKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string> =>
+        or func(key: DirectKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string> =>
             seal_with(key, plaintext, random.fill(iv_length(key.encryption)))
-        or func(key: WrappingKey, plaintext: uint8[list]) -> Result<string> =>
+        or func(key: WrappingKey, plaintext: List<uint8>) -> Result<string> =>
             seal_with_random(key, plaintext, entropy.os_bytes(cek_length(key.encryption) + iv_length(key.encryption))?)
-        or func(key: WrappingKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string> =>
+        or func(key: WrappingKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string> =>
             seal_with_random(key, plaintext, random.fill(cek_length(key.encryption) + iv_length(key.encryption)))
-        or func(key: RsaWrappingKey, plaintext: uint8[list]) -> Result<string> =>
+        or func(key: RsaWrappingKey, plaintext: List<uint8>) -> Result<string> =>
             seal_rsa_random(key, plaintext, entropy.os_bytes(cek_length(key.encryption) + iv_length(key.encryption) + 32)?)
-        or func(key: RsaWrappingKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string> =>
+        or func(key: RsaWrappingKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string> =>
             seal_rsa_random(key, plaintext, random.fill(cek_length(key.encryption) + iv_length(key.encryption) + 32))
-        or func(key: EcdhEncryptionKey, plaintext: uint8[list]) -> Result<string> => seal(key, plaintext, new, new)
-        or func(key: EcdhEncryptionKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string> =>
+        or func(key: EcdhEncryptionKey, plaintext: List<uint8>) -> Result<string> => seal(key, plaintext, new, new)
+        or func(key: EcdhEncryptionKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string> =>
             seal(key, plaintext, new, new, random)
-        or func(key: EcdhEncryptionKey, plaintext, apu, apv: uint8[list]) -> Result<string> {
+        or func(key: EcdhEncryptionKey, plaintext, apu, apv: List<uint8>) -> Result<string> {
             jwe_ecdh.check_parties(apu, apv, apu.length > 0 && apv.length > 0)?;
             last ephemeral = ecdsa.generate_key_pair(key.public_key.curve)?;
             return seal_ecdh_random(key, plaintext, ephemeral, apu, apv, entropy.os_bytes(ecdh_random_length(key)));
-        } or func(key: EcdhEncryptionKey, plaintext, apu, apv: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string> {
+        } or func(key: EcdhEncryptionKey, plaintext, apu, apv: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string> {
             jwe_ecdh.check_parties(apu, apv, apu.length > 0 && apv.length > 0)?;
             last ephemeral = ecdsa.generate_key_pair(key.public_key.curve, random)?;
             return seal_ecdh_random(key, plaintext, ephemeral, apu, apv,
-                Result<uint8[list]>.Ok(random.fill(ecdh_random_length(key))));
-        } or func(key: GcmWrappingKey, plaintext: uint8[list]) -> Result<string> =>
+                Result<List<uint8>>.Ok(random.fill(ecdh_random_length(key))));
+        } or func(key: GcmWrappingKey, plaintext: List<uint8>) -> Result<string> =>
             seal_gcm_random(key, plaintext, entropy.os_bytes(cek_length(key.encryption) + iv_length(key.encryption) + 12)?)
-            or func(key: GcmWrappingKey, plaintext: uint8[list], random: drbg.ChaCha20Drbg) -> Result<string> =>
+            or func(key: GcmWrappingKey, plaintext: List<uint8>, random: drbg.ChaCha20Drbg) -> Result<string> =>
                 seal_gcm_random(key, plaintext, random.fill(cek_length(key.encryption) + iv_length(key.encryption) + 12))
-            or func(key: Pbes2Key, plaintext: uint8[list], iterations: int) -> Result<string> {
+            or func(key: Pbes2Key, plaintext: List<uint8>, iterations: int) -> Result<string> {
                 check_pbes2_iterations(key, iterations);
                 last length = cek_length(key.encryption) + iv_length(key.encryption) + 16;
                 return seal_pbes2_random(key, plaintext, iterations, entropy.os_bytes(length)?);
-            } or func(key: Pbes2Key, plaintext: uint8[list], iterations: int, random: drbg.ChaCha20Drbg) -> Result<string> {
+            } or func(key: Pbes2Key, plaintext: List<uint8>, iterations: int, random: drbg.ChaCha20Drbg) -> Result<string> {
                 check_pbes2_iterations(key, iterations);
                 last length = cek_length(key.encryption) + iv_length(key.encryption) + 16;
                 return seal_pbes2_random(key, plaintext, iterations, random.fill(length));
             };
 
-    let open_direct = func(key: DirectKey, fields: OpenFields) -> Result<uint8[list]> {
+    let open_direct = func(key: DirectKey, fields: OpenFields) -> Result<List<uint8>> {
         let cek = key.expose();
         last result = open_and_inflate(key.encryption, cek, fields);
         words.wipe(cek);
         return result;
     };
 
-    let open_wrapped = func(key: WrappingKey, fields: OpenFields) -> Result<uint8[list]> {
+    let open_wrapped = func(key: WrappingKey, fields: OpenFields) -> Result<List<uint8>> {
         let kek = key.expose();
         last unwrapped = unwrap(new aes_block.AesBlock(kek), fields.wrapped);
         words.wipe(kek);
@@ -1384,15 +1384,15 @@ export let Jwe = module (
     /// return crypto.authentication_failed, with no unauthenticated plaintext.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .[NoDiscard, Since("0.3.0")]
-    export let open = func(key: DirectKey, compact: string) -> Result<uint8[list]> =>
+    export let open = func(key: DirectKey, compact: string) -> Result<List<uint8>> =>
         open_direct(key, parse(compact, "dir", key.encryption, 0)?)
-        or func(key: WrappingKey, compact: string) -> Result<uint8[list]> =>
+        or func(key: WrappingKey, compact: string) -> Result<List<uint8>> =>
             open_wrapped(key, parse(compact, wrap_name(key.algorithm), key.encryption, cek_length(key.encryption) + 8)?)
-        or func(key: RsaUnwrappingKey, compact: string) -> Result<uint8[list]> => key.open(compact)
-        or func(key: EcdhDecryptionKey, compact: string) -> Result<uint8[list]> => key.open(compact)
-        or func(key: GcmWrappingKey, compact: string) -> Result<uint8[list]> =>
+        or func(key: RsaUnwrappingKey, compact: string) -> Result<List<uint8>> => key.open(compact)
+        or func(key: EcdhDecryptionKey, compact: string) -> Result<List<uint8>> => key.open(compact)
+        or func(key: GcmWrappingKey, compact: string) -> Result<List<uint8>> =>
             open_gcm(key, parse(compact, gcm_wrap_name(key.algorithm), key.encryption, cek_length(key.encryption))?)
-        or func(key: Pbes2Key, compact: string) -> Result<uint8[list]> =>
+        or func(key: Pbes2Key, compact: string) -> Result<List<uint8>> =>
             open_pbes2(key, parse(compact, pbes2_name(key.algorithm), key.encryption, cek_length(key.encryption) + 8)?);
 
     /// @brief Authenticates and decrypts one explicitly selected recipient in flattened or general JWE JSON.
@@ -1404,31 +1404,31 @@ export let Jwe = module (
     /// The protected segment may contain up to 64 KiB, and each JSON parse accepts up to 16,384 structural tokens.
     /// @see [Std.Crypto.Token.Jwe](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwe)
     .[NoDiscard, Since("0.3.0")]
-    export let open_json = func(key: DirectKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> =>
+    export let open_json = func(key: DirectKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> =>
         open_direct(key, parse_json(serialized, recipient_index, aad, "dir", key.encryption, 0)?)
-        or func(key: WrappingKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> =>
+        or func(key: WrappingKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> =>
             open_wrapped(key, parse_json(serialized, recipient_index, aad, wrap_name(key.algorithm), key.encryption,
                 cek_length(key.encryption) + 8)?)
-        or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> =>
+        or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> =>
             key.open_json(serialized, recipient_index, aad)
-        or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> =>
+        or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> =>
             key.open_json(serialized, recipient_index, aad)
-        or func(key: GcmWrappingKey, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> =>
+        or func(key: GcmWrappingKey, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> =>
             open_gcm(key, parse_json(serialized, recipient_index, aad, gcm_wrap_name(key.algorithm), key.encryption,
                 cek_length(key.encryption))?)
-        or func(key: Pbes2Key, serialized: string, recipient_index: int, aad: uint8[list]) -> Result<uint8[list]> =>
+        or func(key: Pbes2Key, serialized: string, recipient_index: int, aad: List<uint8>) -> Result<List<uint8>> =>
             open_pbes2(key, parse_json(serialized, recipient_index, aad, pbes2_name(key.algorithm), key.encryption,
                 cek_length(key.encryption) + 8)?)
-        or func(key: DirectKey, serialized: string, recipient_index: int) -> Result<uint8[list]> =>
+        or func(key: DirectKey, serialized: string, recipient_index: int) -> Result<List<uint8>> =>
             open_json(key, serialized, recipient_index, new)
-        or func(key: WrappingKey, serialized: string, recipient_index: int) -> Result<uint8[list]> =>
+        or func(key: WrappingKey, serialized: string, recipient_index: int) -> Result<List<uint8>> =>
             open_json(key, serialized, recipient_index, new)
-        or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int) -> Result<uint8[list]> =>
+        or func(key: RsaUnwrappingKey, serialized: string, recipient_index: int) -> Result<List<uint8>> =>
             open_json(key, serialized, recipient_index, new)
-        or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int) -> Result<uint8[list]> =>
+        or func(key: EcdhDecryptionKey, serialized: string, recipient_index: int) -> Result<List<uint8>> =>
             open_json(key, serialized, recipient_index, new)
-        or func(key: GcmWrappingKey, serialized: string, recipient_index: int) -> Result<uint8[list]> =>
+        or func(key: GcmWrappingKey, serialized: string, recipient_index: int) -> Result<List<uint8>> =>
             open_json(key, serialized, recipient_index, new)
-        or func(key: Pbes2Key, serialized: string, recipient_index: int) -> Result<uint8[list]> =>
+        or func(key: Pbes2Key, serialized: string, recipient_index: int) -> Result<List<uint8>> =>
             open_json(key, serialized, recipient_index, new);
 );

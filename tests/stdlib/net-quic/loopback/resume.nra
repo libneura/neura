@@ -35,24 +35,24 @@ import Std.Concurrent.Timer as timers;
 import Std.Time.SystemClock as system_clock;
 import Std.Net.Tls.TlsConfig as tls;
 
-let describe = func(failure: errors.Error) -> string => match (failure) {
+const describe = func(failure: errors.Error) -> string => match (failure) {
     errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
     errors.Error.Custom(detail) => detail.code(),
     _ => errors.message(failure),
 };
 
-let text_of = func(data: uint8[list]) -> string {
+const text_of = func(data: List<uint8>) -> string {
     let (valid, text) = string.from_utf8(data);
     return if (valid) text else "<invalid>";
 };
 
-let read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
+const read_text = func(stream: streams.QuicStream) -> string => match (stream.read(64)) {
     result.Result.Ok(optional.Optional.Some(data)) => text_of(data),
     result.Result.Ok(optional.Optional.None) => "<fin>",
     result.Result.Err(failure) => "<" + describe(failure) + ">",
 };
 
-let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
     match (config.create(settings, connections.StackStreamLimit, connections.StackStreamLimit, 0u64,
         durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false)) {
         result.Result.Ok(built) => {
@@ -66,7 +66,7 @@ let quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig {
 
 // A client configuration names `server_name` unless it is empty. Each
 // handshake attempt is bounded by `handshake_seconds`.
-let tls_settings = func(server: bool, certificate: string, key: string, server_name: string,
+const tls_settings = func(server: bool, certificate: string, key: string, server_name: string,
     handshake_seconds: int64) -> tls.TlsConfig {
     let builder = tls.builder();
     builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
@@ -91,7 +91,7 @@ let tls_settings = func(server: bool, certificate: string, key: string, server_n
 };
 
 // Accepts `rounds` connections and reports each one's first stream.
-let serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.Sender<string>) {
+const serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.Sender<string>) {
     let round = 0;
     while (round < rounds) {
         // Longer than any client step, which may spend a whole handshake
@@ -122,11 +122,11 @@ let serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.
 };
 
 // The monotonic clock in nanoseconds.
-let monotonic_nanos = func -> int64 =>
+const monotonic_nanos = func -> int64 =>
     result.expect<durations.Duration>(system_clock.create().monotonic(), "monotonic clock").to_nanos();
 
 // One exchange on a new stream: "hi" out, the server's reply back.
-let exchange = func(connection: connections.QuicConnection) -> string {
+const exchange = func(connection: connections.QuicConnection) -> string {
     match (connection.open(true)) {
         result.Result.Ok(stream) => {
             match (stream.write(strings.to_bytes("hi"))) {
@@ -144,8 +144,8 @@ let exchange = func(connection: connections.QuicConnection) -> string {
     }
 };
 
-let report = func(label: string, opened: result.Result<connections.QuicConnection>, port: int,
-    lines: channels.Receiver<string>) -> optional.Optional<connections.QuicConnection> {
+const report = func(label: string, opened: result.Result<connections.QuicConnection>, port: int,
+    lines: channels.Receiver<string>) -> connections.QuicConnection? {
     match (opened) {
         result.Result.Ok(connection) => {
             last peer = connection.peer_address();
@@ -170,7 +170,7 @@ let report = func(label: string, opened: result.Result<connections.QuicConnectio
 };
 
 // The client's ticket once the server's NewSessionTicket has been processed.
-let ticket_of = func(connection: connections.QuicConnection) -> optional.Optional<tickets.SessionTicket> {
+const ticket_of = func(connection: connections.QuicConnection) -> tickets.SessionTicket? {
     let attempts = 0;
     while (attempts < 200) {
         match (connection.session_ticket()) {
@@ -195,7 +195,7 @@ let ticket_of = func(connection: connections.QuicConnection) -> optional.Optiona
     return optional.Optional<tickets.SessionTicket>.None;
 };
 
-let close = func(held: optional.Optional<connections.QuicConnection>) {
+const close = func(held: connections.QuicConnection?) {
     match (held) {
         optional.Optional.Some(connection) => {
             let _ = connection.close();

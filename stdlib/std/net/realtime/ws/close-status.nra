@@ -58,21 +58,21 @@ export let CloseStatus = module (
     };
 
     /// @brief The status and reason of a close frame. Status 1005 stands for a frame without a body.
-    .[Final, Immutable]
-    export let CloseReason = class (
+    .[Immutable]
+    export const CloseReason = class (
         /// @brief The status code, or 1005 when the frame had no body.
         export last code: int;
         /// @brief The reason text, possibly empty.
         export last reason: string;
 
         /// @brief Stores the code and reason.
-        export let init = func(status: int, text: string) {
+        export const init = func(status: int, text: string) {
             code = status;
             reason = text;
         };
 
         /// @brief Equal when the code and reason are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: CloseReason) {
                 return false;
             }
@@ -80,37 +80,36 @@ export let CloseStatus = module (
         };
 
         /// @brief Combines the code and the reason.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64(code as int64)), strings.hash(reason));
 
         /// @brief `code reason`, or the code alone.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             if (reason.byte_length == 0) code.to_string() else code.to_string() + " " + reason;
     );
 
     /// @brief The error detail of a WebSocket failure: the status the connection closes with and a message.
-    .Final
-    export let ProtocolFailure = class:errors.ErrorDetail (
+    export const ProtocolFailure = class:errors.ErrorDetail (
         /// @brief The close status this failure maps to, such as 1002 or 1009.
         export last status: int;
         /// @brief What went wrong.
         last text: string;
 
         /// @brief Stores the status and message.
-        export let init = func(code_value: int, message_value: string) {
+        export const init = func(code_value: int, message_value: string) {
             super.init();
             status = code_value;
             text = message_value;
         };
 
         /// @brief Always `ws.protocol`.
-        export override let code = func -> string => ErrorCode;
+        export override const code = func -> string => ErrorCode;
 
         /// @brief The message.
-        export override let message = func -> string => text;
+        export override const message = func -> string => text;
 
         /// @brief Equal when the status and message are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ProtocolFailure) {
                 return false;
             }
@@ -118,11 +117,11 @@ export let CloseStatus = module (
         };
 
         /// @brief Combines the status and message.
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(17, hashing.of_int64(status as int64)), strings.hash(text));
 
         /// @brief `ws.protocol status: message`.
-        export override let to_string = func -> string => ErrorCode + " " + status.to_string() + ": " + text;
+        export override const to_string = func -> string => ErrorCode + " " + status.to_string() + ": " + text;
     );
 
     /// @brief A Custom error holding a `ProtocolFailure`.
@@ -141,28 +140,28 @@ export let CloseStatus = module (
     /// @brief The body of a close frame with the status and reason. Fails when the code is not valid on the wire
     /// or the reason is longer than 123 bytes.
     .NoDiscard
-    export let encode_body = func(code: int, reason: string) -> Result<uint8[list]> {
+    export let encode_body = func(code: int, reason: string) -> Result<List<uint8>> {
         if (!is_valid_on_wire(code)) {
-            return Result<uint8[list]>.Err(failure(ProtocolError, "close status " + code.to_string()
+            return Result<List<uint8>>.Err(failure(ProtocolError, "close status " + code.to_string()
                 + " may not be sent"));
         }
         if (reason.byte_length > MaxReasonBytes) {
-            return Result<uint8[list]>.Err(failure(ProtocolError, "close reason longer than 123 bytes"));
+            return Result<List<uint8>>.Err(failure(ProtocolError, "close reason longer than 123 bytes"));
         }
-        last body: uint8[list] = new;
+        last body: List<uint8> = new;
         body.append((code / 256) as uint8);
         body.append((code % 256) as uint8);
         for (let b in strings.to_bytes(reason)) {
             body.append(b);
         }
-        return Result<uint8[list]>.Ok(body);
+        return Result<List<uint8>>.Ok(body);
     };
 
     /// @brief Reads a received close frame body (RFC 6455 section 5.5.1). An empty body gives status 1005; a
     /// one-byte body, a status not valid on the wire, or a reason that is not UTF-8 fails with status 1002
     /// (1007 for the reason).
     .NoDiscard
-    export let decode_body = func(body: uint8[list]) -> Result<CloseReason> {
+    export let decode_body = func(body: List<uint8>) -> Result<CloseReason> {
         if (body.length == 0) {
             return Result<CloseReason>.Ok(new CloseReason(NoStatusReceived, ""));
         }
@@ -171,7 +170,7 @@ export let CloseStatus = module (
         }
         last code = (body[0] as int) * 256 + (body[1] as int);
         return unless (is_valid_on_wire(code)) Result<CloseReason>.Err(failure(ProtocolError, "invalid close status " + code.to_string()));
-        last reason_bytes: uint8[list] = new;
+        last reason_bytes: List<uint8> = new;
         for (let i = 2; i < body.length; i++) {
             reason_bytes.append(body[i]);
         }

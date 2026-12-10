@@ -1,12 +1,16 @@
-// A parameter named like the receiver cannot redirect the shorthand's store;
-// the written-out form has no spelling for this, so the test checks the result.
+// A field named like the receiver hides it: in the constructor 'instance'
+// is the field. No header component is named 'instance' (E0311), and a
+// constructor's parameter of that name would hide the field, so the
+// parameter has another name; the test checks the result.
 import Std.Io.Console as console;
 import Std.Program as program;
 
 let Shadow = class (
-    export let instance: int = 0;
+    export let instance: int;
 
-    export let init = func(instance: int) => set;
+    export let init = func(value: int) {
+        instance = value;
+    };
 );
 
 let Main = module:program.Entry (

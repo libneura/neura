@@ -1,4 +1,4 @@
-// Same input and output as ../neura/hash-map.nra. Std.Collections.HashMap
+// Same input and output as ../neura/hash-map.nra. Std.Collections.Map
 // keeps insertion order, so the counterpart is java.util.LinkedHashMap: each
 // language's standard insertion-ordered hash map, not one shared algorithm.
 public final class HashMap {

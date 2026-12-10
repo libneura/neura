@@ -3,5 +3,5 @@
 // usable from a program.
 import Std.DynamicForeign.Arena as arenas;
 
-let alive = func(arena: arenas.Arena) -> bool => arena.is_alive();
-let lifetime = func(arena: arenas.Arena) -> string => arena.scope().to_string();
+const alive = func(arena: arenas.Arena) -> bool => arena.is_alive();
+const lifetime = func(arena: arenas.Arena) -> string => arena.scope().to_string();

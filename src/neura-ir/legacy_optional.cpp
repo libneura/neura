@@ -179,11 +179,6 @@ public:
             value(constant.value);
             coerce(constant.value, program_.symbols[constant.field].type);
         }
-        // What 1.16 recorded about nil (summaries, narrowing facts) described
-        // the references; the optional's own checks replace it.
-        std::erase_if(program_.nil_bindings, [&](const IrNilBinding& item) { return lifted(item.binding); });
-        std::erase_if(program_.nil_results, [&](const IrNilResult& item) { return lifted(item.function); });
-        std::erase_if(program_.non_nil_uses, [&](const auto& item) { return lifted(item.second); });
     }
 
 private:

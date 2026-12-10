@@ -6,7 +6,7 @@ import Std.Crypto.Asymmetric.Rsa as rsa;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         // An odd 1024-bit modulus, 2^1023 + 1: the size check runs before any use of the number.
-        let n: uint8[list] = new([128]);
+        let n: List<uint8> = new([128]);
         for (let i = 0; i < 126; i++) {
             n.append(0);
         }

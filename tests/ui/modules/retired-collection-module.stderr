@@ -1,0 +1,9 @@
+error[E0701]: cannot resolve standard library import 'Std.Collections.HashMap'
+ --> $DIR/retired-collection-module.nra:4:8
+  |
+4 | import Std.Collections.HashMap as hash_map;
+  |        ^^^^^^^^^^^^^^^^^^^^^^^ no standard library module has this name
+  |
+  = help: the module was renamed in 0.3.1: import 'Std.Collections.Map', whose class is Map<K, V>
+
+For more information about this error, try `neura explain E0701`.

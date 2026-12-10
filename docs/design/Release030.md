@@ -2,6 +2,8 @@
 
 This page records the starting point of the 0.3.0 work and the contracts that are fixed before any of it changes behavior. Contributors need them in order to tell a regression from an intended change. It is a design note: the language pages, [Project](../Project.md), and the format pages stay authoritative for behavior. A decision recorded here becomes a rule only when the page that owns it says so. The owner signed off every row marked *frozen* on 2026-11-16. A frozen row changes only through a later change to this page that the owner approves, and that change says why.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 ## Baseline
 
 | Item | Value |

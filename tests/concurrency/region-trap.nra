@@ -5,8 +5,8 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let work = func(n: int) -> int {
-    let values: int[list] = new;
+const work = func(n: int) -> int {
+    let values: List<int> = new;
     for (let i: int = 0; i < 3000; i++) {
         values.append(i);
     }

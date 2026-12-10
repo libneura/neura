@@ -7,7 +7,7 @@ let Box = class (
     export let size: int = 1;
 );
 
-let pick = func(box: class?, flag: bool) -> int {
+const pick = func(box: class?, flag: bool) -> int {
     if (box is Box?) {
         return 1;
     }

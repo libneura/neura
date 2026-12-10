@@ -1,0 +1,24 @@
+// E0224's fix is declined where it would drop a comment, where the
+// annotation's count differs from the names' (E0436 too), and where the
+// number of values differs from the number of names, which would leave
+// another error (E0201 or E0436).
+let f = func() -> int {
+    let ( // the names
+         c, d) = 3, 4;
+    return c + d;
+};
+
+let g = func() -> int {
+    let (c, d): (int, int, int) = 1, 2;
+    return c + d;
+};
+
+let h = func() -> int {
+    let (c, d) = 1, 2, 3;
+    return c + d;
+};
+
+let k = func() -> int {
+    let (c) = 1, 2;
+    return c;
+};

@@ -33,7 +33,7 @@ export let Mdns = module (
     /// @brief The IPv6 group ff02::fb.
     .NoDiscard
     export let ipv6_group = func -> Ipv6Addr {
-        last segments: uint16[list] = new;
+        last segments: List<uint16> = new;
         segments.append(65282);
         for (let i = 0; i < 6; i++) {
             segments.append(0);
@@ -101,7 +101,7 @@ export let Mdns = module (
 
     /// @brief A multicast response carrying `answers`: ID 0, QR and AA set, no questions (section 18).
     .NoDiscard
-    export let response = func(answers: messages.ResourceRecord[list]) -> messages.Message {
+    export let response = func(answers: List<messages.ResourceRecord>) -> messages.Message {
         last message = new messages.Message();
         message.header.is_response = true;
         message.header.authoritative = true;
@@ -112,48 +112,48 @@ export let Mdns = module (
     };
 
     /// @brief Datagrams received, or an unsigned host error code.
-    let DatagramsOutcome = enum (Ok(uint8[list][list]), Error(uint32));
+    const DatagramsOutcome = enum (Ok(List<List<uint8>>), Error(uint32));
 
     /// @brief A querier on the local link.
-    .[Final, NotThreadSafe]
-    export let MdnsQuerier = class (
+    .[NotThreadSafe]
+    export const MdnsQuerier = class (
         /// @brief How long to collect responses: positive and at most five seconds.
         export last window: durations.Duration;
 
         /// @brief A querier collecting responses for `wait`.
-        export let init = func(wait: durations.Duration) {
+        export const init = func(wait: durations.Duration) {
             window = wait;
         };
 
         /// @brief Sends a query to the group and returns every response received within the window.
         .NoDiscard
-        export let query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]> {
+        export const query_all = func(name: names.DnsName, qtype: int) -> Result<List<messages.Message>> {
             return query_on(name, qtype, "");
         };
 
         /// @brief Sends a query through the network interface with the given IPv4 address.
         .Since("0.3.1")
         .NoDiscard
-        export let query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
-            -> Result<messages.Message[list]> => query_on(name, qtype, address.to_string());
+        export const query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
+            -> Result<List<messages.Message>> => query_on(name, qtype, address.to_string());
 
-        let query_on = func(name: names.DnsName, qtype: int, address: string) -> Result<messages.Message[list]> {
+        const query_on = func(name: names.DnsName, qtype: int, address: string) -> Result<List<messages.Message>> {
             last encoded = messages.encode(query(name, qtype, false))?;
             return match (multicast_exchange(encoded, window.to_nanos(), address)) {
-                DatagramsOutcome.Ok(datagrams) => Result<messages.Message[list]>.Ok(responses_in(datagrams)),
-                DatagramsOutcome.Error(code) => Result<messages.Message[list]>.Err(host_error.io(code,
+                DatagramsOutcome.Ok(datagrams) => Result<List<messages.Message>>.Ok(responses_in(datagrams)),
+                DatagramsOutcome.Error(code) => Result<List<messages.Message>>.Err(host_error.io(code,
                     "mDNS query failed", "224.0.0.251:5353")),
             };
         };
 
         /// @brief Text such as "MdnsQuerier(1s)".
-        export override let to_string = func -> string => "MdnsQuerier(" + window.to_string() + ")";
+        export override const to_string = func -> string => "MdnsQuerier(" + window.to_string() + ")";
     );
 
     /// @brief The decodable responses among datagrams; others are dropped.
     .NoDiscard
-    export let responses_in = func(datagrams: uint8[list][list]) -> messages.Message[list] {
-        last out: messages.Message[list] = new;
+    export let responses_in = func(datagrams: List<List<uint8>>) -> List<messages.Message> {
+        last out: List<messages.Message> = new;
         for (let bytes in datagrams) {
             match (messages.decode(bytes)) {
                 Result.Ok(message) => {
@@ -169,6 +169,6 @@ export let Mdns = module (
     };
 
     /// @brief Joins 224.0.0.251 on port 5353, sends the query and collects replies for a positive window of at most five seconds.
-    let multicast_exchange = func(query: uint8[list], window_nanos: int64, address: string) -> DatagramsOutcome
+    let multicast_exchange = func(query: List<uint8>, window_nanos: int64, address: string) -> DatagramsOutcome
         host("neura.net.mdns.exchange", 1);
 );

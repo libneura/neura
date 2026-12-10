@@ -37,7 +37,6 @@ decompiler-behavior-trace-replay 1010  # measured: Tier 1 Windows shards, run 46
 stdlib-crypto-asymmetric-hpke-x 942  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-tier3 913  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-region-return-cleanup 799  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-lifetime-programs-hook-yield 793  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-iterator-owned 789  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-reference-library-5 750  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-crypto-advanced-bulletproofs-wide 728  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -56,7 +55,6 @@ app-web-browser 416  # measured: Tier 1 Windows shard 1, run 47196522613 (2f17f3
 ir-optimization-cli 394  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-cli 353  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-fleet 335  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-hook-references 316  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 doc-examples 315  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ir-optimization-structure 310  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-nir 309  # measured: Tier 1 Windows shard 2, run 47196522613 (2f17f3ae)
@@ -87,6 +85,8 @@ app-ui-dom-browser 30  # estimate: unmeasured on Windows; the DOM adapter tests 
 expressions-string-joins 25  # estimate: not yet measured on Windows (about 40 neura runs)
 expressions-returned-conditionals 20  # estimate: not yet measured on Windows (about 70 neura runs)
 expressions-interpolation-text 10  # estimate: five small programs, two builds each, four runs per build
+expressions-multiple-assignment 30  # estimate: not yet measured (about 300 neura runs)
+expressions-multiple-assignment-scale 10  # estimate: not yet measured
 expressions-nil-elision 150  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-regalloc 147  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 project-build 144  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -143,6 +143,7 @@ lifetime-programs-events-order 51  # measured: Tier 1 Windows shards, run 462165
 lifetime-programs-defer-statements 50  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nesting-limits 120  # estimate: Linux x86-64 Release took 56.6 s with the .nir boundary and the image tools on 2026-12-02; not yet measured on Windows
 diagnostics-fix-scale 20  # estimate: four checks and fixes of 16,000 and 64,000 sites, about 9 s on Linux x86-64 Release on 2026-12-07
+class-headers 30  # estimate: not yet measured on Windows
 stdlib-tree-map 50  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-using-nil 49  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-ws 49  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -171,9 +172,7 @@ stdlib-floats 39  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-resilience 38  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-generator-reentry 37  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-generator-regions 37  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-lifetime-programs-hook-defer 37  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-ordinal-map 36  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-lifetime-programs-hook-using 35  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-rpc 35  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-reflect-dynamic 35  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-reflect-ffi 35  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -203,6 +202,7 @@ nir-corpus-subset 60  # estimate: not yet measured on Windows (21 programs, thre
 parallel-step-clamp 30  # estimate: not yet measured on Windows (28 neura runs of about 0.1 s on Linux)
 parallel-heap-clamp 30  # estimate: not yet measured on Windows (28 neura runs of about 0.1 s on Linux)
 nir-visibility-routes 30  # estimate: not yet measured on Windows (one backend-test forge run and 54 neura runs, about 20 s on Linux)
+nir-absent-reference-forges 10  # estimate: not yet measured on Windows (one backend-test forge run, 28 neura builds and 168 runs, about 3 s on Linux)
 stdlib-bit-set 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-hash-set 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net-quic 29  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -212,6 +212,8 @@ stdlib-array-deque 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b
 stdlib-tree-set 27  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 concurrency-schedules 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 hook-operations 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+hook-forms 30  # estimate: not yet measured; about 40 assemblies and 20 runs
+released-hooks030 20  # estimate: not yet measured; eight runs of one image and three tools
 stdlib-random 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-random-prediction 60  # estimate: not yet measured on Windows; seven runs of a small program
 stdlib-ui-commands 26  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -230,7 +232,6 @@ stdlib-ui-routing 21  # measured: Tier 1 Windows shards, run 46216583896 (a664b7
 backend-jit-off 20  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-archives 20  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-floats 19  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-expressions-nil-intentional 19  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-neurad 19  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-net 19  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-ui-forms 19  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -313,7 +314,6 @@ native-pe-policy 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732
 native-replay 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-language-bindings 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-utf8 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-ui-hooks 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-modules 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-properties 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-tags 5  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -321,7 +321,6 @@ app-frozen-storage 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b7
 backend-reference-overloads 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 concurrency-parallel-globals 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 desktop-shell 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-expressions-nil-override-defaults 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-qualification 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lift-portable 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-app 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -339,7 +338,6 @@ ui-types 4  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-reference-primitive 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-tier2-portable-fallback 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-tier3-check 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-expressions-nil-warnings 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 native-pe-corrupt 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nvm-wait-source 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 platform-file 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -351,12 +349,12 @@ stdlib-net-socket-raw 3  # measured: Tier 1 Windows shards, run 46216583896 (a66
 stdlib-uuid 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-lsp_editor_regressions 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-lsp_parameters 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+tooling-lsp_startup 1  # estimate: the three startup-block tests of the former lsp_hooks suite, weighted 1
 tooling-lsp_scaling 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-frozen 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-names 3  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 backend-stdlib 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 desktop-native-child 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-expressions-nil-dispatch 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-nil-narrowing 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-optional-steps 3  # estimate: not yet measured on Windows (about 1 s on Linux, 8 neura runs)
 native-pe-identity 2  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -395,10 +393,7 @@ diagnostics-unit-width 1  # measured: Tier 1 Windows shards, run 46216583896 (a6
 expressions-nil-loop-scaling 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 expressions-optional-layout 10  # estimate: not yet measured on Windows (a few neura builds and runs)
 expressions-optional-scaling 2  # estimate: not yet measured on Windows (ten neura checks)
-expressions-nil-summary-kinds 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-expressions-nil-table 1  # estimated: one emit-ir per program, like expressions-nil-summary-kinds
 hpack-codec 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-ir-optimization-hooks 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-abi 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-digest 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 kernels-encoding 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -476,7 +471,6 @@ tooling-coverage-unit 1  # measured: Tier 1 Windows shards, run 46216583896 (a66
 tooling-image_inspection 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-laws 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-lsp_format_regressions 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
-tooling-lsp_hooks 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-refactor_protocol 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 tooling-test-output 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 ui-concurrency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -486,6 +480,8 @@ util-int128 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 util-line-endings 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 value-members-layered-enums 1  # estimate: Linux x86-64 at 1decb0ee took 0.12 s; not yet measured on Windows
 version-consistency 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+collections-equivalence 60  # estimate: Linux x86-64 took 4 s; not yet measured on Windows
+collections-scale 60  # estimate: Linux x86-64 took 11 s; not yet measured on Windows
 stdlib-net-fuzz 8  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-h2 25  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times its Linux time

@@ -13,17 +13,17 @@ let Owner = class (
     export let name: string? = nil;
     export let age: int = 3;
 );
-let fallback = func(value: int) -> int {
+const fallback = func(value: int) -> int {
     fallbacks.count = fallbacks.count + 1;
     return value;
 };
-let age_of = func(owner: Owner?) -> int => owner?.age ?? fallback(-1);
-let name_of = func(owner: Owner?) -> string => owner?.name ?? "nobody";
-let doubled = func(value: int?) -> int? {
+const age_of = func(owner: Owner?) -> int => owner?.age ?? fallback(-1);
+const name_of = func(owner: Owner?) -> string => owner?.name ?? "nobody";
+const doubled = func(value: int?) -> int? {
     let present = value?;
     return present * 2;
 };
-let unwrap_once = func(layered: int??) -> int? => layered ?? nil;
+const unwrap_once = func(layered: int??) -> int? => layered ?? nil;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

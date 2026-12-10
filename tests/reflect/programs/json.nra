@@ -8,13 +8,13 @@ import Std.Reflect.Dynamic.Variant as variants;
 import Std.Reflect.Codec.JsonBridge as bridge;
 import Std.Reflect.Codec.SchemaBuilder as schemas;
 
-let Address = record (city: string, zip: int32);
-let User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32),
-                   home: Address, nickname: Optional<string>);
-let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
+const Address = record (city: string, zip: int32);
+const User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32),
+                   home: Address, nickname: string?);
+const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 let Account = class (
     export let owner: string = "";
-    export let notes: string[list] = new;
+    export let notes: List<string> = new;
     export let balance: int64 = 0;
     .Sensitive
     export let pin: string = "0000";
@@ -56,8 +56,9 @@ let App = module:program.Entry (
         let box = new Box<int32>(5);
         let bd = types.of_value(box);
         console.print_line(bd.name + " origin=" + bd.generic_origin + " args=" + bd.generic_arguments[0] + " f=" + variants.of(box).field(0).to_string());
-        let nothing: Account = nil;
-        console.print_line("nil ordinal " + types.of_value(nothing).ordinal.to_string() + " " + variants.of(nothing).is_nil().to_string());
+        let nothing: Account? = nil;
+        console.print_line("nil ordinal " + (types.of_value(nothing).ordinal == types.of<Account?>().ordinal).to_string() + " " +
+            variants.of(nothing).is_nil().to_string() + " " + types.of_value(nothing).name);
         console.print_line(schemas.json_schema_text(types.of<Account>()));
         console.print_line(types.of<User>().id.to_string());
         return program.ExitCode.Ok;

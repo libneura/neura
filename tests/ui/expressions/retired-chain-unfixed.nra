@@ -3,9 +3,9 @@
 // read (a loop's condition, an `else if`, after another operand or the
 // condition of an `if`), or the chain has no statement before it (an
 // expression body). The help shows the constant to declare.
-let next = func() -> int => 2;
+const next = func() -> int => 2;
 
-let unfixed = func(flag: bool) -> bool {
+const unfixed = func(flag: bool) -> bool {
     while (next() == 1 or 2) {
         break;
     }
@@ -19,4 +19,4 @@ let unfixed = func(flag: bool) -> bool {
     return after && arm;
 };
 
-let body = func() -> bool => next() == 9 or 10;
+const body = func() -> bool => next() == 9 or 10;

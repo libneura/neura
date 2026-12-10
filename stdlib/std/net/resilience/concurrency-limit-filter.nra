@@ -23,8 +23,8 @@ export let ConcurrencyLimitFilter = module (
     export const ExceededCode = "resilience.limit_exceeded";
 
     /// @brief Sheds load above an adaptive limit.
-    .[Final, NotThreadSafe]
-    export let ConcurrencyLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const ConcurrencyLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The adaptive limit.
         last limit: limits.AdaptiveLimit;
         /// @brief Whether a result counts as a drop.
@@ -37,14 +37,14 @@ export let ConcurrencyLimitFilter = module (
         let shed: int64 = 0;
 
         /// @brief A filter over `adaptive` measuring on `source`.
-        export let init = func(adaptive: limits.AdaptiveLimit, drop_if: func(Result<Resp>) -> bool, source: Clock) {
+        export const init = func(adaptive: limits.AdaptiveLimit, drop_if: func(Result<Resp>) -> bool, source: Clock) {
             limit = adaptive;
             is_drop = drop_if;
             clock = source;
         };
 
         /// @brief Calls `next` unless the limit is reached, and samples its latency.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             last allowed = limit.limit();
             if (active >= allowed) {
                 shed++;
@@ -65,13 +65,13 @@ export let ConcurrencyLimitFilter = module (
         };
 
         /// @brief The requests in flight now.
-        export let in_flight = func -> int => active;
+        export const in_flight = func -> int => active;
 
         /// @brief The requests shed so far.
-        export let rejected = func -> int64 => shed;
+        export const rejected = func -> int64 => shed;
 
         /// @brief Text such as "ConcurrencyLimitFilter(VegasLimit(limit 20), 0 in flight)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ConcurrencyLimitFilter(" + limit.to_string() + ", " + active.to_string() + " in flight)";
     );
 

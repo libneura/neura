@@ -5,7 +5,7 @@ import Std.Program as program;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-let kept_any: any = nil;
+let kept_any: any? = nil;
 let stored: bool = false;
 let Holder = class ( export let closed = func -> bool => false; );
 
@@ -18,9 +18,9 @@ let Resource = class implements closeable.Closeable (
     };
 );
 
-let make = func() -> Resource => new Resource();
+const make = func() -> Resource => new Resource();
 
-let work = func() -> Result<int> {
+const work = func() -> Result<int> {
     using (const source = make()) {
         let n = source.closed;
     }

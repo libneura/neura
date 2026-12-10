@@ -1,7 +1,7 @@
 // The 'nil' arm proves nothing present: a member read of the subject there is
 // through an optional.
 let Shape = class ( export let sides: int = 3; );
-let c = func(value: Shape?) -> int => match.is (value) {
+const c = func(value: Shape?) -> int => match.is (value) {
     nil => value.sides,
     _ => 0,
 };

@@ -1,7 +1,7 @@
 let Owner = class (
     export let name: string = "";
 );
-let name = func(owners: Owner?[], at: int) -> string {
+const name = func(owners: Owner?[], at: int) -> string {
     const value = owners[at];
     if (value != nil) {
         return value.name;

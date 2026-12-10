@@ -9,11 +9,11 @@
 export let Sha1 = module (
     /// @brief The 20-byte SHA-1 hash of the bytes.
     .[NoDiscard, Pure]
-    export let of = func(bytes: uint8[list]) -> uint8[list] {
+    export let of = func(bytes: List<uint8>) -> List<uint8> {
         // Initial hash value H(0), FIPS 180-4 section 5.3.1:
         // 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0.
-        last state: uint32[list] = new([1732584193, 4023233417, 2562383102, 271733878, 3285377520]);
-        last schedule: uint32[list] = new;
+        last state: List<uint32> = new([1732584193, 4023233417, 2562383102, 271733878, 3285377520]);
+        last schedule: List<uint32> = new;
         for (let t = 0; t < 80; t++) {
             schedule.append(0);
         }
@@ -23,7 +23,7 @@ export let Sha1 = module (
             compress(state, schedule, bytes, offset);
             offset += 64;
         }
-        last tail: uint8[list] = new;
+        last tail: List<uint8> = new;
         for (let i = offset; i < count; i++) {
             tail.append(bytes[i]);
         }
@@ -38,7 +38,7 @@ export let Sha1 = module (
         for (let start = 0; start < tail.length; start = start + 64) {
             compress(state, schedule, tail, start);
         }
-        last digest: uint8[list] = new;
+        last digest: List<uint8> = new;
         for (let word in state) {
             digest.append((word >> 24) as uint8);
             digest.append(((word >> 16) & 255) as uint8);
@@ -49,7 +49,7 @@ export let Sha1 = module (
     };
 
     /// @brief Processes the 64-byte block at the offset (FIPS 180-4 section 6.1.2).
-    let compress = func(state: uint32[list], w: uint32[list], block: uint8[list], offset: int) {
+    let compress = func(state: List<uint32>, w: List<uint32>, block: List<uint8>, offset: int) {
         let p = offset;
         for (let t = 0; t < 16; t++) {
             w[t] = ((block[p] as uint32) << 24) | ((block[p + 1] as uint32) << 16)

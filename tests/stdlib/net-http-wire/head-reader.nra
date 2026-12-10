@@ -10,17 +10,17 @@ let HeadReaderTests = module (
     const Message: string = "GET /hello.txt HTTP/1.1\r\nUser-Agent: curl/7.64.1\r\nHost: www.example.com\r\n"
         + "Accept-Language: en, mi\r\n\r\nhello";
 
-    let slice = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let slice = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }
         return out;
     };
 
-    let feed = func(reader: wire.HeadReader, bytes: uint8[list]) -> bool => test.assert_ok<bool>(reader.feed(bytes));
+    let feed = func(reader: wire.HeadReader, bytes: List<uint8>) -> bool => test.assert_ok<bool>(reader.feed(bytes));
 
-    let feed_status = func(reader: wire.HeadReader, bytes: uint8[list]) -> int =>
+    let feed_status = func(reader: wire.HeadReader, bytes: List<uint8>) -> int =>
         wire.rejection_status(test.assert_err<bool>(reader.feed(bytes)));
 
     export let test_byte_by_byte = func {

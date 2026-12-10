@@ -3,12 +3,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let identity = func<T>(value: T) -> T => value;
-let pair = func<A, B>(a: A, b: B) -> B => b;
-let same = func<T>(a: T, b: T) -> T => b;
-let empty = func<T>() -> T[list] => new;
-let count = func<T>(items: ...T) -> int => items.length;
-let first = func<T>(items: T[]) -> T => items[0];
+const identity = func<T>(value: T) -> T => value;
+const pair = func<A, B>(a: A, b: B) -> B => b;
+const same = func<T>(a: T, b: T) -> T => b;
+const empty = func<T>() -> List<T> => new;
+const count = func<T>(items: ...T) -> int => items.length;
+const first = func<T>(items: T[]) -> T => items[0];
 
 let Box = class<T> (
     export let value: T;
@@ -25,7 +25,7 @@ export let Main = module : program.Entry (
         console.print_line(pair(1, "a"));
         console.print_line(same(1, big).to_string());
         console.print_line(same(1.0, 2.5).to_string());
-        let xs: int[list] = empty();
+        let xs: List<int> = empty();
         console.print_line(xs.length.to_string());
         console.print_line(count(1, 2, 3).to_string());
         console.print_line(first(["x", "y"]));

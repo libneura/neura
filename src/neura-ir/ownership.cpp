@@ -288,8 +288,6 @@ private:
         if (through.empty() || first.offset != borrow.literal->span.offset) {
             changed(first, through.empty()             ? std::string("changed here")
                            : through.front() == "$invoke" ? std::string("changed by the callback this call runs")
-                           : through.front() == "$class_set" ? std::string("changed by the set clause this store runs")
-                           : through.front() == "$class_get" ? std::string("changed by the get clause this read runs")
                                                           : "changed by the call of '" + through.front() + "' here",
                     borrow, target, through.empty() ? std::optional<Span>{} : std::optional<Span>{reason.span});
         }
@@ -438,7 +436,7 @@ private:
         case TypeKind::Array:
             return part(0) + "[]";
         case TypeKind::List:
-            return part(0) + "[list]";
+            return "List<" + part(0) + ">";
         case TypeKind::Tuple: {
             std::string text = "(";
             for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + shown(type.arguments[i]);

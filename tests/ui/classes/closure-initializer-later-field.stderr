@@ -1,0 +1,9 @@
+error[E0593]: the initializer of 'label' reads field 'root'
+ --> $DIR/closure-initializer-later-field.nra:7:66
+  |
+7 |     export let label: func() -> string = new func() -> string => root.name;
+  |                                                                  ^^^^ field initializers run in declaration order, before the body of 'init', on a partly constructed 'instance'
+  |
+  = help: an initializer may read an earlier field that has a value; compute this one in 'init'
+
+For more information about this error, try `neura explain E0593`.

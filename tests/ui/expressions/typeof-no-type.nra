@@ -2,4 +2,4 @@
 // edge case 23): a void call is E0267 at the operand.
 import Std.Io.Console as console;
 
-let void_call = func { let t = typeof(console.print_line("x")); };
+const void_call = func { let t = typeof(console.print_line("x")); };

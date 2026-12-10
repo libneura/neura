@@ -5,11 +5,11 @@ let Lease = class (
     export let id: int32 = 0;
 );
 
-let leak = func() -> void {
+const leak = func() -> void {
     new Lease();
 };
 
-let keep = func() -> Lease {
+const keep = func() -> Lease {
     let lease: Lease = new;
     return lease;
 };

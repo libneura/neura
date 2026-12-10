@@ -39,15 +39,15 @@ The following public declarations are taken from the module source; each links t
   Square-and-multiply with checked multiplication (an overflow traps with reason 1). The factor is squared only while exponent bits remain, so each intermediate divides the result. A negative exponent traps; pow(0, 0) is 1. Tagged `.Pure`, `.ThreadSafe`.
 - **Int32** · [`export let gcd = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L92)
   Euclid's algorithm in the negative range, where every magnitude fits. gcd(0, 0) is 0. Traps (reason 1) when the result, 2^(Bits - 1), does not fit. Tagged `.Pure`, `.ThreadSafe`.
-- **Int32** · [`export let checked_add = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L111)
+- **Int32** · [`export let checked_add = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L111)
   None where the operator would trap. Each test runs before the operation, so nothing overflows. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int32** · [`export let checked_sub = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L120)
+- **Int32** · [`export let checked_sub = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L120)
   Returns the difference in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int32** · [`export let checked_mul = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L129)
+- **Int32** · [`export let checked_mul = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L129)
   Returns the product in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int32** · [`export let checked_div = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L135)
+- **Int32** · [`export let checked_div = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L135)
   None for a zero divisor and for Min / -1. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Int32** · [`export let checked_rem = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L144)
+- **Int32** · [`export let checked_rem = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L144)
   None for a zero divisor. Min % -1 is 0, as for the operator. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 - **Int32** · [`export let wrapping_add = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L151)
   The result modulo 2^Bits: the operation runs on the unsigned pattern and converts back (section 7.2). Tagged `.Pure`, `.ThreadSafe`.
@@ -210,12 +210,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.

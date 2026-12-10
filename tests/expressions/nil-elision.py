@@ -140,28 +140,108 @@ def exercise(neura, native, work, label, source, cases, expect_difference=None):
 
 FIELD_READ = "exit state read-field immediate "
 HINTED_FIELD_READ = "exit state read-field non-nil-receiver immediate "
+LOCATION = re.compile(r'^location (\d+) \d+ "([^"]+)" (\d+) \d+$', re.M)
+SECTION_START = ("function ", "location ", "section ", "source-map")
 
 
-def force_read_hint(neura, original, hinted):
-    assembly = hinted.with_suffix(".nvra")
-    build(neura, "disassemble", original, "-o", assembly)
-    text = assembly.read_text(encoding="utf-8")
-    assert text.count(FIELD_READ) == 1 and "non-nil-receiver" not in text
-    assembly.write_text(text.replace(FIELD_READ, HINTED_FIELD_READ), encoding="utf-8")
-    build(neura, "assemble", assembly, "-o", hinted)
-    assert hinted.read_bytes() != original.read_bytes(), "the inserted hint did not reach the artifact"
-    build(neura, "disassemble", hinted, "-o", assembly)
-    assert assembly.read_text(encoding="utf-8").count(HINTED_FIELD_READ) == 1
-    return text
+# Checked source cannot reach a read through a plain class value with nil, so
+# a wrong receiver hint is tested on a forged artifact: the image's listing
+# (`neura disassemble`) gets a nil constant of the parameter's object type as
+# one call argument, and `neura assemble` builds it. This relies on the
+# assembler accepting a `constant N type T bytes -` nil of an object type
+# appended after the image's constants, and a `constant:T:N` operand wherever
+# a slot of type T is passed.
+def function_at(text, source, line):
+    functions = {int(function) for function, file, number in LOCATION.findall(text)
+                 if Path(file.replace("\\", "/")).name == source.name and int(number) == line}
+    assert len(functions) == 1, (source.name, line, functions)
+    return functions.pop()
+
+
+def function_lines(lines, function):
+    start, = (index for index, line in enumerate(lines) if line.startswith(f"function {function} "))
+    end = next(index for index in range(start + 1, len(lines)) if lines[index].startswith(SECTION_START)
+               or lines[index] == "")
+    return start, end
+
+
+def own_functions(neura, image, source):
+    """The listing lines of the functions whose location is in `source`."""
+    listing = image.with_suffix(".own.nvra")
+    build(neura, "disassemble", image, "-o", listing)
+    lines = listing.read_text(encoding="utf-8").splitlines()
+    functions = sorted({int(function) for function, file, _ in LOCATION.findall("\n".join(lines))
+                        if Path(file.replace("\\", "/")).name == source.name})
+    result = []
+    for function in functions:
+        start, end = function_lines(lines, function)
+        result.append(lines[start:end])
+    return result
+
+
+def forge_nil_argument(text, callee, position):
+    lines = text.splitlines()
+    calls = [index for index, line in enumerate(lines)
+             if line.lstrip().startswith(f"exit call target {callee} arguments [ ")]
+    assert len(calls) == 1, (callee, calls)
+    call = lines[calls[0]]
+    head, rest = call.split(" arguments [ ", 1)
+    operands, tail = rest.split(" ]", 1)
+    operands = operands.split()
+    kind, object_type, _ = operands[position].split(":")
+    assert kind == "slot", call
+    constants = [index for index, line in enumerate(lines) if line.startswith("constant ")]
+    number = int(lines[constants[-1]].split()[1]) + 1
+    assert any(line.startswith(f"type {object_type} object ") for line in lines), call
+    operands[position] = f"constant:{object_type}:{number}"
+    lines[calls[0]] = f"{head} arguments [ {' '.join(operands)} ]{tail}"
+    lines.insert(constants[-1] + 1, f"constant {number} type {object_type} bytes - ; nil")
+    return "\n".join(lines) + "\n"
+
+
+def hint_read(text, function):
+    lines = text.splitlines()
+    start, end = function_lines(lines, function)
+    reads = [index for index in range(start, end) if FIELD_READ in lines[index]]
+    assert len(reads) == 1 and not any("non-nil-receiver" in lines[index] for index in range(start, end)), reads
+    lines[reads[0]] = lines[reads[0]].replace(FIELD_READ, HINTED_FIELD_READ)
+    return "\n".join(lines) + "\n"
+
+
+def assemble(neura, text, image):
+    listing = image.with_suffix(".nvra")
+    listing.write_text(text, encoding="utf-8")
+    build(neura, "assemble", listing, "-o", image)
+    build(neura, "disassemble", image, "-o", listing)
+    return listing.read_text(encoding="utf-8")
+
+
+def forge_wrong_hint(neura, original, source, marker, position, forged, hinted):
+    """Build the forged nil image of `original` and its copy with a non-nil hint
+    on the read at `marker`; return the listing and the read's function."""
+    listing = original.with_suffix(".nvra")
+    build(neura, "disassemble", original, "-o", listing)
+    text = listing.read_text(encoding="utf-8")
+    line, = (number for number, content in enumerate(source.read_text(encoding="utf-8").splitlines(), 1)
+             if marker in content)
+    function = function_at(text, source, line)
+    forged_text = assemble(neura, forge_nil_argument(text, function, position), forged)
+    assert forged_text.count(" ; nil") == text.count(" ; nil") + 1, "the forged nil did not reach the artifact"
+    hinted_text = assemble(neura, hint_read(forged_text, function), hinted)
+    assert hinted_text.count(HINTED_FIELD_READ) == text.count(HINTED_FIELD_READ) + 1
+    assert hinted.read_bytes() != forged.read_bytes(), "the inserted hint did not reach the artifact"
+    return text, function
 
 
 def verify_tier2_wrong_hint(neura, native, work):
     source = FIXTURES / "tier2-wrong-hint.nra"
     case = trap(source, "// trap: wrong hint")
-    original = work / "tier2-checked.nvr"
+    built = work / "tier2-checked.nvr"
+    original = work / "tier2-forged.nvr"
     hinted = work / "tier2-wrong-hint.nvr"
-    build(neura, "build", "--no-nil-check-elision", source, "-o", original)
-    force_read_hint(neura, original, hinted)
+    build(neura, "build", "--no-nil-check-elision", source, "-o", built)
+    # `spare`, the second argument of accumulate, is the forged nil.
+    forge_wrong_hint(neura, built, source, "// trap: wrong hint", 1, original, hinted)
 
     command = (neura, "run", "--runtime=off", "--gpu=off", "--deny-native", "--stats", "--tier-stats")
 
@@ -208,20 +288,26 @@ def verify_artifacts(neura, native, work, case):
     build(neura, "assemble", assembly, "-o", rebuilt)
     assert positive.read_bytes() == rebuilt.read_bytes(), "hinted image did not round-trip"
 
-    original = work / "no-removable-check-disabled.nvr"
-    # The contract-only fixture has one field read, reached with nil.
+    built = work / "no-removable-check-disabled.nvr"
+    # The read in `read` is reached with nil only through the forged argument.
+    original = work / "no-removable-check-forged.nvr"
     hinted = work / "incorrect-receiver-hint.nvr"
-    text = force_read_hint(neura, original, hinted)
+    text, function = forge_wrong_hint(neura, built, FIXTURES / "no-removable-check.nra", "// trap: contract", 0,
+                                      original, hinted)
 
     result = run(neura, "run", "--runtime=off", "--tier=0", "--jit=off", original)
-    reference = verify_outcome(result, case, "unhinted artifact")
+    reference = verify_outcome(result, case, "unhinted forged artifact")
     launcher = package(neura, hinted) if native else None
     outcomes = runtime_outcomes(neura, native, hinted, launcher, case, "incorrect receiver hint")
     for mode, outcome in outcomes.items():
         assert outcome == reference, (mode, outcome, reference)
 
     assembly = work / "invalid-receiver-hint.nvra"
-    assembly.write_text(text.replace(FIELD_READ, "exit state allocate-object non-nil-receiver immediate "), encoding="utf-8")
+    lines = text.splitlines()
+    start, end = function_lines(lines, function)
+    for index in range(start, end):
+        lines[index] = lines[index].replace(FIELD_READ, "exit state allocate-object non-nil-receiver immediate ")
+    assembly.write_text("\n".join(lines) + "\n", encoding="utf-8")
     result = run(neura, "assemble", assembly, "-o", assembly.with_suffix(".nvr"))
     assert result.returncode == 1, result.stderr
     assert "non-nil-receiver requires a nil-checked object state operation" in result.stderr, result.stderr
@@ -232,7 +318,7 @@ def qualify(neura, native, work):
     adversarial = FIXTURES / "adversarial.nra"
     cases = [trap(adversarial, f"// trap: {name}", name, stdout) for name, stdout in (
         ("reassignment", "17\n"), ("loop", "17\n"), ("closure", "17\n"), ("alias", ""),
-        ("mutable-field", ""), ("global", ""), ("getter", ""), ("generic", ""),
+        ("mutable-field", ""), ("global", ""), ("generic", ""),
         ("task-argument", ""), ("task-result", ""),
     )]
     cases.append(trap(adversarial, "// trap: explicit-guard", "explicit-guard", status=134,
@@ -252,9 +338,28 @@ def qualify(neura, native, work):
 
     positive = FIXTURES / "positive.nra"
     count += exercise(neura, native, work, "positive", positive, [Case(stdout="17 0 17\n")], True)
+    unwrap = FIXTURES / "unwrap-read.nra"
+    count += exercise(neura, native, work, "unwrap-read", unwrap, [trap(unwrap, "// trap: unwrap")], True)
     unchanged = FIXTURES / "no-removable-check.nra"
     contract = trap(unchanged, "// trap: contract")
-    count += exercise(neura, native, work, "no-removable-check", unchanged, [contract], False)
+    # Checked, it runs to the end; the forged artifacts reach its read with nil.
+    count += exercise(neura, native, work, "no-removable-check", unchanged, [Case()])
+    # The linked library's present reads lose the tests specialization put on
+    # them (Project.md, nil proof), so only the fixture's own functions are
+    # compared. Elision adds one receiver hint, on main's read of `holder`, a
+    # local that holds an allocation, which the calls before the read cannot
+    # write; the reads through the parameter of `read` and of `pick` keep
+    # their tests.
+    own = [own_functions(neura, work / f"no-removable-check-{variant}.nvr", unchanged)
+           for variant in ("optimized", "disabled")]
+    hinted = [index for index, (left, right) in enumerate(zip(*own)) if left != right]
+    assert len(own[0]) == len(own[1]) and own[0], ("no-removable-check", "the fixture's functions differ")
+    assert len(hinted) == 1, ("no-removable-check", "elision changed more than main", hinted)
+    changed = [(left, right) for left, right in zip(own[0][hinted[0]], own[1][hinted[0]]) if left != right]
+    assert changed == [(line, line.replace(" non-nil-receiver", "")) for line, _ in changed] and len(changed) == 1, \
+        ("no-removable-check", changed)
+    assert all(HINTED_FIELD_READ not in line for index, lines in enumerate(own[0]) if index != hinted[0]
+               for line in lines), ("no-removable-check", "a parameter's read was hinted")
     count += verify_artifacts(neura, native, work, contract)
     count += verify_tier2_wrong_hint(neura, native, work)
 
@@ -266,9 +371,9 @@ def qualify(neura, native, work):
     count += exercise(neura, native, work, "existing-class-nil", class_nil,
                       [Case(stdout="class references and value members passed\n")])
     count += exercise(neura, native, work, "existing-nil-receiver", receiver,
-                      [trap(receiver, "reference.to_string()")])
+                      [trap(receiver, "(reference as class).to_string()")])
     count += exercise(neura, native, work, "existing-using-nil", acquire,
-                      [trap(acquire, "using (const source", stdout="body\nclosed\nfirst done\n")])
+                      [Case(stdout="body\nclosed\nfirst done\nabsent\nsecond done\n")])
     return count
 
 

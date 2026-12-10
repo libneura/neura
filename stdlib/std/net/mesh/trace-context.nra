@@ -29,17 +29,16 @@ export let TraceContext = module (
     export const BaggageHeader = "baggage";
 
     /// @brief The propagated context of one request.
-    .Final
-    export let TraceContext = class (
+    export const TraceContext = class (
         /// @brief The parent span, absent when the request carried no valid `traceparent`.
-        export last parent: Optional<parents.TraceParent>;
+        export last parent: parents.TraceParent?;
         /// @brief The vendor state (empty without a valid parent).
         export last state: states.TraceState;
         /// @brief The application baggage.
         export last baggage: baggages.Baggage;
 
         /// @brief A context with every part given.
-        export let init = func(trace_parent: Optional<parents.TraceParent>, trace_state: states.TraceState,
+        export const init = func(trace_parent: parents.TraceParent?, trace_state: states.TraceState,
             items: baggages.Baggage) {
             parent = trace_parent;
             state = trace_state;
@@ -48,7 +47,7 @@ export let TraceContext = module (
 
         /// @brief Whether a valid parent was received.
         .NoDiscard
-        export let has_parent = func -> bool => match (parent) {
+        export const has_parent = func -> bool => match (parent) {
             Optional.Some(p) => true,
             Optional.None => false,
         };
@@ -57,7 +56,7 @@ export let TraceContext = module (
         /// the state kept; without one, a new trace (sampled when `sample_new`) with an empty state. The baggage is
         /// kept either way.
         .NoDiscard
-        export let next_hop = func(random: RandomSource, sample_new: bool) -> TraceContext => match (parent) {
+        export const next_hop = func(random: RandomSource, sample_new: bool) -> TraceContext => match (parent) {
             Optional.Some(p) => new TraceContext(Optional<parents.TraceParent>.Some(
                 p.child(parents.random_id(random, parents.ParentIdBytes))), state, baggage),
             Optional.None => new TraceContext(Optional<parents.TraceParent>.Some(parents.start(random, sample_new)),
@@ -65,7 +64,7 @@ export let TraceContext = module (
         };
 
         /// @brief Equal when the parent, state and baggage are.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: TraceContext) {
                 return false;
             }
@@ -73,10 +72,10 @@ export let TraceContext = module (
         };
 
         /// @brief Combines the parts' hashes.
-        export override let hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
+        export override const hash_code = func -> uint32 => to_string().hash_code() ^ baggage.hash_code();
 
         /// @brief Text such as "TraceContext(00-...-01, rojo=1, Baggage(2 members))".
-        export override let to_string = func -> string => "TraceContext(" + match (parent) {
+        export override const to_string = func -> string => "TraceContext(" + match (parent) {
             Optional.Some(p) => p.to_header(),
             Optional.None => "no parent",
         }
@@ -90,7 +89,7 @@ export let TraceContext = module (
 
     /// @brief The context carried by `request`, read through `get_header` as described for the module.
     .NoDiscard
-    export let extract = func<Req>(request: Req, get_header: func(Req, string) -> Optional<string>) -> TraceContext {
+    export let extract = func<Req>(request: Req, get_header: func(Req, string) -> string?) -> TraceContext {
         let parent = Optional<parents.TraceParent>.None;
         let state = states.empty();
         match (get_header(request, TraceParentHeader)) {

@@ -3,7 +3,6 @@
 #include "reference_storage.hpp"
 #include "lexer/lexer.hpp"
 #include "attributes.hpp"
-#include "hook_arguments.hpp"
 #include "host_binding.hpp"
 #include "integer.hpp"
 #include "law_program.hpp"
@@ -42,7 +41,11 @@ constexpr std::uint8_t max_op_1_4 = static_cast<std::uint8_t>(IrOp::RepeatCollec
 constexpr std::uint8_t max_op_1_7 = static_cast<std::uint8_t>(IrOp::ReferencePlace);
 constexpr std::uint8_t max_op_1_9 = static_cast<std::uint8_t>(IrOp::SchedulerCall);
 constexpr std::uint8_t max_op_1_12 = static_cast<std::uint8_t>(IrOp::AnyUnpack);
-static_assert(static_cast<unsigned>(IrOp::HookRead) == 64 && static_cast<unsigned>(IrOp::HookAdmit) == 65);
+// Operation tags 64 and 65 are retired (the class hook events, which no file
+// held); the reader refuses them and they are never reused.
+constexpr std::uint8_t retired_op_hook_read = 64;
+constexpr std::uint8_t retired_op_hook_admit = 65;
+static_assert(static_cast<unsigned>(IrOp::SchedulerCall) == retired_op_hook_read - 1);
 static_assert(static_cast<unsigned>(IrOp::AnyPack) == 66 && static_cast<unsigned>(IrOp::AnyTag) == 67 &&
               max_op_1_12 == 68);
 constexpr std::uint8_t max_op_records = static_cast<std::uint8_t>(IrOp::ConformanceCall);
@@ -92,20 +95,27 @@ bool valid_non_nil_use(const IrProgram& program, const Span& use, SymbolId id) {
             (binding.type.kind == TypeKind::Object && !binding.type.name.starts_with('&')));
 }
 
-bool valid_nil_binding(const IrProgram& program, const IrNilBinding& record) {
-    if (record.binding >= program.symbols.size() || record.initializer.file.empty()) return false;
-    const auto& symbol = program.symbols[record.binding];
+// The nil summaries and nil-narrowing facts of NeuraIR 1.16 to 1.21
+// (docs/NirFormat.md, Revision 1.22): the reader validates them and discards
+// them. Result states 3 to 6 were proved_non_nil, contract_non_nil, unknown
+// and maybe_nil; 0 to 2 their prerelease encodings.
+constexpr std::uint8_t nil_state_maybe_nil = 6;
+
+bool valid_nil_binding(const IrProgram& program, SymbolId binding, const Span& initializer) {
+    if (binding >= program.symbols.size() || initializer.file.empty()) return false;
+    const auto& symbol = program.symbols[binding];
     return (symbol.kind == SymbolKind::Field || symbol.kind == SymbolKind::Global) &&
         (symbol.type.kind == TypeKind::Object || symbol.type.kind == TypeKind::TypeParameter);
 }
 
-bool valid_nil_result(const IrProgram& program, const IrNilResult& record) {
-    if (record.function >= program.symbols.size()) return false;
-    const auto& symbol = program.symbols[record.function];
-    return record.state >= NilState::ProvedNonNil && record.state <= NilState::MaybeNil &&
+// `state` is a current encoding, 3 to 6.
+bool valid_nil_result(const IrProgram& program, SymbolId function, std::uint8_t state, const Span& nil_return) {
+    if (function >= program.symbols.size()) return false;
+    const auto& symbol = program.symbols[function];
+    return state >= 3 && state <= nil_state_maybe_nil &&
         symbol.kind == SymbolKind::Function && !symbol.external && symbol.has_body &&
         (symbol.type.kind == TypeKind::Object || symbol.type.kind == TypeKind::TypeParameter) &&
-        (record.state == NilState::MaybeNil ? !record.nil_return.file.empty() : record.nil_return.file.empty());
+        (state == nil_state_maybe_nil ? !nil_return.file.empty() : nil_return.file.empty());
 }
 
 bool hook_attribute(const IrSymbol& symbol) {
@@ -361,9 +371,6 @@ public:
             }
         }
         for (const auto& constant : program.static_constants) paths(constant.value);
-        for (const auto& record : program.nil_bindings) path(record.initializer.file);
-        for (const auto& record : program.nil_results) path(record.nil_return.file);
-        for (const auto& use : program.non_nil_uses) path(use.first.file);
         for (const auto& law : program.laws) {
             law_paths(law.statement);
             if (law.certificate) law_paths(*law.certificate);
@@ -390,7 +397,8 @@ public:
             if (host_callback(item)) version = std::max<std::uint16_t>(version, 8);
             if (item.host_binding && item.host_binding->started) version = std::max(version, nir_started_minor);
             if (!item.attributes.empty()) version = std::max(version, attribute_minor);
-            if (hook_attribute(item)) version = std::max(version, nir_hooks_minor);
+            if (hook_attribute(item))
+                throw NirError("symbol '" + item.name + "': class hooks were removed in 0.3.1 and are not written");
             if (item.host_binding || !item.library_path.empty() || item.kind == SymbolKind::Interface ||
                 !item.interfaces.empty() || !item.additional_bounds.empty()) {
                 version = std::max<std::uint16_t>(version, 3);
@@ -420,8 +428,6 @@ public:
             }))
             version = std::max(version, nir_lifetime_minor);
         if (!program.laws.empty()) version = std::max(version, nir_laws_minor);
-        if (!program.non_nil_uses.empty() || !program.nil_bindings.empty() || !program.nil_results.empty())
-            version = std::max(version, nir_narrowing_minor);
         // Payload names are written whenever the version can carry them. Below
         // 1.13 they raise the version when a reader could observe them, and
         // when a standard library file declares them, so that linking compares
@@ -430,6 +436,7 @@ public:
             if (needs_payload_names(program) || library_payload_names(program)) version = nir_records_minor;
             else named_variants = 0;
         }
+        if (version == nir_non_null_minor) version = nir_no_hooks_minor;
         polls_ = version >= 9;
         u16(version);
         count(files_.size());
@@ -503,32 +510,6 @@ public:
                 }
                 u8(law.certificate.has_value());
                 if (law.certificate) proof(*law.certificate, 0);
-            }
-        }
-        if (!program.nil_bindings.empty() || !program.nil_results.empty()) {
-            for (const char letter : nil_summaries_tag) u8(letter);
-            count(program.nil_bindings.size());
-            for (const auto& record : program.nil_bindings) {
-                if (!valid_nil_binding(program, record)) throw NirError("invalid nil binding contract");
-                reference(record.binding);
-                u8(record.initialized_nil);
-                span(record.initializer);
-            }
-            count(program.nil_results.size());
-            for (const auto& record : program.nil_results) {
-                if (!valid_nil_result(program, record)) throw NirError("invalid nil result summary");
-                reference(record.function);
-                u8(static_cast<std::uint8_t>(record.state));
-                span(record.nil_return);
-            }
-        }
-        if (!program.non_nil_uses.empty()) {
-            for (const char letter : non_nil_uses_tag) u8(letter);
-            count(program.non_nil_uses.size());
-            for (const auto& [use, binding] : program.non_nil_uses) {
-                if (!valid_non_nil_use(program, use, binding)) throw NirError("invalid nil-narrowing fact");
-                span(use);
-                reference(binding);
             }
         }
         return std::move(bytes_);
@@ -757,14 +738,10 @@ private:
     }
 
     void node(const IrNode& value, std::size_t depth) {
-        // Events are derived on the linked program and never stored.
-        if (value.op == IrOp::HookRead || value.op == IrOp::HookAdmit)
-            throw NirError("class hook events exist only in an elaborated program and are not written to .nir");
         if (static_cast<std::uint8_t>(value.op) > max_op_soft)
             throw NirError("invalid operation tag " + std::to_string(static_cast<unsigned>(value.op)));
         if (value.op == IrOp::Field && value.text == retained_cell_field)
             throw NirError("retained Cell field access is derived after linking");
-        if (linked_argument_annotation(value)) throw NirError("argument transport is derived after linking");
         // Only bodies carry polls, and a body with one makes the file 1.9.
         u8(static_cast<std::uint8_t>(value.op) | (polls_ && value.poll ? poll_bit : 0));
         const auto outer = near_;
@@ -807,7 +784,7 @@ public:
         constexpr std::uint8_t operation_limits[]{
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
-            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft};
+            max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -883,48 +860,46 @@ public:
         })) {
             fail("missing NeuraIR 1.16 law table");
         }
-        if (remaining() >= nil_summaries_tag.size() &&
-            std::equal(nil_summaries_tag.begin(), nil_summaries_tag.end(), bytes_.begin() + position_)) {
+        // NeuraIR 1.16 to 1.21 may end with the retired nil tables; they
+        // are validated and discarded (docs/NirFormat.md, Revision 1.22).
+        if (at_tag(nil_summaries_tag)) {
             if (minor_ < nir_narrowing_minor) fail("nil summaries require NeuraIR format 1.16");
+            if (minor_ >= nir_no_hooks_minor)
+                fail("nil summaries are not part of NeuraIR format 1." + std::to_string(minor_));
             position_ += nil_summaries_tag.size();
             const auto bindings = count(41);
             std::set<SymbolId> seen;
             for (std::uint32_t i = 0; i < bindings; ++i) {
-                IrNilBinding record{required_reference(), tag(1, "nil binding contract") != 0, span()};
-                if (!valid_nil_binding(program, record) || !seen.insert(record.binding).second)
+                const auto binding = required_reference();
+                tag(1, "nil binding contract");
+                const auto initializer = span();
+                if (!valid_nil_binding(program, binding, initializer) || !seen.insert(binding).second)
                     fail("invalid or repeated nil binding contract");
-                program.nil_bindings.push_back(std::move(record));
             }
             const auto results = count(41);
             if (bindings == 0 && results == 0) fail("empty nil summary table");
             seen.clear();
             for (std::uint32_t i = 0; i < results; ++i) {
                 const auto function = required_reference();
-                const auto kind = tag(static_cast<std::uint8_t>(NilState::MaybeNil), "nil result");
-                const bool legacy = kind < static_cast<std::uint8_t>(NilState::ProvedNonNil);
-                const auto state = legacy ? (kind == 1 ? NilState::MaybeNil : NilState::Unknown)
-                                          : static_cast<NilState>(kind);
-                IrNilResult record{function, state, span()};
-                if (!valid_nil_result(program, record) || !seen.insert(record.function).second)
+                const auto kind = tag(nil_state_maybe_nil, "nil result");
+                // A prerelease encoding: 1 was maybe-nil, 0 and 2 non-nil.
+                const auto state = kind >= 3 ? kind : kind == 1 ? nil_state_maybe_nil : std::uint8_t{5};
+                const auto nil_return = span();
+                if (!valid_nil_result(program, function, state, nil_return) || !seen.insert(function).second)
                     fail("invalid or repeated nil result summary");
-                // Older summaries conflated proof with contracts and
-                // assumed a closed set of dispatch targets.
-                if (legacy) record = {function, NilState::Unknown, {}};
-                program.nil_results.push_back(std::move(record));
             }
         }
-        if (remaining() >= non_nil_uses_tag.size() &&
-            std::equal(non_nil_uses_tag.begin(), non_nil_uses_tag.end(), bytes_.begin() + position_)) {
+        if (at_tag(non_nil_uses_tag)) {
             if (minor_ < nir_narrowing_minor) fail("nil-narrowing facts require NeuraIR format 1.16");
+            if (minor_ >= nir_no_hooks_minor)
+                fail("nil-narrowing facts are not part of NeuraIR format 1." + std::to_string(minor_));
             position_ += non_nil_uses_tag.size();
             const auto entries = count(40);
             if (entries == 0) fail("empty nil-narrowing table");
-            program.non_nil_uses.reserve(entries);
             for (std::uint32_t i = 0; i < entries; ++i) {
-                auto use = span();
+                const auto use = span();
                 const auto binding = required_reference();
                 if (!valid_non_nil_use(program, use, binding)) fail("invalid nil-narrowing fact");
-                program.non_nil_uses.emplace_back(std::move(use), binding);
             }
         }
         if (position_ != bytes_.size()) {
@@ -1008,6 +983,11 @@ private:
     }
 
     std::size_t remaining() const { return bytes_.size() - position_; }
+
+    // Whether the next bytes are `tag`.
+    bool at_tag(std::string_view tag) const {
+        return remaining() >= tag.size() && std::equal(tag.begin(), tag.end(), bytes_.begin() + position_);
+    }
 
     std::uint64_t little_endian(std::size_t width) {
         if (remaining() < width) {
@@ -1215,10 +1195,19 @@ private:
                     if (!find_attribute_info(id)) fail("unknown symbol attribute " + std::to_string(id));
                     value.attributes.push_back({static_cast<AttributeId>(id), attribute_value(0)});
                 }
+                // Before any other check of the attributes, and before a
+                // linker lifts an older file's references to optionals.
+                if (hook_attribute(value)) {
+                    // Before 1.11 a file could not carry them, and from 1.22
+                    // it cannot: malformed. Between, a 0.3.0 or 0.3.1 build
+                    // wrote them from a class hook clause.
+                    if (minor_ >= nir_no_hooks_minor || minor_ < nir_retired_hooks_minor)
+                        fail("symbol '" + value.name + "': hook attributes do not exist in NeuraIR format 1." +
+                             std::to_string(minor_));
+                    fail("symbol '" + value.name + "': class hooks were removed in 0.3.1; rebuild the source without them");
+                }
                 if (const auto problem = attribute_problem(value.kind, value.attributes))
                     fail("symbol '" + value.name + "': " + *problem);
-                if (hook_attribute(value) && minor_ < nir_hooks_minor)
-                    fail("class hooks require NeuraIR format 1." + std::to_string(nir_hooks_minor));
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
@@ -1272,8 +1261,8 @@ private:
         if (minor_ >= 9) {
             const auto byte = u8();
             const auto operation = static_cast<std::uint8_t>(byte & ~poll_bit);
-            if (operation > max_op_ || operation == static_cast<unsigned>(IrOp::HookRead) ||
-                operation == static_cast<unsigned>(IrOp::HookAdmit) || operation == static_cast<unsigned>(IrOp::Reflect))
+            if (operation > max_op_ || operation == retired_op_hook_read || operation == retired_op_hook_admit ||
+                operation == static_cast<unsigned>(IrOp::Reflect))
                 fail("invalid operation tag " + std::to_string(byte));
             value.op = static_cast<IrOp>(operation);
             value.poll = (byte & poll_bit) != 0;
@@ -1289,7 +1278,6 @@ private:
             fail("collection view failures require NeuraIR format 1." + std::to_string(nir_pointer_minor));
         if (value.op == IrOp::Field && value.text == retained_cell_field)
             fail("retained Cell field access is derived after linking");
-        if (linked_argument_annotation(value)) fail("argument transport is derived after linking");
         if (!aggregates_ && new_operator(value)) fail("bitwise operations require NeuraIR format 1.2");
         value.operands = nodes(depth + 1);
         if (minor_ < attribute_minor && is_deferred_initialize(value))

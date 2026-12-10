@@ -1,0 +1,9 @@
+{"size":1,"mine":{"variant":"None"}}
+{"size":2,"note":"n","mine":{"variant":"Some","payload":[3]}}
+error Custom(json.codec.missing: $.size: missing)
+error Custom(json.codec.missing: $.size: missing)
+size 1, note nil, mine None
+size 1, note nil, mine None
+size 1, note n, mine Some 4
+error Custom(json.codec.missing: $.mine: missing)
+error Custom(json.codec.missing: $.mine: missing)

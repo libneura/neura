@@ -34,18 +34,18 @@ export let Jwk = module (
         /// @brief Verifies the signature over the JWS signing input.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool;
+        let verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool;
     );
 
     /// @brief The HMAC SHA-2 choices for JWS.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
     .Since("0.3.0")
-    export let HmacAlgorithm = enum (Hs256, Hs384, Hs512);
+    export const HmacAlgorithm = enum (Hs256, Hs384, Hs512);
 
     /// @brief The RSA verification choices for JWS. PSS uses an MGF1 digest and a salt the size of the hash.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
     .Since("0.3.0")
-    export let RsaAlgorithm = enum (Rs256, Rs384, Rs512, Ps256, Ps384, Ps512);
+    export const RsaAlgorithm = enum (Rs256, Rs384, Rs512, Ps256, Ps384, Ps512);
 
     let hmac_hash = func(alg: HmacAlgorithm) -> Algorithm => match (alg) {
         HmacAlgorithm.Hs256 => Algorithm.Sha256,
@@ -127,15 +127,15 @@ export let Jwk = module (
 
     /// @brief An HMAC JWS verification key. The minimum key length is the length of the hash output.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Final, Since("0.3.0")]
-    export let HmacKey = class implements VerifierKey<HmacKey> (
+    .[Since("0.3.0")]
+    export const HmacKey = class implements VerifierKey<HmacKey> (
         last secret_key: secret.SecretBytes;
         last variant: HmacAlgorithm;
 
         /// @brief Copies a key with a caller-selected HMAC algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let init = func(key: uint8[list], alg: HmacAlgorithm) {
+        export const init = func(key: List<uint8>, alg: HmacAlgorithm) {
             require_hmac(alg, key.length);
             secret_key = new secret.SecretBytes(key);
             variant = alg;
@@ -144,12 +144,12 @@ export let Jwk = module (
         /// @brief The configured HMAC algorithm's JOSE name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let jose_algorithm = func -> string => hmac_name(variant);
+        export const jose_algorithm = func -> string => hmac_name(variant);
 
         /// @brief Checks a full-length HMAC. Comparison is branch-free in source; the runtime does not guarantee constant time.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool {
             last key = secret_key.expose();
             return match (variant) {
                 HmacAlgorithm.Hs256 => hmac.verify<sha2.Sha256>(key, input, signature),
@@ -161,25 +161,25 @@ export let Jwk = module (
         /// @brief Overwrites the bytes held by this key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let wipe = func => secret_key.wipe();
+        export const wipe = func => secret_key.wipe();
 
         /// @brief Fixed redacted display.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string => "HmacKey(<redacted>)";
+        export override const to_string = func -> string => "HmacKey(<redacted>)";
     );
 
     /// @brief An octet signing key restricted to one HMAC SHA-2 algorithm in JWS.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Final, Since("0.3.0")]
-    export let HmacSigningKey = class (
+    .[Since("0.3.0")]
+    export const HmacSigningKey = class (
         last secret_key: secret.SecretBytes;
         last variant: HmacAlgorithm;
 
         /// @brief Copies key material for signing. It must be at least as long as the configured hash output.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let init = func(key: uint8[list], alg: HmacAlgorithm) {
+        export const init = func(key: List<uint8>, alg: HmacAlgorithm) {
             require_hmac(alg, key.length);
             secret_key = new secret.SecretBytes(key);
             variant = alg;
@@ -188,10 +188,10 @@ export let Jwk = module (
         /// @brief The configured JWS algorithm name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let jose_algorithm = func -> string => hmac_name(variant);
+        export const jose_algorithm = func -> string => hmac_name(variant);
 
         .[Hidden, Internal]
-        export let sign_input = func(input: uint8[list]) -> uint8[list] {
+        export const sign_input = func(input: List<uint8>) -> List<uint8> {
             last key = secret_key.expose();
             return match (variant) {
                 HmacAlgorithm.Hs256 => hmac.mac<sha2.Sha256>(key, input),
@@ -203,25 +203,25 @@ export let Jwk = module (
         /// @brief Overwrites the key held by this instance.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let wipe = func => secret_key.wipe();
+        export const wipe = func => secret_key.wipe();
 
         /// @brief A fixed redacted display.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string => "HmacSigningKey(<redacted>)";
+        export override const to_string = func -> string => "HmacSigningKey(<redacted>)";
     );
 
     /// @brief An RSA public key restricted to one JOSE signature algorithm.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Final, Since("0.3.0")]
-    export let RsaKey = class implements VerifierKey<RsaKey> (
+    .[Since("0.3.0")]
+    export const RsaKey = class implements VerifierKey<RsaKey> (
         last public_key: rsa.RsaPublicKey;
         last variant: RsaAlgorithm;
 
         /// @brief Restricts a public RSA key to a particular JOSE algorithm. The modulus must have at least 2048 bits.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm) {
+        export const init = func(key: rsa.RsaPublicKey, alg: RsaAlgorithm) {
             crypto_policy.require(if (is_pss(alg)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15);
             crypto_policy.require(rsa_hash(alg));
             if (key.bits() < 2048) {
@@ -234,12 +234,12 @@ export let Jwk = module (
         /// @brief The configured RSA algorithm's JOSE name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let jose_algorithm = func -> string => rsa_name(variant);
+        export const jose_algorithm = func -> string => rsa_name(variant);
 
         /// @brief Checks an RSA signature with the configured algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool {
             last hash = rsa_hash(variant);
             if (is_pss(variant)) {
                 return new pss.RsaPssVerifier(public_key, hash, hash_length(hash)).verify(input, signature);
@@ -250,7 +250,7 @@ export let Jwk = module (
         /// @brief Equality by public key and JOSE algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is key: RsaKey) {
                 return false;
             }
@@ -260,25 +260,25 @@ export let Jwk = module (
         /// @brief Hash of the public key and JOSE algorithm.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => public_key.hash_code() ^ jose_algorithm().hash_code();
+        export override const hash_code = func -> uint32 => public_key.hash_code() ^ jose_algorithm().hash_code();
 
         /// @brief Displays the JOSE algorithm and modulus size.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "RsaKey(" + jose_algorithm() + ", " + public_key.bits().to_string() + " bits)";
     );
 
     /// @brief An EC verification key bound to the JWS algorithm of its curve.
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Final, Since("0.3.0")]
-    export let EcKey = class implements VerifierKey<EcKey> (
+    .[Since("0.3.0")]
+    export const EcKey = class implements VerifierKey<EcKey> (
         last public_key: ecdsa.EcPublicKey;
 
         /// @brief Binds a checked EC public key to ES256, ES384, ES512, or ES256K.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let init = func(key: ecdsa.EcPublicKey) {
+        export const init = func(key: ecdsa.EcPublicKey) {
             crypto_policy.require(ecdsa.algorithm_of(key.curve));
             crypto_policy.require(ec_hash(key.curve));
             public_key = key;
@@ -287,41 +287,41 @@ export let Jwk = module (
         /// @brief The JOSE algorithm name for this key's curve.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let jose_algorithm = func -> string => ec_name(public_key.curve);
+        export const jose_algorithm = func -> string => ec_name(public_key.curve);
 
         /// @brief Checks the JWS fixed-width ECDSA signature r || s.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool =>
             new ecdsa.EcdsaVerifier(public_key, ec_hash(public_key.curve)).verify_raw(input, signature);
 
         /// @brief Equality by curve and public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool =>
+        export override const equals = func(other: class) -> bool =>
             other is EcKey && public_key.equals((other as EcKey).public_key);
 
         /// @brief Hash of the public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => public_key.hash_code();
+        export override const hash_code = func -> uint32 => public_key.hash_code();
 
         /// @brief Displays the JOSE algorithm name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string => "EcKey(" + jose_algorithm() + ")";
+        export override const to_string = func -> string => "EcKey(" + jose_algorithm() + ")";
     );
 
     /// @brief An Ed25519 verification key for EdDSA in JWS (RFC 8037).
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Final, Since("0.3.0")]
-    export let Ed25519Key = class implements VerifierKey<Ed25519Key> (
+    .[Since("0.3.0")]
+    export const Ed25519Key = class implements VerifierKey<Ed25519Key> (
         last public_key: ed25519.Ed25519PublicKey;
 
         /// @brief Binds a checked Ed25519 public key to the EdDSA header identifier.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let init = func(key: ed25519.Ed25519PublicKey) {
+        export const init = func(key: ed25519.Ed25519PublicKey) {
             crypto_policy.require(Algorithm.Ed25519);
             public_key = key;
         };
@@ -329,18 +329,18 @@ export let Jwk = module (
         /// @brief The EdDSA header identifier of RFC 8037.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let jose_algorithm = func -> string => "EdDSA";
+        export const jose_algorithm = func -> string => "EdDSA";
 
         /// @brief Checks the Ed25519 signature over the JWS signing input.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool =>
             new ed25519.Ed25519Verifier(public_key).verify(input, signature);
 
         /// @brief RFC 7638 SHA-256 thumbprint of the public members.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export let thumbprint = func -> uint8[list] {
+        export const thumbprint = func -> List<uint8> {
             last canonical = "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":" + jose.quote(jose.encode(public_key.to_bytes())) + "}";
             return sha2.sha256(words.utf8(canonical));
         };
@@ -348,30 +348,30 @@ export let Jwk = module (
         /// @brief Equality by public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool =>
+        export override const equals = func(other: class) -> bool =>
             other is Ed25519Key && public_key.equals((other as Ed25519Key).public_key);
 
         /// @brief Hash of the public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => public_key.hash_code();
+        export override const hash_code = func -> uint32 => public_key.hash_code();
 
         /// @brief The key type's name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Ed25519Key";
+        export override const to_string = func -> string => "Ed25519Key";
     );
 
     /// @brief A JWS verification key for the fully specified Ed448 algorithm (RFC 9864).
     /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
-    .[Final, Since("0.3.0")]
-    export let Ed448Key = class implements VerifierKey<Ed448Key> (
+    .[Since("0.3.0")]
+    export const Ed448Key = class implements VerifierKey<Ed448Key> (
         last public_key: ed448.Ed448PublicKey;
 
         /// @brief Binds a checked Ed448 public key to the Ed448 header identifier.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let init = func(key: ed448.Ed448PublicKey) {
+        export const init = func(key: ed448.Ed448PublicKey) {
             crypto_policy.require(Algorithm.Ed448);
             public_key = key;
         };
@@ -379,32 +379,32 @@ export let Jwk = module (
         /// @brief The Ed448 header identifier.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export let jose_algorithm = func -> string => "Ed448";
+        export const jose_algorithm = func -> string => "Ed448";
 
         /// @brief Checks a pure Ed448 signature with the empty JOSE context.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .[NoDiscard, Since("0.3.0")]
-        export let verify_signature = func(input: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_signature = func(input: List<uint8>, signature: List<uint8>) -> bool =>
             new ed448.Ed448Verifier(public_key).verify(input, signature);
 
         /// @brief Equality by public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let equals = func(other: class) -> bool =>
+        export override const equals = func(other: class) -> bool =>
             other is Ed448Key && public_key.equals((other as Ed448Key).public_key);
 
         /// @brief Hash of the public key.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let hash_code = func -> uint32 => public_key.hash_code();
+        export override const hash_code = func -> uint32 => public_key.hash_code();
 
         /// @brief The key type's name.
         /// @see [Std.Crypto.Token.Jwk](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwk)
         .Since("0.3.0")
-        export override let to_string = func -> string => "Ed448Key";
+        export override const to_string = func -> string => "Ed448Key";
     );
 
-    let metadata = func(members: (string, json.JsonValue)[list], kind: string, alg: string, required: string = "verify") -> Result<Unit> {
+    let metadata = func(members: List<(string, json.JsonValue)>, kind: string, alg: string, required: string = "verify") -> Result<Unit> {
         if ((jose.required_text(members, "kty", InvalidKey)?) != kind) {
             return jose.fail<Unit>(InvalidKey, "the key type does not match this algorithm");
         }
@@ -428,7 +428,7 @@ export let Jwk = module (
     let require_operation = func(value: json.JsonValue, required: string) -> Result<Unit> {
         match (value) {
             json.JsonValue.Array(items) => {
-                let operations: string[list] = new;
+                let operations: List<string> = new;
                 let allowed = false;
                 for (let item in items) {
                     match (item) {
@@ -458,18 +458,18 @@ export let Jwk = module (
         return jose.fail<Unit>(InvalidKey, if (required == "sign") "key_ops must authorize signing" else "key_ops must authorize verification");
     };
 
-    let read_hmac = func(text: string, alg: HmacAlgorithm, operation: string) -> Result<uint8[list]> {
+    let read_hmac = func(text: string, alg: HmacAlgorithm, operation: string) -> Result<List<uint8>> {
         last object = jose.parse_object(text, InvalidKey)?;
         metadata(object, "oct", hmac_name(alg), operation)?;
         if (!crypto_policy.allows(Algorithm.Hmac) || !crypto_policy.allows(hmac_hash(alg))) {
-            return jose.fail<uint8[list]>(InvalidKey, "the crypto policy denies this algorithm");
+            return jose.fail<List<uint8>>(InvalidKey, "the crypto policy denies this algorithm");
         }
         let key = jose.required_bytes(object, "k", InvalidKey)?;
         if (key.length < hash_length(hmac_hash(alg))) {
             words.wipe(key);
-            return jose.fail<uint8[list]>(InvalidKey, "the HMAC key is shorter than the hash output");
+            return jose.fail<List<uint8>>(InvalidKey, "the HMAC key is shorter than the hash output");
         }
-        return Result<uint8[list]>.Ok(key);
+        return Result<List<uint8>>.Ok(key);
     };
 
     /// @brief Imports an oct JWK of sufficient length for the caller-selected HMAC algorithm.
@@ -531,7 +531,7 @@ export let Jwk = module (
         if (x.length != ec_width(curve) || y.length != ec_width(curve)) {
             return jose.fail<EcKey>(InvalidKey, "the EC coordinate sizes do not match the curve");
         }
-        let point: uint8[list] = new([4]);
+        let point: List<uint8> = new([4]);
         words.append_all(point, x);
         words.append_all(point, y);
         return Result<EcKey>.Ok(new EcKey(ecdsa.parse_public_key(curve, point)?));

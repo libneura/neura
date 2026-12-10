@@ -8,8 +8,8 @@ import * from Std.Core.Pointer;
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
-    export let children: SharedPointer<Node>[list] = new;
+    export let parent: WeakPointer<Node>? = nil;
+    export let children: List<SharedPointer<Node>> = new;
 
     export let init = func(initial: int64) {
         value = initial;
@@ -68,10 +68,10 @@ let App = module:program.Entry (
             let alias = root.clone();
 
             let parent_ref = child.with_read(
-                func(node: Node) -> WeakPointer<Node> => node.parent
+                func(node: Node) -> WeakPointer<Node>? => node.parent
             );
 
-            let upgraded = parent_ref.upgrade();
+            let upgraded = (parent_ref as WeakPointer<Node>).upgrade();
 
             match (upgraded) {
                 optional.Optional.Some(parent) => {

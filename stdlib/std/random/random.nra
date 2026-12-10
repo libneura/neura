@@ -16,11 +16,11 @@ import * from Std.Random.RandomSource;
 .Since("0.1.0")
 export let Random = module (
     /// @brief Restricts construction to factories that initialize the generator state.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A deterministic xoshiro256** generator with an optional cached normal sample.
-    .[Final, NotThreadSafe]
-    export let Random = class implements RandomSource (
+    .[NotThreadSafe]
+    export const Random = class implements RandomSource (
         /// @brief The first word of the xoshiro256** state.
         let s0: uint64;
         /// @brief The second word of the xoshiro256** state.
@@ -35,7 +35,7 @@ export let Random = module (
         let spare: float64 = 0.0;
 
         /// @brief Initializes the four state words supplied by the seeding factory.
-        export let init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64) {
+        export const init = func(seal: Seal, a: uint64, b: uint64, c: uint64, d: uint64) {
             s0 = a;
             s1 = b;
             s2 = c;
@@ -43,7 +43,7 @@ export let Random = module (
         };
 
         /// @brief One step: rotate_left(s1 * 5, 7) * 9, then the state transition.
-        export let next_uint64 = func -> uint64 {
+        export const next_uint64 = func -> uint64 {
             last output = times9(rotate(times5(s1), 7));
             last t = s1 << 17;
             s2 ^= s0;
@@ -56,16 +56,16 @@ export let Random = module (
         };
 
         /// @brief The high 32 bits of one step.
-        export let next_uint32 = func -> uint32 => (next_uint64() >> 32) as uint32;
+        export const next_uint32 = func -> uint32 => (next_uint64() >> 32) as uint32;
 
         /// @brief The top bit of one step.
-        export let next_bool = func -> bool => (next_uint64() >> 63) == 1;
+        export const next_bool = func -> bool => (next_uint64() >> 63) == 1;
 
         /// @brief Uniform in 0 up to but excluding `bound`: next_uint32 masked to the smallest all-ones mask
         /// covering bound - 1, drawn until below bound.
         ///
         /// A bound below 1 traps with "invalid argument: bound must be positive".
-        export let next_int_below = func(bound: int) -> int {
+        export const next_int_below = func(bound: int) -> int {
             if (bound < 1) {
                 trap_with_message("invalid argument: bound must be positive");
             }
@@ -74,7 +74,7 @@ export let Random = module (
 
         /// @brief Uniform from `low` up to but excluding `high`, with the span in int64. Traps with "invalid
         /// argument: low must be below high" unless low < high.
-        export let next_int_between = func(low: int, high: int) -> int {
+        export const next_int_between = func(low: int, high: int) -> int {
             if (low >= high) {
                 trap_with_message("invalid argument: low must be below high");
             }
@@ -83,13 +83,13 @@ export let Random = module (
         };
 
         /// @brief The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
-        export let next_float64 = func -> float64 =>
+        export const next_float64 = func -> float64 =>
             ((next_uint64() >> 11) as float64) * 0.00000000000000011102230246251565404236316680908203125;
 
         /// @brief A standard normal value by Marsaglia's polar method: u and v are next_float64() * 2 - 1,
         /// drawn in pairs until s = u^2 + v^2 is below 1 and not 0; then m = sqrt(-2 log(s) / s) with Std.Math,
         /// u * m is returned and v * m is kept for the next call.
-        export let next_gaussian = func -> float64 {
+        export const next_gaussian = func -> float64 {
             if (has_spare) {
                 has_spare = false;
                 return spare;
@@ -112,11 +112,11 @@ export let Random = module (
         ///
         /// Each step supplies 8 bytes, least significant first; a final partial group uses the low bytes. A
         /// negative count traps with "invalid argument: negative count".
-        export let fill_bytes = func(count: int) -> uint8[list] {
+        export const fill_bytes = func(count: int) -> List<uint8> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             while (bytes.length < count) {
                 let word = next_uint64();
                 let k = 0;
@@ -130,7 +130,7 @@ export let Random = module (
         };
 
         /// @brief Fisher-Yates: for i from the last index down to 1, swaps i with next_int_below(i + 1).
-        export let shuffle = func<T>(items: T[list]) {
+        export const shuffle = func<T>(items: List<T>) {
             let i = items.length - 1;
             while (i >= 1) {
                 last j = next_int_below(i + 1);
@@ -142,7 +142,7 @@ export let Random = module (
         };
 
         /// @brief An element chosen with next_int_below. An empty list traps with "no such element".
-        export let choose = func<T>(items: T[list]) -> T {
+        export const choose = func<T>(items: List<T>) -> T {
             if (items.length == 0) {
                 trap_with_message("no such element");
             }
@@ -150,7 +150,7 @@ export let Random = module (
         };
 
         /// @brief Uniform below a bound from 1 through 2^32 - 1.
-        let below = func(bound: uint32) -> uint32 {
+        const below = func(bound: uint32) -> uint32 {
             let mask = bound - 1;
             mask |= (mask >> 1);
             mask |= (mask >> 2);
@@ -166,7 +166,7 @@ export let Random = module (
         };
 
         /// @brief Names the generator; the state is never shown.
-        export override let to_string = func -> string => "Random";
+        export override const to_string = func -> string => "Random";
     );
 
     /// @brief The four words are successive outputs of SplitMix64 started at the seed.
@@ -185,7 +185,7 @@ export let Random = module (
     };
 
     /// @brief Carries the provider's entropy bytes or error code.
-    let FillOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const FillOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Requests the specified byte count from the entropy provider.
     let fill_entropy = func(count: int) -> FillOutcome host("neura.entropy.fill", 1);
 
@@ -201,7 +201,7 @@ export let Random = module (
     };
 
     /// @brief Interprets 32 entropy bytes as the four state words.
-    let seeded_from = func(bytes: uint8[list]) -> Result<Random> {
+    let seeded_from = func(bytes: List<uint8>) -> Result<Random> {
         if (bytes.length != 32) {
             return Result<Random>.Err(invalid_entropy("entropy source returned " + bytes.length.to_string()
                 + " bytes"));
@@ -221,7 +221,7 @@ export let Random = module (
         path: "" };
 
     /// @brief Eight bytes from `start` as a little-endian uint64.
-    let little_endian = func(bytes: uint8[list], start: int) -> uint64 {
+    let little_endian = func(bytes: List<uint8>, start: int) -> uint64 {
         let word: uint64 = 0;
         let i = start + 7;
         while (i >= start) {

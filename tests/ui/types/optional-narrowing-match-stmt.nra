@@ -1,6 +1,6 @@
 // A test inside one arm of a `match` statement narrows nothing after it.
 import * from Std.Core.Optional;
-let f = func(x: int?, k: int?) -> int {
+const f = func(x: int?, k: int?) -> int {
     match (k) {
         Optional.Some(v) => {
             if (x == nil) { return 0; }

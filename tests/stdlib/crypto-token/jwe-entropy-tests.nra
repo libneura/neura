@@ -9,8 +9,8 @@ import Std.Test as test;
 import JweRsaVectors as vectors;
 
 let JweEntropyTests = module (
-    let seed = func(count: int) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let seed = func(count: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             bytes.append(i as uint8);
         }
@@ -55,7 +55,7 @@ let JweEntropyTests = module (
         test.assert_with(valid != "JWE authentication failed", valid);
         // RsaOaep.decrypt itself: the entropy error, whatever the ciphertext, before any length or range check.
         last oaep = new rsa_oaep.RsaOaep();
-        last good_length: uint8[list] = new;
+        last good_length: List<uint8> = new;
         for (let i = 0; i < 256; i++) {
             good_length.append(1);
         }

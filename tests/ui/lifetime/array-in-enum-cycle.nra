@@ -3,9 +3,9 @@
 // `first` makes it ask about A before the store of a B in a field, which is
 // E0451 as it would be without `first`.
 import Std.Program as program;
-let A = enum (Nil, X(B), Y(int[]));
-let B = enum (Z(A), W(int));
-let first = func -> int {
+const A = enum (Nil, X(B), Y(int[]));
+const B = enum (Z(A), W(int));
+const first = func -> int {
     let a = A.Nil;
     return match (a) {
         A.Nil => 0,

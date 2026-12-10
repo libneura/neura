@@ -2,6 +2,6 @@
 // on its own line and once in a group.
 .Stable
 .[Since("0.2.0"), Stable]
-let count = func() -> int32 {
+const count = func() -> int32 {
     return 1;
 };

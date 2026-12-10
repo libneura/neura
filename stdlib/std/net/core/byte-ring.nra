@@ -3,7 +3,7 @@ import Std.Net.Core.IoSlice as slices;
 /// @brief A fixed-capacity byte ring buffer for socket I/O: bytes are written at the tail and read from the
 /// head, and the readable bytes are exposed as one or two `IoSlice` views for a gather write.
 ///
-/// The storage is one `uint8[list]` filled once to the capacity; writing and reading move indexes and copy
+/// The storage is one `List<uint8>` filled once to the capacity; writing and reading move indexes and copy
 /// only the bytes passed in or taken out. `readable_slices` returns views over that storage without copying
 /// (0 views when empty, otherwise 1, or 2 when the readable bytes wrap around the end). The views are valid
 /// only until the next `write`, `write_slice`, `read`, `skip` or `clear`: after that they may show other
@@ -14,17 +14,17 @@ import Std.Net.Core.IoSlice as slices;
 .Since("0.3.0")
 export let ByteRing = module (
     /// @brief A mutable ring buffer of bytes with a fixed capacity.
-    .[Final, NoDiscard, Since("0.3.0")]
-    export let ByteRing = class (
+    .[NoDiscard, Since("0.3.0")]
+    export const ByteRing = class (
         /// @brief The ring storage, `capacity` bytes long.
-        last storage: uint8[list];
+        last storage: List<uint8>;
         /// @brief The index of the first readable byte.
         let head: int = 0;
         /// @brief The number of readable bytes.
         let used: int = 0;
 
         /// @brief Creates an empty ring of `capacity_bytes` bytes; traps below 1.
-        export let init = func(capacity_bytes: int) {
+        export const init = func(capacity_bytes: int) {
             if (capacity_bytes < 1) {
                 trap_with_message("ByteRing: capacity must be at least 1");
             }
@@ -35,25 +35,25 @@ export let ByteRing = module (
         };
 
         /// @brief The fixed capacity in bytes.
-        export let capacity = func -> int => storage.length;
+        export const capacity = func -> int => storage.length;
 
         /// @brief The number of readable bytes.
-        export let length = func -> int => used;
+        export const length = func -> int => used;
 
         /// @brief The number of bytes `write` can take now.
-        export let writable_space = func -> int => storage.length - used;
+        export const writable_space = func -> int => storage.length - used;
 
         /// @brief Tests whether no byte is readable.
-        export let is_empty = func -> bool => used == 0;
+        export const is_empty = func -> bool => used == 0;
 
         /// @brief Tests whether no byte can be written.
-        export let is_full = func -> bool => used == storage.length;
+        export const is_full = func -> bool => used == storage.length;
 
         /// @brief Copies as many bytes from the front of `bytes` as fit and returns that count.
-        export let write = func(bytes: uint8[list]) -> int => write_slice(slices.of(bytes));
+        export const write = func(bytes: List<uint8>) -> int => write_slice(slices.of(bytes));
 
         /// @brief Copies as many bytes from the front of the view as fit and returns that count.
-        export let write_slice = func(slice: slices.IoSlice) -> int {
+        export const write_slice = func(slice: slices.IoSlice) -> int {
             last space = storage.length - used;
             last taken = if (slice.length() < space) slice.length() else space;
             let tail = (head + used) % storage.length;
@@ -69,7 +69,7 @@ export let ByteRing = module (
         };
 
         /// @brief Removes and returns up to `max` bytes from the head; traps when `max` is negative.
-        export let read = func(max: int) -> uint8[list] {
+        export const read = func(max: int) -> List<uint8> {
             last bytes = peek(max);
             advance(bytes.length);
             return bytes;
@@ -77,11 +77,11 @@ export let ByteRing = module (
 
         /// @brief Returns a copy of up to `max` bytes from the head without removing them; traps when `max` is
         /// negative.
-        export let peek = func(max: int) -> uint8[list] {
+        export const peek = func(max: int) -> List<uint8> {
             if (max < 0) {
                 trap_with_message("ByteRing.peek: negative count");
             }
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             last wanted = if (max < used) max else used;
             let index = head;
             for (let i = 0; i < wanted; i++) {
@@ -96,7 +96,7 @@ export let ByteRing = module (
 
         /// @brief Discards up to `count` bytes from the head and returns how many were discarded; traps when
         /// `count` is negative.
-        export let skip = func(count: int) -> int {
+        export const skip = func(count: int) -> int {
             if (count < 0) {
                 trap_with_message("ByteRing.skip: negative count");
             }
@@ -107,8 +107,8 @@ export let ByteRing = module (
 
         /// @brief Views of the readable bytes in order: none when empty, one, or two when they wrap. Valid until
         /// the ring next changes.
-        export let readable_slices = func -> slices.IoSlice[list] {
-            last views: slices.IoSlice[list] = new;
+        export const readable_slices = func -> List<slices.IoSlice> {
+            last views: List<slices.IoSlice> = new;
             if (used == 0) {
                 return views;
             }
@@ -123,17 +123,17 @@ export let ByteRing = module (
         };
 
         /// @brief Discards every readable byte.
-        export let clear = func {
+        export const clear = func {
             head = 0;
             used = 0;
         };
 
         /// @brief `ByteRing(length N, capacity M)`; the bytes are not shown.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ByteRing(length " + used.to_string() + ", capacity " + storage.length.to_string() + ")";
 
         /// @brief Moves the head past `count` readable bytes.
-        let advance = func(count: int) {
+        const advance = func(count: int) {
             head = (head + count) % storage.length;
             used -= count;
             if (used == 0) {

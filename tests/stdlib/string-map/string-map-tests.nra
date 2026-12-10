@@ -78,7 +78,7 @@ let StringMapTests = module (
         };
         test.assert_equal_int32(12, map.merge("b", 10, plus));
         test.assert_equal_int32(1, map.merge("f", 1, plus));
-        let erase_odd = func(key: string, current: optional.Optional<int>) -> optional.Optional<int> {
+        let erase_odd = func(key: string, current: int?) -> int? {
             return match (current) {
                 optional.Optional.None => optional.Optional<int>.Some(0),
                 optional.Optional.Some(v) => erase_if_odd(v),
@@ -89,7 +89,7 @@ let StringMapTests = module (
         test.assert_equal_string("{b: 12, 日本: 8, f: 1, g: 0}", map.to_string());
     };
 
-    let erase_if_odd = func(v: int) -> optional.Optional<int> {
+    let erase_if_odd = func(v: int) -> int? {
         if (v % 2 == 1) {
             return optional.Optional<int>.None;
         }

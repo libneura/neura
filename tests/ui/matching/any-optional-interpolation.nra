@@ -1,2 +1,2 @@
 // An any? in an interpolated string is refused, as an any is.
-let read = func(v: any?) -> string => $"{v}";
+const read = func(v: any?) -> string => $"{v}";

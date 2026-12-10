@@ -11,7 +11,7 @@ export let Main = module:program.Entry (
         let number = 0;
         for (let line in strings.lines(text)) {
             number = number + 1;
-            let words: string[list] = new;
+            let words: List<string> = new;
             for (let word in strings.split(strings.trim(line), " ")) {
                 if (!strings.is_empty(word)) {
                     words.append(strings.to_ascii_upper(word));

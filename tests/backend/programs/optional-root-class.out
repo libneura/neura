@@ -1,0 +1,12 @@
+root ?? takes the present side
+root absent
+interface ?. present
+interface ?. absent
+interface narrowed
+root narrowed
+root match nil
+root match Box
+interface match Square
+import alias absent
+class-bound instance at class
+class-bound instance at interface

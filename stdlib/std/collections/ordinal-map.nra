@@ -15,11 +15,11 @@ export let OrdinalMap = module (
     .NotThreadSafe
     export let OrdinalMap = class<V> implements MutableMap<int, V> (
         /// @brief Maps each legal key to its dense slot, or -1 when absent.
-        last position: int[list];
+        last position: List<int>;
         /// @brief Occupied keys indexed by dense entry slot.
-        let dense_keys: int[list] = new;
+        let dense_keys: List<int> = new;
         /// @brief The values parallel to the occupied keys.
-        let dense_values: V[list] = new;
+        let dense_values: List<V> = new;
         /// @brief The structural modification count shared with iterators.
         last modifications: cell.Cell<uint64> = cell.of<uint64>(0);
         /// @brief Whether this instance's text conversion is running.
@@ -31,7 +31,7 @@ export let OrdinalMap = module (
             if (limit < 0) {
                 trap_with_message("invalid argument: negative size");
             }
-            last slots: int[list] = new;
+            last slots: List<int> = new;
             let i = 0;
             while (i < limit) {
                 slots.append(-1);
@@ -87,8 +87,8 @@ export let OrdinalMap = module (
             for (let key in dense_keys) {
                 position[key] = -1;
             }
-            last no_keys: int[list] = new;
-            last no_values: V[list] = new;
+            last no_keys: List<int> = new;
+            last no_values: List<V> = new;
             dense_keys = no_keys;
             dense_values = no_values;
             changed();
@@ -99,7 +99,7 @@ export let OrdinalMap = module (
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
         .NoDiscard
-        export let get = func(key: int) -> optional.Optional<V> {
+        export let get = func(key: int) -> V? {
             last slot = position[key];
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -143,7 +143,7 @@ export let OrdinalMap = module (
         };
 
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-        export let put = func(key: int, value: V) -> optional.Optional<V> {
+        export let put = func(key: int, value: V) -> V? {
             last slot = position[key];
             if (slot >= 0) {
                 last previous = dense_values[slot];
@@ -155,7 +155,7 @@ export let OrdinalMap = module (
         };
 
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-        export let remove = func(key: int) -> optional.Optional<V> {
+        export let remove = func(key: int) -> V? {
             last slot = position[key];
             if (slot < 0) {
                 return optional.Optional<V>.None;
@@ -166,8 +166,8 @@ export let OrdinalMap = module (
         };
 
         /// @brief Copies the keys to a new built-in list in ascending key order.
-        export let keys = func -> int[list] {
-            last result: int[list] = new;
+        export let keys = func -> List<int> {
+            last result: List<int> = new;
             last limit = position.length;
             let key = 0;
             while (key < limit) {
@@ -180,8 +180,8 @@ export let OrdinalMap = module (
         };
 
         /// @brief Copies the values to a new built-in list in ascending key order.
-        export let values = func -> V[list] {
-            last result: V[list] = new;
+        export let values = func -> List<V> {
+            last result: List<V> = new;
             last limit = position.length;
             let key = 0;
             while (key < limit) {
@@ -195,8 +195,8 @@ export let OrdinalMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in ascending key order.
-        export let entries = func -> (int, V)[list] {
-            last result: (int, V)[list] = new;
+        export let entries = func -> List<(int, V)> {
+            last result: List<(int, V)> = new;
             last limit = position.length;
             let key = 0;
             while (key < limit) {
@@ -302,7 +302,7 @@ export let OrdinalMap = module (
         /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
-        export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V> {
+        export let compute = func(key: int, f: func(int, V?) -> V?) -> V? {
             last expected = modifications.value;
             last result = f(key, get(key));
             check(expected);
@@ -382,9 +382,9 @@ export let OrdinalMap = module (
     /// @brief A fail-fast traversal over occupied entries in ascending key order.
     let OrdinalMapIterator = class<V> implements iterators.Iterator<(int, V)> (
         /// @brief Maps each key to a value index, or -1 if absent.
-        last position: int[list];
+        last position: List<int>;
         /// @brief The value storage indexed by `position`.
-        last dense_values: V[list];
+        last dense_values: List<V>;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
@@ -393,7 +393,7 @@ export let OrdinalMap = module (
         let key: int = 0;
 
         /// @brief Captures the live storage and version, then finds the first occupied key.
-        export let init = func(slots: int[list], values: V[list], counter: cell.Cell<uint64>) {
+        export let init = func(slots: List<int>, values: List<V>, counter: cell.Cell<uint64>) {
             position = slots;
             dense_values = values;
             modifications = counter;

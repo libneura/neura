@@ -14,22 +14,21 @@ export let WideUint = module (
     const FivePower13: uint32 = 1220703125;
 
     /// @brief A mutable nonnegative integer stored in normalized little-endian limbs.
-    .Final
-    export let WideUint = class (
+    export const WideUint = class (
         /// @brief No zero limb at the top; zero has no limbs.
-        export let limbs: uint32[list] = new;
+        export let limbs: List<uint32> = new;
 
         /// @brief Reports whether the value has no nonzero limbs.
         .Pure
-        export let is_zero = func -> bool => limbs.length == 0;
+        export const is_zero = func -> bool => limbs.length == 0;
 
         /// @brief Tests the low bit, treating an empty limb list as even.
         .Pure
-        export let is_odd = func -> bool => limbs.length > 0 && (limbs[0] & 1) == 1;
+        export const is_odd = func -> bool => limbs.length > 0 && (limbs[0] & 1) == 1;
 
         /// @brief Copies the limbs into an independent value.
         .Pure
-        export let copy = func -> WideUint {
+        export const copy = func -> WideUint {
             last duplicate = new WideUint();
             last target = duplicate.limbs;
             for (let limb in limbs) {
@@ -40,7 +39,7 @@ export let WideUint = module (
 
         /// @brief Returns the number of significant bits, or zero for zero.
         .Pure
-        export let bit_length = func -> int {
+        export const bit_length = func -> int {
             last count = limbs.length;
             if (count == 0) {
                 return 0;
@@ -56,7 +55,7 @@ export let WideUint = module (
 
         /// @brief -1, 0, or 1 as this value is below, equal to, or above `other`.
         .Pure
-        export let compare = func(other: WideUint) -> int {
+        export const compare = func(other: WideUint) -> int {
             last a = limbs;
             last b = other.limbs;
             if (a.length != b.length) {
@@ -72,7 +71,7 @@ export let WideUint = module (
 
         /// @brief The value when it is below 2^64; traps otherwise.
         .Pure
-        export let to_uint64 = func -> uint64 {
+        export const to_uint64 = func -> uint64 {
             last count = limbs.length;
             if (count > 2) {
                 trap_with_message("invalid state: wide integer exceeds uint64");
@@ -88,7 +87,7 @@ export let WideUint = module (
         };
 
         /// @brief Adds another magnitude in place and propagates carries across limbs.
-        export let add = func(other: WideUint) {
+        export const add = func(other: WideUint) {
             last a = limbs;
             last b = other.limbs;
             let count = b.length;
@@ -118,7 +117,7 @@ export let WideUint = module (
         };
 
         /// @brief Requires this value to be at least `other`.
-        export let subtract = func(other: WideUint) {
+        export const subtract = func(other: WideUint) {
             if (compare(other) < 0) {
                 trap_with_message("invalid state: wide integer subtraction below zero");
             }
@@ -147,7 +146,7 @@ export let WideUint = module (
         };
 
         /// @brief Adds a single limb in place, extending storage on a final carry.
-        export let add_small = func(value: uint32) {
+        export const add_small = func(value: uint32) {
             last a = limbs;
             let carry = value as uint64;
             let i = 0;
@@ -164,7 +163,7 @@ export let WideUint = module (
         };
 
         /// @brief Multiplies by a single limb in place and keeps the result normalized.
-        export let multiply_small = func(factor: uint32) {
+        export const multiply_small = func(factor: uint32) {
             if (factor == 0) {
                 limbs = new;
                 return;
@@ -187,7 +186,7 @@ export let WideUint = module (
         /// A zero divisor traps (reason 1). The running remainder is below the divisor, so shifting it into the
         /// high half never discards a bit. The remainder is recovered by a multiplication, which costs far less
         /// than a second division.
-        export let divide_small = func(divisor: uint32) -> uint32 {
+        export const divide_small = func(divisor: uint32) -> uint32 {
             last a = limbs;
             last wide_divisor = divisor as uint64;
             let remainder: uint64 = 0;
@@ -202,7 +201,7 @@ export let WideUint = module (
         };
 
         /// @brief Multiplies the magnitude in place by a power of ten.
-        export let multiply_pow10 = func(exponent: int) {
+        export const multiply_pow10 = func(exponent: int) {
             let remaining = exponent;
             while (remaining >= 9) {
                 multiply_small(Billion);
@@ -215,7 +214,7 @@ export let WideUint = module (
         ///
         /// Returns true when a remainder was discarded: the chained floor divisions give the floor of the whole
         /// division, and it is exact exactly when every step is.
-        export let divide_pow5 = func(exponent: int) -> bool {
+        export const divide_pow5 = func(exponent: int) -> bool {
             let inexact = false;
             let remaining = exponent;
             while (remaining >= 13) {
@@ -231,13 +230,13 @@ export let WideUint = module (
         };
 
         /// @brief Shifts the magnitude left in place, inserting zero bits below it.
-        export let shift_left = func(count: int) {
+        export const shift_left = func(count: int) {
             if (count == 0 || limbs.length == 0) {
                 return;
             }
             last whole = count / 32;
             last part = count % 32;
-            last shifted: uint32[list] = new;
+            last shifted: List<uint32> = new;
             for (let i = 0; i < whole; i++) {
                 shifted.append(0);
             }
@@ -260,7 +259,7 @@ export let WideUint = module (
         };
 
         /// @brief Shifts right, discarding the low bits.
-        export let shift_right = func(count: int) {
+        export const shift_right = func(count: int) {
             if (count == 0) {
                 return;
             }
@@ -271,7 +270,7 @@ export let WideUint = module (
                 limbs = new;
                 return;
             }
-            last shifted: uint32[list] = new;
+            last shifted: List<uint32> = new;
             for (let i = whole; i < a.length; i++) {
                 let value = (a[i] as uint64) >> part;
                 if (part != 0 && i + 1 < a.length) {
@@ -286,7 +285,7 @@ export let WideUint = module (
         /// @brief Compares the value of the low `count` bits (count >= 1) with 2^(count - 1): -1 below, 0
         /// equal, 1 above.
         .Pure
-        export let low_bits_versus_half = func(count: int) -> int {
+        export const low_bits_versus_half = func(count: int) -> int {
             last a = limbs;
             last index = (count - 1) / 32;
             last bit = (count - 1) % 32;
@@ -308,7 +307,7 @@ export let WideUint = module (
 
         /// @brief Whether the low `count` bits are all zero.
         .Pure
-        export let low_bits_zero = func(count: int) -> bool {
+        export const low_bits_zero = func(count: int) -> bool {
             last a = limbs;
             last whole = count / 32;
             for (let i = 0; i < whole && i < a.length; i++) {
@@ -329,16 +328,16 @@ export let WideUint = module (
 
         /// @brief Decimal digits, most significant first; "0" for zero.
         .Pure
-        export let to_decimal = func -> string {
+        export const to_decimal = func -> string {
             if (limbs.length == 0) {
                 return "0";
             }
             last work = copy();
-            last groups: uint32[list] = new;
+            last groups: List<uint32> = new;
             while (!work.is_zero()) {
                 groups.append(work.divide_small(Billion));
             }
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             append_group(bytes, groups[groups.length - 1], false);
             for (let i = groups.length - 2; i >= 0; i--) {
                 append_group(bytes, groups[i], true);
@@ -348,7 +347,7 @@ export let WideUint = module (
         };
 
         /// @brief Removes high zero limbs to restore the canonical representation.
-        let normalize = func {
+        const normalize = func {
             last a = limbs;
             while (a.length > 0 && a[a.length - 1] == 0) {
                 a.remove_at(a.length - 1);
@@ -356,8 +355,8 @@ export let WideUint = module (
         };
 
         /// @brief The digits of one base-10^9 group, padded to nine when `full`.
-        let append_group = func(bytes: uint8[list], group: uint32, full: bool) {
-            last digits: uint8[list] = new;
+        const append_group = func(bytes: List<uint8>, group: uint32, full: bool) {
+            last digits: List<uint8> = new;
             let rest = group;
             while (rest != 0) {
                 digits.append((48 + rest % 10) as uint8);
@@ -374,7 +373,7 @@ export let WideUint = module (
         };
 
         /// @brief Names the value and its limb count.
-        export override let to_string = func -> string => "WideUint(" + limbs.length.to_string() + " limbs)";
+        export override const to_string = func -> string => "WideUint(" + limbs.length.to_string() + " limbs)";
     );
 
     /// @brief Creates a fresh zero magnitude with no limbs.

@@ -191,6 +191,60 @@ let App = module:program.Entry (
         self.assertIn('dap output\n', ''.join(outputs))
         self.assertFalse(self.capabilities['supportsStepBack'])
 
+    def test_lists_show_as_list_t_and_watches_index_them(self):
+        # The built-in list is shown as `List<T>` and an array as `T[]`
+        # (docs/lang/Collections.md); a watch indexes a list, a list of
+        # lists and an array of lists, and an index past the end fails.
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
+let Node = class (export id: int);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let numbers: List<int32> = new([3, 5, 8]);
+        let nodes: List<Node?> = new([new Node(1), nil]);
+        let rows: List<List<string>> = new([new(["a"]), new(["b", "c"])]);
+        let grid: List<int64>[] = [new([1]), new([2, 4])];
+        console.print_line(numbers.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        path = self.source('lists.nra', source)
+        self.launch(path)
+        line = source.splitlines().index('        console.print_line(numbers.length.to_string());') + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': line}]})
+        self.assertTrue(points['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+
+        def evaluate(expression, **options):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression}, **options)
+
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        locals_ = {item['name']: item for item in
+                   self.client.request('variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        self.assertEqual(locals_['numbers']['type'], 'List<int32>')
+        self.assertEqual(locals_['rows']['type'], 'List<List<string>>')
+        self.assertEqual(locals_['grid']['type'], 'List<int64>[]')
+        self.assertEqual(locals_['args']['type'], 'string[]')
+        # A list of optional class references: the image names the element
+        # by its kind only, one word that is nil when absent.
+        self.assertEqual(locals_['nodes']['type'], 'List<object>')
+        nodes = self.client.request('variables', {'variablesReference': locals_['nodes']['variablesReference']})
+        self.assertEqual([child['value'] for child in nodes['variables']][1], 'nil')
+        children = self.client.request('variables', {'variablesReference': locals_['numbers']['variablesReference']})
+        self.assertEqual([child['value'] for child in children['variables']], ['3', '5', '8'])
+        self.assertEqual((evaluate('numbers[2]')['result'], evaluate('numbers[2]')['type']), ('8', 'int32'))
+        self.assertEqual(evaluate('rows[1]')['type'], 'List<string>')
+        self.assertEqual(evaluate('rows[1][1]')['result'], '"c"')
+        self.assertEqual(evaluate('grid[1][1]')['result'], '4')
+        self.assertEqual(evaluate('numbers[1] < numbers[2] && rows.length == 2')['result'], 'true')
+        evaluate('numbers[3]', success=False)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
     def test_crlf_source_breakpoints_and_checksum(self):
         # W08: the compiler reads a CR LF file as LF, and the file is unchanged
         # since compilation while only its line endings differ from that text.
@@ -240,7 +294,7 @@ let App = module:program.Entry (
         # print).
         path = self.source('records.nra', '''import Std.Io.Console as console;
 import Std.Program as program;
-let User = record (id: int64, name: string);
+const User = record (id: int64, name: string);
 let Badge = class (
     export let label: string = "stored";
         | get: {
@@ -347,94 +401,52 @@ let App = module:program.Entry (
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertEqual(outputs, '1 2\n')
 
-    def test_hooked_nil_inspection_uses_raw_storage(self):
-        source = '''import Std.Program as program;
-import Std.Io.Console as console;
-let log: string = "";
-let Session = class (
-    | get: { log += "g"; return instance; };
-    | set: { log += "s"; return value; };
-);
-let Plain = class ();
-let Box = class (
-    export let item: Session = nil;
-    export let ordinary: Plain = nil;
-);
-let global: Session = nil;
-let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
-        let item: Session = nil;
-        let box: Box = new;
-        let items: Session[list] = new([item]);
-        console.print_line(log);
-        return program.ExitCode.Ok;
-    };
-);
-'''
-        path = self.source('hooks.nra', source)
-        self.launch(path)
-        points = self.client.request('setBreakpoints', {'source': {'path': str(path)},
-                                     'breakpoints': [{'line': source.splitlines().index('        console.print_line(log);') + 1}]})
-        self.assertTrue(points['breakpoints'][0]['verified'])
+    def test_a_released_hook_image_shows_policy_nils_from_raw_storage(self):
+        # Class hooks were removed in 0.3.1; an image 0.3.0 wrote still runs
+        # (tests/backend/released). It stops at the trap its last setter
+        # raises, before the store, and inspection reads each policy word
+        # from storage, twice, without running a hook.
+        image = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'released' / 'hooks030.nvr'
+        self.launch(image)
         self.client.request('configurationDone')
-        self.client.event('stopped')
-        frame = self.frame()
-        def evaluate(expression):
-            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})['result']
-        before = evaluate('log')
-        self.assertEqual(evaluate('item'), 'nil (policy Session)')
-        self.assertEqual(evaluate('global'), 'nil (policy Session)')
-        self.assertEqual(evaluate('box.item'), 'nil (policy Session)')
-        self.assertEqual(evaluate('items[0]'), 'nil (policy Session)')
-        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        self.assertEqual(self.client.event('stopped')['reason'], 'exception')
+        thread = self.client.request('threads')['threads'][0]['id']
+        self.assertIn('no Session is stored once sessions are closed',
+                      self.client.request('exceptionInfo', {'threadId': thread})['description'])
+        stack = self.client.request('stackTrace', {'threadId': thread})['stackFrames']
+        main = next(frame for frame in stack if 'main' in frame['name'])
+        for _ in range(2):
+            for expression in ('box.item', 'global', 'list[0]'):
+                with self.subTest(expression=expression):
+                    result = self.client.request('evaluate', {'frameId': main['id'], 'expression': expression})
+                    self.assertEqual(result['result'], 'nil (policy Session)')
+        scopes = self.client.request('scopes', {'frameId': main['id']})['scopes']
         locals_ = self.client.request('variables', {'variablesReference': scopes[0]['variablesReference']})['variables']
-        item = next(value for value in locals_ if value['name'] == 'item')
-        self.assertEqual(item['value'], 'nil (policy Session)')
         self.assertFalse(any(value['name'].endswith('.policy') for value in locals_))
-        items = next(value for value in locals_ if value['name'] == 'items')
-        elements = self.client.request('variables', {'variablesReference': items['variablesReference']})['variables']
-        self.assertEqual([element['value'] for element in elements], ['nil (policy Session)'])
-        box = next(value for value in locals_ if value['name'] == 'box')
-        fields = self.client.request('variables', {'variablesReference': box['variablesReference']})['variables']
-        self.assertEqual(next(value for value in fields if value['name'] == 'item')['value'], 'nil (policy Session)')
-        self.assertFalse(any(value['name'].endswith('.policy') for value in fields))
-        self.assertEqual(next(value for value in fields if value['name'] == 'ordinary')['value'], 'nil')
-        paged = [self.client.request('variables', {'variablesReference': box['variablesReference'],
-                                                   'start': i, 'count': 1})['variables'] for i in range(len(fields))]
-        self.assertEqual([page[0]['name'] for page in paged], [value['name'] for value in fields])
-        globals_ = self.client.request('variables', {'variablesReference': scopes[1]['variablesReference']})['variables']
-        self.assertEqual(next(value for value in globals_ if value['name'].endswith('global'))['value'],
-                         'nil (policy Session)')
-        self.assertEqual(evaluate('log'), before)
-        self.client.request('continue', {'threadId': 0})
-        self.client.event('terminated')
-        output = ''.join(event.get('body', {}).get('output', '') for event in self.client.events
-                         if event.get('event') == 'output')
-        self.assertIn(before.strip('"') + '\n', output)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
-    def test_any_reads_named_words_without_hooks_or_steps(self):
+    def test_any_reads_named_words_without_steps(self):
         source = r'''import Std.Program as program;
 let counter: int = 0;
 let Session = class (
-    | get: { counter += 1; return instance; };
-    | set: { counter += 1; return value; };
     export let payload: int = 7;
 );
 let Box = class (
     export let first: int = 3;
-    export let item: any = nil;
+    export let item: any? = nil;
     export let last_value: int = 5;
 );
-let one32 = func -> uint32 => 1;
-let one64 = func -> uint64 => 1;
-let blank = func -> string => "";
+const one32 = func -> uint32 => 1;
+const one64 = func -> uint64 => 1;
+const blank = func -> string => "";
 let Group = module (
     export let tag: uint32 = one32();
     export let bits: uint64 = one64();
     export let text: string = blank();
-    export let reference: class = nil;
+    export let reference: class? = nil;
 );
-let global: any = nil;
+let global: any? = nil;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let truth: any = true;
@@ -447,15 +459,13 @@ let App = module:program.Entry (
         let brain: any = bfloat16.from_bits(32657);
         let negative_zero: any = float32.from_bits(2147483648);
         let nan: any = float64.from_bits(9221120237041090731);
-        let typed: Session = nil;
-        let policy: any = typed;
-        let empty: any = nil;
+        let empty: any? = nil;
         let object: any = new Session();
-        let materials: (uint32, uint64, string, class) = (Group.tag, Group.bits, Group.text, Group.reference);
+        let materials: (uint32, uint64, string, class?) = (Group.tag, Group.bits, Group.text, Group.reference);
         let box: Box = new;
         box.item = object;
         global = "line\n\"quoted\"é";
-        let items: any[list] = new([truth, empty]);
+        let items: List<any?> = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
         return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;
@@ -479,7 +489,7 @@ let App = module:program.Entry (
             return self.client.request('variables', {'variablesReference': reference, **paging})['variables']
 
         before = int(evaluate('checkpoint')['result'])
-        self.assertGreater(before, 0)
+        self.assertEqual(before, 0)
         self.assertEqual(int(evaluate('counter')['result']), before)
         scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
         frames = children(scopes[0]['variablesReference'])
@@ -494,7 +504,6 @@ let App = module:program.Entry (
             'negative_zero': 'any<float32> 0x80000000',
             'nan': 'any<float64> 0x7ff80000000000ab',
             'empty': 'any<nil> nil',
-            'policy': 'any<nil> nil (policy Session)',
         }
         for name, value in expected.items():
             with self.subTest(name=name):
@@ -530,6 +539,7 @@ let App = module:program.Entry (
         self.assertEqual(children(box['variablesReference'], start=1, count=1)[0]['value'], object_['value'])
         self.assertEqual(evaluate('box.item')['result'], object_['value'])
         self.assertEqual(evaluate('box.item.payload')['result'], '7')
+        self.assertEqual(locals_['items']['type'], 'List<tuple>')
         self.assertEqual(children(locals_['items']['variablesReference'])[0]['type'], 'tuple')
         self.assertEqual(evaluate('items[0]')['type'], 'tuple')
         self.assertEqual(int(evaluate('counter')['result']), before)
@@ -606,62 +616,6 @@ let App = module:program.Entry (
                     client.event('terminated')
                 finally:
                     client.close()
-
-    def test_hook_step_and_trapping_admission_preserve_previous_field(self):
-        source = '''import Std.Program as program;
-import Std.Core.Failure as failure;
-let Session = class (
-    | get: instance;
-    | set: value;
-);
-let Accepted = class:Session ();
-let Rejected = class:Session (
-    | override set: {
-        failure.trap("rejected");
-        return value;
-    };
-);
-let Box = class (
-    export let item: Session = nil;
-);
-let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
-        let box: Box = new;
-        let first: Accepted = nil;
-        box.item = first;
-        let copy = first;
-        box.item = new Rejected();
-        return program.ExitCode.Ok;
-    };
-);
-'''
-        path = self.source('hook-trap.nra', source)
-        self.launch(path)
-        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 22}]})
-        self.client.request('configurationDone')
-        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
-        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': []})
-        thread = self.client.request('threads')['threads'][0]['id']
-        for _ in range(8):
-            self.client.request('stepIn', {'threadId': thread})
-            self.assertEqual(self.client.event('stopped')['reason'], 'step')
-            if '$class_get' in self.frame()['name']:
-                break
-        self.assertIn('$class_get', self.frame()['name'])
-        self.client.request('stepOut', {'threadId': thread})
-        self.assertEqual(self.client.event('stopped')['reason'], 'step')
-        self.assertIn('main', self.frame()['name'])
-        self.client.request('continue')
-        self.assertEqual(self.client.event('stopped')['reason'], 'exception')
-        self.assertIn('rejected', self.client.request('exceptionInfo', {'threadId': thread})['description'])
-        stack = self.client.request('stackTrace', {'threadId': thread})['stackFrames']
-        main = next(frame for frame in stack if 'main' in frame['name'])
-        for _ in range(2):
-            self.assertEqual(self.client.request('evaluate', {'frameId': main['id'],
-                                                             'expression': 'box.item'})['result'],
-                             'nil (policy Accepted)')
-        self.client.request('continue')
-        self.assertEqual(self.client.event('exited')['exitCode'], 134)
 
     def test_breakpoint_in_a_startup_block_stops_before_main(self):
         source = '''import Std.Program as program;
@@ -882,8 +836,8 @@ let App = module:program.Entry (
         # (docs/lang/Types.md, "Recursive enums").
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let sum = func(tree: Tree) -> int => match (tree) {
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
@@ -914,13 +868,13 @@ let App = module:program.Entry (
 
     VALUE_MEMBERS = """import Std.Program as program;
 import Std.Io.Console as console;
-let Tree = enum (Leaf(int), Node(Tree, Tree));
-let Flat = enum (Leaf(int), Pair(int, int));
-let sum = func(tree: Tree) -> int => match (tree) {
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const Flat = enum (Leaf(int), Pair(int, int));
+const sum = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(value) => value,
     Tree.Node(left, right) => sum(left) + sum(right),
 };
-let show = func(flat: Flat) -> string => flat.to_string();
+const show = func(flat: Flat) -> string => flat.to_string();
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
@@ -971,6 +925,55 @@ let App = module:program.Entry (
         self.assertEqual(self.stop_lines(path, [16, 17, 18, 19, 20, 22, 24]), [16, 17, 18, 19, 20, 22, 22, 22, 24])
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertIn('Node(Leaf(1), Node(Leaf(2), Leaf(3))) true true\nPair(2, 3) true\n(4, x) true\n', outputs)
+
+    MULTIPLE = """import Std.Program as program;
+import Std.Io.Console as console;
+let fa, fb = 10, 20;
+let Box = class (
+    export let v: int = 0;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a, b = 1, 2;
+        let xs: List<int> = new([1, 2, 3]);
+        let box: Box = new;
+        a, b = b, a;
+        xs[a], box.v = xs[b], a + b;
+        let c, d = (a, b);
+        console.print_line($"{a} {b} {c} {d} {xs[2]} {box.v} {fa} {fb}");
+        return program.ExitCode.Ok;
+    };
+);
+"""
+
+    def test_multiple_declarations_and_assignments_step_once_and_hide_temporaries(self):
+        # A multiple declaration or assignment is one line to step over, and
+        # its temporaries ($value, $place, $tuple) are in no variables view.
+        path = self.source('multiple.nra', self.MULTIPLE)
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 9}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        lines = []
+        while True:
+            frame = self.frame()
+            lines.append(frame['line'])
+            for scope in self.client.request('scopes', {'frameId': frame['id']})['scopes']:
+                variables = self.client.request('variables', {'variablesReference': scope['variablesReference']})
+                names = [variable['name'] for variable in variables['variables']]
+                self.assertFalse([name for name in names if name.startswith('$')], (frame['line'], names))
+                if scope['name'] == 'Locals':
+                    self.assertEqual(names, ['args', 'a', 'b', 'xs', 'box', 'c', 'd'])
+            if frame['line'] >= 15:
+                break
+            self.client.request('next', {'threadId': self.client.request('threads')['threads'][0]['id']})
+            self.client.event('stopped')
+        self.assertEqual(lines, [9, 10, 11, 12, 13, 14, 15])
+        locals_reference = next(scope for scope in self.client.request('scopes', {'frameId': self.frame()['id']})
+                                ['scopes'] if scope['name'] == 'Locals')['variablesReference']
+        values = {variable['name']: variable['value'] for variable in
+                  self.client.request('variables', {'variablesReference': locals_reference})['variables']}
+        self.assertEqual([values[name] for name in ('a', 'b', 'c', 'd')], ['2', '1', '2', '1'])
 
     def test_a_break_or_continue_line_stops_where_it_is(self):
         # The debugger's build keeps a block that holds only a `break` or a
@@ -1076,7 +1079,7 @@ let App = module:program.Entry (
         # the stack trace have no source and line 0.
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-let Tree = enum (Leaf(int), Node(Tree, Tree));
+const Tree = enum (Leaf(int), Node(Tree, Tree));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Leaf(0);
@@ -1117,7 +1120,7 @@ let Label = class (
     export let text: string = "";
     export override let to_string = func -> string => "<" + text + ">";
 );
-let Tag = enum (Plain(int), Named(Label));
+const Tag = enum (Plain(int), Named(Label));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let label: Label = new;
@@ -1255,8 +1258,8 @@ let App = module:program.Entry (
         # no new visit.
         source = """import Std.Io.Console as console;
 import Std.Program as program;
-let first = func(n: int) -> int => n * 2;
-let add = func(a: int, b: int) -> int => a + b;
+const first = func(n: int) -> int => n * 2;
+const add = func(a: int, b: int) -> int => a + b;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let total = add(
@@ -1290,7 +1293,7 @@ import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let Shape = enum (Dot, Line(int));
+const Shape = enum (Dot, Line(int));
 synchronized let Tally = class (
     let count: int = 0;
     export let bump = func -> int {
@@ -1299,8 +1302,8 @@ synchronized let Tally = class (
         return count;
     };
 );
-let work = func(n: int) -> int => n + 1;
-let used = func() -> Result<int> {
+const work = func(n: int) -> int => n + 1;
+const used = func() -> Result<int> {
     using (const source = new Resource()) {
         let words = ["a", "b"];
         console.print_line(words[1]);
@@ -1369,7 +1372,7 @@ let App = module:program.Entry (
         # lambda makes run on its line and are no new visits of it.
         source = """import Std.Io.Console as console;
 import Std.Program as program;
-let work = func(n: int) -> int => n + 1;
+const work = func(n: int) -> int => n + 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
@@ -1421,7 +1424,7 @@ let App = module:program.Entry (
         source = """import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let wait_for = func(incoming: channels.Receiver<int>) -> int {
+const wait_for = func(incoming: channels.Receiver<int>) -> int {
     select {
         let value = incoming.receive() => {
             return 1;
@@ -1581,7 +1584,7 @@ let App = module:program.Entry (
 
     SCOPE_LOOP = """import Std.Io.Console as console;
 import Std.Program as program;
-let work = func(n: int) -> int => n + 1;
+const work = func(n: int) -> int => n + 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
@@ -1828,7 +1831,7 @@ let App = module:program.Entry (
     def test_spawned_task_has_real_threads_frames_and_values(self):
         source = """import Std.Program as program;
 import Std.Io.Console as console;
-let do_work = func(input: int32) -> int32 {
+const do_work = func(input: int32) -> int32 {
     let result = input + 1;
     return result;
 };
@@ -1882,7 +1885,7 @@ import Std.Time.Duration as durations;
 import Std.Concurrent.Pending as pending;
 import Std.Core.Result as result;
 import * from Std.Core.Unit;
-let sleep_once = func(millis: int64) -> string {
+const sleep_once = func(millis: int64) -> string {
     last sleeping = pending.start_sleep(durations.of_millis(millis));
     let marker = millis + 1;
     select {
@@ -2078,7 +2081,7 @@ let Box = class (
             return size * 2;
         };
 );
-let effect = func() -> int => 1;
+const effect = func() -> int => 1;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let name: string = "Ada";

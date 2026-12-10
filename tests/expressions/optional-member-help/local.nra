@@ -2,4 +2,4 @@
 let Owner = class (
     export let name: string = "";
 );
-let name = func(owner: Owner?) -> string => owner.name;
+const name = func(owner: Owner?) -> string => owner.name;

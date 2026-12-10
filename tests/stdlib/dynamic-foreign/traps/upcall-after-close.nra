@@ -13,7 +13,7 @@ import Std.DynamicForeign.MemorySegment as segments;
 // Calling a stub whose arena has closed ends the process with status 134
 // instead of running freed code.
 export let Main = module:program.Entry (
-    let compare = func(arguments: values.ForeignValue[list]) -> values.ForeignValue => values.ForeignValue.Int32(0);
+    let compare = func(arguments: List<values.ForeignValue>) -> values.ForeignValue => values.ForeignValue.Int32(0);
 
     export override let main = func(args: string[]) -> program.ExitCode {
         let linker = linkers.native_linker();

@@ -6,7 +6,7 @@
 # default quantum gives the recorded <name>.expected. Then: schedule
 # exploration, record and replay, a monitor exported by a prebuilt .nir
 # module, the compile-time rejections, and a program without tasks, where
-# the tag costs nothing.
+# the tag costs nothing. A run that does not end fails at its timeout.
 if(NOT DEFINED NEURA OR NOT DEFINED SOURCE_DIR OR NOT DEFINED TEST_DIR)
     message(FATAL_ERROR "Provide NEURA, SOURCE_DIR, and TEST_DIR")
 endif()
@@ -56,9 +56,13 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must
 # match (empty: standard error must be empty).
-set(fixtures counter cancel deadlock trap)
+set(fixtures counter multiple cancel deadlock trap pure-reads)
 set(status_counter 0)
+# Synchronized methods that assign several of the receiver's fields at once.
+set(status_multiple 0)
 set(status_cancel 0)
+# A pure function that reads a monitor another task changes reads each change.
+set(status_pure-reads 0)
 # Two monitors that call each other: the deadlock report shows both guards.
 set(status_deadlock 134)
 set(stderr_deadlock "trap: deadlock: all tasks are parked\nwait chain: task 0 \\(parked: join of task 1\\) -> task 1 \\(parked: guard 2 \\(held by task 2\\)\\) -> task 2 \\(parked: guard 1 \\(held by task 1\\)\\)\n")
@@ -204,9 +208,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 .Pure
-let quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
+const quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
 
-let work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
+const work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
@@ -261,9 +265,9 @@ synchronized let Account = class (
     };
 );
 
-let work = func(account: Account) {};
+const work = func(account: Account) {};
 
-let run = func() {
+const run = func() {
     let account = new Account();
     scope {
         spawn work(account);
@@ -289,8 +293,8 @@ synchronized let Counter = class (
     };
 );
 
-let use = func(counter: Counter) -> int64 => 1;
+const use = func(counter: Counter) -> int64 => 1;
 
-let run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
+const run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
 ]=])
 reject("items" "error\\[E0602\\]: a value of type Counter is not transferable, so it cannot be given to a parallel item" items.nra)

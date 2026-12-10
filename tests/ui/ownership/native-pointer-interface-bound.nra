@@ -6,7 +6,7 @@ import Std.DynamicForeign.ValueLayout as layouts;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.MethodHandle as methods;
 
-let native = func -> methods.MethodHandle {
+const native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
 };
 
@@ -14,10 +14,10 @@ import Std.Io.Closeable as closeable;
 
 let Thing = class ();
 
-let invoke_generic = func<T: closeable.Closeable>(value: T) {
+const invoke_generic = func<T: closeable.Closeable>(value: T) {
     native().invoke(value);
 };
 
-let reject = func(ptr: SharedPointer<Thing>) {
+const reject = func(ptr: SharedPointer<Thing>) {
     invoke_generic<SharedPointer<Thing>>(ptr);
 };

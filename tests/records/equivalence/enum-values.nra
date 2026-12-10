@@ -2,11 +2,11 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
 
-let Mark = enum (A, B);
-let Node = record (value: int);
-let Envelope = record (pair: (int, string), state: Optional<Node>, mode: Mark);
-let Shape = enum (Empty, Pair(int, int), Named { x: int, y: int }, Weight(float64));
-let Box = enum (Store(Shape));
+const Mark = enum (A, B);
+const Node = record (value: int);
+const Envelope = record (pair: (int, string), state: Node?, mode: Mark);
+const Shape = enum (Empty, Pair(int, int), Named { x: int, y: int }, Weight(float64));
+const Box = enum (Store(Shape));
 let visits = 0;
 let Probe = class (
     export override let equals = func(other: class) -> bool {
@@ -14,7 +14,7 @@ let Probe = class (
         return false;
     };
 );
-let Values = enum (Missing, Pair(Probe, Probe));
+const Values = enum (Missing, Pair(Probe, Probe));
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let named = Shape.Named { y: 4, x: 3 };
@@ -33,10 +33,10 @@ let App = module:program.Entry (
         if (!(entry === new Envelope((3, "s"), Optional<Node>.Some(new Node(7)), Mark.B))) {
             return program.ExitCode.Failure;
         }
-        let missing = Optional<Node>.None;
-        let empty = Optional<Node>.Some(nil);
-        console.print_line(missing.to_string() + " " + empty.to_string());
-        if (missing === empty || !(empty === Optional<Node>.Some(nil))) { return program.ExitCode.Failure; }
+        let missing = Optional<Node?>.None;
+        let empty = Optional<Node?>.Some(nil);
+        console.print_line($"{missing} {empty}");
+        if (missing === empty || !(empty === Optional<Node?>.Some(nil))) { return program.ExitCode.Failure; }
         let first = Shape.Weight(float64.from_bits(9218868437227405313));
         let other = Shape.Weight(float64.from_bits(18446744073709551615));
         if (!(first === other) || first.hash_code() != other.hash_code()) { return program.ExitCode.Failure; }

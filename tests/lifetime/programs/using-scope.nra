@@ -21,7 +21,7 @@ synchronized let Log = class implements closeable.Closeable (
     };
 );
 
-let fill = func(log: Log, count: int) -> void {
+const fill = func(log: Log, count: int) -> void {
     for (let index = 0; index < count; index++) {
         log.write("line");
     }

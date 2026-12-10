@@ -80,7 +80,7 @@ let IntMapTests = module (
         };
         test.assert_equal_string("cx", map.merge(3, "x", join));
         test.assert_equal_string("y", map.merge(10, "y", join));
-        let upper = func(key: int, current: optional.Optional<string>) -> optional.Optional<string> {
+        let upper = func(key: int, current: string?) -> string? {
             return match (current) {
                 optional.Optional.None => optional.Optional<string>.None,
                 optional.Optional.Some(text) => optional.Optional<string>.Some(text + "!"),

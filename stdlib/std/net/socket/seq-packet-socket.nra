@@ -11,10 +11,10 @@ import * from Std.Net.Transport;
 .Since("0.3.0")
 export let SeqPacketSocket = module (
     /// @brief A connected record-oriented socket between addresses of type `Addr`.
-    export let SeqPacketSocket = interface<Addr>:Transport<uint8[list], uint8[list]> (
+    export let SeqPacketSocket = interface<Addr>:Transport<List<uint8>, List<uint8>> (
         /// @brief The local address.
         let local_address = func -> Result<Addr>;
         /// @brief The peer's address, or `None` when the host did not report it.
-        let peer_address = func -> Optional<Addr>;
+        let peer_address = func -> Addr?;
     );
 );

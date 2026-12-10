@@ -1,8 +1,8 @@
 error[E0425]: nil requires an optional type
- --> $DIR/nil-into-any.nra:2:30
+ --> $DIR/nil-into-any.nra:2:32
   |
-2 | let empty = func() -> any => nil;
-  |                              ^^^ an any is never absent
+2 | const empty = func() -> any => nil;
+  |                                ^^^ an any is never absent
   |
   = help: expect 'any?' where the value may be absent
 

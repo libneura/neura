@@ -1,5 +1,5 @@
 error[E0911]: the constructor of 'UdpSocket' is internal to its library
-  --> $DIR/internal-host-id-constructor.nra:6:70
+  --> $DIR/internal-host-id-constructor.nra:6:72
    |
  6 | ...e = func(address: socket_addr.SocketAddr) -> udp.UdpSocket => new udp.UdpSocket(0, address);
    |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it

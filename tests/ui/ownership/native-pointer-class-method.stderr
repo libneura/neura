@@ -1,10 +1,10 @@
 error[E0403]: a managed pointer is not a native value in Std.DynamicForeign
-  --> $DIR/native-pointer-class-method.nra:16:46
+  --> $DIR/native-pointer-class-method.nra:14:46
    |
-16 |     export let send = func { native().invoke(item); };
+14 |     export let send = func { native().invoke(item); };
    |                                              ^^^^
 ...
-20 |     new Holder<Pointer<int>>(ptr).send();
+18 |     new Holder<Pointer<int>>(ptr).send();
    |     ----------------------------- instantiated here
 
 For more information about this error, try `neura explain E0403`.

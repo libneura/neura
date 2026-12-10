@@ -26,8 +26,8 @@ import Std.Math.Math as maths;
 .Since("0.3.0")
 export let VegasLimit = module (
     /// @brief A TCP Vegas style adaptive limit.
-    .[Final, NotThreadSafe]
-    export let VegasLimit = class implements limits.AdaptiveLimit (
+    .[NotThreadSafe]
+    export const VegasLimit = class implements limits.AdaptiveLimit (
         /// @brief The smallest limit.
         last min_limit: int;
         /// @brief The largest limit.
@@ -45,7 +45,7 @@ export let VegasLimit = module (
 
         /// @brief A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial
         /// <= max, 0 < smoothing <= 1, and alpha and beta are both 0 (the defaults) or 0 < alpha <= beta.
-        export let init = func(initial: int, minimum: int, maximum: int, weight: float64, alpha: int, beta: int) {
+        export const init = func(initial: int, minimum: int, maximum: int, weight: float64, alpha: int, beta: int) {
             if (minimum < 1 || minimum > maximum) {
                 trap_with_message("invalid argument: min_limit");
             }
@@ -67,17 +67,17 @@ export let VegasLimit = module (
         };
 
         /// @brief The integer part of the estimate.
-        export let limit = func -> int => estimate as int;
+        export const limit = func -> int => estimate as int;
 
         /// @brief The estimate with its fraction.
-        export let estimated = func -> float64 => estimate;
+        export const estimated = func -> float64 => estimate;
 
         /// @brief The no-load RTT, zero before the first sample.
-        export let rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
+        export const rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
 
         /// @brief Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument:
         /// rtt".
-        export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
+        export const on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
             last sample = rtt.to_nanos();
             if (sample <= 0) {
                 trap_with_message("invalid argument: rtt");
@@ -113,15 +113,15 @@ export let VegasLimit = module (
         };
 
         /// @brief Forgets the no-load RTT; the next sample sets it again.
-        export let reset_rtt_noload = func {
+        export const reset_rtt_noload = func {
             rtt_noload = 0;
         };
 
         /// @brief Text such as "VegasLimit(limit 20)".
-        export override let to_string = func -> string => "VegasLimit(limit " + limit().to_string() + ")";
+        export override const to_string = func -> string => "VegasLimit(limit " + limit().to_string() + ")";
 
         /// @brief max(1, floor(log10(x))).
-        let log = func(x: int) -> int {
+        const log = func(x: int) -> int {
             if (x < 10) {
                 return 1;
             }

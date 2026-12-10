@@ -1,0 +1,14 @@
+// Function values in a multiple declaration: with a written function type,
+// from a call that returns functions, or in a block, where the single form
+// declares a value too.
+const pair = func() -> (func(int) -> int, func(int) -> int) {
+    return (func(x: int) -> int => x * 2, func(x: int) -> int => x * 3);
+};
+
+const twice, thrice = pair();
+let step: func(int) -> int, count = func(x: int) -> int => x + 1, 0;
+
+const use = func() -> int {
+    let half, third = func(x: int) -> int => x / 2, func(x: int) -> int => x / 3;
+    return half(12) + third(12) + twice(1) + thrice(1) + step(count);
+};

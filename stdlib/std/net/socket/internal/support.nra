@@ -56,8 +56,8 @@ export let Support = module (
 
     /// @brief The option numbers of a set, for the bind-time host calls.
     .NoDiscard
-    export let numbers = func(options: SocketOptions) -> int[list] {
-        let out: int[list] = new;
+    export let numbers = func(options: SocketOptions) -> List<int> {
+        let out: List<int> = new;
         for (let pair in options.settings()) {
             let (number, value) = pair;
             out.append(number);
@@ -67,8 +67,8 @@ export let Support = module (
 
     /// @brief The option values of a set, in the order of `numbers`.
     .NoDiscard
-    export let values = func(options: SocketOptions) -> int64[list] {
-        let out: int64[list] = new;
+    export let values = func(options: SocketOptions) -> List<int64> {
+        let out: List<int64> = new;
         for (let pair in options.settings()) {
             let (number, value) = pair;
             out.append(value);

@@ -29,8 +29,7 @@ let Generics = module:program.Entry (
         };
     );
 
-    let Box = class<T> (
-        export let value: T;
+    let Box = class<T> (export let value: T) (
         export let get = func() -> T {
             return value;
         };
@@ -39,17 +38,12 @@ let Generics = module:program.Entry (
         };
         // A generic method of a generic class.
         export let pair = func<U>(other: U) -> Pair<T, U> {
-            let result = new Pair<T, U>();
-            result.first = value;
-            result.second = other;
+            let result = new Pair<T, U>(value, other);
             return result;
         };
     );
 
-    let Pair = class<A, B> (
-        export let first: A;
-        export let second: B;
-    );
+    let Pair = class<A, B> (export let first: A, export let second: B);
 
     // A generic method of a plain class.
     let Tools = class (
@@ -63,8 +57,7 @@ let Generics = module:program.Entry (
     };
 
     let box_of = func<T>(value: T) -> Box<T> {
-        let box = new Box<T>();
-        box.put(value);
+        let box = new Box<T>(value);
         return box;
     };
 
@@ -76,7 +69,7 @@ let Generics = module:program.Entry (
         return total;
     };
 
-    let count = func<T>(items: T[list]) -> int {
+    let count = func<T>(items: List<T>) -> int {
         let result: int = 0;
         for (let item in items) {
             result = result + 1;
@@ -113,9 +106,9 @@ let Generics = module:program.Entry (
         report(total_sides<Square>(squares) == 8, "a bound permits sides()");
         console.print_line("dispatch through an instance: " + identity<Square>(squares[0]).name());
 
-        let letters: string[list] = new(["a", "b", "c"]);
+        let letters: List<string> = new(["a", "b", "c"]);
         report(count<string>(letters) == 3, "count<string>");
-        let flags: bool[list] = new;
+        let flags: List<bool> = new;
         report(count<bool>(flags) == 0, "count<bool> of an empty list");
         return program.ExitCode.Ok;
     };

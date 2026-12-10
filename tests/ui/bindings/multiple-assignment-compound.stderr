@@ -1,0 +1,10 @@
+error[E0202]: a multiple assignment takes '=' only
+ --> $DIR/multiple-assignment-compound.nra:5:10
+  |
+5 |     a, b += 1, 2;
+  |          ^^ '+=' updates one place
+  |     ---- these 2 places are assigned together
+  |
+  = help: update each place in a statement of its own
+
+For more information about this error, try `neura explain E0202`.

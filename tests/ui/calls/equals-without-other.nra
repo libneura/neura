@@ -4,4 +4,4 @@ let Item = class (
     export let id: int = 1;
 );
 
-let same = func(item: Item) -> bool => item.equals();
+const same = func(item: Item) -> bool => item.equals();

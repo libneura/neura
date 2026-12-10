@@ -20,17 +20,17 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let PowerOfTwoChoices = module (
     /// @brief Least pending of two random endpoints.
-    .[Final, NotThreadSafe]
-    export let PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
+    .[NotThreadSafe]
+    export const PowerOfTwoChoices = class<Endpoint> implements balancers.LoadBalancer<Endpoint> (
         /// @brief The endpoints, copied at construction.
-        last endpoints: Endpoint[list] = new;
+        last endpoints: List<Endpoint> = new;
         /// @brief Pending requests per endpoint.
-        last waiting: int[list] = new;
+        last waiting: List<int> = new;
         /// @brief The random source.
         last random: RandomSource;
 
         /// @brief A balancer over a copy of `targets` drawing from `source`.
-        export let init = func(targets: Endpoint[list], source: RandomSource) {
+        export const init = func(targets: List<Endpoint>, source: RandomSource) {
             for (let i = 0; i < targets.length; i++) {
                 endpoints.append(targets[i]);
                 waiting.append(0);
@@ -39,7 +39,7 @@ export let PowerOfTwoChoices = module (
         };
 
         /// @brief The less loaded of two random distinct endpoints.
-        export let pick = func -> Result<balancers.Selection<Endpoint>> {
+        export const pick = func -> Result<balancers.Selection<Endpoint>> {
             last count = endpoints.length;
             if (count == 0) {
                 return Result<balancers.Selection<Endpoint>>.Err(errors.custom(balancers.NoEndpointsCode,
@@ -59,7 +59,7 @@ export let PowerOfTwoChoices = module (
         };
 
         /// @brief Ends the pending request.
-        export let report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
+        export const report = func(selection: balancers.Selection<Endpoint>, latency: durations.Duration, success: bool)
             -> Result<Unit> {
             if (waiting[selection.index] > 0) {
                 waiting[selection.index] = waiting[selection.index] - 1;
@@ -68,18 +68,18 @@ export let PowerOfTwoChoices = module (
         };
 
         /// @brief The number of endpoints.
-        export let size = func -> int => endpoints.length;
+        export const size = func -> int => endpoints.length;
 
         /// @brief The pending requests of endpoint `index`.
-        export let pending = func(index: int) -> int => waiting[index];
+        export const pending = func(index: int) -> int => waiting[index];
 
         /// @brief Text such as "PowerOfTwoChoices(3 endpoints)".
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "PowerOfTwoChoices(" + endpoints.length.to_string() + " endpoints)";
     );
 
     /// @brief A P2C balancer over a copy of `endpoints`.
     .NoDiscard
-    export let of = func<Endpoint>(endpoints: Endpoint[list], random: RandomSource) -> PowerOfTwoChoices<Endpoint> =>
+    export let of = func<Endpoint>(endpoints: List<Endpoint>, random: RandomSource) -> PowerOfTwoChoices<Endpoint> =>
         new PowerOfTwoChoices<Endpoint>(endpoints, random);
 );

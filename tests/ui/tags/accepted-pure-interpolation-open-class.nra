@@ -1,0 +1,13 @@
+// The hole of a class that can be subclassed runs whichever to_string the
+// object's class has: the interpolation is judged, like a call of the
+// method, over the overrides in the program. Here the only one is pure.
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+.Pure
+const describe = func(size: Size) -> string => $"[{size}]";

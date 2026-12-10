@@ -1,7 +1,7 @@
 error[E0425]: nil requires an optional type
- --> $DIR/is-nil-on-class.nra:3:47
+ --> $DIR/is-nil-on-class.nra:3:49
   |
-3 | let f = func(b: Box) -> int => match.is (b) { nil => 0, _ => 1, };
-  |                                               ^^^ the subject has type Box, which is never absent
+3 | const f = func(b: Box) -> int => match.is (b) { nil => 0, _ => 1, };
+  |                                                 ^^^ the subject has type Box, which is never absent
 
 For more information about this error, try `neura explain E0425`.

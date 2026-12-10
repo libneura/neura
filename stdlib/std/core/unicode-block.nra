@@ -53,7 +53,7 @@ import * from Std.Core.Optional;
 .Since("0.3.0")
 export let UnicodeBlock = module (
     /// @brief A value of the Block property; NoBlock for code points outside every block.
-    export let UnicodeBlock = enum (
+    export const UnicodeBlock = enum (
         NoBlock, BasicLatin, Latin1Supplement, LatinExtendedA, LatinExtendedB, IpaExtensions,
         SpacingModifierLetters, CombiningDiacriticalMarks, GreekAndCoptic, Cyrillic, CyrillicSupplement, Armenian,
         Hebrew, Arabic, Syriac, ArabicSupplement, Thaana, NKo, Samaritan, Mandaic, SyriacSupplement,
@@ -170,7 +170,7 @@ export let UnicodeBlock = module (
     /// @brief The UnicodeBlock with this name, compared with UAX #44 loose matching: ASCII case, spaces,
     /// underscores, and hyphens are ignored. None for any other name.
     .[Pure, ThreadSafe]
-    export let for_name = func(text: string) -> Optional<UnicodeBlock> {
+    export let for_name = func(text: string) -> UnicodeBlock? {
         last index = lookup.find_loose(LooseNames, LooseOffsets, text);
         return if (index < 0) Optional<UnicodeBlock>.None
             else Optional<UnicodeBlock>.Some(variant(lookup.word(LooseVariants, index * 2, 2) as int));
@@ -178,8 +178,8 @@ export let UnicodeBlock = module (
 
     /// @brief Every variant in declaration order.
     .[Pure, ThreadSafe]
-    export let all = func() -> UnicodeBlock[list] {
-        last result: UnicodeBlock[list] = new;
+    export let all = func() -> List<UnicodeBlock> {
+        last result: List<UnicodeBlock> = new;
         for (let index in 0 .. 347) {
             result.append(variant(index));
         }

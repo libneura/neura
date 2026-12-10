@@ -24,8 +24,8 @@ export let Ff1 = module (
     let Alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
 
     /// @brief FF1 under an AES key (16, 24 or 32 bytes) for one radix.
-    .[Final, Since("0.3.0")]
-    export let Ff1 = class implements CryptographicPrimitive<Ff1> (
+    .[Since("0.3.0")]
+    export const Ff1 = class implements CryptographicPrimitive<Ff1> (
         let cipher: aes.Cipher;
         /// @brief The radix, from 2 to 65536.
         export last radix: int;
@@ -33,7 +33,7 @@ export let Ff1 = module (
         export last min_length: int;
 
         /// @brief Keys FF1 for the radix. A radix outside 2 to 65536, or a key of another length, traps.
-        export let init = func(key: uint8[list], numeral_radix: int) {
+        export const init = func(key: List<uint8>, numeral_radix: int) {
             crypto_policy.require(Algorithm.Ff1);
             if (numeral_radix < 2 || numeral_radix > 65536) {
                 trap_with_message("invalid argument: FF1 radix must be from 2 to 65536");
@@ -50,32 +50,32 @@ export let Ff1 = module (
         };
 
         /// @brief `Algorithm.Ff1`.
-        export let algorithm = func -> Algorithm => Algorithm.Ff1;
+        export const algorithm = func -> Algorithm => Algorithm.Ff1;
 
         /// @brief FF1.Encrypt of the numerals (each below the radix) under the tweak. A numeral out of range or a
         /// string shorter than `min_length` traps.
         .NoDiscard
-        export let encrypt = func(numerals: int[list], tweak: uint8[list]) -> int[list] => run(numerals, tweak, true);
+        export const encrypt = func(numerals: List<int>, tweak: List<uint8>) -> List<int> => run(numerals, tweak, true);
 
         /// @brief FF1.Decrypt, the inverse of `encrypt`.
         .NoDiscard
-        export let decrypt = func(numerals: int[list], tweak: uint8[list]) -> int[list] => run(numerals, tweak, false);
+        export const decrypt = func(numerals: List<int>, tweak: List<uint8>) -> List<int> => run(numerals, tweak, false);
 
         /// @brief `encrypt` over text in the alphabet 0-9a-z cut to the radix (radix 36 at most). A character
         /// outside it fails with an Encoding error at its offset; uppercase letters are accepted and the result
         /// is lowercase.
         .NoDiscard
-        export let encrypt_text = func(text: string, tweak: uint8[list]) -> Result<string> => run_text(text, tweak, true);
+        export const encrypt_text = func(text: string, tweak: List<uint8>) -> Result<string> => run_text(text, tweak, true);
 
         /// @brief `decrypt` over text, the inverse of `encrypt_text`.
         .NoDiscard
-        export let decrypt_text = func(text: string, tweak: uint8[list]) -> Result<string> => run_text(text, tweak, false);
+        export const decrypt_text = func(text: string, tweak: List<uint8>) -> Result<string> => run_text(text, tweak, false);
 
-        let run_text = func(text: string, tweak: uint8[list], forward: bool) -> Result<string> {
+        const run_text = func(text: string, tweak: List<uint8>, forward: bool) -> Result<string> {
             if (radix > 36) {
                 trap_with_message("invalid argument: FF1 text forms need a radix of at most 36");
             }
-            let numerals: int[list] = new;
+            let numerals: List<int> = new;
             for (let i = 0; i < text.byte_length; i++) {
                 let c = text.byte_at(i) as int;
                 if (c >= 65 && c <= 90) {
@@ -105,7 +105,7 @@ export let Ff1 = module (
         };
 
         /// @brief Algorithms 7 and 8 of SP 800-38G.
-        let run = func(numerals: int[list], tweak: uint8[list], forward: bool) -> int[list] {
+        const run = func(numerals: List<int>, tweak: List<uint8>, forward: bool) -> List<int> {
             last n = numerals.length;
             if (n < min_length) {
                 trap_with_message("invalid argument: FF1 input shorter than " + min_length.to_string() + " numerals");
@@ -117,8 +117,8 @@ export let Ff1 = module (
             }
             last u = n / 2;
             last v = n - u;
-            let a: int[list] = new;
-            let b: int[list] = new;
+            let a: List<int> = new;
+            let b: List<int> = new;
             for (let i = 0; i < n; i++) {
                 if (i < u) {
                     a.append(numerals[i]);
@@ -131,7 +131,7 @@ export let Ff1 = module (
             last modulus_v = radix_big.pow(v);
             last byte_count = (modulus_v.subtract(big.of_int64(1)).bit_length() + 7) / 8;
             last d = 4 * ((byte_count + 3) / 4) + 4;
-            let p: uint8[list] = new([1, 2, 1]);
+            let p: List<uint8> = new([1, 2, 1]);
             p.append(((radix >> 16) & 255) as uint8);
             p.append(((radix >> 8) & 255) as uint8);
             p.append((radix & 255) as uint8);
@@ -172,7 +172,7 @@ export let Ff1 = module (
 
         /// @brief y = NUM(S): S is the first d bytes of R || CIPH(R xor [1]^16) || CIPH(R xor [2]^16) ...,
         /// with R = PRF(P || Q), the CBC-MAC of AES.
-        let round_value = func(p: uint8[list], q: uint8[list], d: int) -> big.BigInteger {
+        const round_value = func(p: List<uint8>, q: List<uint8>, d: int) -> big.BigInteger {
             let r = cipher.encrypt(p, 0);
             for (let at = 0; at < q.length; at += 16) {
                 r = cipher.encrypt(words.xor(r, words.slice(q, at, at + 16)), 0);
@@ -189,7 +189,7 @@ export let Ff1 = module (
         };
 
         /// @brief NUM_radix(X).
-        let number = func(digits: int[list]) -> big.BigInteger {
+        const number = func(digits: List<int>) -> big.BigInteger {
             last base = big.of_int64(radix as int64);
             let value = big.of_int64(0);
             for (let x in digits) {
@@ -199,23 +199,23 @@ export let Ff1 = module (
         };
 
         /// @brief STR_radix^m(x): m numerals, most significant first.
-        let numerals_of = func(x: big.BigInteger, m: int) -> int[list] {
+        const numerals_of = func(x: big.BigInteger, m: int) -> List<int> {
             last base = big.of_int64(radix as int64);
-            let reversed: int[list] = new;
+            let reversed: List<int> = new;
             let rest = x;
             for (let k = 0; k < m; k++) {
                 const (quotient, remainder) = rest.divide_and_remainder(base);
                 reversed.append(small(remainder));
                 rest = quotient;
             }
-            let out: int[list] = new;
+            let out: List<int> = new;
             for (let k = m - 1; k >= 0; k--) {
                 out.append(reversed[k]);
             }
             return out;
         };
 
-        export override let to_string = func -> string => "Ff1(<redacted>)";
+        export override const to_string = func -> string => "Ff1(<redacted>)";
     );
 
     let small = func(x: big.BigInteger) -> int => match (x.to_int64()) {
@@ -224,8 +224,8 @@ export let Ff1 = module (
     };
 
     /// @brief NUM(X) of a byte string, big-endian.
-    let from_bytes = func(bytes: uint8[list]) -> big.BigInteger {
-        let limbs: uint32[list] = new;
+    let from_bytes = func(bytes: List<uint8>) -> big.BigInteger {
+        let limbs: List<uint32> = new;
         let end = bytes.length;
         while (end > 0) {
             let limb: uint32 = 0;
@@ -240,7 +240,7 @@ export let Ff1 = module (
     };
 
     /// @brief [x]^s: the value as exactly s big-endian bytes (it is below 256^s).
-    let bytes_of = func(x: big.BigInteger, s: int) -> uint8[list] {
+    let bytes_of = func(x: big.BigInteger, s: int) -> List<uint8> {
         let text = x.to_string_radix(16);
         last hex_width = 2 * s;
         if (text.byte_length < hex_width) {

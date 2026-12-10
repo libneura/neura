@@ -4,7 +4,7 @@ import Std.Program as program;
 import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 let Shape = class (
     export let label: string = "shape";
     export let area = func -> int32 => 0;
@@ -30,10 +30,10 @@ let App = module:program.Entry (
     console.print_line(sv.descriptor().name + " " + sv.field_named("label").to_string());
     sv.set_field_named("side", variants.of(5 as int32));
     console.print_line("area " + sv.invoke_named("area", new).to_string());
-    let args: variants.Variant[list] = new;
+    let args: List<variants.Variant> = new;
     args.append(variants.of(3 as int32));
     console.print_line("scale " + sv.invoke_named("scale", args).to_string());
-    let parts: variants.Variant[list] = new;
+    let parts: List<variants.Variant> = new;
     parts.append(variants.of(7 as int32));
     parts.append(variants.of(8 as int32));
     let made = variants.construct(d, 0, parts);

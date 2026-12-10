@@ -7,18 +7,18 @@ let Point = class (
 );
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let run = func(holder: Holder) -> int64 {
+const run = func(holder: Holder) -> int64 {
     if (holder.owner) {
-        let x = holder.owner.with_read<int64>(func(point: Point) -> int64 => point.x);
-        return x + take(holder.owner.move());
+        let x = (holder.owner as UniquePointer<Point>).with_read<int64>(func(point: Point) -> int64 => point.x);
+        return x + take((holder.owner as UniquePointer<Point>).move());
     }
     if (holder.owner == nil) {
         return 0;
     }
-    return take(holder.owner.move());
+    return take((holder.owner as UniquePointer<Point>).move());
 };

@@ -53,7 +53,7 @@
         advance();
         record(Diagnostic(current().span, "a law attachment must follow a law declaration").with_code("E0202")
                    .label("this attachment belongs to a law"));
-        skip_hook_clause();
+        skip_bar_clause();
     }
 
     // Retain the other law or proof entries after an error. Delimiters
@@ -177,7 +177,7 @@
             } catch (const Diagnostic& error) {
                 if (stopped_) throw;
                 record(error);
-                if (!at("|") && !at_declaration() && !at_tag_sigil()) skip_hook_clause();
+                if (!at("|") && !at_declaration() && !at_tag_sigil()) skip_bar_clause();
             }
         }
     }

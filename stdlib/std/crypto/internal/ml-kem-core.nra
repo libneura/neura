@@ -2,7 +2,7 @@ import Std.Crypto.Internal.PqcKeccak as pqc_keccak;
 import Std.Crypto.Internal.Words as words;
 
 /// @brief The algorithms of FIPS 203 (ML-KEM) over byte lists, without policy checks or key objects. Internal:
-/// Std.Crypto.Pqc.MlKem wraps it. Polynomials are `int32[list]` of 256 coefficients in [0, q), q = 3329, and
+/// Std.Crypto.Pqc.MlKem wraps it. Polynomials are `List<int32>` of 256 coefficients in [0, q), q = 3329, and
 /// every product of two coefficients stays below 2^24, so no intermediate value leaves `int32`.
 .Since("0.3.0")
 export let MlKemCore = module (
@@ -17,9 +17,9 @@ export let MlKemCore = module (
         last du: int;
         last dv: int;
         /// @brief zeta^BitRev7(i) for i < 128.
-        let zetas: int32[list] = new;
+        let zetas: List<int32> = new;
         /// @brief zeta^(2 BitRev7(i) + 1) for i < 128.
-        let gammas: int32[list] = new;
+        let gammas: List<int32> = new;
         /// @brief The Keccak functions of FIPS 203, section 4.1, reset for each message and cleared at the end of
         /// each `keygen`, `encaps` and `decaps`, since a finished sponge holds its last output (a seed, a key or a
         /// shared secret).
@@ -44,7 +44,7 @@ export let MlKemCore = module (
                 du = 10;
                 dv = 4;
             }
-            let powers: int32[list] = new;
+            let powers: List<int32> = new;
             let p = 1;
             for (let i in 0 .. 256) {
                 powers.append(p);
@@ -68,21 +68,21 @@ export let MlKemCore = module (
         export let ciphertext_length = func -> int => 32 * (du * k + dv);
 
         /// @brief H: SHA3-256.
-        let sha3_256 = func(bytes: uint8[list]) -> uint8[list] {
+        let sha3_256 = func(bytes: List<uint8>) -> List<uint8> {
             hash256.reset();
             hash256.absorb(bytes);
             return hash256.squeeze(32);
         };
 
         /// @brief G: SHA3-512.
-        let sha3_512 = func(bytes: uint8[list]) -> uint8[list] {
+        let sha3_512 = func(bytes: List<uint8>) -> List<uint8> {
             hash512.reset();
             hash512.absorb(bytes);
             return hash512.squeeze(64);
         };
 
         /// @brief J and PRF: SHAKE256.
-        let shake256 = func(bytes: uint8[list], length: int) -> uint8[list] {
+        let shake256 = func(bytes: List<uint8>, length: int) -> List<uint8> {
             xof256.reset();
             xof256.absorb(bytes);
             return xof256.squeeze(length);
@@ -91,7 +91,7 @@ export let MlKemCore = module (
         // ---- Byte encoding (Algorithms 5 and 6) ----
 
         /// @brief ByteEncode_d of one polynomial, appended to `out`.
-        let encode = func(out: uint8[list], f: int32[list], d: int) {
+        let encode = func(out: List<uint8>, f: List<int32>, d: int) {
             let acc = 0;
             let bits = 0;
             for (let i in 0 .. 256) {
@@ -106,8 +106,8 @@ export let MlKemCore = module (
         };
 
         /// @brief ByteDecode_d of the 32d bytes at `at`; for d = 12 the values are reduced modulo q.
-        let decode = func(bytes: uint8[list], at: int, d: int) -> int32[list] {
-            let f: int32[list] = new;
+        let decode = func(bytes: List<uint8>, at: int, d: int) -> List<int32> {
+            let f: List<int32> = new;
             last mask = (1 << d) - 1;
             let acc = 0;
             let bits = 0;
@@ -129,8 +129,8 @@ export let MlKemCore = module (
         };
 
         /// @brief Compress_d of every coefficient: round(2^d x / q) mod 2^d.
-        let compress = func(f: int32[list], d: int) -> int32[list] {
-            let out: int32[list] = new;
+        let compress = func(f: List<int32>, d: int) -> List<int32> {
+            let out: List<int32> = new;
             last mask = (1 << d) - 1;
             for (let i in 0 .. 256) {
                 out.append((((f[i] << (d + 1)) + Q) / (2 * Q)) & mask);
@@ -139,8 +139,8 @@ export let MlKemCore = module (
         };
 
         /// @brief Decompress_d of every coefficient: round(q y / 2^d).
-        let decompress = func(f: int32[list], d: int) -> int32[list] {
-            let out: int32[list] = new;
+        let decompress = func(f: List<int32>, d: int) -> List<int32> {
+            let out: List<int32> = new;
             last half = 1 << (d - 1);
             for (let i in 0 .. 256) {
                 out.append((f[i] * Q + half) >> d);
@@ -151,14 +151,14 @@ export let MlKemCore = module (
         // ---- Sampling (Algorithms 7 and 8) ----
 
         /// @brief SampleNTT over SHAKE128(rho || j || i).
-        let sample_ntt = func(rho: uint8[list], j: int, i: int) -> int32[list] {
+        let sample_ntt = func(rho: List<uint8>, j: int, i: int) -> List<int32> {
             let sponge = xof128;
             sponge.reset();
             let seed = words.copy(rho);
             seed.append(j as uint8);
             seed.append(i as uint8);
             sponge.absorb(seed);
-            let a: int32[list] = new;
+            let a: List<int32> = new;
             while (a.length < 256) {
                 last block = sponge.squeeze(168);
                 for (let at = 0; at < 168 && a.length < 256; at += 3) {
@@ -179,11 +179,11 @@ export let MlKemCore = module (
         };
 
         /// @brief SamplePolyCBD_eta over PRF_eta(s, n) = SHAKE256(s || n, 64 eta).
-        let sample_cbd = func(s: uint8[list], n: int, eta: int) -> int32[list] {
+        let sample_cbd = func(s: List<uint8>, n: int, eta: int) -> List<int32> {
             let input = words.copy(s);
             input.append(n as uint8);
             last bytes = shake256(input, 64 * eta);
-            let f: int32[list] = new;
+            let f: List<int32> = new;
             let acc = 0;
             let bits = 0;
             let at = 0;
@@ -215,7 +215,7 @@ export let MlKemCore = module (
         // ---- NTT (Algorithms 9 to 12) ----
 
         /// @brief The NTT, in place.
-        let ntt = func(f: int32[list]) {
+        let ntt = func(f: List<int32>) {
             let i = 1;
             for (let len = 128; len >= 2; len = len / 2) {
                 for (let start = 0; start < 256; start += 2 * len) {
@@ -232,7 +232,7 @@ export let MlKemCore = module (
         };
 
         /// @brief The inverse NTT, in place.
-        let inverse_ntt = func(f: int32[list]) {
+        let inverse_ntt = func(f: List<int32>) {
             let i = 127;
             for (let len = 2; len <= 128; len = len * 2) {
                 for (let start = 0; start < 256; start += 2 * len) {
@@ -252,7 +252,7 @@ export let MlKemCore = module (
         };
 
         /// @brief acc += a * b in the NTT domain (MultiplyNTTs with BaseCaseMultiply), in place.
-        let multiply_add = func(acc: int32[list], a: int32[list], b: int32[list]) {
+        let multiply_add = func(acc: List<int32>, a: List<int32>, b: List<int32>) {
             for (let i in 0 .. 128) {
                 last a0 = a[2 * i];
                 last a1 = a[2 * i + 1];
@@ -263,8 +263,8 @@ export let MlKemCore = module (
             }
         };
 
-        let zero = func -> int32[list] {
-            let f: int32[list] = new;
+        let zero = func -> List<int32> {
+            let f: List<int32> = new;
             for (let i in 0 .. 256) {
                 f.append(0);
             }
@@ -272,15 +272,15 @@ export let MlKemCore = module (
         };
 
         /// @brief f + g, coefficient-wise, in place in f.
-        let add_into = func(f: int32[list], g: int32[list]) {
+        let add_into = func(f: List<int32>, g: List<int32>) {
             for (let i in 0 .. 256) {
                 f[i] = (f[i] + g[i]) % Q;
             }
         };
 
         /// @brief The matrix A-hat, row-major: entry (i, j) is SampleNTT(rho || j || i).
-        let expand_a = func(rho: uint8[list]) -> int32[list][list] {
-            let a: int32[list][list] = new;
+        let expand_a = func(rho: List<uint8>) -> List<List<int32>> {
+            let a: List<List<int32>> = new;
             for (let i = 0; i < k; i++) {
                 for (let j = 0; j < k; j++) {
                     a.append(sample_ntt(rho, j, i));
@@ -292,7 +292,7 @@ export let MlKemCore = module (
         // ---- K-PKE (Algorithms 13 to 15) ----
 
         /// @brief K-PKE.KeyGen: [ek, dk_pke].
-        let pke_keygen = func(d: uint8[list]) -> uint8[list][list] {
+        let pke_keygen = func(d: List<uint8>) -> List<List<uint8>> {
             let seed = words.copy(d);
             seed.append(k as uint8);
             last g = sha3_512(seed);
@@ -302,14 +302,14 @@ export let MlKemCore = module (
             words.wipe(g);
             last a = expand_a(rho);
             let n = 0;
-            let s: int32[list][list] = new;
+            let s: List<List<int32>> = new;
             for (let i = 0; i < k; i++) {
                 let poly = sample_cbd(sigma, n, eta1);
                 ntt(poly);
                 s.append(poly);
                 n++;
             }
-            let e: int32[list][list] = new;
+            let e: List<List<int32>> = new;
             for (let i = 0; i < k; i++) {
                 let poly = sample_cbd(sigma, n, eta1);
                 ntt(poly);
@@ -317,7 +317,7 @@ export let MlKemCore = module (
                 n++;
             }
             words.wipe(sigma);
-            let ek: uint8[list] = new;
+            let ek: List<uint8> = new;
             for (let i = 0; i < k; i++) {
                 let t = e[i];
                 for (let j = 0; j < k; j++) {
@@ -326,7 +326,7 @@ export let MlKemCore = module (
                 encode(ek, t, 12);
             }
             words.append_all(ek, rho);
-            let dk: uint8[list] = new;
+            let dk: List<uint8> = new;
             for (let i = 0; i < k; i++) {
                 encode(dk, s[i], 12);
             }
@@ -334,22 +334,22 @@ export let MlKemCore = module (
         };
 
         /// @brief K-PKE.Encrypt(ek, m, r).
-        let pke_encrypt = func(ek: uint8[list], m: uint8[list], r: uint8[list]) -> uint8[list] {
-            let t: int32[list][list] = new;
+        let pke_encrypt = func(ek: List<uint8>, m: List<uint8>, r: List<uint8>) -> List<uint8> {
+            let t: List<List<int32>> = new;
             for (let i = 0; i < k; i++) {
                 t.append(decode(ek, 384 * i, 12));
             }
             last rho = words.slice(ek, 384 * k, 384 * k + 32);
             last a = expand_a(rho);
             let n = 0;
-            let y: int32[list][list] = new;
+            let y: List<List<int32>> = new;
             for (let i = 0; i < k; i++) {
                 let poly = sample_cbd(r, n, eta1);
                 ntt(poly);
                 y.append(poly);
                 n++;
             }
-            let c: uint8[list] = new;
+            let c: List<uint8> = new;
             for (let i = 0; i < k; i++) {
                 let u = zero();
                 for (let j = 0; j < k; j++) {
@@ -372,7 +372,7 @@ export let MlKemCore = module (
         };
 
         /// @brief K-PKE.Decrypt(dk_pke, c), with dk_pke at offset 0 of `dk`.
-        let pke_decrypt = func(dk: uint8[list], c: uint8[list]) -> uint8[list] {
+        let pke_decrypt = func(dk: List<uint8>, c: List<uint8>) -> List<uint8> {
             let w = zero();
             for (let i = 0; i < k; i++) {
                 let u = decompress(decode(c, 32 * du * i, du), du);
@@ -384,7 +384,7 @@ export let MlKemCore = module (
             for (let i in 0 .. 256) {
                 w[i] = (v[i] - w[i] + Q) % Q;
             }
-            let m: uint8[list] = new;
+            let m: List<uint8> = new;
             encode(m, compress(w, 1), 1);
             return m;
         };
@@ -400,7 +400,7 @@ export let MlKemCore = module (
             hash512.reset();
         };
 
-        export let keygen = func(d: uint8[list], z: uint8[list]) -> uint8[list][list] {
+        export let keygen = func(d: List<uint8>, z: List<uint8>) -> List<List<uint8>> {
             defer clear_state();
             last pair = pke_keygen(d);
             last ek = pair[0];
@@ -412,7 +412,7 @@ export let MlKemCore = module (
         };
 
         /// @brief ML-KEM.Encaps_internal(ek, m): [K, c].
-        export let encaps = func(ek: uint8[list], m: uint8[list]) -> uint8[list][list] {
+        export let encaps = func(ek: List<uint8>, m: List<uint8>) -> List<List<uint8>> {
             defer clear_state();
             last g = sha3_512(words.concat(m, sha3_256(ek)));
             last key = words.slice(g, 0, 32);
@@ -425,7 +425,7 @@ export let MlKemCore = module (
 
         /// @brief ML-KEM.Decaps_internal(dk, c): K, or the implicit-rejection key J(z || c) when the
         /// re-encryption differs. The comparison and the choice are branch-free in source.
-        export let decaps = func(dk: uint8[list], c: uint8[list]) -> uint8[list] {
+        export let decaps = func(dk: List<uint8>, c: List<uint8>) -> List<uint8> {
             defer clear_state();
             last ek = words.slice(dk, 384 * k, 768 * k + 32);
             last h = words.slice(dk, 768 * k + 32, 768 * k + 64);
@@ -454,9 +454,9 @@ export let MlKemCore = module (
 
         /// @brief The encapsulation-key modulus check of FIPS 203, section 7.2 (the length is checked by the
         /// caller): ByteEncode12(ByteDecode12(ek)) == ek.
-        export let check_ek = func(ek: uint8[list]) -> bool {
+        export let check_ek = func(ek: List<uint8>) -> bool {
             for (let i = 0; i < k; i++) {
-                let again: uint8[list] = new;
+                let again: List<uint8> = new;
                 encode(again, decode(ek, 384 * i, 12), 12);
                 for (let j in 0 .. 384) {
                     if (again[j] != ek[384 * i + j]) {
@@ -469,7 +469,7 @@ export let MlKemCore = module (
 
         /// @brief The decapsulation-key hash check of FIPS 203, section 7.3 (the length is checked by the
         /// caller): H(ek) equals the stored hash.
-        export let check_dk = func(dk: uint8[list]) -> bool {
+        export let check_dk = func(dk: List<uint8>) -> bool {
             last hash = sha3_256(words.slice(dk, 384 * k, 768 * k + 32));
             for (let i in 0 .. 32) {
                 if (hash[i] != dk[768 * k + 32 + i]) {

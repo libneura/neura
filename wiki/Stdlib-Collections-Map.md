@@ -17,8 +17,72 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Map** · [`export let Map = interface<K, V>:Iterable<`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L10)
-  Read-only associations that iterate as `[key, value]` tuples.
+- **Map** · [`export let Map = class<K, V> implements MutableMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L22)
+  A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
+- **Map.Map** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L37)
+  Initializes a map over the empty table supplied by the module factory.
+- **Map.Map** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L44)
+  Returns the number of entries.
+- **Map.Map** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L47)
+  Returns true when there are no entries.
+- **Map.Map** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L50)
+  Removes all entries, resets the table to its original size, and invalidates iterators.
+- **Map.Map** · [`export let contains_key = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L57)
+  Reports whether an entry exists for `key`.
+- **Map.Map** · [`export let get = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L61)
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
+- **Map.Map** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L70)
+  Returns the associated value, or `fallback` when the key is absent.
+- **Map.Map** · [`export let require = func(key: K) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L76)
+  Returns the associated value. Traps with `no such element` when the key is absent.
+- **Map.Map** · [`export let set = func(key: K, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L85)
+  Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
+- **Map.Map** · [`export let put = func(key: K, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L96)
+  Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
+- **Map.Map** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L110)
+  Removes the entry for `key`. Returns true if an entry was present.
+- **Map.Map** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L120)
+  Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
+- **Map.Map** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L131)
+  Copies the keys to a new built-in list in insertion order.
+- **Map.Map** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L146)
+  Copies the values to a new built-in list in insertion order.
+- **Map.Map** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L161)
+  Copies the `[key, value]` tuples to a new built-in list in insertion order.
+- **Map.Map** · [`export let iterator = func -> Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L177)
+  Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
+- **Map.Map** · [`export let put_all = func(other: Map<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L181)
+  Sets each entry of `other` in its iteration order.
+- **Map.Map** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L194)
+  Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
+- **Map.Map** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L211)
+  Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
+- **Map.Map** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L243)
+  Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
+- **Map.Map** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L260)
+  Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
+- **Map.Map** · [`export let compute = func(key: K, f: func(K, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L280)
+  Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
+- **Map.Map** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L310)
+  Tests whether `value.equals(held_value)` is true for any entry.
+- **Map.Map** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L324)
+  Compacts to the smallest table that holds the live entries and invalidates iterators.
+- **Map.Map** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L330)
+  Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
+- **Map.Map** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L347)
+  Another Map with the same size in which, for each of its entries, this map holds an equal value for the key.
+- **Map.Map** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L370)
+  The wrapping sum over entries of the key hash exclusive-or the value hash.
+- **Map.Map** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L387)
+  Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
+- **Map** · [`export let create = func<K, V> -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L521)
+  Creates an empty map using `equals` and `hash_code` for its keys.
+- **Map** · [`export let with_capacity = func<K, V>(capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L526)
+  Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
+- **Map** · [`export let with_keys = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L531)
+  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
+- **Map** · [`export let with_keys_and_capacity = func<K, V>(hash: func(K) -> uint32, same: func(K, K) -> bool, capacity: int) -> Map<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L539)
+  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -57,7 +121,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -81,7 +145,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -103,7 +167,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -124,22 +188,24 @@ All of this needs G3.
 
 All of this needs G4. The interfaces are declared in `Std.Collections` and the concrete classes are marked as implementing them; no member changes.
 
+The read-only interfaces are `ListView<T>`, `SetView<T>` and `MapView<K, V>`; before 0.3.1 they were `List`, `Set` and `Map`, names that now belong to the built-in list `List<T>` and the hash classes `Map` and `Set` ([Map and Set](Collections#map-and-set)).
+
 ```text
 Iterable<T>
 └── Collection<T>            size, is_empty, contains, to_list, iterator
     ├── MutableCollection<T> add, remove, clear, ...
-    ├── List<T> ──────────── MutableList<T>
-    ├── Set<T> ───────────── MutableSet<T>
+    ├── ListView<T> ──────── MutableList<T>
+    ├── SetView<T> ───────── MutableSet<T>
     │   └── SortedSet<T>
     └── Queue<T> ─────────── Deque<T>
 
-Map<K, V> ── MutableMap<K, V>
+MapView<K, V> ── MutableMap<K, V>
 └── SortedMap<K, V>
 ```
 
 - Read-only and mutable interfaces are separate. A function that only reads takes the read-only interface, and no member simulates immutability by trapping.
 - Members that need only other members (`is_empty`, `first`, `contains_all`, `for_each`) become default methods written once in the interface.
 - `ImmutableList<T>`, `ImmutableSet<T>`, and `ImmutableMap<K, V>` are classes that copy their contents at construction and implement only the read-only interfaces. Their module functions `of` take a built-in list (for the map, a list of `(K, V)`; a duplicate key traps). They hold their contents in a list or a library collection, so they are not marked `#Immutable` and are not transferable.
-- Members that an interface declares, such as `size()` and `is_empty()`, stay methods in every class, because an interface cannot require an [accessor](Types#accessors); `ArrayList.items()` stays a method with them. The immutable classes and `Sequence` are `#Final` and `#NoDiscard`, and every query that returns an `Optional` (`get`, `first_or_none`, `peek`, `floor`, and the like) is `#NoDiscard` ([Tags](Tags)).
+- Members that an interface declares, such as `size()` and `is_empty()`, stay methods in every class, because an interface cannot require an [accessor](Types#accessors); `ArrayList.items()` stays a method with them. The immutable classes and `Sequence` are `const` and `#NoDiscard`, and every query that returns an `Optional` (`get`, `first_or_none`, `peek`, `floor`, and the like) is `#NoDiscard` ([Tags](Tags)).
 - `Lists.same_elements`, `Sets.same_elements`, and `Maps.same_entries` compare collections of different classes through the read-only interfaces. They also need G3.
 - For-each accepts an `Iterable<T>` through G5.

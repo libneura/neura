@@ -5,7 +5,7 @@ let Classes = module (
     export let table: int[] = [1, 2];
 
     export let Holder = class (
-        export let size: int;
+        export let size: int = 0;
         export let items: int[];
         export let alias: &int;
         export static let shared: int = 7;

@@ -1,4 +1,4 @@
 // Edge case 48: a list cannot be held in any.
 import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let v: any = new int[list]([1, 2]);
+let v: any = new List<int>([1, 2]);

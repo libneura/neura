@@ -6,4 +6,4 @@ let Pet = class (
     export last owner: Owner? = nil;
         | get: owner;
 );
-let name = func(pet: Pet) -> string => pet.owner.name;
+const name = func(pet: Pet) -> string => pet.owner.name;

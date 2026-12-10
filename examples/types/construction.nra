@@ -17,14 +17,14 @@ let Account = class (
 
 // A parameter can repeat the fields of an anonymous class: every
 // fields-only body with the same fields is the same class.
-let summary = func(totals: class (
+const summary = func(totals: class (
     export let count: int;
     export let sum: int;
 )) -> string {
     return totals.count.to_string() + " accounts, " + totals.sum.to_string() + " in total";
 };
 
-let open_account = func(name: string) -> Account {
+const open_account = func(name: string) -> Account {
     // The result type names the class.
     return new(name, 10);
 };
@@ -34,7 +34,7 @@ let Construction = module:program.Entry (
         // The annotation names the class, so `new` does not repeat it.
         let empty: Account = new;
         let savings: Account = new("Ada", 250);
-        let (checking, spare): (Account, Account) = open_account("Grace"), new;
+        let checking, spare: Account = open_account("Grace"), new;
 
         // An anonymous class: its field initializers run when `new` creates it.
         let totals: class (

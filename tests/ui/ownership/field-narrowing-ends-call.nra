@@ -1,0 +1,24 @@
+// E0592: a call that could store to the field through another reference to the holder ends the narrowing. The
+// compiler reports the first E0592 of a file, so field-narrowing-ends, -call and -assigned are one case each. For
+// an owner field the help does not suggest binding the field, which would copy the owner out (E0461).
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Holder = class (
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const helper = func(holder: Holder) {};
+
+const run = func(third: Holder) -> int64 {
+    if (third.owner) {
+        helper(third);
+        return take(third.owner.move());
+    }
+    return 0;
+};

@@ -19,7 +19,7 @@ import Std.Net.Quic.QuicStream as streams;
 import Std.Net.Quic.SessionTicket as tickets;
 import Std.Net.Tls.TlsConfig as tls;
 
-let text_of = func(outcome: result.Result<optional.Optional<uint8[list]>>) -> string => match (outcome) {
+const text_of = func(outcome: result.Result<List<uint8>?>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };

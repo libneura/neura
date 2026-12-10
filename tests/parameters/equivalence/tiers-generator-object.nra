@@ -1,0 +1,34 @@
+// A generator yields class objects: each object keeps its identity and its
+// fields across the yield, the consumer may keep them, and an object made
+// before a yield is still the same object after it.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (export label: string) (
+    export let count: int = 0;
+);
+
+const nodes = iterator(shared: Node, count: int) -> Node {
+    let own = new Node("own");
+    for (let index in 0 .. count) {
+        shared.count += 1;
+        yield shared;
+        own.count += 10;
+        yield own;
+        yield new Node("fresh " + index.to_string());
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let shared = new Node("shared");
+        let kept: List<Node> = new;
+        for (let node: Node in nodes(shared, 3)) {
+            console.print_line(node.label + " " + node.count.to_string() + (if (node === shared) " shared" else ""));
+            kept.append(node);
+        }
+        console.print_line(kept.length.to_string() + " kept, " + shared.count.to_string() + " " +
+                           kept[1].count.to_string() + (if (kept[1] === kept[4]) " same" else " different"));
+        return program.ExitCode.Ok;
+    };
+);

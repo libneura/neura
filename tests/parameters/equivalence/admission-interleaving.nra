@@ -1,0 +1,65 @@
+// What stays observable of argument admission without class hooks: written
+// arguments are evaluated in the order written, and each is admitted (its
+// implicit conversion runs) before the next is evaluated; the omitted
+// parameters then take their defaults, and the call is made. A spawned call's
+// arguments are evaluated and converted by the parent before the task starts.
+// This pins that interleaving and the default values, not an order of the
+// defaults: without class hooks that order is unobservable, because a default
+// is a literal only (E0485).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let log: string = "";
+const record_ = func(line: string) {
+    if (log != "") {
+        log += "\n";
+    }
+    log += line;
+};
+
+let Reading = class (
+    let label: string = "";
+
+    export let init = func(text: string) {
+        label = text;
+        record_("evaluate " + text);
+    };
+
+    export let.as int64 = func -> int64 {
+        record_("convert " + label);
+        return label.byte_length as int64;
+    };
+);
+
+const mark = func(label: string, value: int64) -> int64 {
+    record_("evaluate " + label);
+    return value;
+};
+
+const call = func(first: int64, second: int64, third: int64) {
+    record_("call " + first.to_string() + " " + second.to_string() + " " + third.to_string());
+};
+
+const defaults = func(first: int64 = 1, written: int64, last_: string = "d") {
+    record_("call defaults " + first.to_string() + " " + written.to_string() + " " + last_);
+};
+
+const accept = func(first: int64 = 5, second: int64) -> int64 => first * 10 + second;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        call(third: new Reading("third"), first: mark("first", 1), second: new Reading("second"));
+        defaults(written: new Reading("written"));
+        defaults(last_: "e", written: mark("written", 3), first: new Reading("first"));
+        scope {
+            let handle = spawn accept(second: new Reading("2"), first: new Reading("1"));
+            record_("joined " + handle.join().to_string());
+        }
+        scope {
+            let handle = spawn accept(second: new Reading("22"));
+            record_("joined " + handle.join().to_string());
+        }
+        console.print_line(log);
+        return program.ExitCode.Ok;
+    };
+);

@@ -127,12 +127,12 @@ class Scaling(unittest.TestCase):
         def nested(n):
             # n blocks inside one another, after 20n statements, with the
             # word written in the innermost loop.
-            return ('let f = func() {\n' + '    let v = 1;\n' * (20 * n) + '    while (true) {\n' * n +
+            return ('const f = func() {\n' + '    let v = 1;\n' * (20 * n) + '    while (true) {\n' * n +
                     '        \n' + '    }\n' * n + '};\n')
 
         def aliased(n):
             # Names of one width, so that the file's length is linear in n.
-            return ('import { hello as greet } from Words;\nlet f = func() -> int {\n' +
+            return ('import { hello as greet } from Words;\nconst f = func() -> int {\n' +
                     ''.join(f'    let v{i:05} = greet();\n' for i in range(n)) + '    return 0;\n};\n')
 
         def completion(n):
@@ -213,7 +213,7 @@ class Scaling(unittest.TestCase):
         workspace.mkdir()
         path = workspace / 'm.nra'
         source = ('import { Duration as D, of_seconds } from Std.Time.Duration;\n'
-                  'let f = func(d: D) -> D => of_seconds(1);\n')
+                  'const f = func(d: D) -> D => of_seconds(1);\n')
         path.write_text(source)
 
         def first_request():
@@ -272,9 +272,9 @@ class Scaling(unittest.TestCase):
         # A buffer cut off after any token: completion at its end answers,
         # with no word that cannot follow, and the server keeps serving.
         source = ('import { hello as greet } from Words;\n'
-                  'let C = class<T> (\n    export let size: int = 0;\n    export static let make = func() -> int => 1;\n);\n'
-                  'let g = iterator(n: int) -> int {\n    for (let i = 0; i < n; i++) {\n        yield i;\n    }\n};\n'
-                  'let f = func(c: int) -> int {\n    let p = if (c > 0) 1 else 2;\n    loop {\n'
+                  'let C = class<T> (\n    export let size: int = 0;\n    export static const make = func() -> int => 1;\n);\n'
+                  'const g = iterator(n: int) -> int {\n    for (let i = 0; i < n; i++) {\n        yield i;\n    }\n};\n'
+                  'const f = func(c: int) -> int {\n    let p = if (c > 0) 1 else 2;\n    loop {\n'
                   '        match (c) {\n            1 => { break; },\n            _ => { continue; },\n        }\n    }\n'
                   '    return unless (c > 0) with (new C<int>()) { size: 2 }.size;\n};\n')
         offered = {}

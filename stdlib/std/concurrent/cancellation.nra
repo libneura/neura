@@ -16,7 +16,7 @@ export let Cancellation = module (
     /// @brief The time left until the task's deadline, or None when it has none or the clock cannot be
     /// read. The duration is negative once the deadline has passed.
     .ThreadSafe
-    export let remaining = func -> optional.Optional<duration.Duration> {
+    export let remaining = func -> duration.Duration? {
         last deadline = task_deadline();
         if (deadline == 9223372036854775807) {
             return optional.Optional<duration.Duration>.None;

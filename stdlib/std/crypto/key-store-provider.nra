@@ -15,14 +15,14 @@ export let KeyStoreProvider = module (
         /// @brief Makes a key for the algorithm under the label.
         let generate_key = func(algorithm: Algorithm, label: string) -> Result<KeyHandle>;
         /// @brief Signs or MACs the message with the key.
-        let sign = func(key: KeyHandle, message: uint8[list]) -> Result<uint8[list]>;
+        let sign = func(key: KeyHandle, message: List<uint8>) -> Result<List<uint8>>;
         /// @brief Encrypts a data key under the key (envelope encryption).
-        let wrap_key = func(key: KeyHandle, data_key: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]>;
+        let wrap_key = func(key: KeyHandle, data_key: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>>;
 
         /// @brief Recovers a data key that `wrap_key` encrypted.
-        let unwrap_key = func(key: KeyHandle, wrapped: uint8[list], associated_data: uint8[list])
-            -> Result<uint8[list]>;
+        let unwrap_key = func(key: KeyHandle, wrapped: List<uint8>, associated_data: List<uint8>)
+            -> Result<List<uint8>>;
 
         /// @brief Destroys the key.
         let delete_key = func(key: KeyHandle) -> Result<Unit>;

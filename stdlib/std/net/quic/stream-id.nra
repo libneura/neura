@@ -20,7 +20,7 @@ export let StreamId = module (
     export const MaxStreamCount: int64 = 1152921504606846976;
 
     /// @brief The four stream types of RFC 9000 Table 1, in the order of their low bits 0x00 through 0x03.
-    export let StreamType = enum (
+    export const StreamType = enum (
         ClientBidirectional, ServerBidirectional, ClientUnidirectional,
         ServerUnidirectional
     );
@@ -89,8 +89,8 @@ export let StreamId = module (
         is_bidirectional(id) || is_client_initiated(id) != local_client;
 
     /// @brief Allocates the IDs of the streams one endpoint opens, within the peer's stream limits.
-    .[Final, NotThreadSafe]
-    export let StreamIdAllocator = class (
+    .[NotThreadSafe]
+    export const StreamIdAllocator = class (
         /// @brief True for the client side.
         export last client: bool;
         /// @brief Bidirectional streams opened so far.
@@ -105,7 +105,7 @@ export let StreamId = module (
         /// @brief An allocator for the client or the server with the peer's initial limits
         /// (`initial_max_streams_bidi` and `initial_max_streams_uni`). A limit outside 0 through 2^60 traps with
         /// "invalid argument: stream limit".
-        export let init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64) {
+        export const init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64) {
             check_limit(max_bidirectional);
             check_limit(max_unidirectional);
             client = is_client;
@@ -116,7 +116,7 @@ export let StreamId = module (
         /// @brief The next stream ID of the direction, or a `quic.stream_limit` error when the peer's limit is
         /// reached (the endpoint would then send STREAMS_BLOCKED).
         .NoDiscard
-        export let open = func(bidirectional: bool) -> Result<int64> {
+        export const open = func(bidirectional: bool) -> Result<int64> {
             last opened = if (bidirectional) bidirectional_opened else unidirectional_opened;
             last limit = if (bidirectional) bidirectional_limit else unidirectional_limit;
             if (opened >= limit) {
@@ -133,7 +133,7 @@ export let StreamId = module (
 
         /// @brief Applies a MAX_STREAMS frame from the peer; a smaller value than the current limit is ignored
         /// (section 19.11). A value above 2^60 traps with "invalid argument: stream limit".
-        export let raise_limit = func(bidirectional: bool, max_streams: int64) {
+        export const raise_limit = func(bidirectional: bool, max_streams: int64) {
             check_limit(max_streams);
             if (bidirectional && max_streams > bidirectional_limit) {
                 bidirectional_limit = max_streams;
@@ -145,18 +145,18 @@ export let StreamId = module (
 
         /// @brief The number of streams opened in the direction.
         .Pure
-        export let opened = func(bidirectional: bool) -> int64 =>
+        export const opened = func(bidirectional: bool) -> int64 =>
             if (bidirectional) bidirectional_opened else unidirectional_opened;
 
         /// @brief Text such as "StreamIdAllocator(client, 3/100 bidirectional, 0/3 unidirectional)".
-        export override let to_string = func -> string => "StreamIdAllocator(" + (if (client) "client" else "server") + ", "
+        export override const to_string = func -> string => "StreamIdAllocator(" + (if (client) "client" else "server") + ", "
             + bidirectional_opened.to_string() + "/" + bidirectional_limit.to_string() + " bidirectional, "
             + unidirectional_opened.to_string() + "/" + unidirectional_limit.to_string() + " unidirectional)";
     );
 
     /// @brief Tracks the streams a peer opens, applying the implicit opening of lower-numbered streams.
-    .[Final, NotThreadSafe]
-    export let PeerStreams = class (
+    .[NotThreadSafe]
+    export const PeerStreams = class (
         /// @brief True when the local endpoint is the client (so the peer is the server).
         export last local_client: bool;
         /// @brief The peer's bidirectional streams opened so far.
@@ -169,7 +169,7 @@ export let StreamId = module (
         last unidirectional_limit: int64;
 
         /// @brief A tracker with the limits this endpoint advertised. A limit outside 0 through 2^60 traps.
-        export let init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64) {
+        export const init = func(is_client: bool, max_bidirectional: int64, max_unidirectional: int64) {
             check_limit(max_bidirectional);
             check_limit(max_unidirectional);
             local_client = is_client;
@@ -181,19 +181,19 @@ export let StreamId = module (
         /// order (empty when the stream was already open). Err `quic.stream_state` when `id` is of a type the
         /// local endpoint opens, and `quic.stream_limit` when it exceeds the advertised limit.
         .NoDiscard
-        export let receive = func(id: int64) -> Result<int64[list]> {
+        export const receive = func(id: int64) -> Result<List<int64>> {
             if (is_client_initiated(id) == local_client) {
-                return Result<int64[list]>.Err(errors.custom("quic.stream_state",
+                return Result<List<int64>>.Err(errors.custom("quic.stream_state",
                     "stream " + id.to_string() + " is opened by this endpoint, not the peer"));
             }
             last bidirectional = is_bidirectional(id);
             last index = index_of(id);
             last limit = if (bidirectional) bidirectional_limit else unidirectional_limit;
             if (index >= limit) {
-                return Result<int64[list]>.Err(errors.custom("quic.stream_limit",
+                return Result<List<int64>>.Err(errors.custom("quic.stream_limit",
                     "stream " + id.to_string() + " exceeds the limit of " + limit.to_string() + " streams"));
             }
-            let opened: int64[list] = new;
+            let opened: List<int64> = new;
             last count = if (bidirectional) bidirectional_count else unidirectional_count;
             let next = count;
             while (next <= index) {
@@ -207,11 +207,11 @@ export let StreamId = module (
                     unidirectional_count = next;
                 }
             }
-            return Result<int64[list]>.Ok(opened);
+            return Result<List<int64>>.Ok(opened);
         };
 
         /// @brief Text such as "PeerStreams(2 bidirectional, 0 unidirectional)".
-        export override let to_string = func -> string => "PeerStreams(" + bidirectional_count.to_string()
+        export override const to_string = func -> string => "PeerStreams(" + bidirectional_count.to_string()
             + " bidirectional, " + unidirectional_count.to_string() + " unidirectional)";
     );
 

@@ -1,6 +1,6 @@
 let Leaf = class ( export let n: int = 1; );
 let Config = class ( export last endpoint: Leaf? = nil; );
-let read = func(c: Config, other: Config) -> int {
+const read = func(c: Config, other: Config) -> int {
     let total = 0;
     if (c.endpoint != nil) {
         while (total < 3) {

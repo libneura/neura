@@ -5,14 +5,14 @@ import * from Std.Core.Pointer;
 let Point = class (
     export let x: int64 = 0;
     export let label: string = "";
-    export let next: Point = nil;
+    export let next: Point? = nil;
 );
 
 let Holder = class (
-    export let point: Point = nil;
+    export let point: Point? = nil;
 );
 
-let run = func(owner: UniquePointer<Point>, holder: Holder) {
+const run = func(owner: UniquePointer<Point>, holder: Holder) {
     owner.with_mut(func(point: Point) {
         holder.point = point;
     });

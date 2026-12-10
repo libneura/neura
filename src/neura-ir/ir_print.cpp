@@ -118,8 +118,6 @@ std::string_view spelling(IrOp op) {
     case IrOp::AnyPack: return "any_pack";
     case IrOp::AnyTag: return "any_tag";
     case IrOp::AnyUnpack: return "any_unpack";
-    case IrOp::HookRead: return "hook_read";
-    case IrOp::HookAdmit: return "hook_admit";
     case IrOp::ConformanceCall: return "conformance_call";
     case IrOp::Cleanup: return "cleanup";
     case IrOp::Pending: return "pending";
@@ -374,31 +372,6 @@ void print_ir(std::ostream& output, const IrProgram& program) {
     for (const IrBody& body : program.bodies) {
         output << "body %" << body.owner << " {\n";
         print_nodes(output, program, body.instructions, 1);
-        output << "}\n";
-    }
-    if (!program.nil_results.empty()) {
-        output << "nil_results {\n";
-        for (const auto& summary : program.nil_results) {
-            std::string_view state;
-            switch (summary.state) {
-            case NilState::ProvedNonNil: state = "proved_non_nil"; break;
-            case NilState::ContractNonNil: state = "contract_non_nil"; break;
-            case NilState::Unknown: state = "unknown"; break;
-            case NilState::MaybeNil: state = "maybe_nil"; break;
-            }
-            output << "  result %" << summary.function << ' ' << state;
-            print_span(output, summary.nil_return);
-            output << '\n';
-        }
-        output << "}\n";
-    }
-    if (!program.non_nil_uses.empty()) {
-        output << "non_nil_uses {\n";
-        for (const auto& [span, binding] : program.non_nil_uses) {
-            output << "  non_nil %" << binding;
-            print_span(output, span);
-            output << '+' << span.length << '\n';
-        }
         output << "}\n";
     }
 }

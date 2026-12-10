@@ -3,4 +3,4 @@
 import { of_days as of_hours } from Std.Time.Duration;
 import * from Std.Time.Duration;
 
-let hour = func -> int64 => of_hours(1).to_nanos();
+const hour = func -> int64 => of_hours(1).to_nanos();

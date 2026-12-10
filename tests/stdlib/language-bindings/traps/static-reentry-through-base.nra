@@ -1,0 +1,23 @@
+// status: 139
+// stderr: read of an uninitialized global
+// Initializing DerivedOfCycle initializes its base first, whose initializer reads the derived field that is
+// still pending.
+import Std.Program as program;
+
+let BaseOfCycle = class (
+    export static let observed = read_derived();
+);
+
+let DerivedOfCycle = class:BaseOfCycle (
+    export static let actual = next_value();
+);
+
+const read_derived = func -> int => DerivedOfCycle.actual;
+const next_value = func -> int => 1;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let _ = DerivedOfCycle.actual;
+        return program.ExitCode.Ok;
+    };
+);

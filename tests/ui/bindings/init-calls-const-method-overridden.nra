@@ -1,0 +1,24 @@
+// A constructor may call a 'const' method on 'instance' because no subclass
+// can override it: an override of the method, 'override const' or
+// 'override let', is E0913, so no code a subclass supplies runs while its
+// fields are still unassigned.
+let Heap = class (
+    let size: int;
+    export let init = func(n: int) {
+        size = n;
+        settle();
+    };
+    export const settle = func() {
+        size = size + 1;
+    };
+);
+let Bigger = class:Heap (
+    let extra: int;
+    export let init = func(n: int) {
+        super.init(n);
+        extra = n;
+    };
+    export override const settle = func() {
+        extra = extra + 1;
+    };
+);

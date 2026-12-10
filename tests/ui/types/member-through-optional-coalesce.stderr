@@ -1,14 +1,14 @@
 error[E0592]: a member read or call through an optional
- --> $DIR/member-through-optional-coalesce.nra:8:38
+ --> $DIR/member-through-optional-coalesce.nra:8:40
   |
-8 | let size = func(box: Box?) -> int => box.size ?? 0;
-  |                                      ^^^^^^^^
-  |                                      --- this has type Box?, which may be absent
+8 | const size = func(box: Box?) -> int => box.size ?? 0;
+  |                                        ^^^^^^^^
+  |                                        --- this has type Box?, which may be absent
   |
   = help: test it first: inside 'if (box != nil) { ... }' it is a Box
 help: read it only when present, giving an optional
   |
-8 | let size = func(box: Box?) -> int => box?.size ?? 0;
-  |                                         ~~
+8 | const size = func(box: Box?) -> int => box?.size ?? 0;
+  |                                           ~~
 
 For more information about this error, try `neura explain E0592`.

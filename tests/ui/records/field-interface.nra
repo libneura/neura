@@ -2,4 +2,4 @@
 let Named = interface (
     export let name = func() -> string;
 );
-let P = record (n: Named);
+const P = record (n: Named);

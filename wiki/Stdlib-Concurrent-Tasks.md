@@ -19,11 +19,11 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Tasks** · [`export let all = func<T>(calls: (func() -> T)[list]) -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/tasks.nra#L21)
+- **Tasks** · [`export let all = func<T>(calls: List<(func() -> T)>) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/tasks.nra#L21)
   Runs every call as a task and returns their results in the order of the calls. Waits for all of them; nothing is cancelled.
-- **Tasks** · [`export let all_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/tasks.nra#L39)
+- **Tasks** · [`export let all_ok = func<T>(calls: List<(func() -> result.Result<T>)>) -> result.Result<List<T>>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/tasks.nra#L39)
   Runs every call as a task. If all return Ok, returns their values in the order of the calls. Otherwise returns the first Err in the order the calls completed, after cancelling the calls still running and waiting for every one of them to finish. If the calling task is cancelled while it waits, the calls are cancelled the same way and the result is an Err with the code tasks.cancelled.
-- **Tasks** · [`export let first_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/tasks.nra#L86)
+- **Tasks** · [`export let first_ok = func<T>(calls: List<(func() -> result.Result<T>)>) -> result.Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/concurrent/tasks.nra#L86)
   Runs every call as a task and returns the first Ok in the order the calls completed, after cancelling the calls still running and waiting for every one of them to finish. If every call fails, returns the Err of the one that completed last. With no calls, or if the calling task is cancelled while it waits, the result is an Err with the code tasks.empty or tasks.cancelled.
 <!-- END SOURCE API -->
 
@@ -36,8 +36,8 @@ The following sections give this module's contract from the [standard-library de
 `Tasks` holds helpers that run a group of calls as tasks and combine their results ([Concurrency, section 4.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#42-errors-and-traps)). A call is a function value that takes no arguments. Each helper opens its own scope, so it has cancelled and drained every call it started before it returns.
 
 ```neura
-let quote = func -> result.Result<int[list]> {
-    let calls: (func() -> result.Result<int>)[list] = [
+let quote = func -> result.Result<List<int>> {
+    let calls: List<(func() -> result.Result<int>)> = [
         func -> result.Result<int> => fetch_price("tea"),
         func -> result.Result<int> => fetch_price("cake")
     ];
@@ -47,9 +47,9 @@ let quote = func -> result.Result<int[list]> {
 
 | Helper | Result |
 | --- | --- |
-| `all<T>(calls: (func() -> T)[list]) -> T[list]` | Runs every call as a task and returns their results in the order of the calls. It waits for all of them and cancels nothing. |
-| `all_ok<T>(calls: (func() -> Result<T>)[list]) -> Result<T[list]>` | If every call returns `Ok`, the values in the order of the calls. Otherwise the first `Err` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. |
-| `first_ok<T>(calls: (func() -> Result<T>)[list]) -> Result<T>` | The first `Ok` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. If every call fails, the `Err` of the call that completed last. |
+| `all<T>(calls: List<(func() -> T)>) -> List<T>` | Runs every call as a task and returns their results in the order of the calls. It waits for all of them and cancels nothing. |
+| `all_ok<T>(calls: List<(func() -> Result<T>)>) -> Result<List<T>>` | If every call returns `Ok`, the values in the order of the calls. Otherwise the first `Err` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. |
+| `first_ok<T>(calls: List<(func() -> Result<T>)>) -> Result<T>` | The first `Ok` in the order the calls completed, after cancelling the calls still running and waiting for every one of them. If every call fails, the `Err` of the call that completed last. |
 
 - **Lists, not arrays.** The helpers take and return lists. The language cannot build an array whose length is known only at run time, and a function with type parameters cannot be overloaded for arrays as well. A list literal writes the calls where the parameter's type is expected, and a loop builds them for a width known only at run time.
 - **No calls.** `all` returns an empty list, `all_ok` returns `Ok` of an empty list, and `first_ok` returns an `Err` whose code is `tasks.empty`.

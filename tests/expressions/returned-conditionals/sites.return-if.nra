@@ -23,7 +23,7 @@ let Circle = class implements Shape (
     export let area = func -> int => 3 * radius * radius;
 );
 
-let parse = func(text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> {
     console.print_line("parse " + text);
     if (text == "bad") {
         return Result<int>.Err(error.custom("E1", "bad"));
@@ -31,17 +31,17 @@ let parse = func(text: string) -> Result<int> {
     return Result<int>.Ok(5);
 };
 
-let encode = func(version: int, text: string) -> Result<string> {
+const encode = func(version: int, text: string) -> Result<string> {
     return if (version == 1) Result<string>.Ok("v1 " + (parse(text)?).to_string())
         else Result<string>.Ok("v2");
 };
 
-let make = func(wide: bool) -> Shape {
+const make = func(wide: bool) -> Shape {
     return if (wide) new Square(2)
         else new Circle(3);
 };
 
-let show = func(result: Result<string>) -> void {
+const show = func(result: Result<string>) -> void {
     match (result) {
         Result.Ok(value) => { console.print_line("ok " + value); },
         Result.Err(failure) => { console.print_line("error"); },

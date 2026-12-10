@@ -6,9 +6,9 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let Tree = enum (Leaf(int), Node(Tree, Tree));
+const Tree = enum (Leaf(int), Node(Tree, Tree));
 
-let size = func(tree: Tree) -> int => match (tree) {
+const size = func(tree: Tree) -> int => match (tree) {
     Tree.Leaf(_) => 1,
     Tree.Node(left, right) => size(left) + size(right),
 };

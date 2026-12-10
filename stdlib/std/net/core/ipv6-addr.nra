@@ -22,8 +22,8 @@ import * from Std.Core.Result;
 .Since("0.3.0")
 export let Ipv6Addr = module (
     /// @brief An IPv6 address and zone, ordered by the unsigned 128-bit value and then by the zone's bytes.
-    .[Final, NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
-    export let Ipv6Addr = class implements NetAddress, Comparable<Ipv6Addr> (
+    .[NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
+    export const Ipv6Addr = class implements NetAddress, Comparable<Ipv6Addr> (
         /// @brief The most significant 64 bits (groups 1 to 4).
         export last high: uint64;
         /// @brief The least significant 64 bits (groups 5 to 8).
@@ -32,7 +32,7 @@ export let Ipv6Addr = module (
         export last zone: string;
 
         /// @brief Constructs the address from its halves and zone; traps when the zone contains `%`.
-        export let init = func(first: uint64, second: uint64, zone_id: string) {
+        export const init = func(first: uint64, second: uint64, zone_id: string) {
             for (let i = 0; i < zone_id.byte_length; i++) {
                 if (zone_id.byte_at(i) == 37) {
                     trap_with_message("Ipv6Addr: a zone cannot contain '%'");
@@ -45,8 +45,8 @@ export let Ipv6Addr = module (
 
         /// @brief The eight 16-bit groups, most significant first, as a new list.
         .Pure
-        export let segments = func -> uint16[list] {
-            last groups: uint16[list] = new;
+        export const segments = func -> List<uint16> {
+            last groups: List<uint16> = new;
             for (let i = 0; i < 8; i++) {
                 groups.append(group(i) as uint16);
             }
@@ -55,8 +55,8 @@ export let Ipv6Addr = module (
 
         /// @brief The sixteen bytes in network order, as a new list.
         .Pure
-        export let octets = func -> uint8[list] {
-            last bytes: uint8[list] = new;
+        export const octets = func -> List<uint8> {
+            last bytes: List<uint8> = new;
             for (let i = 0; i < 16; i++) {
                 last word = if (i < 8) high else low;
                 last shift = (56 - (i % 8) * 8) as uint64;
@@ -67,12 +67,12 @@ export let Ipv6Addr = module (
 
         /// @brief The same address with no zone.
         .Pure
-        export let without_zone = func -> Ipv6Addr => new Ipv6Addr(high, low, "");
+        export const without_zone = func -> Ipv6Addr => new Ipv6Addr(high, low, "");
 
         /// @brief The IPv4 address of an IPv4-mapped address (`::ffff:a.b.c.d`, RFC 4291 section 2.5.5.2);
         /// None for any other address.
         .[NoDiscard, Pure]
-        export let to_ipv4_mapped = func -> Optional<v4.Ipv4Addr> {
+        export const to_ipv4_mapped = func -> v4.Ipv4Addr? {
             return unless (is_ipv4_mapped()) Optional<v4.Ipv4Addr>.None;
             return Optional<v4.Ipv4Addr>.Some(new v4.Ipv4Addr((low & 4294967295) as uint32));
         };
@@ -81,50 +81,50 @@ export let Ipv6Addr = module (
         /// through an IPv4-mapped address (`::ffff:a.b.c.d`) to the IPv4 address it maps, which is what a
         /// connection to it reaches.
         .Pure
-        export let is_unspecified = func -> bool =>
+        export const is_unspecified = func -> bool =>
             (high == 0 && low == 0) || (is_ipv4_mapped() && embedded().is_unspecified());
 
         /// @brief Tests for `::1`, or an IPv4-mapped address in `127.0.0.0/8` (zone ignored).
         .Pure
-        export let is_loopback = func -> bool =>
+        export const is_loopback = func -> bool =>
             (high == 0 && low == 1) || (is_ipv4_mapped() && embedded().is_loopback());
 
         /// @brief Tests for `ff00::/8` (RFC 4291 section 2.7), or an IPv4-mapped multicast address.
         .Pure
-        export let is_multicast = func -> bool =>
+        export const is_multicast = func -> bool =>
             (high >> 56) == 255 || (is_ipv4_mapped() && embedded().is_multicast());
 
         /// @brief Tests for the link-local unicast prefix `fe80::/10` (RFC 4291 section 2.5.6), or an IPv4-mapped
         /// address in `169.254.0.0/16`.
         .Pure
-        export let is_link_local = func -> bool =>
+        export const is_link_local = func -> bool =>
             (high >> 54) == 1018 || (is_ipv4_mapped() && embedded().is_link_local());
 
         /// @brief Tests for unique local addresses, `fc00::/7` (RFC 4193).
         .Pure
-        export let is_unique_local = func -> bool => (high >> 57) == 126;
+        export const is_unique_local = func -> bool => (high >> 57) == 126;
 
         /// @brief Tests for `::ffff:0:0/96` (RFC 4291 section 2.5.5.2).
         .Pure
-        export let is_ipv4_mapped = func -> bool => high == 0 && (low >> 32) == 65535;
+        export const is_ipv4_mapped = func -> bool => high == 0 && (low >> 32) == 65535;
 
         /// @brief Tests for the documentation prefix `2001:db8::/32` (RFC 3849), or an IPv4-mapped documentation
         /// address (RFC 5737).
         .Pure
-        export let is_documentation = func -> bool =>
+        export const is_documentation = func -> bool =>
             (high >> 32) == 536939960 || (is_ipv4_mapped() && embedded().is_documentation());
 
         /// @brief The IPv4 address in the low 32 bits.
         .Pure
-        let embedded = func -> v4.Ipv4Addr => new v4.Ipv4Addr((low & 4294967295) as uint32);
+        const embedded = func -> v4.Ipv4Addr => new v4.Ipv4Addr((low & 4294967295) as uint32);
 
         /// @brief Always `AddressFamily.Ipv6`.
         .Pure
-        export let family = func -> AddressFamily => AddressFamily.Ipv6;
+        export const family = func -> AddressFamily => AddressFamily.Ipv6;
 
         /// @brief Compares the unsigned 128-bit values, then the zones bytewise ("" first).
         .Pure
-        export let compare_to = func(other: Ipv6Addr) -> Ordering {
+        export const compare_to = func(other: Ipv6Addr) -> Ordering {
             if (high != other.high) {
                 return if (high < other.high) Ordering.Less else Ordering.Greater;
             }
@@ -133,7 +133,7 @@ export let Ipv6Addr = module (
         };
 
         /// @brief Tests whether another object is an `Ipv6Addr` with the same value and zone.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is address: Ipv6Addr) {
                 return false;
             }
@@ -142,13 +142,13 @@ export let Ipv6Addr = module (
 
         /// @brief Combines 17 with both halves and the zone's hash.
         .Pure
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(hashing.combine(17, hashing.of_uint64(high)), hashing.of_uint64(low)),
                 zone.hash_code());
 
         /// @brief The RFC 5952 text, followed by `%` and the zone when there is one.
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "";
             if (is_ipv4_mapped()) {
                 text = "::ffff:" + (new v4.Ipv4Addr((low & 4294967295) as uint32)).to_string();
@@ -191,7 +191,7 @@ export let Ipv6Addr = module (
         };
 
         /// @brief Group `index` (0 is the most significant) as an int.
-        let group = func(index: int) -> int {
+        const group = func(index: int) -> int {
             last word = if (index < 4) high else low;
             last shift = (48 - (index % 4) * 16) as uint64;
             return ((word >> shift) & 65535) as int;
@@ -239,8 +239,8 @@ export let Ipv6Addr = module (
         if (end == 0) {
             return failed(ParseErrorKind.Syntax, 0, "no address before the zone");
         }
-        last head: int[list] = new;
-        last tail: int[list] = new;
+        last head: List<int> = new;
+        last tail: List<int> = new;
         let compressed = false;
         let i = 0;
         if (text.byte_at(0) == 58) {
@@ -308,7 +308,7 @@ export let Ipv6Addr = module (
         if (!compressed && count != 8) {
             return failed(ParseErrorKind.Syntax, end, "an address needs eight groups or '::'");
         }
-        last groups: int[list] = new;
+        last groups: List<int> = new;
         for (let g in head) {
             groups.append(g);
         }
@@ -324,7 +324,7 @@ export let Ipv6Addr = module (
     /// @brief The address held in `bytes[offset]` to `bytes[offset + 15]`, network order, with no zone;
     /// traps when fewer than sixteen bytes follow `offset`.
     .[NoDiscard, Pure, ThreadSafe]
-    export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv6Addr {
+    export let from_bytes = func(bytes: List<uint8>, offset: int) -> Ipv6Addr {
         if (offset < 0 || offset + 16 > bytes.length) {
             trap_with_message("Ipv6Addr.from_bytes: fewer than 16 bytes at the offset");
         }
@@ -340,11 +340,11 @@ export let Ipv6Addr = module (
     /// @brief The address with the eight given groups, most significant first, and no zone; traps unless the
     /// list holds exactly eight groups.
     .[NoDiscard, Pure, ThreadSafe]
-    export let of_segments = func(segments: uint16[list]) -> Ipv6Addr {
+    export let of_segments = func(segments: List<uint16>) -> Ipv6Addr {
         if (segments.length != 8) {
             trap_with_message("Ipv6Addr.of_segments: exactly 8 groups are needed");
         }
-        last groups: int[list] = new;
+        last groups: List<int> = new;
         for (let s in segments) {
             groups.append(s as int);
         }
@@ -365,7 +365,7 @@ export let Ipv6Addr = module (
     export let unspecified = func -> Ipv6Addr => new Ipv6Addr(0, 0, "");
 
     /// @brief Four groups from `groups[start]` packed into 64 bits.
-    let pack = func(groups: int[list], start: int) -> uint64 {
+    let pack = func(groups: List<int>, start: int) -> uint64 {
         let word: uint64 = 0;
         for (let i = start; i < start + 4; i++) {
             word = (word << 16) | (groups[i] as uint64);

@@ -23,9 +23,9 @@ MODEL_HOST = ROOT / "stdlib" / "std" / "ui" / "model-host.nra"
 # A field whose model-host parameter has another name.
 RENAMED = {"modifiers": "keys"}
 
-CLASS = re.compile(r"^    export let (\w+Event) = class \(\n(.*?)^    \);", re.MULTILINE | re.DOTALL)
-INIT = re.compile(r"export let init = func\((.*?)\)", re.DOTALL)
-METHOD = re.compile(r"^        export let (\w+) = func\(", re.MULTILINE)
+CLASS = re.compile(r"^    export const (\w+Event) = class \(\n(.*?)^    \);", re.MULTILINE | re.DOTALL)
+INIT = re.compile(r"export const init = func\((.*?)\)", re.DOTALL)
+METHOD = re.compile(r"^        export const (\w+) = func\(", re.MULTILINE)
 HANDLER = re.compile(r"handler: func\(ui\.(\w+Event)\) -> void")
 
 
@@ -103,8 +103,8 @@ class ModelHostEvents(unittest.TestCase):
 
     def test_a_new_event_class_fails(self):
         ui_source = UI.read_text(encoding="utf-8") + (
-            "\n    export let DragEvent = class (\n        export last x: float64;\n\n"
-            "        .Internal\n        export let init = func(x: float64) => set;\n    );\n")
+            "\n    export const DragEvent = class (\n        export last x: float64;\n\n"
+            "        .Internal\n        export const init = func(x: float64) {\n            instance.x = x;\n        };\n    );\n")
         _, found = problems(ui_source, MODEL_HOST.read_text(encoding="utf-8"))
         self.assertEqual(found, ["no model-host method scripts ui.DragEvent"])
 

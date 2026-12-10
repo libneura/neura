@@ -34,7 +34,7 @@ import Std.Crypto.Internal.Words as words;
 export let Ecdsa = module (
     /// @brief The curves.
     .Since("0.3.0")
-    export let Curve = enum (P256, P384, P521, Secp256k1);
+    export const Curve = enum (P256, P384, P521, Secp256k1);
 
     /// @brief The policy identifier of a curve: `P256`, `P384`, `P521` or `Secp256k1`.
     .[NoDiscard, Since("0.3.0")]
@@ -80,15 +80,15 @@ export let Ecdsa = module (
 
     /// @brief An elliptic-curve public key: a point of the curve, held as its uncompressed SEC1 encoding.
     /// Equal keys have equal curves and points.
-    .[Final, Since("0.3.0")]
-    export let EcPublicKey = class (
+    .[Since("0.3.0")]
+    export const EcPublicKey = class (
         /// @brief The curve.
         export last curve: Curve;
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief The key of a SEC1 point, compressed or not. An encoding that is not a point of the curve traps
         /// (use `parse_public_key` for outside input).
-        export let init = func(key_curve: Curve, sec1: uint8[list]) {
+        export const init = func(key_curve: Curve, sec1: List<uint8>) {
             crypto_policy.require(algorithm_of(key_curve));
             last g = group(key_curve);
             match (g.decode(sec1)) {
@@ -104,22 +104,22 @@ export let Ecdsa = module (
 
         /// @brief The SEC1 encoding: 0x04 || x || y, or 0x02 / 0x03 || x when compressed.
         .NoDiscard
-        export let to_sec1 = func(compressed: bool) -> uint8[list] {
+        export const to_sec1 = func(compressed: bool) -> List<uint8> {
             return unless (compressed) words.copy(encoded);
             last size = scalar_length(curve);
-            let out: uint8[list] = new([(2 + (encoded[2 * size] & 1)) as uint8]);
+            let out: List<uint8> = new([(2 + (encoded[2 * size] & 1)) as uint8]);
             words.append_all(out, words.slice(encoded, 1, 1 + size));
             return out;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is key: EcPublicKey) {
                 return false;
             }
             return key.curve == curve && constant_time.ct_eq(encoded, key.to_sec1(false));
         };
 
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h: uint32 = hashing.combine(256, (curve as int) as uint32);
             for (let b in encoded) {
                 h = hashing.combine(h, b as uint32);
@@ -127,21 +127,21 @@ export let Ecdsa = module (
             return h;
         };
 
-        export override let to_string = func -> string => "EcPublicKey(" + name(curve) + ")";
+        export override const to_string = func -> string => "EcPublicKey(" + name(curve) + ")";
     );
 
     /// @brief An elliptic-curve private key: the scalar d (1 <= d < n) as big-endian bytes of the curve's
     /// scalar length in secret memory, with its public key. `to_string` never prints it.
-    .[Final, Since("0.3.0")]
-    export let EcPrivateKey = class implements PrivateKey<EcdsaSigner> (
+    .[Since("0.3.0")]
+    export const EcPrivateKey = class implements PrivateKey<EcdsaSigner> (
         /// @brief The curve.
         export last curve: Curve;
         last material: SecretBytes;
-        last public_encoded: uint8[list];
+        last public_encoded: List<uint8>;
 
         /// @brief The key of the scalar's big-endian bytes (exactly the curve's scalar length). A scalar outside
         /// 1 to n - 1 or a wrong length traps (use `parse_private_key` for outside input).
-        export let init = func(key_curve: Curve, bytes: uint8[list]) {
+        export const init = func(key_curve: Curve, bytes: List<uint8>) {
             crypto_policy.require(algorithm_of(key_curve));
             if (bytes.length != scalar_length(key_curve)) {
                 trap_with_message("invalid argument: " + name(key_curve) + " private key must be "
@@ -160,23 +160,23 @@ export let Ecdsa = module (
             }
         };
 
-        export let expose = func -> uint8[list] => material.expose();
-        export let wipe = func => material.wipe();
-        export let is_wiped = func -> bool => material.is_wiped();
-        export let lock = func => material.lock();
-        export let public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const expose = func -> List<uint8> => material.expose();
+        export const wipe = func => material.wipe();
+        export const is_wiped = func -> bool => material.is_wiped();
+        export const lock = func => material.lock();
+        export const public_key_bytes = func -> List<uint8> => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
-        export let public_key = func -> EcPublicKey => new(curve, public_encoded);
+        export const public_key = func -> EcPublicKey => new(curve, public_encoded);
 
         /// @brief A fixed placeholder, never the key.
-        export override let to_string = func -> string => "EcPrivateKey(<redacted>)";
+        export override const to_string = func -> string => "EcPrivateKey(<redacted>)";
     );
 
     /// @brief Signs with RFC 6979 deterministic ECDSA; it also verifies against the matching public key.
-    .[Final, Since("0.3.0")]
-    export let EcdsaSigner = class implements Signer<EcPrivateKey, uint8[list]>, Verifier<EcPublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const EcdsaSigner = class implements Signer<EcPrivateKey, List<uint8>>, Verifier<EcPublicKey, List<uint8>> (
         last key: EcPrivateKey;
         /// @brief The hash of the message and of HMAC_DRBG.
         export last hash: Algorithm;
@@ -185,7 +185,7 @@ export let Ecdsa = module (
 
         /// @brief A signer with the curve's default hash, or the given SHA-2 or SHA-3 hash, and optionally low-S
         /// normalization. Another hash traps.
-        export let init = func(private_key: EcPrivateKey) {
+        export const init = func(private_key: EcPrivateKey) {
             key = private_key;
             hash = default_hash(private_key.curve);
             low_s = false;
@@ -202,43 +202,43 @@ export let Ecdsa = module (
             check();
         };
 
-        let check = func {
+        const check = func {
             crypto_policy.require(algorithm_of(key.curve));
             asym_hash.check(hash);
             crypto_policy.require(hash);
         };
 
         /// @brief The curve's identifier.
-        export let algorithm = func -> Algorithm => algorithm_of(key.curve);
+        export const algorithm = func -> Algorithm => algorithm_of(key.curve);
 
         /// @brief The public key.
-        export let public_key = func -> EcPublicKey => key.public_key();
+        export const public_key = func -> EcPublicKey => key.public_key();
 
         /// @brief The DER signature of the message.
-        export let sign = func(message: uint8[list]) -> uint8[list] =>
+        export const sign = func(message: List<uint8>) -> List<uint8> =>
             encode_der(key.curve, sign_core(key, asym_hash.digest(hash, message), hash, low_s));
 
         /// @brief The r || s signature of the message, each the curve's scalar length.
         .NoDiscard
-        export let sign_raw = func(message: uint8[list]) -> uint8[list] =>
+        export const sign_raw = func(message: List<uint8>) -> List<uint8> =>
             encode_raw(key.curve, sign_core(key, asym_hash.digest(hash, message), hash, low_s));
 
         /// @brief The DER signature of a digest computed elsewhere (of any length; RFC 6979's bits2int takes
         /// its leftmost bits). The nonce still uses this signer's hash.
         .NoDiscard
-        export let sign_digest = func(digest: uint8[list]) -> uint8[list] =>
+        export const sign_digest = func(digest: List<uint8>) -> List<uint8> =>
             encode_der(key.curve, sign_core(key, digest, hash, low_s));
 
         /// @brief Whether the DER signature is valid for the message under the matching public key.
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             new EcdsaVerifier(key.public_key(), hash, low_s).verify(message, signature);
 
-        export override let to_string = func -> string => "EcdsaSigner(<redacted>)";
+        export override const to_string = func -> string => "EcdsaSigner(<redacted>)";
     );
 
     /// @brief Verifies ECDSA signatures under a public key.
-    .[Final, Since("0.3.0")]
-    export let EcdsaVerifier = class implements Verifier<EcPublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const EcdsaVerifier = class implements Verifier<EcPublicKey, List<uint8>> (
         last key: EcPublicKey;
         /// @brief The hash of the message.
         export last hash: Algorithm;
@@ -246,7 +246,7 @@ export let Ecdsa = module (
         export last require_low_s: bool;
 
         /// @brief A verifier with the curve's default hash, or the given hash, and optionally the low-S rule.
-        export let init = func(public_key: EcPublicKey) {
+        export const init = func(public_key: EcPublicKey) {
             key = public_key;
             hash = default_hash(public_key.curve);
             require_low_s = false;
@@ -263,25 +263,25 @@ export let Ecdsa = module (
             check();
         };
 
-        let check = func {
+        const check = func {
             crypto_policy.require(algorithm_of(key.curve));
             asym_hash.check(hash);
             crypto_policy.require(hash);
         };
 
         /// @brief The curve's identifier.
-        export let algorithm = func -> Algorithm => algorithm_of(key.curve);
+        export const algorithm = func -> Algorithm => algorithm_of(key.curve);
 
         /// @brief The public key.
-        export let public_key = func -> EcPublicKey => key;
+        export const public_key = func -> EcPublicKey => key;
 
         /// @brief Whether the DER signature is valid for the message. Malformed DER is false.
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_digest(asym_hash.digest(hash, message), signature);
 
         /// @brief Whether the r || s signature is valid for the message. A wrong length is false.
         .NoDiscard
-        export let verify_raw = func(message: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_raw = func(message: List<uint8>, signature: List<uint8>) -> bool {
             last g = group(key.curve);
             last parts = decode_raw(g, signature);
             return parts.length == 2 && verify_core(g, key, asym_hash.digest(hash, message), parts[0], parts[1], require_low_s);
@@ -289,18 +289,18 @@ export let Ecdsa = module (
 
         /// @brief Whether the DER signature is valid for a digest computed elsewhere.
         .NoDiscard
-        export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool {
             last g = group(key.curve);
             last parts = decode_der(g, signature);
             return parts.length == 2 && verify_core(g, key, digest, parts[0], parts[1], require_low_s);
         };
 
-        export override let to_string = func -> string => "EcdsaVerifier(" + name(key.curve) + ")";
+        export override const to_string = func -> string => "EcdsaVerifier(" + name(key.curve) + ")";
     );
 
     /// @brief bits2int of RFC 6979, section 2.3.2: the leftmost qlen bits of the bytes as an integer of the
     /// order's limb count.
-    let bits2int = func(g: weierstrass.Curve, bytes: uint8[list]) -> uint32[list] {
+    let bits2int = func(g: weierstrass.Curve, bytes: List<uint8>) -> List<uint32> {
         last qlen = g.order.bits;
         let value = mp.from_bytes_be(bytes, (bytes.length + 3) / 4 + 1);
         if (bytes.length * 8 > qlen) {
@@ -310,7 +310,7 @@ export let Ecdsa = module (
     };
 
     /// @brief [r, s] by ECDSA with the RFC 6979 nonce over HMAC with `hash`.
-    let sign_core = func(key: EcPrivateKey, digest: uint8[list], hash: Algorithm, low_s: bool) -> uint32[list][list] {
+    let sign_core = func(key: EcPrivateKey, digest: List<uint8>, hash: Algorithm, low_s: bool) -> List<List<uint32>> {
         last g = group(key.curve);
         last q = g.order;
         last rolen = (q.bits + 7) / 8;
@@ -319,8 +319,8 @@ export let Ecdsa = module (
         last e = q.reduce_limbs(bits2int(g, digest));
         last h_octets = mp.to_bytes_be(e, rolen);
         last hlen = asym_hash.output_length(hash);
-        let v: uint8[list] = new;
-        let k_key: uint8[list] = new;
+        let v: List<uint8> = new;
+        let k_key: List<uint8> = new;
         for (let i = 0; i < hlen; i++) {
             v.append(1);
             k_key.append(0);
@@ -330,7 +330,7 @@ export let Ecdsa = module (
         k_key = asym_hash.mac(hash, k_key, join(v, 1, x_octets, h_octets));
         v = asym_hash.mac(hash, k_key, v);
         while (true) {
-            let t: uint8[list] = new;
+            let t: List<uint8> = new;
             while (t.length * 8 < q.bits) {
                 v = asym_hash.mac(hash, k_key, v);
                 words.append_all(t, v);
@@ -364,7 +364,7 @@ export let Ecdsa = module (
     };
 
     /// @brief V || marker || x || h.
-    let join = func(v: uint8[list], marker: uint8, x: uint8[list], h: uint8[list]) -> uint8[list] {
+    let join = func(v: List<uint8>, marker: uint8, x: List<uint8>, h: List<uint8>) -> List<uint8> {
         let out = words.copy(v);
         out.append(marker);
         words.append_all(out, x);
@@ -373,8 +373,8 @@ export let Ecdsa = module (
     };
 
     /// @brief ECDSA verification of [r, s], both from 1 to n - 1.
-    let verify_core = func(g: weierstrass.Curve, key: EcPublicKey, digest: uint8[list], r: uint32[list],
-        s: uint32[list], require_low_s: bool) -> bool {
+    let verify_core = func(g: weierstrass.Curve, key: EcPublicKey, digest: List<uint8>, r: List<uint32>,
+        s: List<uint32>, require_low_s: bool) -> bool {
         last q = g.order;
         if (require_low_s && mp.less(mp.shift_right(q.m, 1), s) == 1) {
             return false;
@@ -398,24 +398,24 @@ export let Ecdsa = module (
     };
 
     /// @brief The minimal DER INTEGER of a non-negative number.
-    let der_integer = func(value: uint32[list], length: int) -> uint8[list] {
+    let der_integer = func(value: List<uint32>, length: int) -> List<uint8> {
         last bytes = mp.to_bytes_be(value, length);
         let start = 0;
         while (start < bytes.length - 1 && bytes[start] == 0) {
             start++;
         }
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         if ((bytes[start] & 128) != 0) {
             content.append(0);
         }
         words.append_all(content, words.slice(bytes, start, bytes.length));
-        let out: uint8[list] = new([2]);
+        let out: List<uint8> = new([2]);
         append_length(out, content.length);
         words.append_all(out, content);
         return out;
     };
 
-    let append_length = func(out: uint8[list], length: int) {
+    let append_length = func(out: List<uint8>, length: int) {
         if (length < 128) {
             out.append(length as uint8);
         } else {
@@ -424,17 +424,17 @@ export let Ecdsa = module (
         }
     };
 
-    let encode_der = func(curve: Curve, parts: uint32[list][list]) -> uint8[list] {
+    let encode_der = func(curve: Curve, parts: List<List<uint32>>) -> List<uint8> {
         last size = scalar_length(curve);
         let body = der_integer(parts[0], size);
         words.append_all(body, der_integer(parts[1], size));
-        let out: uint8[list] = new([48]);
+        let out: List<uint8> = new([48]);
         append_length(out, body.length);
         words.append_all(out, body);
         return out;
     };
 
-    let encode_raw = func(curve: Curve, parts: uint32[list][list]) -> uint8[list] {
+    let encode_raw = func(curve: Curve, parts: List<List<uint32>>) -> List<uint8> {
         last size = scalar_length(curve);
         let out = mp.to_bytes_be(parts[0], size);
         words.append_all(out, mp.to_bytes_be(parts[1], size));
@@ -443,8 +443,8 @@ export let Ecdsa = module (
 
     /// @brief The length at `at` and the offset after it, or [-1, 0] when it is not a minimal definite DER
     /// length of at most two bytes.
-    let read_length = func(der: uint8[list], at: int) -> int[list] {
-        let fail: int[list] = new([-1, 0]);
+    let read_length = func(der: List<uint8>, at: int) -> List<int> {
+        let fail: List<int> = new([-1, 0]);
         if (at >= der.length) {
             return fail;
         }
@@ -462,8 +462,8 @@ export let Ecdsa = module (
     };
 
     /// @brief [r, s] of a strict DER Ecdsa-Sig-Value with both from 1 to n - 1, or an empty list.
-    let decode_der = func(g: weierstrass.Curve, der: uint8[list]) -> uint32[list][list] {
-        let fail: uint32[list][list] = new;
+    let decode_der = func(g: weierstrass.Curve, der: List<uint8>) -> List<List<uint32>> {
+        let fail: List<List<uint32>> = new;
         if (der.length < 2 || der[0] != 48) {
             return fail;
         }
@@ -472,7 +472,7 @@ export let Ecdsa = module (
             return fail;
         }
         let at = sequence[1];
-        let out: uint32[list][list] = new;
+        let out: List<List<uint32>> = new;
         for (let index in 0 .. 2) {
             if (at >= der.length || der[at] != 2) {
                 return fail;
@@ -501,13 +501,13 @@ export let Ecdsa = module (
     };
 
     /// @brief [r, s] of r || s with both from 1 to n - 1, or an empty list.
-    let decode_raw = func(g: weierstrass.Curve, raw: uint8[list]) -> uint32[list][list] {
-        let fail: uint32[list][list] = new;
+    let decode_raw = func(g: weierstrass.Curve, raw: List<uint8>) -> List<List<uint32>> {
+        let fail: List<List<uint32>> = new;
         last size = g.size;
         if (raw.length != 2 * size) {
             return fail;
         }
-        let out: uint32[list][list] = new;
+        let out: List<List<uint32>> = new;
         for (let index in 0 .. 2) {
             match (g.scalar_in_range(words.slice(raw, index * size, (index + 1) * size))) {
                 Optional.None => {
@@ -524,29 +524,29 @@ export let Ecdsa = module (
     /// @brief The r || s form of a DER signature. Malformed DER or values outside 1 to n - 1 are `Custom` code
     /// `crypto.invalid_signature`.
     .[NoDiscard, Since("0.3.0")]
-    export let der_to_raw = func(curve: Curve, der: uint8[list]) -> Result<uint8[list]> {
+    export let der_to_raw = func(curve: Curve, der: List<uint8>) -> Result<List<uint8>> {
         last parts = decode_der(group(curve), der);
         if (parts.length != 2) {
-            return Result<uint8[list]>.Err(error.custom("crypto.invalid_signature", "malformed ECDSA DER signature"));
+            return Result<List<uint8>>.Err(error.custom("crypto.invalid_signature", "malformed ECDSA DER signature"));
         }
-        return Result<uint8[list]>.Ok(encode_raw(curve, parts));
+        return Result<List<uint8>>.Ok(encode_raw(curve, parts));
     };
 
     /// @brief The DER form of an r || s signature. A wrong length or values outside 1 to n - 1 are `Custom` code
     /// `crypto.invalid_signature`.
     .[NoDiscard, Since("0.3.0")]
-    export let raw_to_der = func(curve: Curve, raw: uint8[list]) -> Result<uint8[list]> {
+    export let raw_to_der = func(curve: Curve, raw: List<uint8>) -> Result<List<uint8>> {
         last parts = decode_raw(group(curve), raw);
         if (parts.length != 2) {
-            return Result<uint8[list]>.Err(error.custom("crypto.invalid_signature", "malformed ECDSA r || s signature"));
+            return Result<List<uint8>>.Err(error.custom("crypto.invalid_signature", "malformed ECDSA r || s signature"));
         }
-        return Result<uint8[list]>.Ok(encode_der(curve, parts));
+        return Result<List<uint8>>.Ok(encode_der(curve, parts));
     };
 
     /// @brief A public key from a SEC1 point. A point that is not on the curve, or a malformed encoding, is
     /// `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_public_key = func(curve: Curve, sec1: uint8[list]) -> Result<EcPublicKey> {
+    export let parse_public_key = func(curve: Curve, sec1: List<uint8>) -> Result<EcPublicKey> {
         crypto_policy.require(algorithm_of(curve));
         if (optional_is_none(group(curve).decode(sec1))) {
             return Result<EcPublicKey>.Err(error.custom("crypto.invalid_key", "not a " + name(curve) + " public key"));
@@ -557,7 +557,7 @@ export let Ecdsa = module (
     /// @brief A private key from big-endian scalar bytes. A wrong length or a scalar outside 1 to n - 1 is
     /// `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_private_key = func(curve: Curve, bytes: uint8[list]) -> Result<EcPrivateKey> {
+    export let parse_private_key = func(curve: Curve, bytes: List<uint8>) -> Result<EcPrivateKey> {
         crypto_policy.require(algorithm_of(curve));
         if (bytes.length != scalar_length(curve) || optional_is_none(group(curve).scalar_in_range(bytes))) {
             return Result<EcPrivateKey>.Err(error.custom("crypto.invalid_key", "not a " + name(curve) + " private key"));
@@ -565,7 +565,7 @@ export let Ecdsa = module (
         return Result<EcPrivateKey>.Ok(new EcPrivateKey(curve, bytes));
     };
 
-    let optional_is_none = func<T>(value: Optional<T>) -> bool => match (value) {
+    let optional_is_none = func<T>(value: T?) -> bool => match (value) {
         Optional.None => true,
         Optional.Some(_) => false,
     };
@@ -608,7 +608,7 @@ export let Ecdsa = module (
         return Result<EcPrivateKey>.Err(error.custom("crypto.invalid_key", "unreachable"));
     };
 
-    let clear_high_bits = func(g: weierstrass.Curve, bytes: uint8[list]) {
+    let clear_high_bits = func(g: weierstrass.Curve, bytes: List<uint8>) {
         last extra = g.size * 8 - g.order.bits;
         if (extra > 0) {
             bytes[0] = bytes[0] & ((255 >> extra) as uint8);

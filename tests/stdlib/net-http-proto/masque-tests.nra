@@ -72,8 +72,8 @@ let MasqueTests = module (
         test.assert_err<masque.ConnectRequest>(masque.ip_request("example.org", "*", "-1"));
     };
 
-    let bytes = func(values: int[]) -> uint8[list] {
-        last list: uint8[list] = new;
+    let bytes = func(values: int[]) -> List<uint8> {
+        last list: List<uint8> = new;
         for (let v in values) {
             list.append(v as uint8);
         }
@@ -85,13 +85,13 @@ let MasqueTests = module (
         test.assert_equal<int>(4, encoded.length);
         test.assert_equal<uint8>(0, encoded[0]);
         test.assert_equal<uint8>(3, encoded[3]);
-        last payload = test.assert_ok<uint8[list]>(masque.decode_udp_datagram(encoded));
+        last payload = test.assert_ok<List<uint8>>(masque.decode_udp_datagram(encoded));
         test.assert_equal<int>(3, payload.length);
         test.assert_equal<uint8>(2, payload[1]);
         // An empty payload is allowed; another Context ID or no Context ID is an error.
-        test.assert_equal<int>(0, test.assert_ok<uint8[list]>(masque.decode_udp_datagram(bytes([0]))).length);
-        test.assert_err<uint8[list]>(masque.decode_udp_datagram(bytes([2, 9])));
-        test.assert_err<uint8[list]>(masque.decode_udp_datagram(bytes([])));
-        test.assert_err<uint8[list]>(masque.decode_udp_datagram(bytes([64])));
+        test.assert_equal<int>(0, test.assert_ok<List<uint8>>(masque.decode_udp_datagram(bytes([0]))).length);
+        test.assert_err<List<uint8>>(masque.decode_udp_datagram(bytes([2, 9])));
+        test.assert_err<List<uint8>>(masque.decode_udp_datagram(bytes([])));
+        test.assert_err<List<uint8>>(masque.decode_udp_datagram(bytes([64])));
     };
 );

@@ -1,8 +1,8 @@
 error[E0493]: operation is not defined for any
- --> $DIR/any-arithmetic.nra:4:27
+ --> $DIR/any-arithmetic.nra:4:29
   |
-4 | let add = func(v: any) => v + 1;
-  |                           ^^^^^ '+' is not defined for any
+4 | const add = func(v: any) => v + 1;
+  |                             ^^^^^ '+' is not defined for any
   |
   = help: match the value first, with 'match.is'
 

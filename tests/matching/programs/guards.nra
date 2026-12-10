@@ -3,16 +3,13 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
 
-let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
-let Link = class (
-    export last item: Tree;
-    export let init = func(item: Tree) => set;
-);
-let Branch = enum (Leaf(int), Node(Link, Link));
-let Tree = enum (Leaf(int), Node(Branch, Link));
-let Light = enum (Red, Yellow, Green);
+const Shape = enum (Dot, Line(int), Box { size: (int, int), label: string? });
+let Link = class (export item: Tree);
+const Branch = enum (Leaf(int), Node(Link, Link));
+const Tree = enum (Leaf(int), Node(Branch, Link));
+const Light = enum (Red, Yellow, Green);
 
-let area = func(shape: Shape) -> int {
+const area = func(shape: Shape) -> int {
     return match (shape) {
         Shape.Dot => 0,
         Shape.Line(length) if length < 0 => 0,
@@ -22,12 +19,12 @@ let area = func(shape: Shape) -> int {
     };
 };
 
-let trace = func(text: string, result: bool) -> bool {
+const trace = func(text: string, result: bool) -> bool {
     console.print_line(text);
     return result;
 };
 
-let leftmost = func(tree: Tree) -> int {
+const leftmost = func(tree: Tree) -> int {
     return match (tree) {
         Tree.Leaf(value) => value,
         Tree.Node(Branch.Leaf(a), _) => a,
@@ -35,7 +32,7 @@ let leftmost = func(tree: Tree) -> int {
     };
 };
 
-let pair = func(a: Light, b: Light) -> int => match ((a, b)) {
+const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
     (Light.Red, _) => 1,
     (_, Light.Red) => 2,
     _ => 3,

@@ -37,19 +37,19 @@ export let CapnProtoWire = module (
     export const MaxSegments: int = 512;
 
     /// @brief Builds one single-segment message.
-    .[Final, NotThreadSafe]
-    export let CapnpBuilder = class (
+    .[NotThreadSafe]
+    export const CapnpBuilder = class (
         /// @brief The segment's bytes, a whole number of words.
-        last data: uint8[list] = new;
+        last data: List<uint8> = new;
 
         /// @brief An empty message with its root pointer word.
-        export let init = func {
+        export const init = func {
             allocate(data, 1);
         };
 
         /// @brief The root struct, with `data_words` words of data and `pointer_count` pointers. Setting the
         /// root again traps with "invalid argument: root".
-        export let init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder {
+        export const init_root = func(data_words: int, pointer_count: int) -> CapnpStructBuilder {
             if (data.length != 8) {
                 trap_with_message("invalid argument: root");
             }
@@ -58,8 +58,8 @@ export let CapnProtoWire = module (
 
         /// @brief The message framed for a stream: the segment table and the segment.
         .NoDiscard
-        export let to_bytes = func -> uint8[list] {
-            last out: uint8[list] = new;
+        export const to_bytes = func -> List<uint8> {
+            last out: List<uint8> = new;
             put_le(out, 0, 4);
             put_le(out, (data.length / 8) as uint64, 4);
             for (let b in data) {
@@ -70,8 +70,8 @@ export let CapnProtoWire = module (
 
         /// @brief The segment alone, without the table (the form of Cap'n Proto's `flat` test data).
         .NoDiscard
-        export let to_segment = func -> uint8[list] {
-            last out: uint8[list] = new;
+        export const to_segment = func -> List<uint8> {
+            last out: List<uint8> = new;
             for (let b in data) {
                 out.append(b);
             }
@@ -79,15 +79,15 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpBuilder(N words)`.
-        export override let to_string = func -> string => "CapnpBuilder(" + (data.length / 8).to_string() + " words)";
+        export override const to_string = func -> string => "CapnpBuilder(" + (data.length / 8).to_string() + " words)";
 
     );
 
     /// @brief One struct of a message being built.
-    .[Final, NotThreadSafe]
-    export let CapnpStructBuilder = class (
+    .[NotThreadSafe]
+    export const CapnpStructBuilder = class (
         /// @brief The message's bytes.
-        last message: uint8[list];
+        last message: List<uint8>;
         /// @brief The first data word.
         last start: int;
         /// @brief The data section's size in words.
@@ -96,7 +96,7 @@ export let CapnProtoWire = module (
         export last pointer_count: int;
 
         /// @brief Use a builder's `init_root` or `init_struct`; the positions come from the message.
-        export let init = func(owner: uint8[list], first: int, words: int, pointers: int) {
+        export const init = func(owner: List<uint8>, first: int, words: int, pointers: int) {
             message = owner;
             start = first;
             data_words = words;
@@ -104,7 +104,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief Sets the `Bool` at data bit `bit`.
-        export let set_bool = func(bit: int, value: bool, default_value: bool) {
+        export const set_bool = func(bit: int, value: bool, default_value: bool) {
             if (bit < 0 || (bit as int64) >= (data_words as int64) * 64) {
                 trap_with_message("invalid argument: offset");
             }
@@ -115,47 +115,47 @@ export let CapnProtoWire = module (
         };
 
         /// @brief Sets the `Int8` at byte `offset`.
-        export let set_int8 = func(offset: int, value: int8, default_value: int8) =>
+        export const set_int8 = func(offset: int, value: int8, default_value: int8) =>
             put(offset, 1, proto.int64_bits(value as int64), proto.int64_bits(default_value as int64));
 
         /// @brief Sets the `UInt8` at byte `offset`.
-        export let set_uint8 = func(offset: int, value: uint8, default_value: uint8) =>
+        export const set_uint8 = func(offset: int, value: uint8, default_value: uint8) =>
             put(offset, 1, value as uint64, default_value as uint64);
 
         /// @brief Sets the `Int16` at `offset` in 16-bit units.
-        export let set_int16 = func(offset: int, value: int16, default_value: int16) =>
+        export const set_int16 = func(offset: int, value: int16, default_value: int16) =>
             put(offset, 2, proto.int64_bits(value as int64), proto.int64_bits(default_value as int64));
 
         /// @brief Sets the `UInt16` (or an enum) at `offset` in 16-bit units.
-        export let set_uint16 = func(offset: int, value: uint16, default_value: uint16) =>
+        export const set_uint16 = func(offset: int, value: uint16, default_value: uint16) =>
             put(offset, 2, value as uint64, default_value as uint64);
 
         /// @brief Sets the `Int32` at `offset` in 32-bit units.
-        export let set_int32 = func(offset: int, value: int32, default_value: int32) =>
+        export const set_int32 = func(offset: int, value: int32, default_value: int32) =>
             put(offset, 4, proto.int64_bits(value as int64), proto.int64_bits(default_value as int64));
 
         /// @brief Sets the `UInt32` at `offset` in 32-bit units.
-        export let set_uint32 = func(offset: int, value: uint32, default_value: uint32) =>
+        export const set_uint32 = func(offset: int, value: uint32, default_value: uint32) =>
             put(offset, 4, value as uint64, default_value as uint64);
 
         /// @brief Sets the `Int64` at `offset` in 64-bit units.
-        export let set_int64 = func(offset: int, value: int64, default_value: int64) =>
+        export const set_int64 = func(offset: int, value: int64, default_value: int64) =>
             put(offset, 8, proto.int64_bits(value), proto.int64_bits(default_value));
 
         /// @brief Sets the `UInt64` at `offset` in 64-bit units.
-        export let set_uint64 = func(offset: int, value: uint64, default_value: uint64) =>
+        export const set_uint64 = func(offset: int, value: uint64, default_value: uint64) =>
             put(offset, 8, value, default_value);
 
         /// @brief Sets the `Float32` at `offset` in 32-bit units; the default is XORed bit for bit.
-        export let set_float32 = func(offset: int, value: float32, default_value: float32) =>
+        export const set_float32 = func(offset: int, value: float32, default_value: float32) =>
             put(offset, 4, value.to_bits() as uint64, default_value.to_bits() as uint64);
 
         /// @brief Sets the `Float64` at `offset` in 64-bit units.
-        export let set_float64 = func(offset: int, value: float64, default_value: float64) =>
+        export const set_float64 = func(offset: int, value: float64, default_value: float64) =>
             put(offset, 8, value.to_bits(), default_value.to_bits());
 
         /// @brief Sets the `Text` in pointer `index`: its UTF-8 bytes and a NUL.
-        export let set_text = func(index: int, value: string) {
+        export const set_text = func(index: int, value: string) {
             last bytes = strings.to_bytes(value);
             last first = new_list(message, pointer(index), 2, bytes.length + 1);
             for (let i = 0; i < bytes.length; i++) {
@@ -164,7 +164,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief Sets the `Data` in pointer `index`.
-        export let set_data = func(index: int, value: uint8[list]) {
+        export const set_data = func(index: int, value: List<uint8>) {
             last first = new_list(message, pointer(index), 2, value.length);
             for (let i = 0; i < value.length; i++) {
                 write(message, first * 8 + i, value[i] as uint64, 1);
@@ -172,11 +172,11 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A new struct in pointer `index`.
-        export let init_struct = func(index: int, words: int, pointers: int) -> CapnpStructBuilder =>
+        export const init_struct = func(index: int, words: int, pointers: int) -> CapnpStructBuilder =>
             new_struct(message, pointer(index), words, pointers);
 
         /// @brief A new list of `count` structs in pointer `index` (a composite list with its tag word).
-        export let init_struct_list = func(index: int, count: int, words: int, pointers: int) -> CapnpListBuilder {
+        export const init_struct_list = func(index: int, count: int, words: int, pointers: int) -> CapnpListBuilder {
             check_sizes(words, pointers);
             if (count < 0 || (count as int64) * ((words + pointers) as int64) > 536870911) {
                 trap_with_message("invalid argument: list length");
@@ -189,12 +189,12 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A list of `count` `Void` values in pointer `index`.
-        export let set_void_list = func(index: int, count: int) {
+        export const set_void_list = func(index: int, count: int) {
             new_list(message, pointer(index), 0, count);
         };
 
         /// @brief A `List(Bool)` in pointer `index`.
-        export let set_bool_list = func(index: int, values: bool[list]) {
+        export const set_bool_list = func(index: int, values: List<bool>) {
             last first = new_list(message, pointer(index), 1, values.length);
             for (let i = 0; i < values.length; i++) {
                 if (values[i]) {
@@ -205,8 +205,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Int8)` in pointer `index`.
-        export let set_int8_list = func(index: int, values: int8[list]) {
-            last bits: uint64[list] = new;
+        export const set_int8_list = func(index: int, values: List<int8>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(proto.int64_bits(v as int64));
             }
@@ -214,8 +214,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(UInt8)` in pointer `index`.
-        export let set_uint8_list = func(index: int, values: uint8[list]) {
-            last bits: uint64[list] = new;
+        export const set_uint8_list = func(index: int, values: List<uint8>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v as uint64);
             }
@@ -223,8 +223,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Int16)` in pointer `index`.
-        export let set_int16_list = func(index: int, values: int16[list]) {
-            last bits: uint64[list] = new;
+        export const set_int16_list = func(index: int, values: List<int16>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(proto.int64_bits(v as int64));
             }
@@ -232,8 +232,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(UInt16)` (or a list of an enum) in pointer `index`.
-        export let set_uint16_list = func(index: int, values: uint16[list]) {
-            last bits: uint64[list] = new;
+        export const set_uint16_list = func(index: int, values: List<uint16>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v as uint64);
             }
@@ -241,8 +241,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Int32)` in pointer `index`.
-        export let set_int32_list = func(index: int, values: int32[list]) {
-            last bits: uint64[list] = new;
+        export const set_int32_list = func(index: int, values: List<int32>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(proto.int64_bits(v as int64));
             }
@@ -250,8 +250,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(UInt32)` in pointer `index`.
-        export let set_uint32_list = func(index: int, values: uint32[list]) {
-            last bits: uint64[list] = new;
+        export const set_uint32_list = func(index: int, values: List<uint32>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v as uint64);
             }
@@ -259,8 +259,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Int64)` in pointer `index`.
-        export let set_int64_list = func(index: int, values: int64[list]) {
-            last bits: uint64[list] = new;
+        export const set_int64_list = func(index: int, values: List<int64>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(proto.int64_bits(v));
             }
@@ -268,11 +268,11 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(UInt64)` in pointer `index`.
-        export let set_uint64_list = func(index: int, values: uint64[list]) => scalar_list(index, values, 8);
+        export const set_uint64_list = func(index: int, values: List<uint64>) => scalar_list(index, values, 8);
 
         /// @brief A `List(Float32)` in pointer `index`.
-        export let set_float32_list = func(index: int, values: float32[list]) {
-            last bits: uint64[list] = new;
+        export const set_float32_list = func(index: int, values: List<float32>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v.to_bits() as uint64);
             }
@@ -280,8 +280,8 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Float64)` in pointer `index`.
-        export let set_float64_list = func(index: int, values: float64[list]) {
-            last bits: uint64[list] = new;
+        export const set_float64_list = func(index: int, values: List<float64>) {
+            last bits: List<uint64> = new;
             for (let v in values) {
                 bits.append(v.to_bits());
             }
@@ -289,7 +289,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Text)` in pointer `index`: the pointer list, then each text in order.
-        export let set_text_list = func(index: int, values: string[list]) {
+        export const set_text_list = func(index: int, values: List<string>) {
             last first = new_list(message, pointer(index), 6, values.length);
             for (let i = 0; i < values.length; i++) {
                 last bytes = strings.to_bytes(values[i]);
@@ -301,7 +301,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A `List(Data)` in pointer `index`: the pointer list, then each blob in order.
-        export let set_data_list = func(index: int, values: uint8[list][list]) {
+        export const set_data_list = func(index: int, values: List<List<uint8>>) {
             last first = new_list(message, pointer(index), 6, values.length);
             for (let i = 0; i < values.length; i++) {
                 last blob = new_list(message, first + i, 2, values[i].length);
@@ -312,11 +312,11 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpStructBuilder(W data words, P pointers)`.
-        export override let to_string = func -> string => "CapnpStructBuilder(" + data_words.to_string()
+        export override const to_string = func -> string => "CapnpStructBuilder(" + data_words.to_string()
             + " data words, " + pointer_count.to_string() + " pointers)";
 
         /// @brief The word of pointer `index`.
-        let pointer = func(index: int) -> int {
+        const pointer = func(index: int) -> int {
             if (index < 0 || index >= pointer_count) {
                 trap_with_message("invalid argument: pointer index");
             }
@@ -324,7 +324,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief Writes a scalar of `width` bytes at `offset` in its own units, XORed with its default.
-        let put = func(offset: int, width: int, bits: uint64, default_bits: uint64) {
+        const put = func(offset: int, width: int, bits: uint64, default_bits: uint64) {
             if (offset < 0 || (offset as int64) * (width as int64) + (width as int64) > (data_words as int64) * 8) {
                 trap_with_message("invalid argument: offset");
             }
@@ -333,7 +333,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief A list of scalars of `width` bytes.
-        let scalar_list = func(index: int, values: uint64[list], width: int) {
+        const scalar_list = func(index: int, values: List<uint64>, width: int) {
             last code = if (width == 1) 2 else if (width == 2) 3 else if (width == 4) 4 else 5;
             last first = new_list(message, pointer(index), code, values.length);
             last mask = if (width == 8) 18446744073709551615 else ((1 as uint64) << ((width * 8) as uint64)) - 1;
@@ -344,10 +344,10 @@ export let CapnProtoWire = module (
     );
 
     /// @brief A list of structs being built.
-    .[Final, NotThreadSafe]
-    export let CapnpListBuilder = class (
+    .[NotThreadSafe]
+    export const CapnpListBuilder = class (
         /// @brief The message's bytes.
-        last message: uint8[list];
+        last message: List<uint8>;
         /// @brief The first element's word.
         last start: int;
         /// @brief The number of elements.
@@ -358,7 +358,7 @@ export let CapnProtoWire = module (
         last pointers: int;
 
         /// @brief Use `init_struct_list`.
-        export let init = func(owner: uint8[list], first: int, count: int, data_words: int, pointer_count: int) {
+        export const init = func(owner: List<uint8>, first: int, count: int, data_words: int, pointer_count: int) {
             message = owner;
             start = first;
             length = count;
@@ -367,7 +367,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief Element `index`; one outside the list traps with "invalid argument: index".
-        export let get = func(index: int) -> CapnpStructBuilder {
+        export const get = func(index: int) -> CapnpStructBuilder {
             if (index < 0 || index >= length) {
                 trap_with_message("invalid argument: index");
             }
@@ -375,16 +375,16 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpListBuilder(N structs)`.
-        export override let to_string = func -> string => "CapnpListBuilder(" + length.to_string() + " structs)";
+        export override const to_string = func -> string => "CapnpListBuilder(" + length.to_string() + " structs)";
     );
 
     /// @brief The root struct of a framed message, with the default traversal limit.
     .NoDiscard
-    export let read = func(bytes: uint8[list]) -> Result<CapnpStruct> => read_with_limit(bytes, DefaultTraversalWords);
+    export let read = func(bytes: List<uint8>) -> Result<CapnpStruct> => read_with_limit(bytes, DefaultTraversalWords);
 
     /// @brief The root struct of a framed message whose reader visits at most `traversal_words` words.
     .NoDiscard
-    export let read_with_limit = func(bytes: uint8[list], traversal_words: int64) -> Result<CapnpStruct> {
+    export let read_with_limit = func(bytes: List<uint8>, traversal_words: int64) -> Result<CapnpStruct> {
         if (bytes.length < 8) {
             return Result<CapnpStruct>.Err(truncated(0, "message shorter than its segment table"));
         }
@@ -396,8 +396,8 @@ export let CapnProtoWire = module (
         if (table > (bytes.length as int64)) {
             return Result<CapnpStruct>.Err(truncated(0, "segment table past the end"));
         }
-        last starts: int[list] = new;
-        last sizes: int[list] = new;
+        last starts: List<int> = new;
+        last sizes: List<int> = new;
         let at = table;
         for (let i = 0; i < (count as int); i++) {
             last words = uint_at(bytes, 4 + i * 4, 4) as int64;
@@ -420,19 +420,19 @@ export let CapnProtoWire = module (
     };
 
     /// @brief A framed message being read: its segments and what is left of its traversal limit.
-    .[Final, NotThreadSafe]
-    export let CapnpMessage = class (
+    .[NotThreadSafe]
+    export const CapnpMessage = class (
         /// @brief The whole framed message.
-        last bytes: uint8[list];
+        last bytes: List<uint8>;
         /// @brief Each segment's first byte.
-        last starts: int[list];
+        last starts: List<int>;
         /// @brief Each segment's size in words.
-        last sizes: int[list];
+        last sizes: List<int>;
         /// @brief The words the reader may still visit.
         let budget: int64;
 
         /// @brief Use `read`; the segments come from a checked table.
-        export let init = func(message: uint8[list], first_bytes: int[list], words: int[list], limit: int64) {
+        export const init = func(message: List<uint8>, first_bytes: List<int>, words: List<int>, limit: int64) {
             bytes = message;
             starts = first_bytes;
             sizes = words;
@@ -440,69 +440,69 @@ export let CapnProtoWire = module (
         };
 
         /// @brief The bits of `width` bytes at byte `at` of the message, which the caller has checked.
-        export let bits = func(at: int, width: int) -> uint64 => uint_at(bytes, at, width);
+        export const bits = func(at: int, width: int) -> uint64 => uint_at(bytes, at, width);
 
         /// @brief The byte at `at`, which the caller has checked.
-        export let byte = func(at: int) -> uint8 => bytes[at];
+        export const byte = func(at: int) -> uint8 => bytes[at];
 
         /// @brief The byte offset of word `word` of segment `segment`.
-        export let byte_of = func(segment: int, word: int) -> int => starts[segment] + word * 8;
+        export const byte_of = func(segment: int, word: int) -> int => starts[segment] + word * 8;
 
         /// @brief `CapnpMessage(N segments)`.
-        export override let to_string = func -> string => "CapnpMessage(" + sizes.length.to_string() + " segments)";
+        export override const to_string = func -> string => "CapnpMessage(" + sizes.length.to_string() + " segments)";
 
         /// @brief The segment, first word and tag of what the pointer at `word` points at, after far pointers; an
         /// empty list for a null pointer.
-        export let resolve = func(segment: int, word: int) -> Result<int64[list]> {
-            last found: int64[list] = new;
+        export const resolve = func(segment: int, word: int) -> Result<List<int64>> {
+            last found: List<int64> = new;
             last raw = bits(byte_of(segment, word), 8);
             if (raw == 0) {
-                return Result<int64[list]>.Ok(found);
+                return Result<List<int64>>.Ok(found);
             }
             last kind = raw & 3;
             if (kind == 3) {
-                return Result<int64[list]>.Err(failure(byte_of(segment, word), "capability pointers are not supported"));
+                return Result<List<int64>>.Err(failure(byte_of(segment, word), "capability pointers are not supported"));
             }
             if (kind != 2) {
                 found.append(segment as int64);
                 found.append((word as int64) + 1 + offset_of(raw));
                 found.append(proto.bits_int64(raw));
-                return Result<int64[list]>.Ok(found);
+                return Result<List<int64>>.Ok(found);
             }
             last double = ((raw >> 2) & 1) == 1;
             last pad = ((raw >> 3) & 536870911) as int64;
             last pad_segment = (raw >> 32) as int64;
             if (pad_segment >= (sizes.length as int64) || pad + (if (double) 2 else 1) > (sizes[pad_segment as int] as int64)) {
-                return Result<int64[list]>.Err(failure(byte_of(segment, word), "far pointer outside its segment"));
+                return Result<List<int64>>.Err(failure(byte_of(segment, word), "far pointer outside its segment"));
             }
             last landing = bits(byte_of(pad_segment as int, pad as int), 8);
             if (!double) {
                 if ((landing & 3) == 2 || (landing & 3) == 3) {
-                    return Result<int64[list]>.Err(failure(byte_of(pad_segment as int, pad as int),
+                    return Result<List<int64>>.Err(failure(byte_of(pad_segment as int, pad as int),
                         "a landing pad is not a struct or list pointer"));
                 }
                 found.append(pad_segment);
                 found.append(pad + 1 + offset_of(landing));
                 found.append(proto.bits_int64(landing));
-                return Result<int64[list]>.Ok(found);
+                return Result<List<int64>>.Ok(found);
             }
             last tag = bits(byte_of(pad_segment as int, pad as int) + 8, 8);
             if ((landing & 7) != 2) {
-                return Result<int64[list]>.Err(failure(byte_of(pad_segment as int, pad as int),
+                return Result<List<int64>>.Err(failure(byte_of(pad_segment as int, pad as int),
                     "a double-far landing pad is not a single far pointer"));
             }
             last content_segment = (landing >> 32) as int64;
             if (content_segment >= (sizes.length as int64)) {
-                return Result<int64[list]>.Err(failure(byte_of(pad_segment as int, pad as int), "far pointer to no segment"));
+                return Result<List<int64>>.Err(failure(byte_of(pad_segment as int, pad as int), "far pointer to no segment"));
             }
             found.append(content_segment);
             found.append(((landing >> 3) & 536870911) as int64);
             found.append(proto.bits_int64(tag));
-            return Result<int64[list]>.Ok(found);
+            return Result<List<int64>>.Ok(found);
         };
 
         /// @brief An object of `words` words at `target` must lie inside `segment`.
-        export let within = func(segment: int64, target: int64, words: int64, at: int) -> Result<int> {
+        export const within = func(segment: int64, target: int64, words: int64, at: int) -> Result<int> {
             if (segment < 0 || segment >= (sizes.length as int64) || target < 0
                 || target + words > (sizes[segment as int] as int64)) {
                 return Result<int>.Err(failure(at, "pointer outside its segment"));
@@ -511,7 +511,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief Takes `words` from the traversal limit.
-        export let charge = func(words: int64, at: int) -> Result<int> {
+        export const charge = func(words: int64, at: int) -> Result<int> {
             budget = budget - (if (words < 1) 1 else words);
             return if (budget < 0) Result<int>.Err(failure(at, "the message exceeds the traversal limit"))
                 else Result<int>.Ok(0);
@@ -519,8 +519,8 @@ export let CapnProtoWire = module (
     );
 
     /// @brief One struct of a message being read.
-    .[Final, NotThreadSafe]
-    export let CapnpStruct = class (
+    .[NotThreadSafe]
+    export const CapnpStruct = class (
         /// @brief The message.
         last message: CapnpMessage;
         /// @brief The segment.
@@ -537,7 +537,7 @@ export let CapnProtoWire = module (
         last depth: int;
 
         /// @brief Use `read` or a reader; the positions come from a checked message.
-        export let init = func(owner: CapnpMessage, in_segment: int, first: int, bytes: int, pointers_at: int,
+        export const init = func(owner: CapnpMessage, in_segment: int, first: int, bytes: int, pointers_at: int,
             pointers: int, nesting: int) {
             message = owner;
             segment = in_segment;
@@ -550,7 +550,7 @@ export let CapnProtoWire = module (
 
         /// @brief The `Bool` at data bit `bit`, or the default outside the data section.
         .NoDiscard
-        export let bool_at = func(bit: int, default_value: bool) -> bool {
+        export const bool_at = func(bit: int, default_value: bool) -> bool {
             if (bit < 0 || bit / 8 >= data_bytes) {
                 return default_value;
             }
@@ -560,91 +560,91 @@ export let CapnProtoWire = module (
 
         /// @brief The `Int8` at byte `offset`.
         .NoDiscard
-        export let int8_at = func(offset: int, default_value: int8) -> int8 =>
+        export const int8_at = func(offset: int, default_value: int8) -> int8 =>
             signed(scalar(offset, 1, proto.int64_bits(default_value as int64) & 255), 8) as int8;
 
         /// @brief The `UInt8` at byte `offset`.
         .NoDiscard
-        export let uint8_at = func(offset: int, default_value: uint8) -> uint8 =>
+        export const uint8_at = func(offset: int, default_value: uint8) -> uint8 =>
             scalar(offset, 1, default_value as uint64) as uint8;
 
         /// @brief The `Int16` at `offset` in 16-bit units.
         .NoDiscard
-        export let int16_at = func(offset: int, default_value: int16) -> int16 =>
+        export const int16_at = func(offset: int, default_value: int16) -> int16 =>
             signed(scalar(offset, 2, proto.int64_bits(default_value as int64) & 65535), 16) as int16;
 
         /// @brief The `UInt16` (or an enum) at `offset` in 16-bit units.
         .NoDiscard
-        export let uint16_at = func(offset: int, default_value: uint16) -> uint16 =>
+        export const uint16_at = func(offset: int, default_value: uint16) -> uint16 =>
             scalar(offset, 2, default_value as uint64) as uint16;
 
         /// @brief The `Int32` at `offset` in 32-bit units.
         .NoDiscard
-        export let int32_at = func(offset: int, default_value: int32) -> int32 =>
+        export const int32_at = func(offset: int, default_value: int32) -> int32 =>
             proto.low_int32(scalar(offset, 4, proto.int64_bits(default_value as int64) & Low32));
 
         /// @brief The `UInt32` at `offset` in 32-bit units.
         .NoDiscard
-        export let uint32_at = func(offset: int, default_value: uint32) -> uint32 =>
+        export const uint32_at = func(offset: int, default_value: uint32) -> uint32 =>
             scalar(offset, 4, default_value as uint64) as uint32;
 
         /// @brief The `Int64` at `offset` in 64-bit units.
         .NoDiscard
-        export let int64_at = func(offset: int, default_value: int64) -> int64 =>
+        export const int64_at = func(offset: int, default_value: int64) -> int64 =>
             proto.bits_int64(scalar(offset, 8, proto.int64_bits(default_value)));
 
         /// @brief The `UInt64` at `offset` in 64-bit units.
         .NoDiscard
-        export let uint64_at = func(offset: int, default_value: uint64) -> uint64 => scalar(offset, 8, default_value);
+        export const uint64_at = func(offset: int, default_value: uint64) -> uint64 => scalar(offset, 8, default_value);
 
         /// @brief The `Float32` at `offset` in 32-bit units.
         .NoDiscard
-        export let float32_at = func(offset: int, default_value: float32) -> float32 =>
+        export const float32_at = func(offset: int, default_value: float32) -> float32 =>
             float32.from_bits(scalar(offset, 4, default_value.to_bits() as uint64) as uint32);
 
         /// @brief The `Float64` at `offset` in 64-bit units.
         .NoDiscard
-        export let float64_at = func(offset: int, default_value: float64) -> float64 =>
+        export const float64_at = func(offset: int, default_value: float64) -> float64 =>
             float64.from_bits(scalar(offset, 8, default_value.to_bits()));
 
         /// @brief The `Text` in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let text_at = func(index: int) -> Result<Optional<string>> {
+        export const text_at = func(index: int) -> Result<string?> {
             return match (list_at(index)?) {
-                Optional.Some(list) => Result<Optional<string>>.Ok(Optional<string>.Some(list.to_text()?)),
-                Optional.None => Result<Optional<string>>.Ok(Optional<string>.None),
+                Optional.Some(list) => Result<string?>.Ok(Optional<string>.Some(list.to_text()?)),
+                Optional.None => Result<string?>.Ok(Optional<string>.None),
             };
         };
 
         /// @brief The `Data` in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let data_at = func(index: int) -> Result<Optional<uint8[list]>> {
+        export const data_at = func(index: int) -> Result<List<uint8>?> {
             return match (list_at(index)?) {
-                Optional.Some(list) => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(list.to_bytes()?)),
-                Optional.None => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None),
+                Optional.Some(list) => Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(list.to_bytes()?)),
+                Optional.None => Result<List<uint8>?>.Ok(Optional<List<uint8>>.None),
             };
         };
 
         /// @brief The struct in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let struct_at = func(index: int) -> Result<Optional<CapnpStruct>> {
-            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None);
+        export const struct_at = func(index: int) -> Result<CapnpStruct?> {
+            return unless (index >= 0 && index < pointer_count) Result<CapnpStruct?>.Ok(Optional<CapnpStruct>.None);
             return struct_at_pointer(message, segment, pointer_word + index, depth);
         };
 
         /// @brief The list in pointer `index`, or `None` when null or outside the pointer section.
         .NoDiscard
-        export let list_at = func(index: int) -> Result<Optional<CapnpList>> {
-            return unless (index >= 0 && index < pointer_count) Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None);
+        export const list_at = func(index: int) -> Result<CapnpList?> {
+            return unless (index >= 0 && index < pointer_count) Result<CapnpList?>.Ok(Optional<CapnpList>.None);
             return list_at_pointer(message, segment, pointer_word + index, depth);
         };
 
         /// @brief `CapnpStruct(B data bytes, P pointers)`.
-        export override let to_string = func -> string => "CapnpStruct(" + data_bytes.to_string() + " data bytes, "
+        export override const to_string = func -> string => "CapnpStruct(" + data_bytes.to_string() + " data bytes, "
             + pointer_count.to_string() + " pointers)";
 
         /// @brief The bits of a scalar of `width` bytes at `offset` in its units, XORed with the default.
-        let scalar = func(offset: int, width: int, default_bits: uint64) -> uint64 {
+        const scalar = func(offset: int, width: int, default_bits: uint64) -> uint64 {
             if (offset < 0 || (offset as int64) * (width as int64) + (width as int64) > (data_bytes as int64)) {
                 return default_bits;
             }
@@ -653,8 +653,8 @@ export let CapnProtoWire = module (
     );
 
     /// @brief One list of a message being read.
-    .[Final, NotThreadSafe]
-    export let CapnpList = class (
+    .[NotThreadSafe]
+    export const CapnpList = class (
         /// @brief The message.
         last message: CapnpMessage;
         /// @brief The segment.
@@ -673,7 +673,7 @@ export let CapnProtoWire = module (
         last depth: int;
 
         /// @brief Use a reader; the positions come from a checked message.
-        export let init = func(owner: CapnpMessage, in_segment: int, first: int, count: int, code: int, data_words: int,
+        export const init = func(owner: CapnpMessage, in_segment: int, first: int, count: int, code: int, data_words: int,
             pointer_count: int, nesting: int) {
             message = owner;
             segment = in_segment;
@@ -687,7 +687,7 @@ export let CapnProtoWire = module (
 
         /// @brief Element `index` of a `List(Bool)`.
         .NoDiscard
-        export let bool_at = func(index: int) -> Result<bool> {
+        export const bool_at = func(index: int) -> Result<bool> {
             check(index, 1)?;
             last at = message.byte_of(segment, start) + index / 8;
             return Result<bool>.Ok((((message.byte(at) as uint64) >> ((index % 8) as uint64)) & 1) == 1);
@@ -695,70 +695,70 @@ export let CapnProtoWire = module (
 
         /// @brief Element `index` of a `List(Int8)`.
         .NoDiscard
-        export let int8_at = func(index: int) -> Result<int8> => Result<int8>.Ok(signed(element(index, 1)?, 8) as int8);
+        export const int8_at = func(index: int) -> Result<int8> => Result<int8>.Ok(signed(element(index, 1)?, 8) as int8);
 
         /// @brief Element `index` of a `List(UInt8)`.
         .NoDiscard
-        export let uint8_at = func(index: int) -> Result<uint8> => Result<uint8>.Ok(element(index, 1)? as uint8);
+        export const uint8_at = func(index: int) -> Result<uint8> => Result<uint8>.Ok(element(index, 1)? as uint8);
 
         /// @brief Element `index` of a `List(Int16)`.
         .NoDiscard
-        export let int16_at = func(index: int) -> Result<int16> =>
+        export const int16_at = func(index: int) -> Result<int16> =>
             Result<int16>.Ok(signed(element(index, 2)?, 16) as int16);
 
         /// @brief Element `index` of a `List(UInt16)` or of a list of an enum.
         .NoDiscard
-        export let uint16_at = func(index: int) -> Result<uint16> => Result<uint16>.Ok(element(index, 2)? as uint16);
+        export const uint16_at = func(index: int) -> Result<uint16> => Result<uint16>.Ok(element(index, 2)? as uint16);
 
         /// @brief Element `index` of a `List(Int32)`.
         .NoDiscard
-        export let int32_at = func(index: int) -> Result<int32> => Result<int32>.Ok(proto.low_int32(element(index, 4)?));
+        export const int32_at = func(index: int) -> Result<int32> => Result<int32>.Ok(proto.low_int32(element(index, 4)?));
 
         /// @brief Element `index` of a `List(UInt32)`.
         .NoDiscard
-        export let uint32_at = func(index: int) -> Result<uint32> => Result<uint32>.Ok(element(index, 4)? as uint32);
+        export const uint32_at = func(index: int) -> Result<uint32> => Result<uint32>.Ok(element(index, 4)? as uint32);
 
         /// @brief Element `index` of a `List(Int64)`.
         .NoDiscard
-        export let int64_at = func(index: int) -> Result<int64> => Result<int64>.Ok(proto.bits_int64(element(index, 8)?));
+        export const int64_at = func(index: int) -> Result<int64> => Result<int64>.Ok(proto.bits_int64(element(index, 8)?));
 
         /// @brief Element `index` of a `List(UInt64)`.
         .NoDiscard
-        export let uint64_at = func(index: int) -> Result<uint64> => Result<uint64>.Ok(element(index, 8)?);
+        export const uint64_at = func(index: int) -> Result<uint64> => Result<uint64>.Ok(element(index, 8)?);
 
         /// @brief Element `index` of a `List(Float32)`.
         .NoDiscard
-        export let float32_at = func(index: int) -> Result<float32> =>
+        export const float32_at = func(index: int) -> Result<float32> =>
             Result<float32>.Ok(float32.from_bits(element(index, 4)? as uint32));
 
         /// @brief Element `index` of a `List(Float64)`.
         .NoDiscard
-        export let float64_at = func(index: int) -> Result<float64> =>
+        export const float64_at = func(index: int) -> Result<float64> =>
             Result<float64>.Ok(float64.from_bits(element(index, 8)?));
 
         /// @brief Element `index` of a `List(Text)`, or `None` when null.
         .NoDiscard
-        export let text_at = func(index: int) -> Result<Optional<string>> {
+        export const text_at = func(index: int) -> Result<string?> {
             check(index, 6)?;
             return match (list_at_pointer(message, segment, start + index, depth)?) {
-                Optional.Some(list) => Result<Optional<string>>.Ok(Optional<string>.Some(list.to_text()?)),
-                Optional.None => Result<Optional<string>>.Ok(Optional<string>.None),
+                Optional.Some(list) => Result<string?>.Ok(Optional<string>.Some(list.to_text()?)),
+                Optional.None => Result<string?>.Ok(Optional<string>.None),
             };
         };
 
         /// @brief Element `index` of a `List(Data)`, or `None` when null.
         .NoDiscard
-        export let data_at = func(index: int) -> Result<Optional<uint8[list]>> {
+        export const data_at = func(index: int) -> Result<List<uint8>?> {
             check(index, 6)?;
             return match (list_at_pointer(message, segment, start + index, depth)?) {
-                Optional.Some(list) => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(list.to_bytes()?)),
-                Optional.None => Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None),
+                Optional.Some(list) => Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(list.to_bytes()?)),
+                Optional.None => Result<List<uint8>?>.Ok(Optional<List<uint8>>.None),
             };
         };
 
         /// @brief Element `index` of a list of structs.
         .NoDiscard
-        export let struct_at = func(index: int) -> Result<CapnpStruct> {
+        export const struct_at = func(index: int) -> Result<CapnpStruct> {
             check(index, 7)?;
             last first = start + index * (words + pointers);
             return Result<CapnpStruct>.Ok(new CapnpStruct(message, segment, first, words * 8, first + words, pointers,
@@ -767,26 +767,26 @@ export let CapnProtoWire = module (
 
         /// @brief The elements of a byte list as bytes.
         .NoDiscard
-        export let to_bytes = func -> Result<uint8[list]> {
+        export const to_bytes = func -> Result<List<uint8>> {
             if (element_code != 2) {
-                return Result<uint8[list]>.Err(failure(message.byte_of(segment, start), "expected a list of bytes"));
+                return Result<List<uint8>>.Err(failure(message.byte_of(segment, start), "expected a list of bytes"));
             }
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             last first = message.byte_of(segment, start);
             for (let i = 0; i < length; i++) {
                 out.append(message.byte(first + i));
             }
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief The text of a byte list that ends with a NUL and is UTF-8 before it.
         .NoDiscard
-        export let to_text = func -> Result<string> {
+        export const to_text = func -> Result<string> {
             last bytes = to_bytes()?;
             if (bytes.length == 0 || bytes[bytes.length - 1] != 0) {
                 return Result<string>.Err(failure(message.byte_of(segment, start), "text without its NUL"));
             }
-            last body: uint8[list] = new;
+            last body: List<uint8> = new;
             for (let i = 0; i < bytes.length - 1; i++) {
                 body.append(bytes[i]);
             }
@@ -796,11 +796,11 @@ export let CapnProtoWire = module (
         };
 
         /// @brief `CapnpList(N elements)`.
-        export override let to_string = func -> string => "CapnpList(" + length.to_string() + " elements)";
+        export override const to_string = func -> string => "CapnpList(" + length.to_string() + " elements)";
 
         /// @brief The element must exist and the list must have element size `code`; an index outside the list
         /// traps with "invalid argument: index".
-        let check = func(index: int, code: int) -> Result<int> {
+        const check = func(index: int, code: int) -> Result<int> {
             if (index < 0 || index >= length) {
                 trap_with_message("invalid argument: index");
             }
@@ -810,7 +810,7 @@ export let CapnProtoWire = module (
         };
 
         /// @brief The bits of element `index` of `width` bytes.
-        let element = func(index: int, width: int) -> Result<uint64> {
+        const element = func(index: int, width: int) -> Result<uint64> {
             check(index, if (width == 1) 2 else if (width == 2) 3 else if (width == 4) 4 else 5)?;
             return Result<uint64>.Ok(message.bits(message.byte_of(segment, start) + index * width, width));
         };
@@ -819,43 +819,43 @@ export let CapnProtoWire = module (
     // Internal helpers.
 
     /// @brief The struct that the pointer at word `word` of segment `segment` points at, or `None` when null.
-    let struct_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<Optional<CapnpStruct>> {
+    let struct_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<CapnpStruct?> {
         last found = message.resolve(segment, word)?;
         if (found.length == 0) {
-            return Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.None);
+            return Result<CapnpStruct?>.Ok(Optional<CapnpStruct>.None);
         }
         last place = found[0];
         last target = found[1];
         last tag = proto.int64_bits(found[2]);
         if ((tag & 3) != 0) {
-            return Result<Optional<CapnpStruct>>.Err(failure(message.byte_of(segment, word), "expected a struct pointer"));
+            return Result<CapnpStruct?>.Err(failure(message.byte_of(segment, word), "expected a struct pointer"));
         }
         last words = ((tag >> 32) & 65535) as int;
         last pointers = ((tag >> 48) & 65535) as int;
         message.within(place, target, (words + pointers) as int64, message.byte_of(segment, word))?;
         message.charge((words + pointers) as int64, message.byte_of(segment, word))?;
         if (depth >= MaxDepth) {
-            return Result<Optional<CapnpStruct>>.Err(failure(message.byte_of(segment, word), "nesting deeper than 64"));
+            return Result<CapnpStruct?>.Err(failure(message.byte_of(segment, word), "nesting deeper than 64"));
         }
-        return Result<Optional<CapnpStruct>>.Ok(Optional<CapnpStruct>.Some(
+        return Result<CapnpStruct?>.Ok(Optional<CapnpStruct>.Some(
             new CapnpStruct(message, place as int, target as int, words * 8, (target as int) + words, pointers, depth + 1)));
     };
 
     /// @brief The list that the pointer at `word` of `segment` points at, or `None` when null.
-    let list_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<Optional<CapnpList>> {
+    let list_at_pointer = func(message: CapnpMessage, segment: int, word: int, depth: int) -> Result<CapnpList?> {
         last found = message.resolve(segment, word)?;
         if (found.length == 0) {
-            return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.None);
+            return Result<CapnpList?>.Ok(Optional<CapnpList>.None);
         }
         last place = found[0];
         last target = found[1];
         last tag = proto.int64_bits(found[2]);
         last at = message.byte_of(segment, word);
         if ((tag & 3) != 1) {
-            return Result<Optional<CapnpList>>.Err(failure(at, "expected a list pointer"));
+            return Result<CapnpList?>.Err(failure(at, "expected a list pointer"));
         }
         if (depth >= MaxDepth) {
-            return Result<Optional<CapnpList>>.Err(failure(at, "nesting deeper than 64"));
+            return Result<CapnpList?>.Err(failure(at, "nesting deeper than 64"));
         }
         last code = ((tag >> 32) & 7) as int;
         last size = (tag >> 35) as int64;
@@ -863,27 +863,27 @@ export let CapnProtoWire = module (
             last words = (size * (element_bits(code) as int64) + 63) / 64;
             message.within(place, target, words, at)?;
             message.charge(if (element_bits(code) == 0) size else words, at)?;
-            return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
+            return Result<CapnpList?>.Ok(Optional<CapnpList>.Some(
                 new CapnpList(message, place as int, target as int, size as int, code, 0, 0, depth + 1)));
         }
         message.within(place, target, size + 1, at)?;
         last element = message.bits(message.byte_of(place as int, target as int), 8);
         if ((element & 3) != 0) {
-            return Result<Optional<CapnpList>>.Err(failure(message.byte_of(place as int, target as int), "a composite list's tag is not a struct"));
+            return Result<CapnpList?>.Err(failure(message.byte_of(place as int, target as int), "a composite list's tag is not a struct"));
         }
         last count = ((element >> 2) & 1073741823) as int64;
         last words = ((element >> 32) & 65535) as int64;
         last pointers = ((element >> 48) & 65535) as int64;
         if (count > 536870911 || count * (words + pointers) > size) {
-            return Result<Optional<CapnpList>>.Err(failure(message.byte_of(place as int, target as int), "a composite list's elements do not fit"));
+            return Result<CapnpList?>.Err(failure(message.byte_of(place as int, target as int), "a composite list's elements do not fit"));
         }
         message.charge(if (words + pointers == 0) count else size, at)?;
-        return Result<Optional<CapnpList>>.Ok(Optional<CapnpList>.Some(
+        return Result<CapnpList?>.Ok(Optional<CapnpList>.Some(
             new CapnpList(message, place as int, (target as int) + 1, count as int, 7, words as int, pointers as int, depth + 1)));
     };
 
     /// @brief Appends zeroed words to a message being built and returns the first one's index.
-    let allocate = func(data: uint8[list], words: int) -> int {
+    let allocate = func(data: List<uint8>, words: int) -> int {
         if (words < 0 || (data.length as int64) + (words as int64) * 8 > 2147483640) {
             trap_with_message("invalid argument: message larger than 2 GiB");
         }
@@ -895,14 +895,14 @@ export let CapnProtoWire = module (
     };
 
     /// @brief Writes `width` little-endian bytes of `bits` at byte `at`.
-    let write = func(data: uint8[list], at: int, bits: uint64, width: int) {
+    let write = func(data: List<uint8>, at: int, bits: uint64, width: int) {
         for (let k = 0; k < width; k++) {
             data[at + k] = ((bits >> ((k * 8) as uint64)) & 255) as uint8;
         }
     };
 
     /// @brief Allocates a struct and points the pointer word `pointer` at it.
-    let new_struct = func(data: uint8[list], pointer: int, data_words: int, pointer_count: int) -> CapnpStructBuilder {
+    let new_struct = func(data: List<uint8>, pointer: int, data_words: int, pointer_count: int) -> CapnpStructBuilder {
         check_sizes(data_words, pointer_count);
         last start = allocate(data, data_words + pointer_count);
         write(data, pointer * 8, struct_bits(start - pointer - 1, data_words, pointer_count), 8);
@@ -910,7 +910,7 @@ export let CapnProtoWire = module (
     };
 
     /// @brief Allocates a list of `count` elements of size code `code` (0 to 6) and points `pointer` at it.
-    let new_list = func(data: uint8[list], pointer: int, code: int, count: int) -> int {
+    let new_list = func(data: List<uint8>, pointer: int, code: int, count: int) -> int {
         if (count < 0 || count > 536870911) {
             trap_with_message("invalid argument: list length");
         }
@@ -959,7 +959,7 @@ export let CapnProtoWire = module (
     };
 
     /// @brief The little-endian unsigned value of `width` bytes at `at`, which the caller has bounds-checked.
-    let uint_at = func(buffer: uint8[list], at: int, width: int) -> uint64 {
+    let uint_at = func(buffer: List<uint8>, at: int, width: int) -> uint64 {
         let value: uint64 = 0;
         for (let k = width - 1; k >= 0; k--) {
             value = (value << 8) | (buffer[at + k] as uint64);
@@ -968,7 +968,7 @@ export let CapnProtoWire = module (
     };
 
     /// @brief Appends `width` little-endian bytes of `bits`.
-    let put_le = func(out: uint8[list], bits: uint64, width: int) {
+    let put_le = func(out: List<uint8>, bits: uint64, width: int) {
         for (let k = 0; k < width; k++) {
             out.append(((bits >> ((k * 8) as uint64)) & 255) as uint8);
         }

@@ -143,6 +143,11 @@ struct IrSymbol {
 // Class-owned namespace for class-level storage and receiver-free functions.
 inline constexpr const char* static_scope_name = "$static";
 
+// The text lowering gave an omitted nil default while a class parameter
+// could default to nil; IR written then may still carry it, and a nil
+// default is no default now (Lowering::has_default).
+inline constexpr std::string_view default_argument_nil = "$default_nil";
+
 inline bool is_static_scope(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Module && symbol.name == static_scope_name;
 }
@@ -187,12 +192,9 @@ enum class IrOp {
     // for the operation its text names; the scheduler defines each
     // operation's arguments and result.
     TaskScope, Spawn, SchedulerCall,
-    // Class hooks (docs/design/Hooks030.md). Present only after
-    // elaborate_class_hooks and never written to .nir. HookRead is one read
-    // event on its operand's value; HookAdmit is one admission of its
-    // operand to a destination of the node's type, whose previous value is
-    // what its parent writes over, or the field `symbol` names.
-    HookRead, HookAdmit,
+    // 64 and 65 are retired and never reused: they were the class hook
+    // events HookRead and HookAdmit, which no .nir file holds. The reader
+    // refuses both tags (nir_format.cpp).
     // NeuraIR 1.12 (docs/design/Matching030.md, any.hpp). AnyPack has one
     // operand of a type an `any` can hold and yields an `any`. AnyTag
     // yields the uint32 tag of its `any` operand. AnyUnpack yields the
@@ -200,7 +202,7 @@ enum class IrOp {
     // a constant local inside the region that a Branch or SelectValue
     // selects when that local's AnyTag equals the tag of the node's type; a
     // reference is unpacked as the root class.
-    AnyPack, AnyTag, AnyUnpack,
+    AnyPack = 66, AnyTag, AnyUnpack,
     // NeuraIR nir_records_minor (docs/design/Records030.md, Static interface
     // requirements). A call of a static requirement through a type: its
     // symbol is the bodyless static function of an interface, its one type
@@ -376,22 +378,6 @@ struct IrBundleFile {
     std::string contents;
 };
 
-// The order is the join priority for flow and return summaries.
-enum class NilState : std::uint8_t { ProvedNonNil = 3, ContractNonNil, Unknown, MaybeNil };
-
-struct IrNilBinding {
-    SymbolId binding;
-    bool initialized_nil;
-    Span initializer;
-};
-
-struct IrNilResult {
-    SymbolId function;
-    NilState state;
-    // A return of a maybe-nil value, present only for MaybeNil.
-    Span nil_return;
-};
-
 // A specialized instance of a generic declaration, or a function-value class
 // (generic no_symbol) with its signature's types (IrProgram::instances).
 struct IrInstance {
@@ -417,9 +403,6 @@ struct IrProgram {
     // information from lowering, for navigation and rename; not part of a
     // .nir file, and later stages leave it as lowering wrote it.
     std::vector<std::pair<Span, SymbolId>> name_uses{};
-    // Set by elaborate_class_hooks on a program whose events it derived; not
-    // part of a .nir file.
-    bool hooks_elaborated = false;
     std::vector<DerivedCodec> derived_codecs{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not
@@ -428,12 +411,6 @@ struct IrProgram {
     std::vector<std::string> stylesheet_links{};
     // Checked in lowering and on artifact input, then removed before execution.
     std::vector<IrLawRecord> laws{};
-    // A load's written span and its binding, proven non-nil on every path
-    // to that use by source lowering. This table is diagnostic metadata.
-    std::vector<std::pair<Span, SymbolId>> non_nil_uses{};
-    // Source contracts and inferred return summaries for nil diagnostics.
-    std::vector<IrNilBinding> nil_bindings{};
-    std::vector<IrNilResult> nil_results{};
     // Each specialized class of the trusted Std.Core.Pointer module and its
     // type argument, the pointee, which the class's own type no longer
     // carries after specialization. Set by specialization; not part of a

@@ -8,9 +8,9 @@ import * from Std.Core.Unit;
 let CaptureContext = module:program.Entry (
     let start = func(context: desktop.Context) -> Result<Unit> {
         last dispatcher = new desktop.Dispatcher(new desktop.Registry(new(["fixture.title"])));
-        dispatcher.add("fixture.title", new func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.title", new func(call: desktop.Call) -> Result<List<uint8>> {
             context.quit(0);
-            return Result<uint8[list]>.Ok(call.request());
+            return Result<List<uint8>>.Ok(call.request());
         });
         return context.run(dispatcher);
     };

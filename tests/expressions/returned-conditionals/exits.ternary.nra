@@ -8,7 +8,7 @@ import Std.Core.Error as error;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
@@ -22,7 +22,7 @@ let Resource = class implements closeable.Closeable (
     };
 );
 
-let parse = func(text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> {
     console.print_line("parse " + text);
     if (text == "bad") {
         return Result<int>.Err(error.custom("E1", "bad"));
@@ -30,13 +30,13 @@ let parse = func(text: string) -> Result<int> {
     return Result<int>.Ok(5);
 };
 
-let deferred = func(n: int) -> int {
+const deferred = func(n: int) -> int {
     defer console.print_line("defer one");
     defer console.print_line("defer two");
     return if (n > 0) note("yes", 1) else note("no", 2);
 };
 
-let used = func(flag: bool, text: string) -> Result<int> {
+const used = func(flag: bool, text: string) -> Result<int> {
     defer console.print_line("outer defer");
     using (const outer = new Resource("outer")) {
         defer console.print_line("inner defer");
@@ -46,16 +46,16 @@ let used = func(flag: bool, text: string) -> Result<int> {
     }
 };
 
-let work = func(n: int) -> int => n * 2;
+const work = func(n: int) -> int => n * 2;
 
-let scoped = func(n: int) -> int {
+const scoped = func(n: int) -> int {
     scope {
         let task = spawn work(n);
         return if (n > 0) note("yes", n) else note("no", 0);
     }
 };
 
-let show = func(result: Result<int>) -> void {
+const show = func(result: Result<int>) -> void {
     match (result) {
         Result.Ok(value) => { console.print_line("ok " + value.to_string()); },
         Result.Err(failure) => { console.print_line("error"); },

@@ -7,9 +7,9 @@ let Box = class (
     export let n: int = 0;
 );
 
-let stash: Box = nil;
+let stash: Box? = nil;
 
-let run = func() {
+const run = func() {
     let guard = guards.create<Box>(func -> Box => new Box());
     guard.with<bool>(func(state: Box) -> bool {
         stash = state;

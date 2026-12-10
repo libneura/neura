@@ -1,11 +1,11 @@
 // sizes: quick 40000 full 200000 long 2400000
-// Inserts n int64 keys into an insertion-ordered HashMap, looks each up,
+// Inserts n int64 keys into an insertion-ordered Map, looks each up,
 // overwrites half, deletes a quarter, and folds the remaining entries, in
 // order, into a checksum. The keys are i * 7919, which leave the int32 range
-// at the long size. The size is the first argument; java/HashMap.java prints
+// at the long size. The size is the first argument; java/Map.java prints
 // the same line with java.util.LinkedHashMap.
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;

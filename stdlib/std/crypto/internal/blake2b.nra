@@ -7,13 +7,13 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let Blake2b = module (
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let iv_table = func -> uint64[list] => new([
+    let iv_table = func -> List<uint64> => new([
         7640891576956012808, 13503953896175478587, 4354685564936845355, 11912009170470909681,
         5840696475078001361, 11170449401992604703, 2270897969802886507, 6620516959819538809
     ]);
 
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let sigma_table = func -> int[list] => new([
+    let sigma_table = func -> List<int> => new([
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
         14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3,
         11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4,
@@ -26,7 +26,7 @@ export let Blake2b = module (
         10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0
     ]);
 
-    let mix = func(v: uint64[list], a: int, b: int, c: int, d: int, x: uint64, y: uint64) {
+    let mix = func(v: List<uint64>, a: int, b: int, c: int, d: int, x: uint64, y: uint64) {
         v[a] = words.add64(words.add64(v[a], v[b]), x);
         let t = v[d] ^ v[a];
         v[d] = (t >> 32) | (t << 32);
@@ -43,23 +43,23 @@ export let Blake2b = module (
 
     /// @brief A running BLAKE2b hash.
     export let Hasher = class (
-        let iv: uint64[list] = iv_table();
-        let sigma: int[list] = sigma_table();
-        let h: uint64[list] = new;
-        let v: uint64[list] = new;
-        let m: uint64[list] = new;
-        let pending: uint8[list] = new;
+        let iv: List<uint64> = iv_table();
+        let sigma: List<int> = sigma_table();
+        let h: List<uint64> = new;
+        let v: List<uint64> = new;
+        let m: List<uint64> = new;
+        let pending: List<uint8> = new;
         let total: uint64 = 0;
         let out_length: int = 0;
 
         /// @brief An unkeyed hash with `output_length` bytes (1 to 64).
         export let init = func(output_length: int) {
             setup(output_length, new);
-        } or func(output_length: int, key: uint8[list]) {
+        } or func(output_length: int, key: List<uint8>) {
             setup(output_length, key);
         };
 
-        let setup = func(output_length: int, key: uint8[list]) {
+        let setup = func(output_length: int, key: List<uint8>) {
             if (output_length < 1 || output_length > 64 || key.length > 64) {
                 trap_with_message("invalid argument: BLAKE2b output must be 1 to 64 bytes and key at most 64");
             }
@@ -77,12 +77,16 @@ export let Blake2b = module (
                 while (block.length < 128) {
                     block.append(0);
                 }
-                update(block);
+                absorb(block);
             }
         };
 
         /// @brief Adds the bytes. The last block is held back until `finish`.
-        export let update = func(bytes: uint8[list]) {
+        export let update = func(bytes: List<uint8>) {
+            absorb(bytes);
+        };
+
+        let absorb = func(bytes: List<uint8>) {
             for (let b in bytes) {
                 if (pending.length == 128) {
                     total += 128;
@@ -94,21 +98,21 @@ export let Blake2b = module (
         };
 
         /// @brief The hash.
-        export let finish = func -> uint8[list] {
+        export let finish = func -> List<uint8> {
             total += pending.length as uint64;
             let block = pending;
             while (block.length < 128) {
                 block.append(0);
             }
             compress(block, true);
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let w in h) {
                 words.append64_le(out, w);
             }
             return words.slice(out, 0, out_length);
         };
 
-        let compress = func(block: uint8[list], final_block: bool) {
+        let compress = func(block: List<uint8>, final_block: bool) {
             for (let i = 0; i < 16; i++) {
                 m[i] = words.load64_le(block, 8 * i);
             }
@@ -140,15 +144,15 @@ export let Blake2b = module (
     );
 
     /// @brief BLAKE2b with `length` bytes of output (1 to 64) of the bytes.
-    export let hash = func(bytes: uint8[list], length: int) -> uint8[list] {
+    export let hash = func(bytes: List<uint8>, length: int) -> List<uint8> {
         let hasher = new Hasher(length);
         hasher.update(bytes);
         return hasher.finish();
     };
 
     /// @brief H'^T(X) of RFC 9106, section 3.3: `length` bytes (at least 1) of variable-length output.
-    export let long_hash = func(bytes: uint8[list], length: int) -> uint8[list] {
-        let input: uint8[list] = new;
+    export let long_hash = func(bytes: List<uint8>, length: int) -> List<uint8> {
+        let input: List<uint8> = new;
         words.append32_le(input, length as uint32);
         words.append_all(input, bytes);
         if (length <= 64) {

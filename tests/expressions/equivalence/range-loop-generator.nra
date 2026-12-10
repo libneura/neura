@@ -4,7 +4,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let values = iterator(count: int) -> int {
+const values = iterator(count: int) -> int {
     for (let index in 0 .. count) {
         yield index * index;
     }

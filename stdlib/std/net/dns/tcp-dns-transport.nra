@@ -28,8 +28,8 @@ export let TcpDnsTransport = module (
     export const DnsPort: int = 53;
 
     /// @brief A DNS transport over one TCP connection per exchange.
-    .[Final, NotThreadSafe]
-    export let TcpDnsTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const TcpDnsTransport = class implements transports.DnsTransport (
         /// @brief The server.
         export last server: SocketAddr;
         /// @brief The longest an exchange may take, connecting included (zero: no limit).
@@ -38,7 +38,7 @@ export let TcpDnsTransport = module (
         last clock: Clock;
 
         /// @brief A transport to `address` with a timeout, measured on the system clock.
-        export let init = func(address: SocketAddr, limit: durations.Duration) {
+        export const init = func(address: SocketAddr, limit: durations.Duration) {
             server = address;
             timeout = limit;
             clock = new system_clock.SystemClock();
@@ -51,18 +51,18 @@ export let TcpDnsTransport = module (
         };
 
         /// @brief A stream transport.
-        export let is_stream = func -> bool => true;
+        export const is_stream = func -> bool => true;
 
         /// @brief Connects, sends the framed query, reads the framed response and closes.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             last deadline = new transports.ExchangeDeadline(timeout, clock);
             last label = server.to_string();
             last stream = tcp.connect(server.host_text(), server.port, deadline.next_wait_duration(label)?)?;
-            last read = func(max: int) -> Result<uint8[list]> {
+            last read = func(max: int) -> Result<List<uint8>> {
                 stream.read_timeout = deadline.next_wait_duration(label)?;
                 return stream.read(max);
             };
-            last write = func(bytes: uint8[list]) -> Result<Unit> {
+            last write = func(bytes: List<uint8>) -> Result<Unit> {
                 stream.set_write_timeout(deadline.next_wait_duration(label)?);
                 return stream.write(bytes);
             };
@@ -78,12 +78,12 @@ export let TcpDnsTransport = module (
         };
 
         /// @brief Text such as "TcpDnsTransport(192.0.2.53:53)".
-        export override let to_string = func -> string => "TcpDnsTransport(" + server.to_string() + ")";
+        export override const to_string = func -> string => "TcpDnsTransport(" + server.to_string() + ")";
     );
 
     /// @brief Encodes `query`, writes it framed, and reads and decodes one framed response.
     .NoDiscard
-    export let exchange_on = func(read: func(int) -> Result<uint8[list]>, write: func(uint8[list]) -> Result<Unit>,
+    export let exchange_on = func(read: func(int) -> Result<List<uint8>>, write: func(List<uint8>) -> Result<Unit>,
         query: messages.Message) -> Result<messages.Message> {
         write_framed(write, messages.encode(query)?)?;
         return messages.decode(read_framed(read)?);
@@ -91,16 +91,16 @@ export let TcpDnsTransport = module (
 
     /// @brief Writes the two-byte length and the message in one write. A message above 65,535 bytes traps with
     /// "invalid argument: message length".
-    export let write_framed = func(write: func(uint8[list]) -> Result<Unit>, message: uint8[list]) -> Result<Unit> =>
+    export let write_framed = func(write: func(List<uint8>) -> Result<Unit>, message: List<uint8>) -> Result<Unit> =>
         write(frame(message));
 
     /// @brief The two-byte length followed by the message.
     .NoDiscard
-    export let frame = func(message: uint8[list]) -> uint8[list] {
+    export let frame = func(message: List<uint8>) -> List<uint8> {
         if (message.length > 65535) {
             trap_with_message("invalid argument: message length");
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         out.append((message.length / 256) as uint8);
         out.append((message.length % 256) as uint8);
         for (let b in message) {
@@ -112,19 +112,19 @@ export let TcpDnsTransport = module (
     /// @brief Reads one framed message, however the bytes are split across reads. Err (Io UnexpectedEnd) when the
     /// stream ends inside the length or the message.
     .NoDiscard
-    export let read_framed = func(read: func(int) -> Result<uint8[list]>) -> Result<uint8[list]> {
+    export let read_framed = func(read: func(int) -> Result<List<uint8>>) -> Result<List<uint8>> {
         last prefix = read_exactly(read, 2)?;
         last length = (prefix[0] as int) * 256 + (prefix[1] as int);
         return read_exactly(read, length);
     };
 
     /// @brief Exactly `count` bytes from `read`.
-    let read_exactly = func(read: func(int) -> Result<uint8[list]>, count: int) -> Result<uint8[list]> {
-        last out: uint8[list] = new;
+    let read_exactly = func(read: func(int) -> Result<List<uint8>>, count: int) -> Result<List<uint8>> {
+        last out: List<uint8> = new;
         while (out.length < count) {
             last chunk = read(count - out.length)?;
             if (chunk.length == 0) {
-                return Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.UnexpectedEnd,
+                return Result<List<uint8>>.Err(errors.Error.Io { kind: errors.IoErrorKind.UnexpectedEnd,
                     message: "dns stream ended after " + out.length.to_string() + " of " + count.to_string()
                     + " bytes", path: "" });
             }
@@ -134,6 +134,6 @@ export let TcpDnsTransport = module (
                 }
             }
         }
-        return Result<uint8[list]>.Ok(out);
+        return Result<List<uint8>>.Ok(out);
     };
 );

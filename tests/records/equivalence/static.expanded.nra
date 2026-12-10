@@ -3,25 +3,22 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Holder = class (
-    .[Final, Immutable]
-    export static let Inner = class (
-        export last value: int;
-        export last flag: bool;
-        export let init = func(value: int, flag: bool) => set;
-        export override let equals = func(other: class) -> bool {
+    .[Immutable]
+    export static const Inner = class (export value: int, export flag: bool) (
+        export override const equals = func(other: class) -> bool {
             if (!(other is Inner)) {
                 return false;
             }
             const that = other as Inner;
             return instance.value.equals(that.value) && instance.flag.equals(that.flag);
         };
-        export override let hash_code = func() -> uint32 {
+        export override const hash_code = func() -> uint32 {
             let hash: uint32 = 1;
             hash = ((hash as uint64 * 31 + instance.value.hash_code() as uint64) & 4294967295) as uint32;
             hash = ((hash as uint64 * 31 + instance.flag.hash_code() as uint64) & 4294967295) as uint32;
             return hash;
         };
-        export override let to_string = func() -> string =>
+        export override const to_string = func() -> string =>
             "Holder.Inner(value: " + instance.value.to_string() + ", flag: " + instance.flag.to_string() + ")";
     );
 );

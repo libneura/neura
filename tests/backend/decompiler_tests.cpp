@@ -231,6 +231,108 @@ NEURA_TEST(lift, selects_on_nil_tests_lift) {
     }
 }
 
+namespace {
+
+// The blocks of a built length-tests fixture that branch on a converted
+// list length: two normal exits and a trap, reading one uint64 word.
+std::vector<std::pair<std::uint32_t, std::uint32_t>> length_branches(const nvr::Image& image) {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        for (std::uint32_t b = 0; b < image.functions[f].blocks.size(); ++b) {
+            const auto& block = image.functions[f].blocks[b];
+            if (block.exits.size() == 3 && block.exits[2].kind == nvr::ExitKind::Trap &&
+                block.exits[0].kind != nvr::ExitKind::Trap && block.exits[1].kind != nvr::ExitKind::Trap &&
+                block.inputs.size() == 1 && image.graphs.at(block.graph).input_lanes == 64) {
+                found.emplace_back(f, b);
+            }
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+namespace {
+
+// Decompiles the length-tests fixture, checks that every length branch lifts
+// structurally with its conversion check, and returns the text.
+std::string lifted_length_tests(const Environment& environment, bool optimize) {
+    const auto path = backend_dir(environment) / "fixtures" / "length-tests.nra";
+    const auto image = build_program({path}, {}, optimize);
+    const auto decompilation = decompiler::decompile(image);
+    check_claims(image, decompilation, "length-tests");
+    const auto branches = length_branches(image);
+    check(branches.size() >= 8, "a branch for each of the eight comparisons");
+    for (const auto& [f, b] : branches) {
+        check(decompilation.blocks[f][b].evidence == decompiler::Evidence::Structural,
+              "function " + std::to_string(f) + " block " + std::to_string(b) + " lifts:\n" + decompilation.text);
+        check(!decompilation.blocks[f][b].checks.empty(), "the conversion's check is lifted");
+    }
+    return decompilation.text;
+}
+
+void expect_shown(const std::string& text, std::initializer_list<const char*> fragments) {
+    for (const auto* shown : fragments) {
+        check(text.find(shown) != std::string::npos, std::string("the lifted text shows ") + shown + ":\n" + text);
+    }
+}
+
+} // namespace
+
+NEURA_TEST(lift, length_comparison_lifts) {
+    // `values.length == 2` converts the uint64 length to int32 with a range
+    // check, which takes the trap exit, and compares: one block with two ways
+    // on and a trap. It lifts structurally, optimized or not, and the lifted
+    // text names the comparison and the check.
+    for (const bool optimize : {false, true}) {
+        expect_shown(lifted_length_tests(environment, optimize),
+                     {"as int32) == 2) -> trap 1 (arithmetic failure)", "as int32) == 2) then goto"});
+    }
+}
+
+NEURA_TEST(lift, length_comparisons_with_other_constants_lift) {
+    // The rule is about the graph's shape, not the constant or the operator:
+    // zero, one, a constant above 2^16, `!=`, and the ordered comparisons.
+    // The recognizer finds `<= 4` for `< 5` and `0 <` for `> 0`.
+    for (const bool optimize : {false, true}) {
+        expect_shown(lifted_length_tests(environment, optimize),
+                     {"as int32) == 0) then goto", "as int32) == 1) then goto", "as int32) == 1000003) then goto",
+                      "as int32) != 3) then goto", "as int32) <= 4) then goto", "(0 < (s",
+                      "as int32) <= 70000) then goto"});
+    }
+}
+
+NEURA_TEST(lift, edited_length_branches_stay_circuits) {
+    // Near misses of the length branch must not lift: one weight of the
+    // range test changed, and the trap exit taking another reason.
+    const auto path = backend_dir(environment) / "fixtures" / "length-tests.nra";
+    const auto image = build_program({path}, {}, false);
+    const auto before = decompiler::decompile(image);
+    const auto branches = length_branches(image);
+    check(!branches.empty(), "the fixture has length branches");
+    const auto [f, b] = branches.front();
+    check(before.blocks[f][b].evidence == decompiler::Evidence::Structural, "the unedited branch lifts");
+
+    auto weight = image;
+    {
+        auto& block = weight.functions[f].blocks[b];
+        auto graph = weight.graphs[block.graph];
+        // The first neuron tests that no lane above the int32 range is set.
+        graph.nodes[0].bias += 1;
+        block.graph = static_cast<std::uint32_t>(weight.graphs.size());
+        weight.graphs.push_back(graph);
+    }
+    weight = nvr::load(nvr::encode(weight));
+    check(decompiler::decompile(weight).blocks[f][b].evidence == decompiler::Evidence::Circuit,
+          "a changed weight is a circuit");
+
+    auto retargeted = image;
+    retargeted.functions[f].blocks[b].exits[2].reason = 2;
+    retargeted = nvr::load(nvr::encode(retargeted));
+    check(decompiler::decompile(retargeted).blocks[f][b].evidence == decompiler::Evidence::Circuit,
+          "a trap exit with another reason is a circuit");
+}
+
 NEURA_TEST(lift, edited_weights_are_not_lifted_from_stale_structure) {
     // Changing one weight in a lifted comparison's graph changes the graph's
     // function. The decompiler must not show the original comparison for it.

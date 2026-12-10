@@ -18,21 +18,21 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TracePropagationFilter** · [`export let TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L26)
-  Propagates the trace context of each request to the next service. Tagged `.Final`, `.NotThreadSafe`.
-- **TracePropagationFilter.TracePropagationFilter** · [`export let init = func(reader: func(Req, string) -> Optional<string>, writer: func(Req, string, string) -> Req, source: RandomSource, sample: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L44)
+- **TracePropagationFilter** · [`export const TracePropagationFilter = class<Req, Resp> implements SimpleFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L26)
+  Propagates the trace context of each request to the next service. Tagged `.NotThreadSafe`.
+- **TracePropagationFilter.TracePropagationFilter** · [`export const init = func(reader: func(Req, string) -> string?, writer: func(Req, string, string) -> Req, source: RandomSource, sample: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L44)
   A filter over the two header functions and a random source.
-- **TracePropagationFilter.TracePropagationFilter** · [`export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L53)
+- **TracePropagationFilter.TracePropagationFilter** · [`export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L53)
   Extracts, continues or starts, injects, and calls `next`.
-- **TracePropagationFilter.TracePropagationFilter** · [`export let last_sent = func -> contexts.TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L66)
+- **TracePropagationFilter.TracePropagationFilter** · [`export const last_sent = func -> contexts.TraceContext`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L66)
   The context sent with the last request (empty before the first). Tagged `.NoDiscard`.
-- **TracePropagationFilter.TracePropagationFilter** · [`export let continued = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L70)
+- **TracePropagationFilter.TracePropagationFilter** · [`export const continued = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L70)
   Requests that continued a received trace so far. Tagged `.NoDiscard`.
-- **TracePropagationFilter.TracePropagationFilter** · [`export let started = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L74)
+- **TracePropagationFilter.TracePropagationFilter** · [`export const started = func -> int64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L74)
   Requests that started a new trace so far. Tagged `.NoDiscard`.
-- **TracePropagationFilter.TracePropagationFilter** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L77)
+- **TracePropagationFilter.TracePropagationFilter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L77)
   Text such as "TracePropagationFilter(3 continued, 1 started)".
-- **TracePropagationFilter** · [`export let of = func<Req, Resp>(get_header: func(Req, string) -> Optional<string>, with_header: func(Req, string, string) -> Req, random: RandomSource, sample_new: bool) -> TracePropagationFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L84)
+- **TracePropagationFilter** · [`export let of = func<Req, Resp>(get_header: func(Req, string) -> string?, with_header: func(Req, string, string) -> Req, random: RandomSource, sample_new: bool) -> TracePropagationFilter<Req, Resp>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/mesh/trace-propagation-filter.nra#L84)
   A filter reading headers with `get_header`, writing them with `with_header`, drawing ids from `random`, and sampling new traces when `sample_new`. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

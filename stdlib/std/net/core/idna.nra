@@ -135,25 +135,24 @@ export let Idna = module (
     // Internal helpers.
 
     /// @brief One label of the input and the byte offset where it starts.
-    .Final
-    let Label = class (
+    const Label = class (
         export last text: string;
         export last offset: int;
 
-        export let init = func(label_text: string, label_offset: int) {
+        export const init = func(label_text: string, label_offset: int) {
             text = label_text;
             offset = label_offset;
         };
 
-        export override let to_string = func -> string => text;
+        export override const to_string = func -> string => text;
     );
 
     /// @brief Splits on dots; a final empty label (the root) is dropped and reported by its absence.
-    let split_labels = func(domain: string) -> Result<Label[list]> {
-        last labels: Label[list] = new;
+    let split_labels = func(domain: string) -> Result<List<Label>> {
+        last labels: List<Label> = new;
         last length = domain.byte_length;
         if (length == 0) {
-            return Result<Label[list]>.Err(Error.Parse {
+            return Result<List<Label>>.Err(Error.Parse {
                 kind: ParseErrorKind.Empty, offset: 0, message: "empty domain name"
             });
         }
@@ -164,7 +163,7 @@ export let Idna = module (
             last scalar = strings.scalar_at(domain, i);
             if (is_dot(scalar)) {
                 if (i == start) {
-                    return Result<Label[list]>.Err(Error.Parse {
+                    return Result<List<Label>>.Err(Error.Parse {
                         kind: ParseErrorKind.Empty, offset: i, message: "empty label"
                     });
                 }
@@ -176,7 +175,7 @@ export let Idna = module (
         if (start < length) {
             labels.append(new Label(domain.slice(start, length), start));
         }
-        return Result<Label[list]>.Ok(labels);
+        return Result<List<Label>>.Ok(labels);
     };
 
     /// @brief Tests whether the name ends with a dot variant (a root label).
@@ -258,7 +257,7 @@ export let Idna = module (
     };
 
     /// @brief The U-label scalars of a label that label_to_ascii accepted: an `xn--` label decoded.
-    let unicode_scalars = func(label: Label) -> uint32[list] {
+    let unicode_scalars = func(label: Label) -> List<uint32> {
         last lowered = strings.to_ascii_lower(label.text);
         if (strings.starts_with(lowered, "xn--")) {
             match (punycode.decode(lowered.slice(4, lowered.byte_length))) {
@@ -275,7 +274,7 @@ export let Idna = module (
 
     /// @brief UTS 46 section 4.1 validity criteria (nontransitional) on a U-label's scalars, and the STD3 rules
     /// when std3 is set. Every failure is InvalidCharacter at the label's offset.
-    let check_label = func(scalars: uint32[list], std3: bool, offset: int) -> Result<int> {
+    let check_label = func(scalars: List<uint32>, std3: bool, offset: int) -> Result<int> {
         // Criterion 1: the label is in NFC. Scalars below U+0300, where the combining marks begin, are always NFC.
         let below_marks = true;
         for (let s in scalars) {
@@ -325,7 +324,7 @@ export let Idna = module (
     };
 
     /// @brief RFC 5892 CONTEXTJ: a joiner after a virama, or a ZWNJ in (L|D) T* ZWNJ T* (R|D) joining types.
-    let joiner_allowed = func(scalars: uint32[list], index: int) -> bool {
+    let joiner_allowed = func(scalars: List<uint32>, index: int) -> bool {
         if (index > 0 && mapping.combining_of(scalars[index - 1]) == Virama) {
             return true;
         }
@@ -355,7 +354,7 @@ export let Idna = module (
     };
 
     /// @brief RFC 5893 section 2, rules 1 to 6, on one label of a name with a right-to-left label.
-    let check_bidi = func(scalars: uint32[list], offset: int) -> Result<int> {
+    let check_bidi = func(scalars: List<uint32>, offset: int) -> Result<int> {
         last count = scalars.length;
         last first = mapping.bidi_class(scalars[0]);
         if (!(first == BidiL || first == BidiR || first == BidiAL)) {
@@ -392,15 +391,15 @@ export let Idna = module (
 
     /// @brief The scalars of an `xn--` label: valid Punycode of a non-ASCII label that encodes back to the same
     /// text. Errors are Syntax.
-    let decode_ace = func(lowered: string, offset: int) -> Result<uint32[list]> {
+    let decode_ace = func(lowered: string, offset: int) -> Result<List<uint32>> {
         last body = lowered.slice(4, lowered.byte_length);
-        last decoded: uint32[list];
+        last decoded: List<uint32>;
         match (punycode.decode(body)) {
             Result.Ok(value) => {
                 decoded = value;
             },
             Result.Err(e) => {
-                return Result<uint32[list]>.Err(Error.Parse {
+                return Result<List<uint32>>.Err(Error.Parse {
                     kind: ParseErrorKind.Syntax, offset: offset, message: "invalid punycode in xn-- label"
                 });
             },
@@ -416,12 +415,12 @@ export let Idna = module (
             Result.Err(e) => false,
         };
         if (!non_ascii || !same) {
-            return Result<uint32[list]>.Err(Error.Parse {
+            return Result<List<uint32>>.Err(Error.Parse {
                 kind: ParseErrorKind.Syntax, offset: offset,
                 message: "xn-- label is not a canonical encoding of a non-ASCII label"
             });
         }
-        return Result<uint32[list]>.Ok(decoded);
+        return Result<List<uint32>>.Ok(decoded);
     };
 
     /// @brief A validity failure.

@@ -16,22 +16,22 @@ let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 
-let Kind = enum (
+const Kind = enum (
     Small,
     Large(int64),
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
-let drop = func(p: UniquePointer<Point>) {};
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+const drop = func(p: UniquePointer<Point>) {};
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
-let work = func -> int64 => 2;
+const work = func -> int64 => 2;
 
-let flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
+const flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
     let owner = make();
     let (out, incoming, closer) = channels.open<int>(1);
     out.send(1);
@@ -68,7 +68,7 @@ let flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
     return Result<Unit>.Ok(Unit.Value);
 };
 
-let numbers = iterator() -> int64 {
+const numbers = iterator() -> int64 {
     {
         let inside = make();
         let _ = take(inside);

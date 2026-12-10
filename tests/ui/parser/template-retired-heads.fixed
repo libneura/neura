@@ -4,7 +4,7 @@ import Std.Ui as ui;
 let Shape = class (
     export let sides: int = 0;
 );
-let User = record (id: int64, name: string);
+const User = record (id: int64, name: string);
 let view = html(on: bool, s: Shape, users: User[], others: User[]) {
     <section>
         @if (!on) {

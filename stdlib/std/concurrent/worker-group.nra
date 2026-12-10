@@ -9,15 +9,15 @@ import Std.Concurrent.Channel as channels;
 .Since("0.1.0")
 export let WorkerGroup = module (
     /// @brief What submit reports. Closure and cancellation are expected events, not errors.
-    export let SubmitOutcome = enum (Submitted, Closed, Cancelled);
+    export const SubmitOutcome = enum (Submitted, Closed, Cancelled);
 
     /// @brief What try_submit reports.
-    export let TrySubmitOutcome = enum (Submitted, Full, Closed);
+    export const TrySubmitOutcome = enum (Submitted, Full, Closed);
 
     /// @brief The handle through which a body gives a group its jobs. It holds channel ends, so it can be given
     /// to a task. A job is a value of the transferable type T.
-    .[Final, ThreadSafe]
-    export let WorkerGroup = class<T> (
+    .[ThreadSafe]
+    export const WorkerGroup = class<T> (
         last queue: channels.Sender<T>;
         last closer: channels.Closer<T>;
         last stopped: channels.Receiver<int>;
@@ -25,7 +25,7 @@ export let WorkerGroup = module (
         let drained: bool = false;
 
         /// @brief Wraps the ends of a group's channels. Use with_workers.
-        export let init = func(jobs: channels.Sender<T>, closing: channels.Closer<T>,
+        export const init = func(jobs: channels.Sender<T>, closing: channels.Closer<T>,
             stops: channels.Receiver<int>, worker_count: int) {
             queue = jobs;
             closer = closing;
@@ -36,14 +36,14 @@ export let WorkerGroup = module (
         /// @brief Queues the job. Waits while the queue is full. Reports Closed once close_and_drain has closed
         /// the queue, and Cancelled when the submitting task is cancelled while it waits; the job is then not
         /// queued.
-        export let submit = func(job: T) -> SubmitOutcome => match (queue.send(job)) {
+        export const submit = func(job: T) -> SubmitOutcome => match (queue.send(job)) {
             channels.SendOutcome.Sent => SubmitOutcome.Submitted,
             channels.SendOutcome.Closed => SubmitOutcome.Closed,
             channels.SendOutcome.Cancelled => SubmitOutcome.Cancelled,
         };
 
         /// @brief Queues the job if there is room. Never waits, so a service that must shed load counts Full.
-        export let try_submit = func(job: T) -> TrySubmitOutcome => match (queue.try_send(job)) {
+        export const try_submit = func(job: T) -> TrySubmitOutcome => match (queue.try_send(job)) {
             channels.TrySendOutcome.Sent => TrySubmitOutcome.Submitted,
             channels.TrySendOutcome.Full => TrySubmitOutcome.Full,
             channels.TrySendOutcome.Closed => TrySubmitOutcome.Closed,
@@ -53,7 +53,7 @@ export let WorkerGroup = module (
         /// stopped. Later submissions report Closed. Call it from one task; on this handle a second call returns
         /// at once. If the calling task is cancelled while it waits, it returns early and with_workers waits for
         /// the workers instead.
-        export let close_and_drain = func {
+        export const close_and_drain = func {
             closer.close();
             if (drained) {
                 return;
@@ -73,7 +73,7 @@ export let WorkerGroup = module (
         };
 
         /// @brief Names the group and its worker count.
-        export override let to_string = func -> string => "WorkerGroup(" + workers.to_string() + " workers)";
+        export override const to_string = func -> string => "WorkerGroup(" + workers.to_string() + " workers)";
     );
 
     /// @brief Starts `workers` tasks that take jobs from a queue of `capacity` jobs and run `work` on each; runs

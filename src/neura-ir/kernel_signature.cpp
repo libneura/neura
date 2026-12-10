@@ -29,7 +29,7 @@ bool argument_matches(const IrType& type, Kind kind) {
 std::string argument_spelling(Kind kind) {
     if (kernels::scalar_kind(kind)) return std::string(kernels::neura_scalar_name(kind));
     if (kind == Kind::Text) return "string";
-    return std::string(kernels::neura_scalar_name(kernels::element_kind(kind))) + "[list]";
+    return "List<" + std::string(kernels::neura_scalar_name(kernels::element_kind(kind))) + ">";
 }
 
 bool value_matches(const IrType& type, Kind kind) {
@@ -40,7 +40,7 @@ bool value_matches(const IrType& type, Kind kind) {
 
 std::string value_spelling(Kind kind) {
     if (kind == Kind::OutText) return "string";
-    if (kind == Kind::OutBytes) return "uint8[list]";
+    if (kind == Kind::OutBytes) return "List<uint8>";
     return std::string(kernels::neura_scalar_name(kind));
 }
 
@@ -126,7 +126,7 @@ std::optional<std::string> kernel_signature_problem(const IrProgram& program, co
     }
     if (matches) return std::nullopt;
     auto problem = "kernel '" + name + "' version " + std::to_string(version) + " needs the signature " + expected;
-    if (expected.find("[list]") < expected.find(") ->")) problem += " (an array may stand for a list parameter)";
+    if (expected.find("List<") < expected.find(") ->")) problem += " (an array may stand for a list parameter)";
     return problem;
 }
 

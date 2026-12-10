@@ -1,26 +1,8 @@
-warning[W0007]: argument for parameter 'p' may be nil
-  --> $DIR/field-copied-out.nra:19:49
-   |
- 8 | let take = func(p: UniquePointer<Point>) -> int64 => 1;
-   |                 - requires a non-nil reference
-...
-16 |     export let owner: UniquePointer<Point> = nil;
-   |                                              --- initially nil here
-...
-19 | let run = func(holder: Holder) -> int64 => take(holder.owner);
-   |                                                 ^^^^^^^^^^^^ may supply nil here
-   |
-   = help: test that the value is non-nil before passing or storing it
-help: provide a non-nil value
-   |
-19 | let run = func(holder: Holder) -> int64 => take(holder.owner ?? <non-nil fallback>);
-   |                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
 error[E0461]: a UniquePointer in a field, a global or a capture cannot be copied out
-  --> $DIR/field-copied-out.nra:19:49
+  --> $DIR/field-copied-out.nra:19:51
    |
-19 | let run = func(holder: Holder) -> int64 => take(holder.owner);
-   |                                                 ^^^^^^^^^^^^ the compiler cannot follow this owner
+19 | const run = func(holder: Holder) -> int64 => take(holder.owner as UniquePointer<Point>);
+   |                                                   ^^^^^^^^^^^^ the compiler cannot follow this owner
    |
    = note: an owner in a field, a global or a closure's capture may be reached through other references, so the compiler cannot check that it is used once
    = help: take it with move(), as in holder.owner.move(); the owner checks that move when it runs

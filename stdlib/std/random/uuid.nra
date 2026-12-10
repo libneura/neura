@@ -11,23 +11,23 @@ import * from Std.Core.Result;
 .Since("0.1.0")
 export let Uuid = module (
     /// @brief An immutable 128-bit identifier ordered by its unsigned big-endian bytes.
-    .[Final, NoDiscard, Immutable, ThreadSafe]
-    export let Uuid = class implements Comparable<Uuid> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const Uuid = class implements Comparable<Uuid> (
         /// @brief The most significant eight bytes.
         last high: uint64;
         /// @brief The least significant eight bytes.
         last low: uint64;
 
         /// @brief Constructs an identifier from its big-endian halves.
-        export let init = func(high_bits: uint64, low_bits: uint64) {
+        export const init = func(high_bits: uint64, low_bits: uint64) {
             high = high_bits;
             low = low_bits;
         };
 
         /// @brief The 16 bytes in order, as a new list.
         .Pure
-        export let to_bytes = func -> uint8[list] {
-            last bytes: uint8[list] = new;
+        export const to_bytes = func -> List<uint8> {
+            last bytes: List<uint8> = new;
             append_word(bytes, high);
             append_word(bytes, low);
             return bytes;
@@ -35,7 +35,7 @@ export let Uuid = module (
 
         /// @brief Lexicographic over the bytes, each unsigned.
         .Pure
-        export let compare_to = func(other: Uuid) -> Ordering {
+        export const compare_to = func(other: Uuid) -> Ordering {
             if (high != other.high) {
                 return order(high < other.high);
             }
@@ -44,7 +44,7 @@ export let Uuid = module (
 
         /// @brief Tests whether another UUID has the same two halves.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is id: Uuid) {
                 return false;
             }
@@ -53,7 +53,7 @@ export let Uuid = module (
 
         /// @brief Starts from 17 and combines each byte in order.
         .Pure
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let b in to_bytes()) {
                 hash = hashing.combine(hash, b as uint32);
@@ -63,7 +63,7 @@ export let Uuid = module (
 
         /// @brief The 36-character hyphenated form in lowercase.
         .Pure
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "";
             last bytes = to_bytes();
             for (let i = 0; i < 16; i++) {
@@ -147,7 +147,7 @@ export let Uuid = module (
     };
 
     /// @brief Eight bytes from `start`, big-endian.
-    let word_at = func(bytes: uint8[list], start: int) -> uint64 {
+    let word_at = func(bytes: List<uint8>, start: int) -> uint64 {
         let word: uint64 = 0;
         for (let i = start; i < start + 8; i++) {
             word = (word << 8) | (bytes[i] as uint64);
@@ -156,7 +156,7 @@ export let Uuid = module (
     };
 
     /// @brief Appends eight bytes from the word in big-endian order.
-    let append_word = func(bytes: uint8[list], word: uint64) {
+    let append_word = func(bytes: List<uint8>, word: uint64) {
         let shift = 56;
         while (shift >= 0) {
             bytes.append(((word >> shift) & 255) as uint8);

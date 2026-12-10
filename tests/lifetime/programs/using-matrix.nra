@@ -49,16 +49,16 @@ let Holder = class (
     };
 );
 
-let fail = func(message: string) -> error.Error => error.custom("body", message);
+const fail = func(message: string) -> error.Error => error.custom("body", message);
 
-let open = func(name: string, failing: bool) -> Result<Resource> {
+const open = func(name: string, failing: bool) -> Result<Resource> {
     if (name == "missing") {
         return Result<Resource>.Err(error.custom("open", "no such resource"));
     }
     return Result<Resource>.Ok(new Resource(name, failing));
 };
 
-let show = func(label: string, outcome: Result<int>) -> void {
+const show = func(label: string, outcome: Result<int>) -> void {
     match (outcome) {
         Result.Ok(value) => {
             console.print_line(label + ": ok " + value.to_string());

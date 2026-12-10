@@ -27,11 +27,11 @@ import Std.Crypto.Internal.Words as words;
 export let CrLite = module (
     /// @brief The hash of a cascade's layers.
     .Since("0.3.0")
-    export let CascadeHash = enum (MurmurHash3, Sha256Low32, Sha256Counter);
+    export const CascadeHash = enum (MurmurHash3, Sha256Low32, Sha256Counter);
 
     /// @brief The revocation decision for one certificate.
     .Since("0.3.0")
-    export let Decision = enum (Revoked, NotRevoked, NotCovered);
+    export const Decision = enum (Revoked, NotRevoked, NotCovered);
 
     /// @brief The most hash functions a layer may use. filter-cascade gives a layer ceil(log2(1 / p)) functions for
     /// a false-positive rate p, so 32 stands for p = 2^-32, far below any rate a cascade is built with; a lookup
@@ -40,14 +40,14 @@ export let CrLite = module (
     export const MaxHashCount: int = 32;
 
     /// @brief One Bloom filter layer.
-    .[Final, Since("0.3.0")]
-    export let BloomLayer = class (
+    .[Since("0.3.0")]
+    export const BloomLayer = class (
         /// @brief The number of bits.
         export last size: uint32;
         export last hash_count: uint32;
-        export last bits: uint8[list];
+        export last bits: List<uint8>;
 
-        export let init = func(bit_count: uint32, hashes: uint32, data: uint8[list]) {
+        export const init = func(bit_count: uint32, hashes: uint32, data: List<uint8>) {
             size = bit_count;
             hash_count = hashes;
             bits = data;
@@ -56,7 +56,7 @@ export let CrLite = module (
         /// @brief Whether the bit count, hash count and bytes match.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: BloomLayer) {
                 return false;
             }
@@ -66,24 +66,24 @@ export let CrLite = module (
         /// @brief A hash of the layer dimensions and bytes.
         /// @see [Std.Crypto.Pki.CrLite](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-CrLite)
         .[NoDiscard, Since("0.3.0")]
-        export override let hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(size, hash_count), der.hash_range(bits, 0, bits.length));
 
-        export override let to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
+        export override const to_string = func -> string => $"BloomLayer({size} bits, {hash_count} hashes)";
     );
 
     /// @brief A parsed filter cascade. Compared by its encoding.
-    .[Final, Since("0.3.0")]
-    export let FilterCascade = class (
+    .[Since("0.3.0")]
+    export const FilterCascade = class (
         export last version: int;
         export last inverted: bool;
-        export last salt: uint8[list];
+        export last salt: List<uint8>;
         export last hash: CascadeHash;
-        export last layers: BloomLayer[list];
-        export last encoded: uint8[list];
+        export last layers: List<BloomLayer>;
+        export last encoded: List<uint8>;
 
-        export let init = func(format_version: int, is_inverted: bool, salt_bytes: uint8[list], algorithm: CascadeHash,
-            filters: BloomLayer[list], bytes: uint8[list]) {
+        export const init = func(format_version: int, is_inverted: bool, salt_bytes: List<uint8>, algorithm: CascadeHash,
+            filters: List<BloomLayer>, bytes: List<uint8>) {
             version = format_version;
             inverted = is_inverted;
             salt = salt_bytes;
@@ -93,7 +93,7 @@ export let CrLite = module (
         };
 
         /// @brief Whether the key is in the cascade.
-        export let has = func(key: uint8[list]) -> bool {
+        export const has = func(key: List<uint8>) -> bool {
             let state = new IndexState(hash, key, salt);
             let result = false;
             for (let layer in layers) {
@@ -114,7 +114,7 @@ export let CrLite = module (
             return if (inverted) !result else result;
         };
 
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: FilterCascade) {
                 return false;
             }
@@ -129,36 +129,35 @@ export let CrLite = module (
             return true;
         };
 
-        export override let hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override const hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export override let to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
+        export override const to_string = func -> string => $"FilterCascade({layers.length} layers, {encoded.length} bytes)";
     );
 
     /// @brief The index generator of rust-cascade's CascadeIndexGenerator, one per lookup.
-    .Final
-    let IndexState = class (
+    const IndexState = class (
         last algorithm: CascadeHash;
-        last key: uint8[list];
-        last salt: uint8[list];
+        last key: List<uint8>;
+        last salt: List<uint8>;
         let counter: uint32 = 0;
         let depth: uint32 = 1;
-        let state: uint8[list] = new;
+        let state: List<uint8> = new;
         let available: int = 0;
 
-        export let init = func(which: CascadeHash, key_bytes: uint8[list], salt_bytes: uint8[list]) {
+        export const init = func(which: CascadeHash, key_bytes: List<uint8>, salt_bytes: List<uint8>) {
             algorithm = which;
             key = key_bytes;
             salt = salt_bytes;
         };
 
-        export let next_layer = func {
+        export const next_layer = func {
             if (algorithm != CascadeHash.Sha256Counter) {
                 counter = 0;
                 depth = depth + 1;
             }
         };
 
-        export let next = func(range: uint32) -> uint32 {
+        export const next = func(range: uint32) -> uint32 {
             let value: uint32 = 0;
             if (algorithm == CascadeHash.MurmurHash3) {
                 value = murmur3(key, ((counter << 16) + depth));
@@ -166,7 +165,7 @@ export let CrLite = module (
             } else if (algorithm == CascadeHash.Sha256Low32) {
                 let h = new sha2.Sha256();
                 h.update(salt);
-                let prefix: uint8[list] = new;
+                let prefix: List<uint8> = new;
                 words.append32_le(prefix, counter);
                 prefix.append((depth & 255) as uint8);
                 h.update(prefix);
@@ -182,11 +181,11 @@ export let CrLite = module (
                     log2++;
                 }
                 last needed = (log2 + 7) / 8;
-                let index_bytes: uint8[list] = new([0, 0, 0, 0]);
+                let index_bytes: List<uint8> = new([0, 0, 0, 0]);
                 for (let i = 0; i < needed; i++) {
                     if (available == 0) {
                         let h = new sha2.Sha256();
-                        let prefix: uint8[list] = new;
+                        let prefix: List<uint8> = new;
                         words.append32_le(prefix, counter);
                         h.update(prefix);
                         h.update(salt);
@@ -203,11 +202,11 @@ export let CrLite = module (
             return value % range;
         };
 
-        export override let to_string = func -> string => "IndexState";
+        export override const to_string = func -> string => "IndexState";
     );
 
     /// @brief MurmurHash3 x86 32-bit of the key with the seed.
-    let murmur3 = func(data: uint8[list], seed: uint32) -> uint32 {
+    let murmur3 = func(data: List<uint8>, seed: uint32) -> uint32 {
         last c1: uint64 = 3432918353;
         last c2: uint64 = 461845907;
         let h = seed;
@@ -257,7 +256,7 @@ export let CrLite = module (
     /// layer numbers (a layer number is one byte, so there are at most 255 layers), mixed hash algorithms, an
     /// unknown algorithm, or no layer at all is a `Parse` error.
     .[NoDiscard, Since("0.3.0")]
-    export let parse = func(bytes: uint8[list]) -> Result<FilterCascade> {
+    export let parse = func(bytes: List<uint8>) -> Result<FilterCascade> {
         if (bytes.length < 2) {
             return fail<FilterCascade>(0, "truncated at version");
         }
@@ -267,7 +266,7 @@ export let CrLite = module (
         }
         let at = 2;
         let inverted = false;
-        let salt: uint8[list] = new;
+        let salt: List<uint8> = new;
         if (version == 2) {
             if (bytes.length < 4) {
                 return fail<FilterCascade>(at, "truncated at the inverted flag or salt length");
@@ -283,7 +282,7 @@ export let CrLite = module (
             salt = der.copy_range(bytes, 4, 4 + salt_length);
             at = 4 + salt_length;
         }
-        let layers: BloomLayer[list] = new;
+        let layers: List<BloomLayer> = new;
         let algorithm = CascadeHash.MurmurHash3;
         while (at < bytes.length) {
             if (bytes.length - at < 10) {
@@ -328,7 +327,7 @@ export let CrLite = module (
     /// @brief The CRLite key: SHA-256 of the issuer's SubjectPublicKeyInfo, then the serial's content bytes, both
     /// read from the certificates' encodings. An encoding that does not parse is an invalid argument.
     .[NoDiscard, Since("0.3.0")]
-    export let key_of = func(certificate: Certificate, issuer: Certificate) -> uint8[list] =>
+    export let key_of = func(certificate: Certificate, issuer: Certificate) -> List<uint8> =>
         key_from(read(certificate), read(issuer));
 
     let read = func(given: Certificate) -> Certificate {
@@ -351,7 +350,7 @@ export let CrLite = module (
         trap_with_message("invalid argument: the cascade's encoding does not parse");
     };
 
-    let key_from = func(certificate: Certificate, issuer: Certificate) -> uint8[list] {
+    let key_from = func(certificate: Certificate, issuer: Certificate) -> List<uint8> {
         let key = sha2.sha256(issuer.public_key.der_bytes);
         words.append_all(key, certificate.serial);
         return key;
@@ -364,7 +363,7 @@ export let CrLite = module (
     /// invalid argument.
     .[NoDiscard, Since("0.3.0")]
     export let check = func(cascade: FilterCascade, certificate: Certificate, issuer: Certificate,
-        covered_issuers: uint8[list][list]) -> Decision {
+        covered_issuers: List<List<uint8>>) -> Decision {
         last read_cascade = cascade_from(cascade);
         last read_certificate = read(certificate);
         last read_issuer = read(issuer);

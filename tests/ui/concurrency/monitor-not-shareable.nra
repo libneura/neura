@@ -12,9 +12,9 @@ let Counter = class (
     export let peek = func() -> int64 => count;
 );
 
-let work = func(counter: Counter) -> int64 => counter.add(1);
+const work = func(counter: Counter) -> int64 => counter.add(1);
 
-let run = func() {
+const run = func() {
     let counter = new Counter();
     scope {
         spawn work(counter);

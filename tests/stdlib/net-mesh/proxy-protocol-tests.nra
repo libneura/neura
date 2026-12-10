@@ -44,12 +44,12 @@ import Std.Net.Core.UnixAddr as unixes;
 //
 // (The `ssl =` and `body =` lines are each one line in gen.py; they are wrapped here.)
 let ProxyProtocolTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
-    let ascii = func(text: string) -> uint8[list] => strings.to_bytes(text);
+    let ascii = func(text: string) -> List<uint8> => strings.to_bytes(text);
 
-    let repeated = func(value: uint8, count: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let repeated = func(value: uint8, count: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(value);
         }
@@ -66,7 +66,7 @@ let ProxyProtocolTests = module (
         + "00e0000178030004bede8467";
 
     // The Unix header: "/tmp/a.sock" and the abstract name "svc", each padded with NULs to 108 bytes.
-    let unix_header = func -> uint8[list] {
+    let unix_header = func -> List<uint8> {
         last out = bytes_of("0d0a0d0a000d0a515549540a213100d8");
         last a = ascii("/tmp/a.sock");
         for (let b in a) {
@@ -105,8 +105,8 @@ let ProxyProtocolTests = module (
         test.assert_equal<uint32>(2324772522, crcs.of(repeated(0, 32)));
         // 43 ab a8 62 -> 0x62A8AB43
         test.assert_equal<uint32>(1655221059, crcs.of(repeated(255, 32)));
-        last up: uint8[list] = new;
-        last down: uint8[list] = new;
+        last up: List<uint8> = new;
+        last down: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             up.append(i as uint8);
             down.append((31 - i) as uint8);
@@ -170,7 +170,7 @@ let ProxyProtocolTests = module (
     };
 
     export let test_v1_rejections = func {
-        last cases: string[list] = new;
+        last cases: List<string> = new;
         cases.append("PROXY TCP4 192.168.0.01 192.168.0.11 56324 443\r\n"); // leading zero in an octet
         cases.append("PROXY TCP4 192.168.0.1 192.168.0.11 056324 443\r\n"); // leading zero in a port
         cases.append("PROXY TCP4 192.168.0.1 192.168.0.11 65536 443\r\n"); // port above 65535
@@ -213,7 +213,7 @@ let ProxyProtocolTests = module (
         test.assert_equal<pp.Transport>(pp.Transport.Stream, h4.transport);
         test.assert_equal_string("192.168.0.1:56324", source_text(h4));
         test.assert_equal_string("192.168.0.11:443", destination_text(h4));
-        test.assert_equal_string(Tcp4, hex.encode(test.assert_ok<uint8[list]>(pp.encode(h4, false))));
+        test.assert_equal_string(Tcp4, hex.encode(test.assert_ok<List<uint8>>(pp.encode(h4, false))));
         last built = pp.tcp(2, test.assert_ok<sockets.SocketAddr>(sockets.parse("192.168.0.1:56324")),
             test.assert_ok<sockets.SocketAddr>(sockets.parse("192.168.0.11:443")));
         test.assert_equal_bool(true, built.equals(h4));
@@ -221,11 +221,11 @@ let ProxyProtocolTests = module (
         last h6 = test.assert_ok<pp.ProxyHeader>(pp.parse(bytes_of(Tcp6)));
         test.assert_equal_string("[2001:db8::1]:1234", source_text(h6));
         test.assert_equal_string("[2001:db8::2]:443", destination_text(h6));
-        test.assert_equal_string(Tcp6, hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(h6, false))));
+        test.assert_equal_string(Tcp6, hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(h6, false))));
         last udp = test.assert_ok<pp.ProxyHeader>(pp.parse(bytes_of(Udp4)));
         test.assert_equal<pp.Transport>(pp.Transport.Dgram, udp.transport);
         test.assert_equal_string("10.0.0.1:53", source_text(udp));
-        test.assert_equal_string(Udp4, hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(udp, false))));
+        test.assert_equal_string(Udp4, hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(udp, false))));
         // The same addresses in version 1 form.
         test.assert_equal_string("PROXY TCP4 192.168.0.1 192.168.0.11 56324 443\r\n",
             test.assert_ok<string>(pp.encode_v1(h4)));
@@ -235,7 +235,7 @@ let ProxyProtocolTests = module (
         last h = test.assert_ok<pp.ProxyHeader>(pp.parse(bytes_of(Local)));
         test.assert_equal_bool(true, h.is_local());
         test.assert_none<sockets.SocketAddr>(h.source());
-        test.assert_equal_string(Local, hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(pp.local(new), false))));
+        test.assert_equal_string(Local, hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(pp.local(new), false))));
         // LOCAL with an INET family and addresses: the address block is skipped and ignored (section 2.2).
         last odd = bytes_of(Tcp4);
         odd[12] = 32;
@@ -248,7 +248,7 @@ let ProxyProtocolTests = module (
         last h = test.assert_ok<pp.ProxyHeader>(pp.parse(unix_header()));
         test.assert_equal_string("ProxyHeader(v2 PROXY STREAM /tmp/a.sock -> @svc, 0 TLVs)", h.to_string());
         test.assert_none<sockets.SocketAddr>(h.source());
-        test.assert_equal_string(hex.encode(unix_header()), hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(h, false))));
+        test.assert_equal_string(hex.encode(unix_header()), hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(h, false))));
         // All-zero addresses are unnamed sockets.
         last zero = bytes_of("0d0a0d0a000d0a515549540a213100d8");
         for (let b in repeated(0, 216)) {
@@ -256,7 +256,7 @@ let ProxyProtocolTests = module (
         }
         last unnamed = test.assert_ok<pp.ProxyHeader>(pp.parse(zero));
         test.assert_equal_string("ProxyHeader(v2 PROXY STREAM unnamed -> unnamed, 0 TLVs)", unnamed.to_string());
-        test.assert_equal_string(hex.encode(zero), hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(unnamed, false))));
+        test.assert_equal_string(hex.encode(zero), hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(unnamed, false))));
         // A 108-byte path with no NUL is rejected, not trapped on.
         last full = bytes_of("0d0a0d0a000d0a515549540a213100d8");
         for (let b in repeated(97, 108)) {
@@ -287,9 +287,9 @@ let ProxyProtocolTests = module (
         last bytes = bytes_of(Tlvs);
         last h = test.assert_ok<pp.ProxyHeader>(pp.parse(bytes));
         test.assert_equal<int>(8, h.tlvs.length);
-        test.assert_equal_string("h2", strings.from_bytes_lossy(test.assert_some<uint8[list]>(h.alpn())));
+        test.assert_equal_string("h2", strings.from_bytes_lossy(test.assert_some<List<uint8>>(h.alpn())));
         test.assert_equal_string("example.com", test.assert_some<string>(h.authority()));
-        test.assert_equal_string("01020304", hex.encode(test.assert_some<uint8[list]>(h.unique_id())));
+        test.assert_equal_string("01020304", hex.encode(test.assert_some<List<uint8>>(h.unique_id())));
         test.assert_equal_string("blue", test.assert_some<string>(h.netns()));
         // 0xbede8467
         test.assert_equal<uint32>(3202253927, test.assert_some<uint32>(h.crc32c()));
@@ -304,15 +304,15 @@ let ProxyProtocolTests = module (
         test.assert_equal_string("SHA256", test.assert_some<string>(ssl.signature_algorithm()));
         test.assert_equal_string("RSA2048", test.assert_some<string>(ssl.key_algorithm()));
         // The custom 0xE0 TLV is kept raw.
-        test.assert_equal_string("x", strings.from_bytes_lossy(test.assert_some<uint8[list]>(h.tlv(224))));
+        test.assert_equal_string("x", strings.from_bytes_lossy(test.assert_some<List<uint8>>(h.tlv(224))));
         // Re-encoding with a fresh CRC gives the generated bytes again.
-        test.assert_equal_string(Tlvs, hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(h, true))));
+        test.assert_equal_string(Tlvs, hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(h, true))));
         // Building the same header from parts.
-        last tlvs: pp.Tlv[list] = new;
+        last tlvs: List<pp.Tlv> = new;
         tlvs.append(pp.text_tlv(pp.TypeAlpn, "h2"));
         tlvs.append(pp.text_tlv(pp.TypeAuthority, "example.com"));
         tlvs.append(new pp.Tlv(pp.TypeUniqueId, bytes_of("01020304")));
-        last subs: pp.Tlv[list] = new;
+        last subs: List<pp.Tlv> = new;
         subs.append(pp.text_tlv(pp.SubtypeSslVersion, "TLSv1.3"));
         subs.append(pp.text_tlv(pp.SubtypeSslCn, "example.com"));
         subs.append(pp.text_tlv(pp.SubtypeSslCipher, "ECDHE-RSA-AES128-GCM-SHA256"));
@@ -323,7 +323,7 @@ let ProxyProtocolTests = module (
         tlvs.append(new pp.Tlv(pp.TypeNoop, repeated(0, 3)));
         tlvs.append(pp.text_tlv(224, "x"));
         last built = pp.v2(pp.Transport.Stream, h.addresses, tlvs);
-        test.assert_equal_string(Tlvs, hex.encode(test.assert_ok<uint8[list]>(pp.encode_v2(built, true))));
+        test.assert_equal_string(Tlvs, hex.encode(test.assert_ok<List<uint8>>(pp.encode_v2(built, true))));
         test.assert_equal_bool(false, built.equals(h)); // h also holds the CRC TLV
     };
 
@@ -369,11 +369,11 @@ let ProxyProtocolTests = module (
             source: test.assert_ok<sockets.SocketAddr>(sockets.parse("1.2.3.4:1")),
             destination: test.assert_ok<sockets.SocketAddr>(sockets.parse("[::1]:2")),
         }, new);
-        test.assert_err<uint8[list]>(pp.encode_v2(mixed, false));
+        test.assert_err<List<uint8>>(pp.encode_v2(mixed, false));
         test.assert_err<string>(pp.encode_v1(mixed));
         last untyped = pp.v2(pp.Transport.Unspec, test.assert_ok<pp.ProxyHeader>(pp.parse(bytes_of(Tcp4))).addresses,
             new);
-        test.assert_err<uint8[list]>(pp.encode_v2(untyped, false));
+        test.assert_err<List<uint8>>(pp.encode_v2(untyped, false));
     };
 
     export let test_decoder_over_chunks = func {
@@ -385,10 +385,10 @@ let ProxyProtocolTests = module (
         test.assert_equal<int>(8, decoder.needed());
         let got = false;
         for (let i = 0; i < stream.length; i++) {
-            last one: uint8[list] = new;
+            last one: List<uint8> = new;
             one.append(stream[i]);
             decoder.push(one);
-            last step = test.assert_ok<optional.Optional<pp.ProxyHeader>>(decoder.next());
+            last step = test.assert_ok<pp.ProxyHeader?>(decoder.next());
             match (step) {
                 optional.Optional.Some(h) => {
                     if (!got) {
@@ -414,17 +414,17 @@ let ProxyProtocolTests = module (
         // A version 1 line in two chunks: the line ends inside the second.
         last v1 = new pp.ProxyDecoder();
         v1.push(ascii("PROXY TCP4 192.168.0.1 19"));
-        test.assert_none<pp.ProxyHeader>(test.assert_ok<optional.Optional<pp.ProxyHeader>>(v1.next()));
+        test.assert_none<pp.ProxyHeader>(test.assert_ok<pp.ProxyHeader?>(v1.next()));
         test.assert_equal<int>(1, v1.needed());
         v1.push(ascii("2.168.0.11 56324 443\r\nGET"));
-        test.assert_some<pp.ProxyHeader>(test.assert_ok<optional.Optional<pp.ProxyHeader>>(v1.next()));
+        test.assert_some<pp.ProxyHeader>(test.assert_ok<pp.ProxyHeader?>(v1.next()));
         test.assert_equal_string("GET", strings.from_bytes_lossy(v1.remaining()));
         // A failure is sticky.
         last bad = new pp.ProxyDecoder();
         bad.push(ascii("SSH-2.0"));
-        test.assert_err<optional.Optional<pp.ProxyHeader>>(bad.next());
+        test.assert_err<pp.ProxyHeader?>(bad.next());
         bad.push(ascii("PROXY UNKNOWN\r\n"));
-        test.assert_err<optional.Optional<pp.ProxyHeader>>(bad.next());
+        test.assert_err<pp.ProxyHeader?>(bad.next());
         test.assert_equal<int>(0, bad.needed());
         test.assert_equal_string("ProxyDecoder(22 bytes buffered)", bad.to_string());
     };

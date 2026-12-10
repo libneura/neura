@@ -6,16 +6,14 @@ import Std.DynamicForeign.ValueLayout as layouts;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.MethodHandle as methods;
 
-let native = func -> methods.MethodHandle {
+const native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
 };
 
-let Holder = class<T: class> (
-    export let item: T;
-    export let init = func(item: T) => set;
+let Holder = class<T: class> (export let item: T) (
     export let send = func { native().invoke(item); };
 );
 
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     new Holder<Pointer<int>>(ptr).send();
 };

@@ -13,35 +13,33 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let Edwards448 = module (
     /// @brief A point in projective coordinates (Montgomery-form field elements). Immutable by convention.
-    .Final
-    export let Point = class (
-        export last x: uint32[list];
-        export last y: uint32[list];
-        export last z: uint32[list];
+    export const Point = class (
+        export last x: List<uint32>;
+        export last y: List<uint32>;
+        export last z: List<uint32>;
 
-        export let init = func(px: uint32[list], py: uint32[list], pz: uint32[list]) {
+        export const init = func(px: List<uint32>, py: List<uint32>, pz: List<uint32>) {
             x = px;
             y = py;
             z = pz;
         };
 
-        export override let to_string = func -> string => "Edwards448.Point";
+        export override const to_string = func -> string => "Edwards448.Point";
     );
 
     /// @brief The group: the field modulo p = 2^448 - 2^224 - 1, the scalars modulo L, and d = -39081. Build one
     /// per operation (it holds scratch state, so a task must not share it).
-    .Final
-    export let Group = class (
+    export const Group = class (
         /// @brief The field modulo p.
         export last field: mp.Modulus;
         /// @brief The scalars modulo L.
         export last order: mp.Modulus;
         /// @brief d in Montgomery form.
-        last d: uint32[list];
+        last d: List<uint32>;
         /// @brief (p - 3) / 4.
-        last exponent: uint32[list];
+        last exponent: List<uint32>;
 
-        export let init = func {
+        export const init = func {
             field = new(mp.from_hex(
                 "fffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
                 14));
@@ -55,10 +53,10 @@ export let Edwards448 = module (
         };
 
         /// @brief The neutral element (0, 1).
-        export let identity = func -> Point => new(mp.zeros(14), field.one, field.one);
+        export const identity = func -> Point => new(mp.zeros(14), field.one, field.one);
 
         /// @brief The base point B of RFC 8032.
-        export let base = func -> Point => new(
+        export const base = func -> Point => new(
             field.to_mont(mp.from_hex(
                 "4f1970c66bed0ded221d15a622bf36da9e146570470f1767ea6de324a3d3a46412ae1af72ab66511433b80e18b00938e2626a82bc70cc05e",
                 14)),
@@ -68,7 +66,7 @@ export let Edwards448 = module (
             field.one);
 
         /// @brief P + Q (RFC 8032, section 5.2.4).
-        export let add = func(p: Point, q: Point) -> Point {
+        export const add = func(p: Point, q: Point) -> Point {
             last f = field;
             last a = f.mul(p.z, q.z);
             last b = f.sqr(a);
@@ -82,7 +80,7 @@ export let Edwards448 = module (
         };
 
         /// @brief 2 P (RFC 8032, section 5.2.4).
-        export let double = func(p: Point) -> Point {
+        export const double = func(p: Point) -> Point {
             last f = field;
             last b = f.sqr(f.add(p.x, p.y));
             last c = f.sqr(p.x);
@@ -94,17 +92,17 @@ export let Edwards448 = module (
         };
 
         /// @brief -P.
-        export let negate = func(p: Point) -> Point => new(field.neg(p.x), p.y, p.z);
+        export const negate = func(p: Point) -> Point => new(field.neg(p.x), p.y, p.z);
 
         /// @brief P - Q.
-        export let subtract = func(p: Point, q: Point) -> Point => add(p, negate(q));
+        export const subtract = func(p: Point, q: Point) -> Point => add(p, negate(q));
 
         /// @brief Selects `a` when `choice` is 1 and `b` when it is 0.
-        export let select_point = func(choice: uint32, a: Point, b: Point) -> Point =>
+        export const select_point = func(choice: uint32, a: Point, b: Point) -> Point =>
             new(mp.select(choice, a.x, b.x), mp.select(choice, a.y, b.y), mp.select(choice, a.z, b.z));
 
         /// @brief k P for a scalar of any limb count, with a fixed 4-bit window.
-        export let multiply = func(k: uint32[list], p: Point) -> Point {
+        export const multiply = func(k: List<uint32>, p: Point) -> Point {
             last table = window_table(p);
             let acc = identity();
             for (let window = k.length * 8 - 1; window >= 0; window--) {
@@ -120,11 +118,11 @@ export let Edwards448 = module (
         };
 
         /// @brief k B.
-        export let multiply_base = func(k: uint32[list]) -> Point => multiply(k, base());
+        export const multiply_base = func(k: List<uint32>) -> Point => multiply(k, base());
 
         /// @brief k1 P1 + k2 P2 with shared doublings (Straus), scalars of one limb count. Table entries are
         /// read by index, so use it for verification, where the scalars are public.
-        export let multiply_two = func(k1: uint32[list], p1: Point, k2: uint32[list], p2: Point) -> Point {
+        export const multiply_two = func(k1: List<uint32>, p1: Point, k2: List<uint32>, p2: Point) -> Point {
             last first = window_table(p1);
             last second = window_table(p2);
             let acc = identity();
@@ -137,8 +135,8 @@ export let Edwards448 = module (
         };
 
         /// @brief [0 P, 1 P, ..., 15 P].
-        let window_table = func(p: Point) -> Point[list] {
-            let table: Point[list] = new;
+        const window_table = func(p: Point) -> List<Point> {
+            let table: List<Point> = new;
             table.append(identity());
             table.append(p);
             for (let i in 2 .. 16) {
@@ -148,10 +146,10 @@ export let Edwards448 = module (
         };
 
         /// @brief Whether P is the neutral element (X = 0 and Y = Z).
-        export let is_identity = func(p: Point) -> bool => mp.is_zero(p.x) == 1 && mp.equal(p.y, p.z) == 1;
+        export const is_identity = func(p: Point) -> bool => mp.is_zero(p.x) == 1 && mp.equal(p.y, p.z) == 1;
 
         /// @brief Whether P and Q are the same point.
-        export let equal = func(p: Point, q: Point) -> bool {
+        export const equal = func(p: Point, q: Point) -> bool {
             last f = field;
             last same_x = mp.equal(f.mul(p.x, q.z), f.mul(q.x, p.z));
             last same_y = mp.equal(f.mul(p.y, q.z), f.mul(q.y, p.z));
@@ -159,10 +157,10 @@ export let Edwards448 = module (
         };
 
         /// @brief Whether 4 P is the neutral element (the cofactor of edwards448 is 4).
-        export let is_small_order = func(p: Point) -> bool => is_identity(double(double(p)));
+        export const is_small_order = func(p: Point) -> bool => is_identity(double(double(p)));
 
         /// @brief The 57-byte encoding of RFC 8032, section 5.2.2.
-        export let encode = func(p: Point) -> uint8[list] {
+        export const encode = func(p: Point) -> List<uint8> {
             last f = field;
             last zi = f.inv(p.z);
             last ax = f.from_mont(f.mul(p.x, zi));
@@ -174,7 +172,7 @@ export let Edwards448 = module (
 
         /// @brief The point of a 57-byte encoding (RFC 8032, section 5.2.3), or None when y is not below p, x
         /// has no square root, or x is zero with its sign bit set.
-        export let decode = func(bytes: uint8[list]) -> Optional<Point> {
+        export const decode = func(bytes: List<uint8>) -> Point? {
             if (bytes.length != 57 || (bytes[56] & 127) != 0) {
                 return Optional<Point>.None;
             }
@@ -207,27 +205,27 @@ export let Edwards448 = module (
         };
 
         /// @brief The little-endian bytes (up to 114) reduced modulo L, as 14 limbs.
-        export let scalar_reduce = func(bytes: uint8[list]) -> uint32[list] => order.reduce_bytes_le(bytes);
+        export const scalar_reduce = func(bytes: List<uint8>) -> List<uint32> => order.reduce_bytes_le(bytes);
 
         /// @brief (a b + c) mod L for scalars of 14 limbs or more for a (a may exceed L, b and c are below it).
-        export let scalar_mul_add = func(a: uint32[list], b: uint32[list], c: uint32[list]) -> uint32[list] =>
+        export const scalar_mul_add = func(a: List<uint32>, b: List<uint32>, c: List<uint32>) -> List<uint32> =>
             order.add(order.mul(order.reduce(a), order.to_mont(b)), c);
 
         /// @brief The scalar of 57 little-endian bytes when it is below L, else None.
-        export let scalar_canonical = func(bytes: uint8[list]) -> Optional<uint32[list]> {
+        export const scalar_canonical = func(bytes: List<uint8>) -> List<uint32>? {
             if (bytes.length != 57 || bytes[56] != 0) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
             last s = mp.from_bytes_le(words.slice(bytes, 0, 56), 14);
             if (mp.less(s, order.m) == 0) {
-                return Optional<uint32[list]>.None;
+                return Optional<List<uint32>>.None;
             }
-            return Optional<uint32[list]>.Some(s);
+            return Optional<List<uint32>>.Some(s);
         };
 
         /// @brief The 57 little-endian bytes of a scalar.
-        export let scalar_bytes = func(s: uint32[list]) -> uint8[list] => mp.to_bytes_le(s, 57);
+        export const scalar_bytes = func(s: List<uint32>) -> List<uint8> => mp.to_bytes_le(s, 57);
 
-        export override let to_string = func -> string => "Edwards448.Group";
+        export override const to_string = func -> string => "Edwards448.Group";
     );
 );

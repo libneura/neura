@@ -2,11 +2,11 @@
 // to_string override, which keeps a part of the target.
 import * from Std.Core.Pointer;
 
-let kept: Point = nil;
+let kept: Point? = nil;
 
 let Point = class (
     export let x: int64 = 0;
-    export let next: Point = nil;
+    export let next: Point? = nil;
 
     export override let to_string = func -> string {
         kept = next;
@@ -14,7 +14,7 @@ let Point = class (
     };
 );
 
-let run = func(owner: UniquePointer<Point>) -> string {
+const run = func(owner: UniquePointer<Point>) -> string {
     return owner.with_read<string>(func(point: Point) -> string {
         let pair: (Point, int) = (point, 1);
         return pair.to_string();

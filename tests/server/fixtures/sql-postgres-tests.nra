@@ -38,13 +38,13 @@ let SqlPostgresTests = module (
         test.assert(test.assert_ok<float64>(row.float64("f8")) == 0.1);
         test.assert_equal_string("héllo", test.assert_ok<string>(row.text("t")));
         test.assert_equal_string("v", test.assert_ok<string>(row.text("vc")));
-        last raw = test.assert_ok<uint8[list]>(row.bytes("raw"));
+        last raw = test.assert_ok<List<uint8>>(row.bytes("raw"));
         test.assert_equal<int>(3, raw.length);
         test.assert_equal<uint8>(255, raw[1]);
         test.assert_equal_string("6f1e0e9c-8e5b-4b8a-9d0c-3a4b5c6d7e8f", test.assert_ok<string>(row.text("id")));
         test.assert(strings.starts_with(test.assert_ok<string>(row.text("at")), "2026-11-17"));
         test.assert_equal_string("12345.678900", test.assert_ok<string>(row.text("amount")));
-        test.assert_none<int64>(test.assert_ok<Optional<int64>>(row.optional_int64("nothing")));
+        test.assert_none<int64>(test.assert_ok<int64?>(row.optional_int64("nothing")));
         test.assert(kind(test.assert_err<int64>(row.int64("nothing"))) == sql.ErrorKind.InvalidInput);
     };
 
@@ -57,7 +57,7 @@ let SqlPostgresTests = module (
 
     export let test_parameters_round_trip = func() -> void {
         last lowest: int64 = -9223372036854775808;
-        last data: uint8[list] = new([0, 1, 0, 255]);
+        last data: List<uint8> = new([0, 1, 0, 255]);
         last row = test.assert_ok<sql.Row>(main().query_one(
             "SELECT $2::text AS b, $1::text AS a, $1::text AS again, '$1' AS literal, $3::int8 AS low, "
             + "$4::bytea AS raw, $5::float8 AS f, $6::bool AS flag, $7::int4 AS absent",
@@ -66,10 +66,10 @@ let SqlPostgresTests = module (
         test.assert_equal_string("first", test.assert_ok<string>(row.text("again")));
         test.assert_equal_string("$1", test.assert_ok<string>(row.text("literal")));
         test.assert_equal<int64>(lowest, test.assert_ok<int64>(row.int64("low")));
-        test.assert_equal<int>(4, test.assert_ok<uint8[list]>(row.bytes("raw")).length);
+        test.assert_equal<int>(4, test.assert_ok<List<uint8>>(row.bytes("raw")).length);
         test.assert_float_near(2.5, test.assert_ok<float64>(row.float64("f")), 0.0);
         test.assert(test.assert_ok<bool>(row.bool("flag")));
-        test.assert_none<int32>(test.assert_ok<Optional<int32>>(row.optional_int32("absent")));
+        test.assert_none<int32>(test.assert_ok<int32?>(row.optional_int32("absent")));
         last narrowed = test.assert_err<int32>(one("SELECT 3000000000::int8 AS big").int32("big"));
         test.assert(kind(narrowed) == sql.ErrorKind.InvalidInput);
     };

@@ -5,18 +5,18 @@ let Point = class (
     export let x: int64 = 0;
 );
 
-let take = func(p: UniquePointer<Point>) -> int64 => 1;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
 
-let make = func -> UniquePointer<Point> {
+const make = func -> UniquePointer<Point> {
     let made: UniquePointer<Point> = new(new Point());
     return made;
 };
 
 let Holder = class (
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 );
 
-let run = func(holder: Holder) -> int64 {
+const run = func(holder: Holder) -> int64 {
     let owner = make();
     holder.owner = owner;
     return take(owner);

@@ -24,7 +24,7 @@ export let Huffman = module (
     export const MaxBits: int = 30;
 
     /// @brief The code length of each symbol, 0 through 256.
-    let lengths = func -> int[list] => new([
+    let lengths = func -> List<int> => new([
         13, 23, 28, 28, 28, 28, 28, 28, 28, 24, 30, 28, 28, 30, 28, 28,
         28, 28, 28, 28, 28, 28, 30, 28, 28, 28, 28, 28, 28, 28, 28, 28,
         6, 10, 10, 12, 13, 6, 8, 11, 10, 10, 8, 11, 8, 6, 6, 6,
@@ -45,7 +45,7 @@ export let Huffman = module (
     ]);
 
     /// @brief The code of each symbol, right-aligned in its length.
-    let codes = func -> int[list] => new([
+    let codes = func -> List<int> => new([
         8184, 8388568, 268435426, 268435427, 268435428, 268435429, 268435430, 268435431,
         268435432, 16777194, 1073741820, 268435433, 268435434, 1073741821, 268435435, 268435436,
         268435437, 268435438, 268435439, 268435440, 268435441, 268435442, 1073741822, 268435443,
@@ -82,13 +82,13 @@ export let Huffman = module (
     ]);
 
     /// @brief Counts[n]: how many symbols have a code of n bits, for n from 0 to 30.
-    let counts = func -> int[list] => new([
+    let counts = func -> List<int> => new([
         0, 0, 0, 0, 0, 10, 26, 32, 6, 0, 5, 3, 2, 6, 2, 3,
         0, 0, 0, 3, 8, 13, 26, 29, 12, 4, 15, 19, 29, 0, 4
     ]);
 
     /// @brief The symbols in code order: by length, then by symbol.
-    let symbols = func -> int[list] => new([
+    let symbols = func -> List<int> => new([
         48, 49, 50, 97, 99, 101, 105, 111, 115, 116, 32, 37, 45, 46, 47, 51,
         52, 53, 54, 55, 56, 57, 61, 65, 95, 98, 100, 102, 103, 104, 108, 109,
         110, 112, 114, 117, 58, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76,
@@ -110,19 +110,19 @@ export let Huffman = module (
 
     /// @brief The code, with its tables built once. A connection's HPACK or QPACK codec keeps one; the module
     /// functions below build one per call.
-    .[Final, NotThreadSafe]
-    export let Code = class (
+    .[NotThreadSafe]
+    export const Code = class (
         /// @brief The code length of each symbol.
-        last code_lengths: int[list];
+        last code_lengths: List<int>;
         /// @brief The code of each symbol.
-        last code_values: int[list];
+        last code_values: List<int>;
         /// @brief The number of codes of each length.
-        last length_counts: int[list];
+        last length_counts: List<int>;
         /// @brief The symbols in code order.
-        last ordered: int[list];
+        last ordered: List<int>;
 
         /// @brief The tables of Appendix B.
-        export let init = func {
+        export const init = func {
             code_lengths = lengths();
             code_values = codes();
             length_counts = counts();
@@ -131,7 +131,7 @@ export let Huffman = module (
 
         /// @brief The length of `data` once Huffman-coded, in octets, padding included.
         .NoDiscard
-        export let encoded_length = func(data: uint8[list]) -> int {
+        export const encoded_length = func(data: List<uint8>) -> int {
             let bits: int64 = 0;
             for (let b in data) {
                 bits += code_lengths[b as int] as int64;
@@ -141,7 +141,7 @@ export let Huffman = module (
 
         /// @brief Appends the Huffman coding of `data` to `out`, padded with ones to an octet boundary (section
         /// 5.2).
-        export let encode_into = func(data: uint8[list], out: uint8[list]) {
+        export const encode_into = func(data: List<uint8>, out: List<uint8>) {
             let pending: int64 = 0;
             let count = 0;
             for (let b in data) {
@@ -165,11 +165,11 @@ export let Huffman = module (
         /// for padding longer than 7 bits, padding that is not all ones, or the EOS symbol, and with the Custom
         /// error `LimitCode` as soon as the output would exceed `limit` octets. A range outside the list traps.
         .NoDiscard
-        export let decode = func(input: uint8[list], from: int, to: int, limit: int) -> Result<uint8[list]> {
+        export const decode = func(input: List<uint8>, from: int, to: int, limit: int) -> Result<List<uint8>> {
             if (from < 0 || to < from || to > input.length) {
                 trap_with_message("invalid argument: range");
             }
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             // The bits of the symbol being read, MSB first, decoded as puff.c decodes a canonical code: `first` is
             // the first code of the current length and `index` its position in the ordered symbols.
             let code = 0;
@@ -188,10 +188,10 @@ export let Huffman = module (
                     if (code - count < first) {
                         last symbol = ordered[index + (code - first)];
                         if (symbol == Eos) {
-                            return Result<uint8[list]>.Err(malformed(at, "EOS symbol in a Huffman string"));
+                            return Result<List<uint8>>.Err(malformed(at, "EOS symbol in a Huffman string"));
                         }
                         if (out.length >= limit) {
-                            return Result<uint8[list]>.Err(custom(LimitCode,
+                            return Result<List<uint8>>.Err(custom(LimitCode,
                                 "a Huffman string decodes to more than " + limit.to_string() + " octets"));
                         }
                         out.append(symbol as uint8);
@@ -208,33 +208,33 @@ export let Huffman = module (
                 }
             }
             if (length > 7) {
-                return Result<uint8[list]>.Err(malformed(to - 1, "Huffman padding longer than 7 bits"));
+                return Result<List<uint8>>.Err(malformed(to - 1, "Huffman padding longer than 7 bits"));
             }
             if (!ones) {
-                return Result<uint8[list]>.Err(malformed(to - 1, "Huffman padding is not all ones"));
+                return Result<List<uint8>>.Err(malformed(to - 1, "Huffman padding is not all ones"));
             }
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief "Huffman.Code".
-        export override let to_string = func -> string => "Huffman.Code";
+        export override const to_string = func -> string => "Huffman.Code";
     );
 
     /// @brief The length of `data` once Huffman-coded, in octets.
     .NoDiscard
-    export let encoded_length = func(data: uint8[list]) -> int => new Code().encoded_length(data);
+    export let encoded_length = func(data: List<uint8>) -> int => new Code().encoded_length(data);
 
     /// @brief The Huffman coding of `data`.
     .NoDiscard
-    export let encode = func(data: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    export let encode = func(data: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         new Code().encode_into(data, out);
         return out;
     };
 
     /// @brief `Code.decode` of the whole of `input`.
     .NoDiscard
-    export let decode = func(input: uint8[list], limit: int) -> Result<uint8[list]> =>
+    export let decode = func(input: List<uint8>, limit: int) -> Result<List<uint8>> =>
         new Code().decode(input, 0, input.length, limit);
 
     /// @brief The Encoding error of malformed input at an octet offset.

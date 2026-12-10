@@ -14,7 +14,7 @@ export let Transport = module (
     /// @brief Receives units of `In` and sends units of `Out`.
     export let Transport = interface<In, Out>:Closeable (
         /// @brief The next unit from the peer, or `None` once the peer has finished sending.
-        let receive = func -> Result<Optional<In>>;
+        let receive = func -> Result<In?>;
         /// @brief Sends one unit completely or fails.
         let send = func(data: Out) -> Result<Unit>;
     );

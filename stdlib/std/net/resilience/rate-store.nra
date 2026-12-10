@@ -16,12 +16,12 @@ export let RateStore = module (
     export let RateStore = interface (
         /// @brief The value stored for `key`, or None. Err when the store cannot be read.
         .NoDiscard
-        let get = func(key: string) -> Result<optional.Optional<int64>>;
+        let get = func(key: string) -> Result<int64?>;
         /// @brief Stores `value` for `key` only if the key holds `expected` (None: the key is absent) and returns
         /// whether it did. `ttl` is how long the value matters; a store may drop the key after it. Err when the
         /// store cannot be written.
         .NoDiscard
-        let compare_and_set = func(key: string, expected: optional.Optional<int64>, value: int64,
+        let compare_and_set = func(key: string, expected: int64?, value: int64,
             ttl: durations.Duration) -> Result<bool>;
     );
 );

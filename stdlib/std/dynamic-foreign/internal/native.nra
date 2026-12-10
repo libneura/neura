@@ -8,13 +8,13 @@ import Std.Core.UInt64 as uint64s;
 /// expected outcome. Loading a library is the exception; its caller reports a missing library as a Result.
 export let Native = module (
     /// @brief The provider's target triple and layout bytes, or an error code.
-    let AbiOutcome = enum (Ok((string, uint8[list])), Error(uint32));
+    const AbiOutcome = enum (Ok((string, List<uint8>)), Error(uint32));
     /// @brief A host identifier, address, or length, or an error code.
-    let IdOutcome = enum (Ok(int64), Error(uint32));
+    const IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Bytes from the host, or an error code.
-    let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Host success without a value, or an error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
 
     /// @brief Reports the target triple and the sizes and alignments of the C scalar types.
     let query_abi = func -> AbiOutcome host("neura.ffi.abi", 1);
@@ -35,15 +35,15 @@ export let Native = module (
     /// @brief Copies bytes out of native memory.
     let read_bytes = func(address: int64, length: int64) -> BytesOutcome host("neura.ffi.read", 1);
     /// @brief Copies bytes into native memory.
-    let write_bytes = func(address: int64, bytes: uint8[list]) -> DoneOutcome host("neura.ffi.write", 1);
+    let write_bytes = func(address: int64, bytes: List<uint8>) -> DoneOutcome host("neura.ffi.write", 1);
     /// @brief The length of a NUL-terminated byte string, at most `max`.
     let string_length = func(address: int64, max: int64) -> IdOutcome host("neura.ffi.strlen", 1);
     /// @brief Calls a native function with an encoded signature and arguments.
-    let call_function = func(function: int64, signature: uint8[list], arguments: uint8[list]) -> BytesOutcome
+    let call_function = func(function: int64, signature: List<uint8>, arguments: List<uint8>) -> BytesOutcome
         host("neura.ffi.call", 1);
 
     /// @brief Creates a native function pointer that calls back the upcall stub `stub`.
-    let upcall_create = func(arena: int64, stub: int64, signature: uint8[list]) -> IdOutcome
+    let upcall_create = func(arena: int64, stub: int64, signature: List<uint8>) -> IdOutcome
         host("neura.ffi.upcall.create", 1);
 
     /// @brief Whether the ABI description has been read from the provider.
@@ -51,7 +51,7 @@ export let Native = module (
     /// @brief The provider's target triple.
     let abi_triple: string = "";
     /// @brief The provider's layout bytes: size and alignment pairs, then char signedness and byte order.
-    let abi_layouts: uint8[list] = new;
+    let abi_layouts: List<uint8> = new;
 
     /// @brief Traps for a failed native operation, naming the capability when it was denied.
     .Pure
@@ -169,7 +169,7 @@ export let Native = module (
     };
 
     /// @brief Copies `length` bytes from native memory.
-    export let read = func(address: int64, length: int64) -> uint8[list] {
+    export let read = func(address: int64, length: int64) -> List<uint8> {
         return match (read_bytes(address, length)) {
             BytesOutcome.Ok(bytes) => bytes,
             BytesOutcome.Error(code) => failed_bytes("read", code),
@@ -177,7 +177,7 @@ export let Native = module (
     };
 
     /// @brief Copies `bytes` into native memory at `address`.
-    export let write = func(address: int64, bytes: uint8[list]) {
+    export let write = func(address: int64, bytes: List<uint8>) {
         match (write_bytes(address, bytes)) {
             DoneOutcome.Ok => {},
             DoneOutcome.Error(code) => {
@@ -195,7 +195,7 @@ export let Native = module (
     };
 
     /// @brief Calls the native function at `function` and returns the result bytes.
-    export let call = func(function: int64, signature: uint8[list], arguments: uint8[list]) -> uint8[list] {
+    export let call = func(function: int64, signature: List<uint8>, arguments: List<uint8>) -> List<uint8> {
         return match (call_function(function, signature, arguments)) {
             BytesOutcome.Ok(bytes) => bytes,
             BytesOutcome.Error(code) => failed_bytes("call", code),
@@ -204,7 +204,7 @@ export let Native = module (
 
     /// @brief A native function pointer, owned by `arena`, that calls the upcall stub `stub` with the C
     /// signature `signature`.
-    export let create_upcall = func(arena: int64, stub: int64, signature: uint8[list]) -> int64 {
+    export let create_upcall = func(arena: int64, stub: int64, signature: List<uint8>) -> int64 {
         return match (upcall_create(arena, stub, signature)) {
             IdOutcome.Ok(address) => address,
             IdOutcome.Error(code) => failed_id("upcall stub creation", code),
@@ -212,7 +212,7 @@ export let Native = module (
     };
 
     /// @brief Appends the low `size` bytes of `bits` in native byte order.
-    export let put = func(bytes: uint8[list], bits: uint64, size: int) {
+    export let put = func(bytes: List<uint8>, bits: uint64, size: int) {
         let little = little_endian();
         for (let i = 0; i < size; i++) {
             let shift = if (little) i * 8 else (size - 1 - i) * 8;
@@ -221,7 +221,7 @@ export let Native = module (
     };
 
     /// @brief Reads `size` bytes at `offset` in native byte order as the low bytes of a uint64.
-    export let get = func(bytes: uint8[list], offset: int, size: int) -> uint64 {
+    export let get = func(bytes: List<uint8>, offset: int, size: int) -> uint64 {
         let little = little_endian();
         let bits: uint64 = 0;
         for (let i = 0; i < size; i++) {
@@ -253,7 +253,7 @@ export let Native = module (
     };
 
     /// @brief Traps through fail and satisfies a byte-list result.
-    let failed_bytes = func(operation: string, code: uint32) -> uint8[list] {
+    let failed_bytes = func(operation: string, code: uint32) -> List<uint8> {
         fail(operation, code);
         return new;
     };

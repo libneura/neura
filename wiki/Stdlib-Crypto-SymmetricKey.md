@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SymmetricKey** · [`export let SymmetricKey = interface<Alg>:SecretMemory<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric-key.nra#L10)
+- **SymmetricKey** · [`export let SymmetricKey = interface<Alg>:SecretMemory<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/symmetric-key.nra#L10)
   Key bytes in secret memory. `Alg` is the class of the primitive that takes the key, such as `Std.Crypto.Symmetric.AesGcm.AesGcm`, so a key made for one algorithm does not type-check as another's. Since 0.3.0.
 <!-- END SOURCE API -->
 

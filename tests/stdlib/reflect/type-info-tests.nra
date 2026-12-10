@@ -35,9 +35,11 @@ let TypeInfoTests = module (
     };
 
     export let test_typeof_kinds = func() -> void {
-        let none: Shape = nil;
+        let none: Shape? = nil;
         let held: any = 2.5;
+        // typeof of an optional is the optional type, absent or present.
         test.assert(typeof(none).kind == kinds.TypeKind.Enum);
+        test.assert_equal_string("Shape?", typeof(none).name);
         test.assert(typeof(held).kind == kinds.TypeKind.Float);
         test.assert_equal_string("float64", typeof(held).name);
         test.assert(typeof(Shape).kind == kinds.TypeKind.Class);

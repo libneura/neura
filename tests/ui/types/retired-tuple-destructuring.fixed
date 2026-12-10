@@ -2,7 +2,7 @@
 // parentheses. The annotation's brackets are a tuple type, fixed too.
 let pair = (1, "a");
 
-let f = func() -> int32 {
+const f = func() -> int32 {
     let (count,
          // the label
          label) = pair;

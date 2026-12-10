@@ -18,17 +18,17 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **RetryBudget** · [`export let RetryBudget = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L13)
-  A ratio budget of retries to requests. Tagged `.Final`, `.NotThreadSafe`.
-- **RetryBudget.RetryBudget** · [`export let init = func(ratio_percent: int, initial: int, maximum: int, open: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L25)
+- **RetryBudget** · [`export const RetryBudget = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L13)
+  A ratio budget of retries to requests. Tagged `.NotThreadSafe`.
+- **RetryBudget.RetryBudget** · [`export const init = func(ratio_percent: int, initial: int, maximum: int, open: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L25)
   A budget earning `percent` hundredths per request, starting with `initial` retries and holding at most `maximum`. Traps with "invalid argument: <name>" unless 0 <= percent, 0 <= initial <= maximum.
-- **RetryBudget.RetryBudget** · [`export let deposit = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L39)
+- **RetryBudget.RetryBudget** · [`export const deposit = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L39)
   Records one request.
-- **RetryBudget.RetryBudget** · [`export let try_withdraw = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L47)
+- **RetryBudget.RetryBudget** · [`export const try_withdraw = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L47)
   Takes one retry from the balance; false, with nothing taken, when fewer than one is available.
-- **RetryBudget.RetryBudget** · [`export let available = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L59)
+- **RetryBudget.RetryBudget** · [`export const available = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L59)
   The whole retries available now.
-- **RetryBudget.RetryBudget** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L62)
+- **RetryBudget.RetryBudget** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L62)
   Text such as "RetryBudget(20 percent, balance 1.50)", or "RetryBudget(unlimited)".
 - **RetryBudget** · [`export let of = func(percent: int, initial: int, maximum: int) -> RetryBudget`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/retry-budget.nra#L74)
   A budget of `percent` retries per 100 requests, starting with `initial` and holding at most `maximum`. Tagged `.NoDiscard`.

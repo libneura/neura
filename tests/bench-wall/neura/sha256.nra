@@ -29,7 +29,7 @@ export let Sha256 = module:program.Entry (
     let add = func(a: uint32, b: uint32) -> uint32 => (((a as uint64) + (b as uint64)) & Mask) as uint32;
 
     // Processes the 64-byte block of `message` that starts at `start`.
-    let compress = func(state: uint32[], message: uint8[list], start: int, schedule: uint32[list]) {
+    let compress = func(state: uint32[], message: List<uint8>, start: int, schedule: List<uint32>) {
         for (let t = 0; t < 16; t = t + 1) {
             let at = start + 4 * t;
             schedule[t] = ((message[at] as uint32) << 24) | ((message[at + 1] as uint32) << 16) |
@@ -78,7 +78,7 @@ export let Sha256 = module:program.Entry (
 
     export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let message: uint8[list] = new;
+        let message: List<uint8> = new;
         for (let i = 0; i < n; i = i + 1) {
             message.append((i % 251) as uint8);
         }

@@ -3,10 +3,10 @@ import Std.Program as program;
 import Std.Test as test;
 
 let GenericEnums = module:program.Entry (
-    let Optional = enum<T> (None, Some(T));
+    const Optional = enum<T> (None, Some(T));
     let IntOptional = Optional<int>;
-    let Tree = enum<T> (Empty, Leaf(T), Branch { children: Tree<T>[list] });
-    let Direction = enum<T> (Left, Right);
+    const Tree = enum<T> (Empty, Leaf(T), Branch { children: List<Tree<T>> });
+    const Direction = enum<T> (Left, Right);
 
     let present = func<T>(value: T) -> Optional<T> {
         return Optional<T>.Some(value);

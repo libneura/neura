@@ -4,4 +4,4 @@
 // check --fix applies both, over two rounds.
 let value = 1;
 .Pure
-let f = func() -> int32 => 1;
+const f = func() -> int32 => 1;

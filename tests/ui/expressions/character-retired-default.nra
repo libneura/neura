@@ -1,3 +1,3 @@
 // A character literal as the default of a parameter that is not a `byte`
 // has no fix (E0290): `b'A' as int64` is not a constant (E0485).
-let pad = func(fill: int64 = 'A') -> int64 => fill;
+const pad = func(fill: int64 = 'A') -> int64 => fill;

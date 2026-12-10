@@ -1,6 +1,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.ValueLayout as layouts;
 import c("mathops.h", "libmathops.a") as mathops;
 
@@ -36,7 +37,7 @@ export let Main = module:program.Entry (
         mathops.divide(17, 5, quotient, remainder);
         console.print_line(quotient.get_int32(0).to_string() + " r " + remainder.get_int32(0).to_string());
         console.print_line(mathops.string_length("héllo").to_string());
-        console.print_line(mathops.greeting().reinterpret(64).get_utf8(0));
+        console.print_line((mathops.greeting() as segments.MemorySegment).reinterpret(64).get_utf8(0));
         console.print_line(mathops.sum_ints(4, 1, 2, 3, 4).to_string());
         console.print_line(mathops.mathops_square(12).to_string());
 

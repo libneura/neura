@@ -1,4 +1,4 @@
 // A default of an optional parameter is lifted only when it is a constant:
 // a call there is not one.
-let make = func -> string => "x";
-let f = func(s: string? = make()) -> string => s ?? "-";
+const make = func -> string => "x";
+const f = func(s: string? = make()) -> string => s ?? "-";

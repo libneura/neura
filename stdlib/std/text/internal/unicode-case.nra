@@ -6,7 +6,7 @@ import Std.Text.Strings as strings;
 /// @brief Applies generated Unicode case mappings with locale-specific context rules.
 export let UnicodeCase = module (
     /// @brief Selects root, Turkic, or Lithuanian casing rules.
-    let CasingLocale = enum (Root, Turkic, Lithuanian);
+    const CasingLocale = enum (Root, Turkic, Lithuanian);
 
     /// @brief Converts to lowercase using full mappings and applicable contextual rules.
     .Pure
@@ -90,7 +90,7 @@ export let UnicodeCase = module (
 
     /// @brief Appends the uppercase mapping of the scalar, including multi-scalar expansions.
     let append_uppercase =
-        func(result: string_builder.StringBuilder, source: uint32[list], index: int, locale: CasingLocale) {
+        func(result: string_builder.StringBuilder, source: List<uint32>, index: int, locale: CasingLocale) {
             last scalar = source[index];
             if (locale == CasingLocale.Turkic && scalar == 105) {
                 let _ = result.append_scalar(304);
@@ -106,7 +106,7 @@ export let UnicodeCase = module (
 
     /// @brief Appends the lowercase mapping of the scalar using its locale and surrounding text.
     let append_lowercase =
-        func(result: string_builder.StringBuilder, source: uint32[list], index: int, locale: CasingLocale,
+        func(result: string_builder.StringBuilder, source: List<uint32>, index: int, locale: CasingLocale,
             before_cased: bool) {
             last scalar = source[index];
             if (locale == CasingLocale.Turkic) {
@@ -154,7 +154,7 @@ export let UnicodeCase = module (
         else contains_property(data.CaseIgnorable, scalar);
 
     /// @brief Looks for a following cased scalar, skipping case-ignorable scalars.
-    let following_cased = func(source: uint32[list], index: int) -> bool {
+    let following_cased = func(source: List<uint32>, index: int) -> bool {
         for (let next in index + 1 .. source.length) {
             last scalar = source[next];
             return unless (case_ignorable(scalar)) cased(scalar);
@@ -163,7 +163,7 @@ export let UnicodeCase = module (
     };
 
     /// @brief Return the first combining mark of class Above before the next base.
-    let following_above = func(source: uint32[list], index: int) -> uint32 {
+    let following_above = func(source: List<uint32>, index: int) -> uint32 {
         for (let next in index + 1 .. source.length) {
             last scalar = source[next];
             return unless (contains_property(data.Combining, scalar)) 0;
@@ -175,7 +175,7 @@ export let UnicodeCase = module (
     };
 
     /// @brief Find the base before the current mark, stopping at a class Above mark.
-    let preceding_base = func(source: uint32[list], index: int) -> uint32 {
+    let preceding_base = func(source: List<uint32>, index: int) -> uint32 {
         let previous = index;
         while (previous > 0) {
             previous -= 1;

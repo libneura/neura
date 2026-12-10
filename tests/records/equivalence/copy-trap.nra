@@ -2,13 +2,13 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let User = record (id: int64, name: string);
+const User = record (id: int64, name: string);
 
-let g = func(divisor: int) -> string {
+const g = func(divisor: int) -> string {
     console.print_line("g");
     return (10 / divisor).to_string();
 };
-let h = func() -> int64 {
+const h = func() -> int64 {
     console.print_line("h");
     return 8;
 };

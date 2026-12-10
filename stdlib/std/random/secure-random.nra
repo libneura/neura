@@ -18,36 +18,36 @@ import * from Std.Random.RandomSource;
 .Since("0.3.1")
 export let SecureRandom = module (
     /// @brief Restricts construction to `create`.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A generator over a fork-safe ChaCha20 DRBG.
-    .[Final, NotThreadSafe, Since("0.3.1")]
-    export let SecureRandom = class implements RandomSource (
+    .[NotThreadSafe, Since("0.3.1")]
+    export const SecureRandom = class implements RandomSource (
         /// @brief The DRBG every member draws from.
         let drbg: drbgs.ChaCha20Drbg;
 
         /// @brief Wraps the DRBG `create` made.
-        export let init = func(seal: Seal, source: drbgs.ChaCha20Drbg) {
+        export const init = func(seal: Seal, source: drbgs.ChaCha20Drbg) {
             drbg = source;
         };
 
         /// @brief Eight DRBG bytes, least significant first.
-        export let next_uint64 = func -> uint64 => drbg.next_uint64();
+        export const next_uint64 = func -> uint64 => drbg.next_uint64();
 
         /// @brief Four DRBG bytes, least significant first.
-        export let next_uint32 = func -> uint32 => drbg.next_uint32();
+        export const next_uint32 = func -> uint32 => drbg.next_uint32();
 
         /// @brief Uniform in 0 up to but excluding `bound` (`ChaCha20Drbg.next_below`: 32-bit draws above the
         /// largest multiple of `bound` are rejected). A bound below 1 traps with "invalid argument: bound must be
         /// positive".
-        export let next_int_below = func(bound: int) -> int => drbg.next_below(bound);
+        export const next_int_below = func(bound: int) -> int => drbg.next_below(bound);
 
         /// @brief The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
-        export let next_float64 = func -> float64 =>
+        export const next_float64 = func -> float64 =>
             ((next_uint64() >> 11) as float64) * 0.00000000000000011102230246251565404236316680908203125;
 
         /// @brief A new list of `count` DRBG bytes. A negative count traps with "invalid argument: negative count".
-        export let fill_bytes = func(count: int) -> uint8[list] {
+        export const fill_bytes = func(count: int) -> List<uint8> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative count");
             }
@@ -55,7 +55,7 @@ export let SecureRandom = module (
         };
 
         /// @brief Names the generator; the state is never shown.
-        export override let to_string = func -> string => "SecureRandom";
+        export override const to_string = func -> string => "SecureRandom";
     );
 
     /// @brief A new generator. Needs the entropy capability; a denied or failed request is the Io error of

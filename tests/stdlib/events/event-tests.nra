@@ -114,5 +114,5 @@ let EventTests = module (
 );
 
 let SubscriptionHolder = class (
-    export let held: events.Subscription = nil;
+    export let held: events.Subscription? = nil;
 );

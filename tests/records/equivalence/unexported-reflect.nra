@@ -1,0 +1,35 @@
+// Std.Reflect lists and calls the constructor of a class that its module
+// does not export alike whether the class has a header (Hidden) or the
+// exported constructor the header replaces (Written): a header widens
+// nothing that reflection reaches.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as descriptors;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Shapes = module (
+    let Hidden = class (export size: int);
+    let Written = class (
+        export last size: int;
+        export let init = func(size: int) {
+            instance.size = size;
+        };
+    );
+    export let hidden = func -> class => new Hidden(1);
+    export let written = func -> class => new Written(1);
+);
+
+const describe = func(value: class) -> string {
+    let type = descriptors.of_value(value);
+    let first = type.constructors[0];
+    let made: variants.Variant = variants.construct(type, 0, new([variants.of(5)]));
+    return $"{type.constructors.length} {first.exported} {first.parameters.length} {descriptors.of_value(made.get<class>()).name}";
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(describe(Shapes.hidden()));
+        console.print_line(describe(Shapes.written()));
+        return program.ExitCode.Ok;
+    };
+);

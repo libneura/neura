@@ -4,13 +4,13 @@
 import Std.Io.Console as console;
 
 /// @brief A job description built with labels and defaults.
-export let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
+export const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return $"{job:<8} retries={retries} urgent={urgent}";
 };
 
 /// @brief Applies `convert` to each item; the call infers T and U.
-export let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+export const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
@@ -18,7 +18,7 @@ export let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[li
 };
 
 /// @brief Repeats an exclamation mark after a text; enabled in this file.
-extension let shout = func(text: string, marks: int = 1) -> string {
+extension const shout = func(text: string, marks: int = 1) -> string {
     let result = text;
     for (let i: int = 0; i < marks; i++) {
         result += "!";
@@ -30,12 +30,12 @@ export let Invoice = class (
     export let total: int64 = 0;
 );
 
-export let describe = func {
+export const describe = func {
     console.print_line(schedule("backup"));
     console.print_line(schedule("restore", urgent: true));
     console.print_line(schedule(retries: 0, job: "verify"));
 
-    let words: string[list] = new(["a", "bc", "def"]);
+    let words: List<string> = new(["a", "bc", "def"]);
     let lengths = transform(words, func(word) => word.byte_length);
     console.print_line($"lengths {lengths}");
 

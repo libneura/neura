@@ -63,25 +63,25 @@ export let ReplayFilter = module (
     const TagLength: int = 32;
 
     /// @brief Restricts construction to `create` and `restore`.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief The double-hashing Bloom filter with two generations.
-    .[Final, NotThreadSafe]
-    export let ReplayFilter = class (
+    .[NotThreadSafe]
+    export const ReplayFilter = class (
         /// @brief The number of bits per generation.
         export last bits: int64;
         /// @brief The number of probes per token.
         export last hashes: int;
         /// @brief The secret prefix of every hashed token.
-        last seed: uint8[list];
+        last seed: List<uint8>;
         /// @brief The monotonic time source.
         last clock: Clock;
         /// @brief The generation length in nanoseconds.
         last window_nanos: int64;
         /// @brief The newer generation's words.
-        let current: uint64[list];
+        let current: List<uint64>;
         /// @brief The older generation's words.
-        let previous: uint64[list];
+        let previous: List<uint64>;
         /// @brief The monotonic reading when the newer generation started; below zero after a restore of a
         /// generation older than the process.
         let started: int64;
@@ -94,11 +94,11 @@ export let ReplayFilter = module (
 
         /// @brief A filter whose newer generation is `age` old and which refuses for `refusal` nanoseconds from
         /// `now`, a monotonic reading.
-        export let init = func(seal: Seal, bit_count: int64, probe_count: int, secret: uint8[list], source: Clock,
-            window: int64, now: int64, age: int64, refusal: int64, newer: uint64[list], older: uint64[list]) {
+        export const init = func(seal: Seal, bit_count: int64, probe_count: int, secret: List<uint8>, source: Clock,
+            window: int64, now: int64, age: int64, refusal: int64, newer: List<uint64>, older: List<uint64>) {
             bits = bit_count;
             hashes = probe_count;
-            let copy: uint8[list] = new;
+            let copy: List<uint8> = new;
             for (let b in secret) {
                 copy.append(b);
             }
@@ -114,8 +114,8 @@ export let ReplayFilter = module (
 
         /// @brief The probe positions of `token`, in probe order (see the module documentation).
         .NoDiscard
-        export let positions = func(token: uint8[list]) -> int64[list] {
-            let input: uint8[list] = new;
+        export const positions = func(token: List<uint8>) -> List<int64> {
+            let input: List<uint8> = new;
             for (let b in seed) {
                 input.append(b);
             }
@@ -126,7 +126,7 @@ export let ReplayFilter = module (
             last m = bits as uint64;
             last h1 = read_uint64(digest, 0) % m;
             last h2 = (read_uint64(digest, 8) | 1) % m;
-            let out: int64[list] = new;
+            let out: List<int64> = new;
             let i: uint64 = 0;
             while (i < (hashes as uint64)) {
                 out.append(((h1 + (i * h2) % m) % m) as int64);
@@ -139,7 +139,7 @@ export let ReplayFilter = module (
         /// data), Ok(false) when it may have been, during the startup refusal, and after `snapshot` (refuse it).
         /// Err only when the clock fails.
         .NoDiscard
-        export let check_and_insert = func(token: uint8[list]) -> Result<bool> {
+        export const check_and_insert = func(token: List<uint8>) -> Result<bool> {
             last now = rotate()?;
             last probes = positions(token);
             last seen = all_set(current, probes) || all_set(previous, probes);
@@ -153,7 +153,7 @@ export let ReplayFilter = module (
         /// @brief True when `token` may have been recorded within the window, during the startup refusal, and
         /// after `snapshot`, without recording it. Err only when the clock fails.
         .NoDiscard
-        export let may_contain = func(token: uint8[list]) -> Result<bool> {
+        export const may_contain = func(token: List<uint8>) -> Result<bool> {
             last now = rotate()?;
             last probes = positions(token);
             return Result<bool>.Ok(all_set(current, probes) || all_set(previous, probes) || refusing(now) || stopped);
@@ -162,13 +162,13 @@ export let ReplayFilter = module (
         /// @brief The filter's state as bytes for `restore` after a restart (see the module documentation); from
         /// then on the filter refuses every token. Err only when the clock fails.
         .[NoDiscard, Since("0.3.1")]
-        export let snapshot = func -> Result<uint8[list]> {
+        export const snapshot = func -> Result<List<uint8>> {
             last now = rotate()?;
             last taken = clock.now()?;
             stopped = true;
             last used = now - refusal_start;
             last left: int64 = if (used < refusal_nanos) refusal_nanos - used else 0;
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             out.append(SnapshotVersion);
             put_uint64(out, bits as uint64);
             out.append(hashes as uint8);
@@ -186,18 +186,18 @@ export let ReplayFilter = module (
             for (let b in hmac.mac<sha2.Sha256>(seed, out)) {
                 out.append(b);
             }
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief Text such as "ReplayFilter(4096 bits, 4 hashes)". The seed is not shown.
-        export override let to_string = func -> string =>
+        export override const to_string = func -> string =>
             "ReplayFilter(" + bits.to_string() + " bits, " + hashes.to_string() + " hashes)";
 
         /// @brief True while the startup refusal runs at the monotonic reading `now`.
-        let refusing = func(now: int64) -> bool => now - refusal_start < refusal_nanos;
+        const refusing = func(now: int64) -> bool => now - refusal_start < refusal_nanos;
 
         /// @brief Moves to a new generation when the window has passed, and returns the monotonic reading.
-        let rotate = func -> Result<int64> {
+        const rotate = func -> Result<int64> {
             last now = (clock.monotonic()?).to_nanos();
             // `elapsed - window_nanos`, not `2 * window_nanos`, which overflows for a window over 2^62 ns.
             last elapsed = now - started;
@@ -221,7 +221,7 @@ export let ReplayFilter = module (
     /// outside 1 through 32 with "invalid argument: hashes", and a window that is not positive with "invalid
     /// argument: window".
     .NoDiscard
-    export let create = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration)
+    export let create = func(bits: int64, hashes: int, seed: List<uint8>, clock: Clock, window: Duration)
         -> Result<ReplayFilter> {
         check_shape(bits, hashes, window);
         if (seed.length < MinSeedLength) {
@@ -235,8 +235,8 @@ export let ReplayFilter = module (
     /// `window` (see the module documentation). A snapshot that is not one fails with `quic.replay_snapshot`; a
     /// seed, clock or argument that `create` refuses fails or traps as there.
     .[NoDiscard, Since("0.3.1")]
-    export let restore = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: Duration,
-        snapshot: uint8[list]) -> Result<ReplayFilter> {
+    export let restore = func(bits: int64, hashes: int, seed: List<uint8>, clock: Clock, window: Duration,
+        snapshot: List<uint8>) -> Result<ReplayFilter> {
         check_shape(bits, hashes, window);
         if (seed.length < MinSeedLength) {
             return short_seed();
@@ -276,7 +276,7 @@ export let ReplayFilter = module (
     };
 
     /// @brief An empty filter that refuses for one window from the monotonic reading `now`.
-    let fresh = func(bits: int64, hashes: int, seed: uint8[list], clock: Clock, window: int64, now: int64)
+    let fresh = func(bits: int64, hashes: int, seed: List<uint8>, clock: Clock, window: int64, now: int64)
         -> ReplayFilter => new ReplayFilter(Seal.Token, bits, hashes, seed, clock, window: window, now: now, age: 0,
         refusal: window, newer: empty_words(bits), older: empty_words(bits));
 
@@ -323,8 +323,8 @@ export let ReplayFilter = module (
         Result<ReplayFilter>.Err(errors.custom("quic.replay_snapshot", "not a replay filter snapshot: " + reason));
 
     /// @brief A zeroed generation.
-    let empty_words = func(bits: int64) -> uint64[list] {
-        let out: uint64[list] = new;
+    let empty_words = func(bits: int64) -> List<uint64> {
+        let out: List<uint64> = new;
         let i: int64 = 0;
         while (i < bits / 64) {
             out.append(0);
@@ -334,7 +334,7 @@ export let ReplayFilter = module (
     };
 
     /// @brief True when every probe bit is set.
-    let all_set = func(words: uint64[list], probes: int64[list]) -> bool {
+    let all_set = func(words: List<uint64>, probes: List<int64>) -> bool {
         for (let p in probes) {
             if ((words[(p / 64) as int] >> ((p % 64) as uint64)) & 1 == 0) {
                 return false;
@@ -344,8 +344,8 @@ export let ReplayFilter = module (
     };
 
     /// @brief `count` bytes from `offset`.
-    let slice = func(bytes: uint8[list], offset: int, count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let slice = func(bytes: List<uint8>, offset: int, count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < count) {
             out.append(bytes[offset + i]);
@@ -355,8 +355,8 @@ export let ReplayFilter = module (
     };
 
     /// @brief `count` generation words of eight big-endian bytes each from `offset`.
-    let read_words = func(bytes: uint8[list], offset: int, count: int) -> uint64[list] {
-        let out: uint64[list] = new;
+    let read_words = func(bytes: List<uint8>, offset: int, count: int) -> List<uint64> {
+        let out: List<uint64> = new;
         let i = 0;
         while (i < count) {
             out.append(read_uint64(bytes, offset + 8 * i));
@@ -366,7 +366,7 @@ export let ReplayFilter = module (
     };
 
     /// @brief `count` bytes (eight unless given) from `offset` as a big-endian number.
-    let read_uint64 = func(bytes: uint8[list], offset: int, count: int = 8) -> uint64 {
+    let read_uint64 = func(bytes: List<uint8>, offset: int, count: int = 8) -> uint64 {
         let value: uint64 = 0;
         let i = 0;
         while (i < count) {
@@ -377,7 +377,7 @@ export let ReplayFilter = module (
     };
 
     /// @brief Eight bytes from `offset` as a big-endian two's complement number.
-    let read_int64 = func(bytes: uint8[list], offset: int) -> int64 {
+    let read_int64 = func(bytes: List<uint8>, offset: int) -> int64 {
         last value = read_uint64(bytes, offset);
         if (value < 9223372036854775808) {
             return value as int64;
@@ -386,7 +386,7 @@ export let ReplayFilter = module (
     };
 
     /// @brief Appends the low `count` bytes (eight unless given) of `value`, big-endian.
-    let put_uint64 = func(out: uint8[list], value: uint64, count: int = 8) {
+    let put_uint64 = func(out: List<uint8>, value: uint64, count: int = 8) {
         let shift = (count - 1) * 8;
         while (shift >= 0) {
             out.append(((value >> (shift as uint64)) & 255) as uint8);
@@ -395,7 +395,7 @@ export let ReplayFilter = module (
     };
 
     /// @brief Appends `value` as eight big-endian two's complement bytes.
-    let put_int64 = func(out: uint8[list], value: int64) {
+    let put_int64 = func(out: List<uint8>, value: int64) {
         put_uint64(out, if (value >= 0) value as uint64 else ~((-(value + 1)) as uint64));
     };
 );

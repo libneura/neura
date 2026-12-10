@@ -1,6 +1,6 @@
 ---
 name: neura
-description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, import statements, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Final`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
+description: Write, read, debug, and review Neura (.nra) source code and drive the `neura` command-line toolchain. Use whenever a task involves a .nra file, a .nvr or .nir artifact, the `neura` CLI (check, build, run, test, explain, tags, emit-ir, decompile, build --native), the Neura standard library (Std.*), or the Neura language itself, including modules, import statements, `last` bindings, target-typed `new`, accessors (`| get:` / `| set:`), anonymous classes, `#` tags (`#NoDiscard`, `#Pure`, `synchronized`, ...), interfaces, classes, generics, enums and `match`, `===`, comparison chains, ranges, tasks and monitors (`scope`, `spawn`, `select`), error codes such as E0201, and foreign interop.
 ---
 
 # Neura
@@ -16,7 +16,7 @@ This skill describes Neura 0.2.0. Every Neura block in this skill is compiled or
 3. **`last` for anything assigned once.** `last total = a + b;` for a local that never changes; `last label: string;` then one assignment in every branch instead of a placeholder `let`; `export last owner: string;` for a field the constructor sets once. `let` is for values that change, `const` for named module-level constants (`PascalCase`).
 4. **`= new;` when the type is already named**: `let origin: Point = new;`, `let p: Point = new(1, 2);`, `return new(x, y);` from a function returning `Point`, `draw(new(3, 4))` for a `Point` parameter. `let a = new;` with no type is `E0420`.
 5. **Accessors, not getter/setter methods.** A field the class changes and callers only read: `export let size: int = 0;` with `| get: size;` on the next line. A checked field: add `| set: { ...; level = value; };`. Callers write `obj.size` and `obj.level = 5`: **the field access is the call**; `obj.size()` is `E0423`. Inside the class a bare field name is the storage.
-6. **Tags go on their own lines above the declaration**, after its `///` comment: `#Final`, `#NoDiscard`, `#[Final, Since("0.2.0")]`. A tag before a statement is `E0909`; reserved tags such as `#Memoize` or `#Test` are `E0908`.
+6. **Tags go on their own lines above the declaration**, after its `///` comment: `#NoDiscard`, `#[NoDiscard, Since("0.2.0")]`. A tag before a statement is `E0909`; reserved tags such as `#Memoize` or `#Test` are `E0908`.
 7. **Use `#NoDiscard` results.** I/O results, resources, `Result`/`Optional` queries, and value classes of the standard library are `#NoDiscard`: `file.write(bytes);` warns `W0003`. Use the value, or `let _ = file.write(bytes);`.
 8. **These standard library members are now fields**, read without `()`: `ByteBuffer.size`, `BufferedWriter.buffered`, `Path.is_absolute`, `FileMetadata.kind`/`size`/`modified`, `TcpListener.local_port`, `TcpStream.read_timeout` (assign it; no `set_read_timeout`), `Logger.level` (assign it; no `set_level`), `StringBuilder.byte_length`, `IntRange.start`/`end`/`step`, `Regex.pattern`/`group_count`, `RegexMatch.start`/`end`, `Instant.epoch_seconds`/`nanos`, `LocalDate.year`/`month`/`day`, `LocalDateTime.date`/`time`, `ZoneOffset.total_seconds`, `BigDecimal.unscaled`/`scale`, `Stopwatch.is_running`, `ItemLimits.max_steps`/`max_heap_cells`. Collections keep `size()` and `is_empty()` as methods.
 
@@ -49,27 +49,25 @@ import Std.Program as program;
 import Std.Collections.ArrayList as lists;
 
 /// A to-do item; its title is fixed and its state changes only through `finish`.
-.Final
-let Task = class (
+const Task = class (
     export last title: string;
     export last priority: int;
 
     export let done: bool = false;
         | get: done;
 
-    export let init = func(text: string, rank: int) {
+    export const init = func(text: string, rank: int) {
         title = text;
         priority = rank;
     };
 
-    export let finish = func {
+    export const finish = func {
         done = true;
     };
 );
 
 /// A list of tasks with a checked limit.
-.Final
-let Board = class (
+const Board = class (
     last tasks: lists.ArrayList<Task> = lists.create<Task>();
 
     export let limit: int = 3;
@@ -82,7 +80,7 @@ let Board = class (
         };
 
     .NoDiscard(reason: "a full board refuses the task")
-    export let add = func(task: Task) -> bool {
+    export const add = func(task: Task) -> bool {
         if (tasks.size() >= limit) {
             return false;
         }
@@ -90,7 +88,7 @@ let Board = class (
         return true;
     };
 
-    export let open_count = func -> int {
+    export const open_count = func -> int {
         let count = 0;
         for (let task in tasks) {
             if (!task.done) {
@@ -106,7 +104,7 @@ let App = module:program.Entry (
         let board: Board = new;
         board.limit = 2;
 
-        let (write, review): (Task, Task) = new("write the parser", 1), new("review the tests", 2);
+        let write, review: Task = new("write the parser", 1), new("review the tests", 2);
         last added = board.add(write) && board.add(review);
         let _ = board.add(new("deploy", 3));            // dropped on purpose: the board is full
         write.finish();
@@ -188,8 +186,8 @@ neura explain E0441                    # what an error code means, with a fixed 
 15. `==` on class references compares identity; `a === b` calls `a.equals(b)`. Write `&` before a place bound as a primitive reference: `increment(&count)`, `let alias: &int = &count;`, `return &total;` from a `&T` function, `alias = &seed;` where `init` binds a `&T` field; without it the place is E0286, and `&` before a value passed by value is E0293.
 16. Write each comparison: `x == 1 || x == 2 || x == 3`. `&&` and `||` are the Boolean operators; the comparison chain `x == 1 or 2 or 3` is retired (E0292).
 17. `a .. b` is a half-open range (`{0 .. 5}` is `[0, 1, 2, 3, 4]`); `a .. b : step` adds a step.
-18. Array and list literals do not allow a trailing comma. An empty literal needs an expected type: `let names: string[] = [];`. A list is constructed with `new`: `new([1, 2])`, `new(0 .. n)`, `new` for an empty one, or `new int[list]([1, 2])`; a bare literal or range where a list is expected is `E0450`, and `neura check --fix` inserts the `new`.
-19. `T[]` is a fixed-length array; `T[list]` is a growable list with `append` and `remove_at`. Both have `length`. There is no `new int[5]`; use an array literal, a range, or `Std.Collections.Lists.filled<T>(count, value)`.
+18. Array and list literals do not allow a trailing comma. An empty literal needs an expected type: `let names: string[] = [];`. A list is constructed with `new`: `new([1, 2])`, `new(0 .. n)`, `new` for an empty one, or `new List<int>([1, 2])`; a bare literal or range where a list is expected is `E0450`, and `neura check --fix` inserts the `new`.
+19. `T[]` is a fixed-length array; `List<T>` is a growable list with `append` and `remove_at`. Both have `length`. There is no `new int[5]`; use an array literal, a range, or `Std.Collections.Lists.filled<T>(count, value)`.
 
 **Generics, enums, and errors**
 
@@ -201,7 +199,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 
 **Imports**
 
-25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.HashMap as maps;` then `maps.HashMap<string, int>` for the type and `maps.create<string, int>()` for a new map.
+25. Every module you use must be imported; there is no prelude. Each `Std` type lives in its own module named after the type, and the module exports the type plus factory functions: `import Std.Collections.Map as maps;` then `maps.Map<string, int>` for the type and `maps.create<string, int>()` for a new map.
 26. An import alias shares the file's scope with its declarations. Pick an alias no member uses (`hashing` for `Std.Core.Hash` if the file exports `hash`).
 27. `import * from Std.Core.Optional;` brings a module's exports into scope unqualified (`Optional<int>.Some(1)`). See [references/modules.md](references/modules.md).
 

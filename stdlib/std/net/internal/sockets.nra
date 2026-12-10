@@ -5,20 +5,20 @@
 /// fs) and fails with error 14 without it. None of these calls overlaps with other tasks.
 export let Sockets = module (
     /// @brief A socket or other ID, or an unsigned host error code.
-    export let IdOutcome = enum (Ok(int64), Error(uint32));
+    export const IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A byte count, or an unsigned host error code.
-    export let CountOutcome = enum (Ok(int), Error(uint32));
+    export const CountOutcome = enum (Ok(int), Error(uint32));
     /// @brief Bytes read, or an unsigned host error code.
-    export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief A 64-bit count or option value, or an unsigned host error code.
-    export let LongOutcome = enum (Ok(int64), Error(uint32));
+    export const LongOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Success without a value, or an unsigned host error code.
-    export let DoneOutcome = enum (Ok, Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A datagram: its bytes, the sender's address (a numeric IP address, or a Unix path with `@` for
     /// the Linux abstract namespace) and port (0 for Unix), or an unsigned host error code.
-    export let DatagramOutcome = enum (Ok((uint8[list], string, int)), Error(uint32));
+    export const DatagramOutcome = enum (Ok((List<uint8>, string, int)), Error(uint32));
     /// @brief Numeric address texts, or an unsigned host error code.
-    export let AddressesOutcome = enum (Ok(string[list]), Error(uint32));
+    export const AddressesOutcome = enum (Ok(List<string>), Error(uint32));
 
     // The option numbers of `set_option` and `get_option`. Booleans are 0 or 1. An option the platform lacks
     // fails with Unsupported (13).
@@ -51,7 +51,7 @@ export let Sockets = module (
     /// (0 asks for one; Std.Net.TcpListener's local_port reads it).
     export let udp_bind = func(host: string, port: int) -> IdOutcome host("neura.net.udp.bind", 1);
     /// @brief Sends one datagram to a numeric address and port; the count sent.
-    export let udp_send_to = func(socket: int64, host: string, port: int, bytes: uint8[list]) -> CountOutcome
+    export let udp_send_to = func(socket: int64, host: string, port: int, bytes: List<uint8>) -> CountOutcome
         host("neura.net.udp.send_to", 1);
 
     /// @brief Receives one datagram of at most `max` bytes, waiting at most `timeout_nanos` (0 waits without
@@ -66,7 +66,7 @@ export let Sockets = module (
     /// @brief A Unix-domain datagram socket, bound to `path` unless it is empty.
     export let unix_datagram = func(path: string) -> IdOutcome host("neura.net.unix.datagram", 1);
     /// @brief Sends one datagram to the Unix socket at `path`.
-    export let unix_send_to = func(socket: int64, path: string, bytes: uint8[list]) -> CountOutcome
+    export let unix_send_to = func(socket: int64, path: string, bytes: List<uint8>) -> CountOutcome
         host("neura.net.unix.send_to", 1);
 
     /// @brief Receives one datagram from a Unix datagram socket.
@@ -84,18 +84,18 @@ export let Sockets = module (
     export let resolve = func(host: string, family: int) -> AddressesOutcome host("neura.net.resolve", 1);
     /// @brief A TLS stream ID and the ALPN protocol the handshake selected (empty when none), or an unsigned
     /// host error code.
-    export let TlsOutcome = enum (Ok((int64, string)), Error(uint32));
+    export const TlsOutcome = enum (Ok((int64, string)), Error(uint32));
 
     /// @brief A TLS 1.2 or 1.3 client stream to `host` and `port`, waiting at most `timeout_nanos` (0 without
     /// limit). The peer is always verified, against `ca_file` or, when it is empty, the system trust store, and
     /// must carry `server_name` (empty: `host`), which is also sent as SNI. A failed verification is
     /// PermissionDenied (2). `alpn` lists the protocols to offer. Unsupported (13) in a build without TLS.
     export let tls_connect = func(host: string, port: int, timeout_nanos: int64, server_name: string,
-        alpn: string[list], ca_file: string) -> TlsOutcome host("neura.net.tls.connect", 1);
+        alpn: List<string>, ca_file: string) -> TlsOutcome host("neura.net.tls.connect", 1);
 
     /// @brief Accepts one connection from a TCP listener and completes a TLS server handshake with the PEM
     /// certificate chain and key files, selecting the first of `alpn` the client offers. Needs net and fs.
-    export let tls_accept = func(listener: int64, certificate_file: string, key_file: string, alpn: string[list],
+    export let tls_accept = func(listener: int64, certificate_file: string, key_file: string, alpn: List<string>,
         timeout_nanos: int64) -> TlsOutcome host("neura.net.tls.accept", 1);
 
     /// @brief Up to `max` decrypted bytes; empty once the peer has closed the stream.
@@ -103,7 +103,7 @@ export let Sockets = module (
         host("neura.net.tls.read", 1);
 
     /// @brief Encrypts and sends a prefix of `bytes`; its length.
-    export let tls_write = func(stream: int64, bytes: uint8[list]) -> CountOutcome host("neura.net.tls.write", 1);
+    export let tls_write = func(stream: int64, bytes: List<uint8>) -> CountOutcome host("neura.net.tls.write", 1);
     /// @brief Sends close_notify and releases the stream.
     export let tls_close = func(stream: int64) -> DoneOutcome host("neura.net.tls.close", 1);
 
@@ -114,7 +114,7 @@ export let Sockets = module (
     /// @brief Up to `max` bytes from a stream; empty at its end. Overlapping and cancellable.
     export let read = func(socket: int64, max: int, timeout_nanos: int64) -> BytesOutcome host("neura.net.read", 2);
     /// @brief Writes a prefix of `bytes` to a stream and returns its length. Overlapping and cancellable.
-    export let write = func(socket: int64, bytes: uint8[list]) -> CountOutcome host("neura.net.write", 2);
+    export let write = func(socket: int64, bytes: List<uint8>) -> CountOutcome host("neura.net.write", 2);
     /// @brief Releases any socket ID.
     export let close = func(socket: int64) -> DoneOutcome host("neura.net.close", 1);
     /// @brief Sends a prefix of `count` bytes of an open file from `offset` to a connected stream and returns

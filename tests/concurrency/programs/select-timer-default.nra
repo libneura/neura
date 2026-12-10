@@ -11,7 +11,7 @@ import Std.Time.Duration as durations;
 import Std.Core.Result as result;
 import Std.Concurrent.Timer as timers;
 
-let tick = func {
+const tick = func {
     match (timers.after(durations.of_micros(100))) {
         result.Result.Ok(short) => {
             let _ = short.wait();
@@ -20,7 +20,7 @@ let tick = func {
     }
 };
 
-let ticks_until_fired = func(target: timers.Timer) -> int {
+const ticks_until_fired = func(target: timers.Timer) -> int {
     let ticks = 0;
     while (ticks < 100) {
         select {
@@ -38,7 +38,7 @@ let ticks_until_fired = func(target: timers.Timer) -> int {
 
 // The first timer in a task of its own: a fixture of this harness opens a
 // scope and spawns.
-let first_timer = func -> string {
+const first_timer = func -> string {
     match (timers.after(durations.of_millis(1))) {
         result.Result.Ok(target) => {
             return "ticks before the timer arm fired: " + ticks_until_fired(target).to_string();

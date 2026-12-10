@@ -30,20 +30,20 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let RsaPss = module (
     /// @brief Signs with RSASSA-PSS; it also verifies against the matching public key.
-    .[Final, Since("0.3.0")]
-    export let RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, uint8[list]>,
-        Verifier<rsa.RsaPublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const RsaPssSigner = class implements Signer<rsa.RsaPrivateKey, List<uint8>>,
+        Verifier<rsa.RsaPublicKey, List<uint8>> (
         last key: rsa.RsaPrivateKey;
         /// @brief The hash of the message and of MGF1.
         export last hash: Algorithm;
         /// @brief The salt length in bytes.
         export last salt_length: int;
-        let generator: drbg.ChaCha20Drbg;
+        let generator: drbg.ChaCha20Drbg?;
         let has_generator: bool = false;
 
         /// @brief A signer with SHA-256 and a 32-byte salt, or the given hash and salt length (from 0), with salts
         /// from `Entropy.os_bytes`, or from the given generator. Another hash or a negative salt length traps.
-        export let init = func(private_key: rsa.RsaPrivateKey) {
+        export const init = func(private_key: rsa.RsaPrivateKey) {
             key = private_key;
             hash = Algorithm.Sha256;
             salt_length = 32;
@@ -62,7 +62,7 @@ export let RsaPss = module (
             check();
         };
 
-        let check = func {
+        const check = func {
             crypto_policy.require(Algorithm.RsaPss);
             asym_hash.check(hash);
             crypto_policy.require(hash);
@@ -72,15 +72,15 @@ export let RsaPss = module (
         };
 
         /// @brief `Algorithm.RsaPss`.
-        export let algorithm = func -> Algorithm => Algorithm.RsaPss;
+        export const algorithm = func -> Algorithm => Algorithm.RsaPss;
 
         /// @brief The public key.
-        export let public_key = func -> rsa.RsaPublicKey => key.public_key;
+        export const public_key = func -> rsa.RsaPublicKey => key.public_key;
 
         /// @brief The signature with the given salt. Fails when no blinding factor can be drawn or the private
         /// operation's check fails. A wiped key or a salt of the wrong length traps.
         .NoDiscard
-        export let sign_with_salt = func(message: uint8[list], salt: uint8[list]) -> Result<uint8[list]> {
+        export const sign_with_salt = func(message: List<uint8>, salt: List<uint8>) -> Result<List<uint8>> {
             last core = key.core;
             core.require_live();
             if (salt.length != salt_length) {
@@ -89,8 +89,8 @@ export let RsaPss = module (
             last em = rsa_core.pss_encode(hash, asym_hash.digest(hash, message), salt, core.public_core.bits - 1);
             last representative = rsa_core.os2ip_below(core.public_core, em);
             words.wipe(em);
-            last signature = blinding.apply_drawn(core, representative, func(count: int) -> Result<uint8[list]> =>
-                if (has_generator) Result<uint8[list]>.Ok(generator.fill(count)) else entropy.os_bytes(count));
+            last signature = blinding.apply_drawn(core, representative, func(count: int) -> Result<List<uint8>> =>
+                if (has_generator) Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(count)) else entropy.os_bytes(count));
             blinding.wipe_limbs(representative);
             return signature;
         };
@@ -98,22 +98,22 @@ export let RsaPss = module (
         /// @brief The signature with a fresh salt. Fails when the entropy source or the private operation's
         /// check fails. A wiped key traps before requesting a salt.
         .NoDiscard
-        export let try_sign = func(message: uint8[list]) -> Result<uint8[list]> {
+        export const try_sign = func(message: List<uint8>) -> Result<List<uint8>> {
             key.core.require_live();
-            last salt: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok(generator.fill(salt_length))
+            last salt: Result<List<uint8>> = if (has_generator) Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(salt_length))
                 else entropy.os_bytes(salt_length);
             match (salt) {
                 Result.Ok(bytes) => {
                     return sign_with_salt(message, bytes);
                 },
                 Result.Err(e) => {
-                    return Result<uint8[list]>.Err(e);
+                    return Result<List<uint8>>.Err(e);
                 },
             }
         };
 
         /// @brief The signature with a fresh salt. Traps with `unavailable: ...` when `try_sign` fails.
-        export let sign = func(message: uint8[list]) -> uint8[list] {
+        export const sign = func(message: List<uint8>) -> List<uint8> {
             match (try_sign(message)) {
                 Result.Ok(signature) => {
                     return signature;
@@ -125,15 +125,15 @@ export let RsaPss = module (
         };
 
         /// @brief Whether the signature is valid for the message under the matching public key.
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             new RsaPssVerifier(key.public_key, hash, salt_length).verify(message, signature);
 
-        export override let to_string = func -> string => "RsaPssSigner(<redacted>)";
+        export override const to_string = func -> string => "RsaPssSigner(<redacted>)";
     );
 
     /// @brief Verifies RSASSA-PSS signatures under a public key.
-    .[Final, Since("0.3.0")]
-    export let RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, uint8[list]> (
+    .[Since("0.3.0")]
+    export const RsaPssVerifier = class implements Verifier<rsa.RsaPublicKey, List<uint8>> (
         last key: rsa.RsaPublicKey;
         /// @brief The hash of the message.
         export last hash: Algorithm;
@@ -148,7 +148,7 @@ export let RsaPss = module (
         /// any). MGF1 uses the message digest unless an explicit MGF1 digest is supplied.
         /// @see [Std.Crypto.Asymmetric.RsaPss](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Asymmetric-RsaPss)
         .Since("0.3.0")
-        export let init = func(public_key: rsa.RsaPublicKey) {
+        export const init = func(public_key: rsa.RsaPublicKey) {
             key = public_key;
             hash = Algorithm.Sha256;
             mask_hash = Algorithm.Sha256;
@@ -168,7 +168,7 @@ export let RsaPss = module (
             check();
         };
 
-        let check = func {
+        const check = func {
             crypto_policy.require(Algorithm.RsaPss);
             asym_hash.check(hash);
             crypto_policy.require(hash);
@@ -180,18 +180,18 @@ export let RsaPss = module (
         };
 
         /// @brief `Algorithm.RsaPss`.
-        export let algorithm = func -> Algorithm => Algorithm.RsaPss;
+        export const algorithm = func -> Algorithm => Algorithm.RsaPss;
 
         /// @brief The public key.
-        export let public_key = func -> rsa.RsaPublicKey => key;
+        export const public_key = func -> rsa.RsaPublicKey => key;
 
         /// @brief Whether the signature is valid for the message.
-        export let verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_digest(asym_hash.digest(hash, message), signature);
 
         /// @brief Whether the signature is valid for a digest computed elsewhere.
         .NoDiscard
-        export let verify_digest = func(digest: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_digest = func(digest: List<uint8>, signature: List<uint8>) -> bool {
             last core = key.core;
             if (signature.length != core.k || digest.length != asym_hash.output_length(hash)) {
                 return false;
@@ -205,12 +205,12 @@ export let RsaPss = module (
             return rsa_core.pss_verify(hash, mask_hash, digest, em, em_bits, salt_length);
         };
 
-        export override let to_string = func -> string => "RsaPssVerifier(" + key.bits().to_string() + " bits)";
+        export override const to_string = func -> string => "RsaPssVerifier(" + key.bits().to_string() + " bits)";
     );
 
     /// @brief I2OSP(value, length) of RFC 8017, section 4.1, for a value of k bytes, or an empty list when the
     /// value needs more than `length` bytes.
-    let mp_bytes = func(value: uint32[list], length: int) -> uint8[list] {
+    let mp_bytes = func(value: List<uint32>, length: int) -> List<uint8> {
         last full = mp.to_bytes_be(value, value.length * 4);
         for (let i = 0; i < full.length - length; i++) {
             if (full[i] != 0) {

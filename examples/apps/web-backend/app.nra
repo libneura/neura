@@ -48,13 +48,7 @@ let page_view = html(form: ui.View, status: ui.View) {
 // One call to the backend: the command's input. A class of its own gives the work a function type no other
 // closure of the program shares (docs/apps/Components.md, "Commands").
 .Immutable
-let Call = class (
-    export last method: string;
-    export last path: string;
-    export last body: string;
-
-    export let init = func(method: string, path: string, body: string) => set;
-
+let Call = class (export method: string, export path: string, export body: string) (
     export override let to_string = func -> string => method + " " + path;
 
     export override let equals = func(other: class) -> bool =>
@@ -65,9 +59,9 @@ let Call = class (
 );
 
 // Percent-encodes `text` for a query value: unreserved ASCII stays, every other byte becomes %XX.
-let query_value = func(text: string) -> string {
+const query_value = func(text: string) -> string {
     last digits = "0123456789ABCDEF";
-    last out: uint8[list] = new;
+    last out: List<uint8> = new;
     for (let byte in strings.to_bytes(text)) {
         last unreserved = (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
             || byte == 45 || byte == 46 || byte == 95 || byte == 126;
@@ -86,7 +80,7 @@ let query_value = func(text: string) -> string {
 };
 
 // Task-safe work: sends the call and answers the response's text. A status that is not 2xx is an error.
-let send_call = func(call: Call) -> result.Result<string> {
+const send_call = func(call: Call) -> result.Result<string> {
     let request = http.request(call.method, call.path);
     if (call.body != "") {
         request = request.with_text("text/plain; charset=utf-8", call.body);
@@ -109,7 +103,7 @@ let send_call = func(call: Call) -> result.Result<string> {
     }
 };
 
-let describe = func(state: commands.CommandState<string>) -> string => match (state) {
+const describe = func(state: commands.CommandState<string>) -> string => match (state) {
     commands.CommandState.Idle => "Ready",
     commands.CommandState.Running => "Waiting for the server",
     commands.CommandState.Succeeded(text) => text,

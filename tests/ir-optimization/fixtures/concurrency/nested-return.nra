@@ -4,12 +4,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(label: string, value: int) -> int {
+const note = func(label: string, value: int) -> int {
     console.print_line(label);
     return value;
 };
 
-let find = func(limit: int) -> int {
+const find = func(limit: int) -> int {
     for (let i: int = 0; i < limit; i++) {
         scope {
             let outer = spawn note("outer " + i.to_string(), i);
@@ -28,7 +28,7 @@ let find = func(limit: int) -> int {
     return 0 - 1;
 };
 
-let escape = func -> int {
+const escape = func -> int {
     let rounds = 0;
     while (true) {
         scope {

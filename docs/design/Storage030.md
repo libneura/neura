@@ -2,6 +2,8 @@
 
 This note fixes the design of the 0.3.0 storage milestone: explicit construction with `new`, tuples and payload enums stored inline, arrays owned by the block that creates them, primitive references as checked borrows, and closures whose environment does not escape. It builds on [semantic facts and representations](Representation030.md) and is a design note in the sense of [the 0.3.0 baseline](Release030.md). Rows move to the language pages, [NVR](../runtime/NVR.md) and [NVM](../runtime/NVM.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 The storage design is approved. Steps 2–10 are implemented on the storage milestone branch. Step 11 records performance acceptance. When a rule changes, record the reason here and update the corresponding language or artifact contract.
 
 ## Principles

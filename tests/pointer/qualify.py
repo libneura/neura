@@ -39,7 +39,7 @@ import Std.DynamicForeign.ValueLayout as layouts;
 import Std.DynamicForeign.MemorySegment as segments;
 import Std.DynamicForeign.MethodHandle as methods;
 
-let native = func -> methods.MethodHandle {
+const native = func -> methods.MethodHandle {
     return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
 };
 """
@@ -151,7 +151,7 @@ class PointerTests(unittest.TestCase):
 
     def test_retained_fixed_array_and_live_list(self):
         declarations = '''
-let make = func -> ListPointer<int64> {
+const make = func -> ListPointer<int64> {
     let original: int64[] = [10, 20, 30, 40];
     let whole: ListPointer<int64> = new(original, 0, 4);
     let middle = whole.sub(start: 1, end: 3);
@@ -164,7 +164,7 @@ let make = func -> ListPointer<int64> {
         let middle = make();
         let smallest = middle.sub(1, 2);
         console.println("{} {} {}", middle.len(), smallest.value_at(0), middle.is_empty());
-        let list: int64[list] = new([1, 2, 3]);
+        let list: List<int64> = new([1, 2, 3]);
         let view: ListPointer<int64> = new(list, 0, 3);
         let sub = view.sub(1, 3);
         list[1] = 22;
@@ -191,49 +191,50 @@ let Mutable = class (
     export let n: int = 0;
 );
 
-let nil_unique = func(pointer: UniquePointer<Mutable>) {
-    let _ = pointer.with_read<int>(func(target: Mutable) -> int => target.n);
+const nil_unique = func(pointer: UniquePointer<Mutable>?) {
+    let _ = (pointer as UniquePointer<Mutable>).with_read<int>(func(target: Mutable) -> int => target.n);
 };
-let nil_shared = func(pointer: SharedPointer<Fixed>) {
-    let _ = pointer.read();
+const nil_shared = func(pointer: SharedPointer<Fixed>?) {
+    let _ = (pointer as SharedPointer<Fixed>).read();
 };
-let nil_weak = func(pointer: WeakPointer<Fixed>) {
-    let _ = pointer.is_alive();
+const nil_weak = func(pointer: WeakPointer<Fixed>?) {
+    let _ = (pointer as WeakPointer<Fixed>).is_alive();
 };
-let nil_soft = func(pointer: SoftPointer<Fixed>) {
-    let _ = pointer.is_available();
+const nil_soft = func(pointer: SoftPointer<Fixed>?) {
+    let _ = (pointer as SoftPointer<Fixed>).is_available();
 };
-let nil_atomic = func(pointer: AtomicPointer<Fixed>) {
-    pointer.load().release();
+const nil_atomic = func(pointer: AtomicPointer<Fixed>?) {
+    (pointer as AtomicPointer<Fixed>).load().release();
 };
-let nil_locked = func(pointer: LockedPointer<int64>) {
-    let _ = pointer.read();
+const nil_locked = func(pointer: LockedPointer<int64>?) {
+    let _ = (pointer as LockedPointer<int64>).read();
 };
-let nil_text = func(kind: string) -> string {
+const nil_text = func(kind: string) -> string {
     if (kind == "unique-text") {
-        let pointer: UniquePointer<Mutable> = nil;
-        return pointer.to_string();
+        let pointer: UniquePointer<Mutable>? = nil;
+        return (pointer as UniquePointer<Mutable>).to_string();
     } else if (kind == "shared-text") {
-        let pointer: SharedPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: SharedPointer<Fixed>? = nil;
+        return (pointer as SharedPointer<Fixed>).to_string();
     } else if (kind == "weak-text") {
-        let pointer: WeakPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: WeakPointer<Fixed>? = nil;
+        return (pointer as WeakPointer<Fixed>).to_string();
     } else if (kind == "soft-text") {
-        let pointer: SoftPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: SoftPointer<Fixed>? = nil;
+        return (pointer as SoftPointer<Fixed>).to_string();
     } else if (kind == "atomic-text") {
-        let pointer: AtomicPointer<Fixed> = nil;
-        return pointer.to_string();
+        let pointer: AtomicPointer<Fixed>? = nil;
+        return (pointer as AtomicPointer<Fixed>).to_string();
     }
-    let pointer: LockedPointer<int64> = nil;
-    return pointer.to_string();
+    let pointer: LockedPointer<int64>? = nil;
+    return (pointer as LockedPointer<int64>).to_string();
 };
 """
 
     def test_a_method_of_a_nil_pointer_traps(self):
         # Neura0.3.1.md 6.3, item 16 and 3.2, for the six types of 2.4 to 2.9:
-        # a method call on nil is trap 139 in every tier, in both builds.
+        # a method call on nil is trap 139 in every tier, in both builds. A pointer type is never absent now, so the
+        # call goes through `p as P` on a `P?` that is absent, which traps there.
         body = """
         let kind = args[0];
         if (kind == "unique") { nil_unique(nil); }
@@ -245,8 +246,7 @@ let nil_text = func(kind: string) -> string {
         else { console.println("{}", nil_text(kind)); }
 """
         for flags in ((), ("--no-optimize",)):
-            self.build(program(body, self.NIL_DECLARATIONS), *flags,
-                       warnings=tuple(("W0007", "nil") for _ in range(6)) + tuple(("W0006", "pointer") for _ in range(6)))
+            self.build(program(body, self.NIL_DECLARATIONS), *flags)
             for kind in ("unique", "shared", "weak", "soft", "atomic", "locked"):
                 with self.subTest(flags=flags, kind=kind):
                     self.run_modes(139, "", "nil class reference", (kind,))
@@ -266,13 +266,13 @@ let nil_text = func(kind: string) -> string {
         } else if (args[0] == "max") {
             view.set(2147483647, 10);
         } else if (args[0] == "nil-cell") {
-            let absent: cell.Cell<int> = nil;
-            let invalid: Pointer<int> = new(absent);
+            let absent: cell.Cell<int>? = nil;
+            let invalid: Pointer<int> = new(absent as cell.Cell<int>);
         } else {
-            let absent: Pointer<int> = nil;
-            absent.read();
+            let absent: Pointer<int>? = nil;
+            (absent as Pointer<int>).read();
         }
-'''), warnings=(("W0007", "absent"), ("W0006", "absent")))
+'''))
         for case in ("negative", "range", "end", "max"):
             self.run_modes(139, "", "source bounds failure (trap reason 2)", (case,))
         self.run_modes(139, "", "nil class reference", ("nil",))
@@ -285,7 +285,7 @@ let nil_text = func(kind: string) -> string {
         source = program('''
         let original: int[] = [1, 2, 3, 4];
         let view: ListPointer<int> = new(original, 1, 4);
-        let items: int[list] = new([1, 2, 3, 4]);
+        let items: List<int> = new([1, 2, 3, 4]);
         let listed: ListPointer<int> = new(items, 1, 4);
         let inner = view.sub(1, 3);
         let index = 0;
@@ -322,7 +322,7 @@ let nil_text = func(kind: string) -> string {
 
     def test_erasure_reflection_and_native_packing(self):
         declarations = "import Std.Reflect.Type.TypeDescriptor as types;\n" + FOREIGN + """
-let invoke_erased = func<T>(value: T) {
+const invoke_erased = func<T>(value: T) {
     native().invoke(value);
 };
 """
@@ -330,7 +330,7 @@ let invoke_erased = func<T>(value: T) {
         let ptr: Pointer<int64> = new(cell.of<int64>(19));
         let erased: class = ptr;
         let held: any = ptr;
-        let values: any[list] = new([held]);
+        let values: List<any> = new([held]);
         console.println("{} {}", typeof(values[0]).name, types.of_value(erased).fields.length);
         if (args.length != 0) {
             if (args[0] == "class") {
@@ -352,7 +352,7 @@ let invoke_erased = func<T>(value: T) {
 
     def test_c2_native_variadic_rejects_static_any(self):
         source = FOREIGN + """
-let reject = func {
+const reject = func {
     let held: any = 5 as int64;
     native().invoke(held);
 };
@@ -370,7 +370,7 @@ let reject = func {
         source = program("""
         invoke_generic<int64>(5);
 """, FOREIGN + """
-let invoke_generic = func<T>(value: T) {
+const invoke_generic = func<T>(value: T) {
     native().invoke(value);
 };
 """).removeprefix(POINTER)
@@ -381,7 +381,14 @@ let invoke_generic = func<T>(value: T) {
         self.assertEqual(emitted.returncode, 0, emitted.stderr)
         artifact = module.read_bytes()
         self.assertEqual(artifact[:6], b"NEIR\x01\x00")
-        self.assertLess(int.from_bytes(artifact[6:8], "little"), 17)
+        # The generic native argument adds no NeuraIR version: the module has the minor of the same program
+        # that calls the handle directly, which the class types it names set (1.22 since non-null types).
+        direct = self.path / "native-direct.nra"
+        direct.write_text(source.replace("invoke_generic<int64>(5);", "native().invoke(5 as int64);"), encoding="utf-8")
+        baseline = self.path / "native-direct.nir"
+        emitted = self.command("emit-ir", direct, "-o", baseline)
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        self.assertEqual(int.from_bytes(artifact[6:8], "little"), int.from_bytes(baseline.read_bytes()[6:8], "little"))
         self.assertIn(b"$native_argument", artifact)
 
         rebuilt = self.path / "native-generic.nvr"
@@ -428,7 +435,7 @@ let Mutable = class (
 
     def test_declared_kinds_accept_their_targets(self):
         self.accept(self.KINDS_HEADER + """
-let use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointer<Mutable>, d: SoftPointer<int[list]>,
+const use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointer<Mutable>, d: SoftPointer<List<int>>,
                e: AtomicPointer<Fixed>, f: LockedPointer<int>, g: LockedPointer<Mutable>) {};
 """)
         for name, code, message, declaration in (
@@ -445,23 +452,23 @@ let use = func(a: UniquePointer<Mutable>, b: SharedPointer<int[]>, c: WeakPointe
 let Shape = interface (
     let area = func -> int;
 );
-let use = func(pointer: """ + declaration + """) {};
-""", code, message, "let use = func(pointer:")
+const use = func(pointer: """ + declaration + """) {};
+""", code, message, "const use = func(pointer:")
 
     def test_declared_kinds_follow_the_transfer_rules(self):
         for kind in self.SHAREABLE:
             with self.subTest(spawn=kind):
                 self.accept(self.KINDS_HEADER + f"""
-let read = func(pointer: {kind}) {{}};
-let use = func(pointer: {kind}) {{
+const read = func(pointer: {kind}) {{}};
+const use = func(pointer: {kind}) {{
     scope {{ spawn read(pointer); }}
 }};
 """)
         for kind in self.TASK_LOCAL:
             with self.subTest(spawn=kind):
                 diagnostic = self.reject(self.KINDS_HEADER + f"""
-let read = func(pointer: {kind}) {{}};
-let use = func(pointer: {kind}) {{
+const read = func(pointer: {kind}) {{}};
+const use = func(pointer: {kind}) {{
     scope {{ spawn read(pointer); }}
 }};
 """, "E0602", "given to a spawned task", "spawn read")
@@ -472,36 +479,36 @@ let use = func(pointer: {kind}) {{
                 # found before any task rule.
                 owner = kind.startswith("UniquePointer")
                 self.reject(self.KINDS_HEADER + f"""
-let read = func(pointer: {kind}) -> int => 1;
-let use = func(pointers: {kind}[]) {{
+const read = func(pointer: {kind}) -> int => 1;
+const use = func(pointers: {kind}[]) {{
     let _ = parallel.map<{kind}, int>(pointers, read, parallel.limits(1000, 1000));
 }};
 """, "E0466" if owner else "E0602", "a type argument" if owner else "given to a parallel item", "parallel.map")
             with self.subTest(worker_global=kind):
                 self.reject(self.KINDS_HEADER + f"""
-const shared: {kind} = nil;
-let read = func(n: int) -> int {{
+const shared: {kind}? = nil;
+const read = func(n: int) -> int {{
     if (shared) {{
         return n;
     }}
     return 0;
 }};
-let use = func {{
+const use = func {{
     let _ = parallel.map<int, int>([1], read, parallel.limits(1000, 1000));
 }};
 """, "E0601", "uses the binding 'shared'", "parallel.map")
         # A const global read by a spawned call follows the task rule.
         self.accept(self.KINDS_HEADER + """
-const shared: SharedPointer<Fixed> = nil;
-let read = func() -> bool => shared == nil;
-let use = func {
+const shared: SharedPointer<Fixed>? = nil;
+const read = func() -> bool => shared == nil;
+const use = func {
     scope { spawn read(); }
 };
 """)
         self.reject(self.KINDS_HEADER + """
-const shared: UniquePointer<Mutable> = nil;
-let read = func() -> bool => shared == nil;
-let use = func {
+const shared: UniquePointer<Mutable>? = nil;
+const read = func() -> bool => shared == nil;
+const use = func {
     scope { spawn read(); }
 };
 """, "E0601", "uses the binding 'shared'", "spawn read")
@@ -516,24 +523,24 @@ let use = func {
                                     "UniquePointer")):
                 with self.subTest(constructor=kind):
                     self.reject(self.KINDS_HEADER + f"""
-let use = func {{
+const use = func {{
     let pointer: {kind} = new();
 }};
 """, "E0507", "constructor is not exported", "= new()")
             with self.subTest(destroy=kind):
                 self.reject(self.KINDS_HEADER + f"""
-let use = func(pointer: {kind}) {{
+const use = func(pointer: {kind}) {{
     destroy pointer;
 }};
 """, "E0514", "managed pointer cannot be destroyed", "destroy pointer")
             with self.subTest(native=kind):
                 self.reject(self.KINDS_HEADER + FOREIGN + f"""
-let use = func(pointer: {kind}) {{
+const use = func(pointer: {kind}) {{
     native().invoke(pointer);
 }};
 """, "E0403", "not a native value", "invoke(pointer)")
         self.reject(self.KINDS_HEADER + """
-let use = func(pointer: SharedPointer<Fixed>) {
+const use = func(pointer: SharedPointer<Fixed>) {
     let weak = pointer as WeakPointer<Fixed>;
 };
 """, "E0415", "cannot change a managed pointer", "as WeakPointer")
@@ -544,13 +551,13 @@ import * from Std.Core.Unit;
 
 let Node = class (
     export let value: int64 = 0;
-    export let parent: WeakPointer<Node> = nil;
+    export let parent: WeakPointer<Node>? = nil;
     export let init = func(initial: int64) {
         value = initial;
     };
 );
 
-let alive = func(weak: WeakPointer<Node>) -> string {
+const alive = func(weak: WeakPointer<Node>) -> string {
     match (weak.upgrade()) {
         optional.Optional.Some(strong) => {
             last value = strong.read().value;
@@ -562,7 +569,7 @@ let alive = func(weak: WeakPointer<Node>) -> string {
     return "gone";
 };
 
-let scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
+const scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
     using (const copy = owner.clone()) {
         console.println("scoped {}", copy.read().value);
     }
@@ -590,7 +597,7 @@ let scoped = func(owner: SharedPointer<Node>) -> Result<Unit> {
         console.println("{} {}", alive(weak), weak.is_alive());
         let data: int64[] = [10, 20, 30];
         let numbers: SharedPointer<int64[]> = new(data);
-        let items: SharedPointer<int64[list]> = new(new([4, 5]));
+        let items: SharedPointer<List<int64>> = new(new([4, 5]));
         console.println("{} {}", numbers.read()[1], items.read().length);
         if (args.length != 0) {
             if (args[0] == "twice") {
@@ -640,7 +647,7 @@ let Config = class (
     };
 );
 
-let use = func(owner: SharedPointer<Config>, rounds: int) -> int {
+const use = func(owner: SharedPointer<Config>, rounds: int) -> int {
     let total = 0;
     for (let i: int = 0; i < rounds; i++) {
         last copy = owner.clone();
@@ -651,7 +658,7 @@ let use = func(owner: SharedPointer<Config>, rounds: int) -> int {
     return total;
 };
 
-let probe = func(weak: WeakPointer<Config>) -> bool {
+const probe = func(weak: WeakPointer<Config>) -> bool {
     match (weak.upgrade()) {
         optional.Optional.Some(strong) => {
             last seen = strong.read().level == 7;
@@ -669,7 +676,7 @@ let probe = func(weak: WeakPointer<Config>) -> bool {
     def test_shared_pointer_images_and_artifacts(self):
         self.build(program("""
         let owner: SharedPointer<Node> = new(new Node(4));
-        console.println("{}", owner.read().value);
+        console.print_line(owner.read().value.to_string());
 """, self.SHARED_DECLARATIONS))
         image = self.image.read_bytes()
         self.assertEqual(image[:4], b"NEUR")
@@ -684,9 +691,9 @@ let probe = func(weak: WeakPointer<Config>) -> bool {
             self.assertEqual(result.returncode, 0, result.stderr)
         # The NeuraIR file holds the whole Pointer module, whose SoftPointer
         # registers a soft cell (1.19) and whose classes are never absent
-        # (1.21); the image holds only what the program reaches, so it stays
+        # (1.21, written as 1.22); the image holds only what the program reaches, so it stays
         # at NVR 1.12.
-        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x15\x00")
+        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
         self.assertTrue(rebuilt.read_bytes() == image, "building from NeuraIR changed the image")
         self.assertTrue(assembled.read_bytes() == image, "assembling the disassembly changed the image")
         self.assertIn("retain-object-storage", assembly.read_text(encoding="utf-8"))
@@ -702,43 +709,43 @@ let probe = func(weak: WeakPointer<Config>) -> bool {
 let Node = class (
     export let value: int64 = 0;
 );
-let Registered = class (
-    export let init = func {
+const Registered = class (
+    export const init = func {
         keep(instance);
     };
 );
-let kept: Registered = nil;
-let keep = func(item: Registered) {
+let kept: Registered? = nil;
+const keep = func(item: Registered) {
     kept = item;
 };
 """
         for body in (
-            "let take = func -> SharedPointer<Node> => new(new Node());",
-            "let take = func -> SharedPointer<Node> {\n    let node = new Node();\n    return new(node);\n};",
-            "let take = func -> SharedPointer<int[]> {\n    let data: int[] = [1, 2];\n    return new(data);\n};",
-            "let take = func -> SharedPointer<int[list]> => new(new([1, 2]));",
+            "const take = func -> SharedPointer<Node> => new(new Node());",
+            "const take = func -> SharedPointer<Node> {\n    let node = new Node();\n    return new(node);\n};",
+            "const take = func -> SharedPointer<int[]> {\n    let data: int[] = [1, 2];\n    return new(data);\n};",
+            "const take = func -> SharedPointer<List<int>> => new(new([1, 2]));",
             # A range literal is a fresh list, whatever its bounds read: they are copied integers (M7b).
-            "let take = func(n: int64) -> SharedPointer<int64[list]> => new(new(0 .. n));",
-            "let take = func(source: SharedPointer<Node>) -> SharedPointer<int64[list]> =>\n"
+            "const take = func(n: int64) -> SharedPointer<List<int64>> => new(new(0 .. n));",
+            "const take = func(source: SharedPointer<Node>) -> SharedPointer<List<int64>> =>\n"
             "    new(new(0 .. source.read().value));",
-            "let take = func -> SharedPointer<int64[list]> {\n    let items: int64[list] = new(0 .. 3);\n"
+            "const take = func -> SharedPointer<List<int64>> {\n    let items: List<int64> = new(0 .. 3);\n"
             "    return new(items);\n};",
         ):
             with self.subTest(accepted=body):
                 self.accept(declarations + body + "\n")
         for name, body, use, note in (
-            ("parameter", "let take = func(node: Node) -> SharedPointer<Node> => new(node);", "new(node)", None),
-            ("used twice", "let take = func -> SharedPointer<Node> {\n    let node = new Node();\n    node.value = 2;\n"
+            ("parameter", "const take = func(node: Node) -> SharedPointer<Node> => new(node);", "new(node)", None),
+            ("used twice", "const take = func -> SharedPointer<Node> {\n    let node = new Node();\n    node.value = 2;\n"
              "    return new(node);\n};", "return new(node)", "'node' is used again elsewhere"),
-            ("captured", "let take = func -> SharedPointer<Node> {\n    let node = new Node();\n"
+            ("captured", "const take = func -> SharedPointer<Node> {\n    let node = new Node();\n"
              "    let read = func() -> int64 => node.value;\n    return new(node);\n};", "return new(node)",
              "'node' is used again elsewhere"),
-            ("constructor keeps it", "let take = func -> SharedPointer<Registered> => new(new Registered());",
+            ("constructor keeps it", "const take = func -> SharedPointer<Registered> => new(new Registered());",
              "new(new Registered())", "the constructor of 'Registered' keeps its receiver"),
-            ("named range used twice", "let take = func -> SharedPointer<int64[list]> {\n"
-             "    let items: int64[list] = new(0 .. 3);\n    items.append(9);\n    return new(items);\n};",
+            ("named range used twice", "const take = func -> SharedPointer<List<int64>> {\n"
+             "    let items: List<int64> = new(0 .. 3);\n    items.append(9);\n    return new(items);\n};",
              "return new(items)", "'items' is used again elsewhere"),
-            ("list parameter", "let take = func(items: int64[list]) -> SharedPointer<int64[list]> => new(items);",
+            ("list parameter", "const take = func(items: List<int64>) -> SharedPointer<List<int64>> => new(items);",
              "new(items)", None),
         ):
             with self.subTest(rejected=name):
@@ -815,13 +822,13 @@ let Version = class (
     };
 );
 
-let bump = func(counter: LockedPointer<int64>, rounds: int) {
+const bump = func(counter: LockedPointer<int64>, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {
         counter.update(func(value: int64) -> int64 => value + 1);
     }
 };
 
-let publish = func(slot: AtomicPointer<Version>, first: int) {
+const publish = func(slot: AtomicPointer<Version>, first: int) {
     for (let i: int = 0; i < 5; i++) {
         last next: SharedPointer<Version> = new(new Version(first + i));
         slot.store(next);
@@ -839,19 +846,19 @@ let Box = class (
 );
 """
         self.accept(declarations + """
-let use = func -> int {
+const use = func -> int {
     let counter: LockedPointer<int> = new(1);
     let state = locked<Box>(func -> Box => new Box());
     return counter.read() + state.with<int>(func(box: Box) -> int => box.count);
 };
 """)
         for name, body, code, message, use in (
-            ("constructor", "let use = func {\n    let state: LockedPointer<Box> = new(new Box());\n};",
+            ("constructor", "const use = func {\n    let state: LockedPointer<Box> = new(new Box());\n};",
              "E0602", "cannot be given to a LockedPointer constructor", "= new(new Box())"),
-            ("read", "let use = func {\n    let state = locked<Box>(func -> Box => new Box());\n"
+            ("read", "const use = func {\n    let state = locked<Box>(func -> Box => new Box());\n"
              "    let box = state.read();\n};", "E0580", "a LockedPointer can read only a deeply immutable value",
              "state.read()"),
-            ("result", "let use = func {\n    let state = locked<Box>(func -> Box => new Box());\n"
+            ("result", "const use = func {\n    let state = locked<Box>(func -> Box => new Box());\n"
              "    let box = state.with<Box>(func(box: Box) -> Box => box);\n};", "E0602", "is not transferable",
              "state.with<Box>"),
         ):
@@ -861,19 +868,19 @@ let use = func -> int {
     SOFT_DECLARATIONS = """import Std.Core.Optional as optional;
 
 let Blob = class (
-    export last values: int64[list];
+    export last values: List<int64>;
     export let init = func(size: int64) {
         values = new(0 .. size);
     };
 );
 
 // Made in a function of its own, so that no slot of main holds the target.
-let make = func(size: int64) -> SharedPointer<Blob> {
+const make = func(size: int64) -> SharedPointer<Blob> {
     let made: SharedPointer<Blob> = new(new Blob(size));
     return made;
 };
 
-let fetched = func(cache: SoftPointer<Blob>) -> string {
+const fetched = func(cache: SoftPointer<Blob>) -> string {
     match (cache.fetch()) {
         optional.Optional.Some(strong) => {
             last length = strong.read().values.length;
@@ -885,7 +892,7 @@ let fetched = func(cache: SoftPointer<Blob>) -> string {
     return "miss";
 };
 
-let upgraded = func(weak: WeakPointer<Blob>) -> string {
+const upgraded = func(weak: WeakPointer<Blob>) -> string {
     match (weak.upgrade()) {
         optional.Optional.Some(strong) => {
             last length = strong.read().values.length;
@@ -899,10 +906,10 @@ let upgraded = func(weak: WeakPointer<Blob>) -> string {
 
 // Grows the reachable heap by one list of `size` cells at a time, keeping
 // only the last one, `rounds` times.
-let pressure = func(rounds: int, size: int64) -> int {
+const pressure = func(rounds: int, size: int64) -> int {
     let total = 0;
     for (let round: int = 0; round < rounds; round++) {
-        let block: int64[list] = new(0 .. size);
+        let block: List<int64> = new(0 .. size);
         total += block.length;
     }
     return total;
@@ -1026,11 +1033,11 @@ let pressure = func(rounds: int, size: int64) -> int {
         let strong = make(1000);
         let cache: SoftPointer<Blob> = new(strong);
         strong.release();
-        let kept: int64[list] = new;
+        let kept: List<int64> = new;
         let changed = -1;
         for (let round: int = 0; round < 400; round++) {
             let before = cache.is_available();
-            let block: int64[list] = new(0 .. 200);
+            let block: List<int64> = new(0 .. 200);
             kept.append(block.length as int64);
             let after = cache.is_available();
             if (before != after) {
@@ -1064,7 +1071,7 @@ let pressure = func(rounds: int, size: int64) -> int {
         let strong = make(1000);
         let cache: SoftPointer<Blob> = new(strong);
         strong.release();
-        let head: Pad = nil;
+        let head: Pad? = nil;
         let count = 0;
         let changed = -1;
         for (let round: int = 0; round < 400; round++) {
@@ -1084,7 +1091,7 @@ let Pad = class (
     export let a: int64 = 0;
     export let b: int64 = 0;
     export let c: int64 = 0;
-    export let next: Pad = nil;
+    export let next: Pad? = nil;
 );
 """)
         for flags in ((), ("--no-optimize",)):
@@ -1121,8 +1128,8 @@ let Pad = class (
         console.println("{} {} {}", first + second, text == "", cache.is_available());
 """, self.SOFT_DECLARATIONS + """
 // Pure: it writes only the list it allocates.
-let measure = func(size: int) -> int {
-    let values: int64[list] = new([""" + literal + """]);
+const measure = func(size: int) -> int {
+    let values: List<int64> = new([""" + literal + """]);
     return values.length + size;
 };
 """))
@@ -1198,7 +1205,7 @@ let Config = class (
     };
 );
 
-let probe = func(cache: SoftPointer<Config>) -> int {
+const probe = func(cache: SoftPointer<Config>) -> int {
     match (cache.fetch()) {
         optional.Optional.Some(strong) => {
             last level = strong.read().level;
@@ -1216,8 +1223,8 @@ let probe = func(cache: SoftPointer<Config>) -> int {
 let Box = class (
     export let count: int = 0;
 );
-let peek = func(cache: SoftPointer<Box>) -> bool => cache.is_available();
-let use = func(cache: SoftPointer<Box>) -> bool {
+const peek = func(cache: SoftPointer<Box>) -> bool => cache.is_available();
+const use = func(cache: SoftPointer<Box>) -> bool {
     scope {
         last task = spawn peek(cache);
         return task.join();
@@ -1230,7 +1237,7 @@ let use = func(cache: SoftPointer<Box>) -> bool {
         self.build(program("""
         let strong = make(2);
         let cache: SoftPointer<Blob> = new(strong);
-        console.println("{}", cache.is_available());
+        console.print_line(cache.is_available().to_string());
 """, self.SOFT_DECLARATIONS))
         image = self.image.read_bytes()
         self.assertEqual(int.from_bytes(image[6:8], "little"), 13)
@@ -1281,12 +1288,12 @@ let Holder = class (
     };
 );
 
-let held = func(x: int64) -> Holder => new Holder(new UniquePointer<Point>(new Point(x, x)));
+const held = func(x: int64) -> Holder => new Holder(new UniquePointer<Point>(new Point(x, x)));
 
-let x_of = func(owner: UniquePointer<Point>) -> int64 => owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+const x_of = func(owner: UniquePointer<Point>) -> int64 => owner.with_read<int64>(func(point: Point) -> int64 => point.x);
 
 // Takes the owner it is given and returns it.
-let shift = func(owner: UniquePointer<Point>, by: int64) -> UniquePointer<Point> {
+const shift = func(owner: UniquePointer<Point>, by: int64) -> UniquePointer<Point> {
     owner.with_mut(func(point: Point) {
         point.x = point.x + by;
     });
@@ -1368,7 +1375,7 @@ let Point = class (
 
 let Keeper = class (
     export let count: int64 = 3;
-    export let owner: UniquePointer<Point> = nil;
+    export let owner: UniquePointer<Point>? = nil;
 
     export let give = func -> UniquePointer<Point> {
         let made: UniquePointer<Point> = new(new Point());
@@ -1393,27 +1400,27 @@ let Keeper = class (
         declarations = POINTER + ENTRY + '''
 import Std.Concurrent.Channel as channels;
 import Std.Concurrent.Parallel as parallel;
-let consume = func(view: ConstPointer<int64>) -> int64 => view.read();
+const consume = func(view: ConstPointer<int64>) -> int64 => view.read();
 '''
         cases = (
             ("spawn", "given to a spawned task", '''
-let reject = func(view: ConstPointer<int64>) {
+const reject = func(view: ConstPointer<int64>) {
     scope { spawn consume(view); }
 };
 ''', "spawn consume"),
             ("nil", "given to a spawned task", '''
-let reject = func {
-    let view: ConstPointer<int64> = nil;
-    scope { spawn consume(view); }
+const reject = func {
+    let view: ConstPointer<int64>? = nil;
+    scope { spawn consume(view as ConstPointer<int64>); }
 };
 ''', "spawn consume"),
             ("channel", "a channel's element type", '''
-let reject = func {
+const reject = func {
     let (out, incoming, closer) = channels.open<ConstPointer<int64>>(1);
 };
 ''', "channels.open"),
             ("item", "given to a parallel item", '''
-let reject = func(views: ConstPointer<int64>[]) {
+const reject = func(views: ConstPointer<int64>[]) {
     let _ = parallel.map<ConstPointer<int64>, int64>(views, consume, parallel.limits(1000, 1000));
 };
 ''', "parallel.map"),
@@ -1427,8 +1434,8 @@ let reject = func(views: ConstPointer<int64>[]) {
         self.reject(declarations + '''
 let writable: Pointer<int64> = new(cell.of<int64>(3));
 const view: ConstPointer<int64> = writable.as_const();
-let read_view = func() -> int64 => view.read();
-let reject = func {
+const read_view = func() -> int64 => view.read();
+const reject = func {
     scope { spawn read_view(); }
 };
 ''', "E0601", "not task-safe", "spawn read_view")
@@ -1439,12 +1446,12 @@ let reject = func {
         # A sender that comes from elsewhere: the value sent is checked at the
         # send, as a plain send and as a select arm.
         self.reject(declarations + '''
-let reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<int64>>) {
+const reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<int64>>) {
     out.send(view);
 };
 ''', "E0602", "sent on a channel", "out.send(view)", (view_note,))
         self.reject(declarations + '''
-let reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<int64>>) {
+const reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<int64>>) {
     select {
         out.send(view) => {},
     }
@@ -1459,7 +1466,7 @@ let reject = func(view: ConstPointer<int64>, out: channels.Sender<ConstPointer<i
     def test_const_pointer_with_frozen_list_stays_in_its_task(self):
         declarations = '''
 import Std.Collections.Frozen as frozen;
-let consume = func(view: ConstPointer<frozen.FrozenList<int>>) {
+const consume = func(view: ConstPointer<frozen.FrozenList<int>>) {
     console.println("{}", view.read().get(0));
 };
 '''
@@ -1484,7 +1491,7 @@ let consume = func(view: ConstPointer<frozen.FrozenList<int>>) {
 
     def test_artifact_roundtrip(self):
         declarations = '''
-let read = func(view: ConstPointer<int>, items: ListPointer<int>) {
+const read = func(view: ConstPointer<int>, items: ListPointer<int>) {
     console.println("{} {}", view.read(), items.value_at(1));
 };
 '''
@@ -1500,7 +1507,7 @@ let read = func(view: ConstPointer<int>, items: ListPointer<int>) {
         observe(readonly);
         read(readonly, items);
 ''', declarations + '''
-let observe = func(view: ConstPointer<int>) {
+const observe = func(view: ConstPointer<int>) {
     console.println("{}", view.read());
 };
 '''))
@@ -1523,7 +1530,7 @@ let observe = func(view: ConstPointer<int>) {
     def test_pointer_artifact_with_law_and_nil_metadata(self):
         self.build(program('''
         let storage = cell.of<int>(3);
-        let view: Pointer<int> = new(storage);
+        let view: Pointer<int>? = new(storage);
         if (view) {
             console.println("{}", view.read());
         }
@@ -1541,11 +1548,12 @@ let Proofs = module (
         self.assertEqual(result.returncode, 0, result.stderr)
         # The Pointer module's own SoftPointer registers a soft cell (NeuraIR
         # 1.19) and is a class, never absent (1.21), so a program that
-        # imports it is written as 1.21.
-        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x15\x00")
+        # imports it is written as 1.22.
+        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
+        # The listing still reads; nil-narrowing facts (NNIL) are retired with the nil analysis, so the
+        # narrowed optional records none.
         listing = self.command("emit-ir", "--no-optimize", ir)
         self.assertEqual(listing.returncode, 0, listing.stderr)
-        self.assertIn("non_nil_uses {", listing.stdout)
         verdict = self.command("prove", ir)
         self.assertEqual(verdict.returncode, 0, verdict.stderr)
         self.assertIn("PROVEN   Proofs.Reflexive", verdict.stdout)
@@ -1577,7 +1585,7 @@ let Box = class (
 
     def test_empty_views_and_stale_access(self):
         self.build(program('''
-        let list: int64[list] = new([1, 2, 3]);
+        let list: List<int64> = new([1, 2, 3]);
         let empty: ListPointer<int64> = new(list, 3, 3);
         let whole: ListPointer<int64> = new(list, 0, 3);
         let none = whole.sub(1, 1);
@@ -1625,12 +1633,12 @@ let Box = class (
         }
         let unreachable = victim.value;
 ''', '''
-let touch = func(storage: cell.Cell<int64>) -> int64 {
+const touch = func(storage: cell.Cell<int64>) -> int64 {
     let view: Pointer<int64> = new(storage);
     return view.read();
 };
 
-let churn = func(rounds: int) -> int64 {
+const churn = func(rounds: int) -> int64 {
     let total: int64 = 0;
     for (let i: int = 0; i < rounds; i++) {
         let junk = cell.of<int64>(i as int64);
@@ -1648,8 +1656,8 @@ let churn = func(rounds: int) -> int64 {
     def test_const_pointer_check_names_the_instantiation(self):
         text = POINTER + '''
 let Mutable = class (export let field: int = 0;);
-let expose = func<T>(ptr: Pointer<T>) -> ConstPointer<T> => ptr.as_const();
-let reject = func {
+const expose = func<T>(ptr: Pointer<T>) -> ConstPointer<T> => ptr.as_const();
+const reject = func {
     let ptr: Pointer<Mutable> = new(cell.of<Mutable>(new Mutable()));
     expose<Mutable>(ptr);
 };
@@ -1669,13 +1677,15 @@ let reject = func {
     def test_pointer_images_declare_nvr_1_11(self):
         # The writer selects 1.11 for retain-cell-storage itself and for the
         # stale-view trap (writer.cpp, required_minor_version), with no task
-        # and no TRNS cell layout in the image.
+        # and no TRNS cell layout in the image. The version tests print without
+        # console formatting, whose StringBuilder unwraps an optional and so
+        # needs NVR 1.15, declared as 1.16.
         for name, body in (
             ("pointer", "        let ptr: Pointer<int64> = new(cell.of<int64>(1));\n"
-                        "        console.println(\"{}\", ptr.as_const().read());\n"),
-            ("list view", "        let list: int64[list] = new([1, 2]);\n"
+                        "        console.print_line(ptr.as_const().read().to_string());\n"),
+            ("list view", "        let list: List<int64> = new([1, 2]);\n"
                           "        let view: ListPointer<int64> = new(list, 0, 2);\n"
-                          "        console.println(\"{}\", view.value_at(1));\n"),
+                          "        console.print_line(view.value_at(1).to_string());\n"),
         ):
             with self.subTest(image=name):
                 self.build(program(body))
@@ -1684,105 +1694,105 @@ let reject = func {
                 self.assertEqual(int.from_bytes(header[4:6], "little"), 1)
                 self.assertEqual(int.from_bytes(header[6:8], "little"), 11)
         # The same program without a pointer needs an earlier minor version.
-        self.build(program("        console.println(\"{}\", 1);\n"))
+        self.build(program("        console.print_line(1.to_string());\n"))
         self.assertLess(int.from_bytes(self.image.read_bytes()[6:8], "little"), 11)
 
     def test_static_rejections(self):
         cases = [
             ("E0451", "unknown allocation site", '''
-let retain = func(incoming: int[]) -> ListPointer<int> {
+const retain = func(incoming: int[]) -> ListPointer<int> {
     return new(incoming, 0, incoming.length);
 };
 ''', "incoming, 0"),
             ("E0580", "deeply immutable", '''
 let Mutable = class (export let field: int = 0;);
-let reject = func {
+const reject = func {
     let ptr: Pointer<Mutable> = new(cell.of<Mutable>(new Mutable()));
     ptr.as_const();
 };
 ''', "ptr.as_const"),
             ("E0514", "managed pointer cannot be destroyed", '''
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     destroy ptr;
 };
 ''', "ptr;"),
             ("E0403", "not a native value", FOREIGN + '''
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     native().invoke(ptr);
 };
 ''', "ptr);"),
             ("E0403", "not a native value", FOREIGN + '''
-let invoke_generic = func<T>(value: T) {
+const invoke_generic = func<T>(value: T) {
     native().invoke(value);
 };
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     invoke_generic<Pointer<int>>(ptr);
 };
 ''', "invoke(value)"),
             ("E0403", "not a native value", FOREIGN + '''
-let invoke_generic = func<T: class>(value: T) {
+const invoke_generic = func<T: class>(value: T) {
     native().invoke(value);
 };
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     invoke_generic<Pointer<int>>(ptr);
 };
 ''', "invoke(value)"),
             ("E0403", "not a native value", FOREIGN + '''
-let reject = func(ptr: Pointer<int>) {
+const reject = func(ptr: Pointer<int>) {
     segments.of_address(ptr);
 };
 ''', "of_address(ptr)"),
             ("E0415", "cannot change a managed pointer", '''
-let reject = func(ptr: ConstPointer<int>) {
+const reject = func(ptr: ConstPointer<int>) {
     let bad = ptr as Pointer<int>;
 };
 ''', "ptr as Pointer"),
             ("E0507", "constructor is not exported", '''
-let reject = func {
+const reject = func {
     let bad: ConstPointer<int> = new(cell.of<int>(1));
 };
 ''', "new(cell.of<int>"),
             ("E0602", "not transferable", '''
-let read = func(ptr: Pointer<int>) { ptr.read(); };
-let reject = func(ptr: Pointer<int>) {
+const read = func(ptr: Pointer<int>) { ptr.read(); };
+const reject = func(ptr: Pointer<int>) {
     scope { spawn read(ptr); }
 };
 ''', "spawn read"),
             ("E0602", "not transferable", '''
-let read = func(ptr: ListPointer<int>) { ptr.len(); };
-let reject = func(ptr: ListPointer<int>) {
+const read = func(ptr: ListPointer<int>) { ptr.len(); };
+const reject = func(ptr: ListPointer<int>) {
     scope { spawn read(ptr); }
 };
 ''', "spawn read"),
             ("E0305", "unknown or inaccessible member", '''
-let reject = func(ptr: ConstPointer<int>) {
+const reject = func(ptr: ConstPointer<int>) {
     ptr.write(1);
 };
 ''', "ptr.write"),
             ("E0602", "not transferable", '''
-let apply = func(step: func() -> int) -> int => step();
-let reject = func(ptr: Pointer<int>) {
+const apply = func(step: func() -> int) -> int => step();
+const reject = func(ptr: Pointer<int>) {
     let read = new func() -> int => ptr.read();
     scope { spawn apply(read); }
 };
 ''', "spawn apply"),
             ("E0601", "not task-safe", '''
 let shared: Pointer<int> = new(cell.of<int>(1));
-let read = func() -> int => shared.read();
-let reject = func {
+const read = func() -> int => shared.read();
+const reject = func {
     scope { spawn read(); }
 };
 ''', "spawn read"),
             ("E0602", "not transferable", '''
 import Std.Concurrent.Parallel as parallel;
-let read = func(view: ConstPointer<int>) -> int => view.read();
-let reject = func(views: ConstPointer<int>[]) {
+const read = func(view: ConstPointer<int>) -> int => view.read();
+const reject = func(views: ConstPointer<int>[]) {
     let _ = parallel.map<ConstPointer<int>, int>(views, read, parallel.limits(1000, 1000));
 };
 ''', "parallel.map"),
             ("E0580", "deeply immutable", '''
 let Mutable = class (export let field: int = 0;);
-let reject = func {
+const reject = func {
     let ptr: Pointer<Mutable> = new(cell.of<Mutable>(new Mutable()));
     let make = ptr.as_const;
     make();

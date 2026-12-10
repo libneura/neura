@@ -23,7 +23,7 @@ let Imports = module (
     export let at = func(millis: int64) -> Instant => of_epoch_millis(millis);
 );
 
-let use = func(clock: Clock, wall: Wall) {
+const use = func(clock: Clock, wall: Wall) {
     Console.print_line("a");
     console.print_line("b");
     let zero: Duration = of_seconds(0);

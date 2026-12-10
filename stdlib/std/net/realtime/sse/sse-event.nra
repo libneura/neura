@@ -15,8 +15,8 @@ export let SseEvent = module (
     export const DefaultType: string = "message";
 
     /// @brief An immutable event: type, data, last event ID and an optional reconnection time.
-    .[Final, Immutable]
-    export let SseEvent = class (
+    .[Immutable]
+    export const SseEvent = class (
         /// @brief The event type; `message` by default.
         export last event_type: string;
         /// @brief The data: the `data` lines joined with LF.
@@ -24,10 +24,10 @@ export let SseEvent = module (
         /// @brief The last event ID at dispatch; empty when none.
         export last id: string;
         /// @brief The reconnection time in milliseconds set by this event's block, if any.
-        export last retry: Optional<int64>;
+        export last retry: int64?;
 
         /// @brief Stores the fields.
-        export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>) {
+        export const init = func(kind: string, payload: string, identifier: string, retry_millis: int64?) {
             event_type = kind;
             data = payload;
             id = identifier;
@@ -35,7 +35,7 @@ export let SseEvent = module (
         };
 
         /// @brief Equal when the type, data, identifier and reconnection time are equal.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is event: SseEvent) {
                 return false;
             }
@@ -44,7 +44,7 @@ export let SseEvent = module (
         };
 
         /// @brief Combines the hashes of the four fields in order.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, strings.hash(event_type));
             hash = hashing.combine(hash, strings.hash(data));
             hash = hashing.combine(hash, strings.hash(id));
@@ -55,7 +55,7 @@ export let SseEvent = module (
         };
 
         /// @brief `SseEvent(type, id "...", data "...")`, with the reconnection time when set.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "SseEvent(" + event_type + ", id \"" + id + "\", data \"" + data + "\"";
             match (retry) {
                 Optional.Some(millis) => {
@@ -78,7 +78,7 @@ export let SseEvent = module (
         new SseEvent(kind, payload, identifier, Optional<int64>.None);
 
     /// @brief Whether two optional reconnection times are equal.
-    let optional_equals = func(a: Optional<int64>, b: Optional<int64>) -> bool => match (a) {
+    let optional_equals = func(a: int64?, b: int64?) -> bool => match (a) {
         Optional.Some(x) => match (b) {
             Optional.Some(y) => x == y,
             Optional.None => false,

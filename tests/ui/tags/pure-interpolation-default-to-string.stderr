@@ -3,8 +3,8 @@ error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which 
   |
 8 | .Pure
   | ^^^^^ the function is marked .Pure here
-9 | let label = func(item: Plain) -> string => $"item {item}";
-  |                                                    ---- calls 'to_string'
+9 | const label = func(item: Plain) -> string => $"item {item}";
+  |                                                      ---- calls 'to_string'
  ::: <class>:1:1
   = <class>:1:1: uses an object's identity here
   |

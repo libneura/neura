@@ -1,7 +1,7 @@
 // The witness of a missing arm of a C?? match names the inner absent value.
 import * from Std.Core.Optional;
 let Box = class ( export let n: int = 1; );
-let missing = func(b: Box??) -> int => match (b) {
+const missing = func(b: Box??) -> int => match (b) {
     nil => 0,
     Optional.Some(Optional.Some(box)) => 1,
 };

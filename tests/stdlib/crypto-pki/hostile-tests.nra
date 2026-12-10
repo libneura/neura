@@ -19,7 +19,7 @@ let HostileTests = module (
 
     let at = func -> instant.Instant => instant.of_epoch_seconds(Now, 0);
 
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code_of = func(e: Error) -> string {
         match (e) {
@@ -34,8 +34,8 @@ let HostileTests = module (
     };
 
     /// @brief The certificates of the budget table of this kind, in order.
-    let certs = func(kind: string) -> certificate.Certificate[list] {
-        let out: certificate.Certificate[list] = new;
+    let certs = func(kind: string) -> List<certificate.Certificate> {
+        let out: List<certificate.Certificate> = new;
         last rows = vectors.budget;
         for (let i = 0; i < rows.length; i += 2) {
             if (rows[i] == kind) {
@@ -48,7 +48,7 @@ let HostileTests = module (
     let one = func(kind: string) -> certificate.Certificate => certs(kind)[0];
 
     /// @brief Validates the leaf through the pool to the hostile root with a counting verifier around `inner`.
-    let run = func(leaf: string, pool: certificate.Certificate[list], counting: verifiers.Counting, budget: int,
+    let run = func(leaf: string, pool: List<certificate.Certificate>, counting: verifiers.Counting, budget: int,
         max_bits: int) -> Error {
         let options = new paths.ValidationOptions(at(), counting);
         options.signature_budget = budget;
@@ -144,7 +144,7 @@ let HostileTests = module (
 
     export let test_policy_tree_stops_at_its_caps = func {
         last rows = vectors.policy;
-        let chain: certificate.Certificate[list] = new;
+        let chain: List<certificate.Certificate> = new;
         for (let i = 0; i < rows.length; i += 2) {
             chain.append(test.assert_ok(certificate.parse(decode(rows[i + 1]))));
         }

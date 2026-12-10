@@ -18,14 +18,13 @@ import * from Std.Crypto.Core.SecretBytes;
 .Since("0.3.0")
 export let RsaCore = module (
     /// @brief The public numbers n and e and their Montgomery context.
-    .Final
-    export let PublicCore = class (
+    export const PublicCore = class (
         /// @brief The modulus, as big-endian bytes without leading zeros.
-        export last n_bytes: uint8[list];
+        export last n_bytes: List<uint8>;
         /// @brief The modulus as limbs.
-        export last n: uint32[list];
+        export last n: List<uint32>;
         /// @brief The public exponent as limbs.
-        export last e: uint32[list];
+        export last e: List<uint32>;
         /// @brief The bit length of n.
         export last bits: int;
         /// @brief The byte length k of n.
@@ -34,7 +33,7 @@ export let RsaCore = module (
         export last modulus: mp.Modulus;
 
         /// @brief n and e from big-endian bytes, leading zero bytes ignored; n must be odd (checked by the caller).
-        export let init = func(modulus_bytes: uint8[list], exponent_bytes: uint8[list]) {
+        export const init = func(modulus_bytes: List<uint8>, exponent_bytes: List<uint8>) {
             n_bytes = strip(modulus_bytes);
             n = mp.from_bytes_be(n_bytes, (n_bytes.length + 3) / 4);
             // Sized from the value, so that leading zero bytes in the input cost nothing per operation.
@@ -46,42 +45,41 @@ export let RsaCore = module (
         };
 
         /// @brief x^e mod n for x below n, as limbs of n's length.
-        export let apply = func(x: uint32[list]) -> uint32[list] =>
+        export const apply = func(x: List<uint32>) -> List<uint32> =>
             modulus.from_mont(modulus.pow(modulus.to_mont(x), e));
 
-        export override let to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
+        export override const to_string = func -> string => "RsaCore.PublicCore(" + bits.to_string() + " bits)";
     );
 
     /// @brief The private numbers: the primes, the CRT exponents and the coefficient.
-    .Final
-    export let PrivateCore = class (
+    export const PrivateCore = class (
         /// @brief The public part.
         export last public_core: PublicCore;
-        let p: mp.Modulus;
-        let q: mp.Modulus;
+        let p: mp.Modulus?;
+        let q: mp.Modulus?;
         let wiped: bool = false;
-        last d_p: uint32[list];
-        last d_q: uint32[list];
+        last d_p: List<uint32>;
+        last d_q: List<uint32>;
         /// @brief qInv in Montgomery form modulo p.
-        last q_inv: uint32[list];
+        last q_inv: List<uint32>;
         /// @brief After `release`, the serialized key (d, p, q, dP, dQ, qInv) that each operation reads its numbers
         /// from; nil while this core holds them.
-        let source: SecretBytes = nil;
+        let source: SecretBytes? = nil;
 
         /// @brief The key from n, e and p, q, dP, dQ, qInv as limbs (each of its natural size).
-        export let init = func(public_part: PublicCore, prime_p: uint32[list], prime_q: uint32[list],
-            exponent_p: uint32[list], exponent_q: uint32[list], coefficient: uint32[list]) {
+        export const init = func(public_part: PublicCore, prime_p: List<uint32>, prime_q: List<uint32>,
+            exponent_p: List<uint32>, exponent_q: List<uint32>, coefficient: List<uint32>) {
             public_core = public_part;
             p = new(prime_p);
             q = new(prime_q);
             d_p = mp.copy(exponent_p);
             d_q = mp.copy(exponent_q);
-            q_inv = p.to_mont(mp.resize(coefficient, p.n));
+            q_inv = (p as mp.Modulus).to_mont(mp.resize(coefficient, (p as mp.Modulus).n));
         };
 
         /// @brief Traps before a private operation when the owning key was wiped.
         .Internal
-        export let require_live = func {
+        export const require_live = func {
             if (wiped) {
                 trap_with_message("invalid state: secret wiped");
             }
@@ -91,7 +89,7 @@ export let RsaCore = module (
         /// (d || p || q || dP || dQ || qInv, d at k bytes and the others at ceil(k / 2) bytes) for each operation,
         /// overwriting them afterwards. The key calls it when it locks `material`.
         .Internal
-        export let release = func(material: SecretBytes) {
+        export const release = func(material: SecretBytes) {
             require_live();
             if (source != nil) {
                 return;
@@ -102,7 +100,7 @@ export let RsaCore = module (
 
         /// @brief Disables this core and overwrites its directly accessible CRT buffers.
         .Internal
-        export let wipe = func {
+        export const wipe = func {
             if (wiped) {
                 return;
             }
@@ -112,14 +110,14 @@ export let RsaCore = module (
             }
         };
 
-        let clear = func {
+        const clear = func {
             clear_limbs(d_p);
             clear_limbs(d_q);
             clear_limbs(q_inv);
-            clear_limbs(p.m);
-            clear_limbs(q.m);
-            clear_limbs(p.one);
-            clear_limbs(q.one);
+            clear_limbs((p as mp.Modulus).m);
+            clear_limbs((q as mp.Modulus).m);
+            clear_limbs((p as mp.Modulus).one);
+            clear_limbs((q as mp.Modulus).one);
             // Each prime's Montgomery context is owned by this core. Release its other scratch buffers.
             p = nil;
             q = nil;
@@ -127,7 +125,7 @@ export let RsaCore = module (
 
         /// @brief x^d mod n by the CRT (RFC 8017, section 5.1.2, 2.b), or an empty list when the check
         /// y^e = x fails. x must be below n. A wiped core traps.
-        export let apply = func(x: uint32[list]) -> uint32[list] {
+        export const apply = func(x: List<uint32>) -> List<uint32> {
             require_live();
             last held = source;
             if (held == nil) {
@@ -137,7 +135,7 @@ export let RsaCore = module (
             last k = public_core.k;
             last half = (k + 1) / 2;
             last half_limbs = (public_core.n.length + 1) / 2 + 1;
-            let numbers: uint32[list][list] = new;
+            let numbers: List<List<uint32>> = new;
             for (let i = 0; i < 5; i++) {
                 numbers.append(mp.from_bytes_be(words.slice(bytes, k + i * half, k + (i + 1) * half), half_limbs));
             }
@@ -157,13 +155,13 @@ export let RsaCore = module (
             return y;
         };
 
-        let crt = func(x: uint32[list], first: mp.Modulus, second: mp.Modulus, exponent_p: uint32[list],
-            exponent_q: uint32[list], coefficient: uint32[list]) -> uint32[list] {
-            last m1 = first.from_mont(first.pow(first.to_mont(first.reduce(x)), exponent_p));
-            last m2 = second.from_mont(second.pow(second.to_mont(second.reduce(x)), exponent_q));
+        const crt = func(x: List<uint32>, first: mp.Modulus?, second: mp.Modulus?, exponent_p: List<uint32>,
+            exponent_q: List<uint32>, coefficient: List<uint32>) -> List<uint32> {
+            last m1 = (first as mp.Modulus).from_mont((first as mp.Modulus).pow((first as mp.Modulus).to_mont((first as mp.Modulus).reduce(x)), exponent_p));
+            last m2 = (second as mp.Modulus).from_mont((second as mp.Modulus).pow((second as mp.Modulus).to_mont((second as mp.Modulus).reduce(x)), exponent_q));
             // h = qInv (m1 - m2) mod p; y = m2 + q h.
-            last h = first.mul(coefficient, first.sub(m1, first.reduce(m2)));
-            last qh = mp.mul_full(second.m, h);
+            last h = (first as mp.Modulus).mul(coefficient, (first as mp.Modulus).sub(m1, (first as mp.Modulus).reduce(m2)));
+            last qh = mp.mul_full((second as mp.Modulus).m, h);
             last limbs = public_core.n.length;
             let y = mp.resize(trim_to(qh, limbs), limbs);
             let _ = mp.add_into(y, y, mp.resize(m2, limbs));
@@ -171,24 +169,24 @@ export let RsaCore = module (
         };
 
         /// @brief Text naming the size, never a value.
-        export override let to_string = func -> string => "RsaCore.PrivateCore(<redacted>)";
+        export override const to_string = func -> string => "RsaCore.PrivateCore(<redacted>)";
     );
 
-    let clear_limbs = func(buffer: uint32[list]) {
+    let clear_limbs = func(buffer: List<uint32>) {
         for (let i = 0; i < buffer.length; i++) {
             buffer[i] = 0;
         }
     };
 
-    let clear_bytes = func(buffer: uint8[list]) {
+    let clear_bytes = func(buffer: List<uint8>) {
         for (let i = 0; i < buffer.length; i++) {
             buffer[i] = 0;
         }
     };
 
     /// @brief The value with high zero limbs beyond `limbs` dropped (q h < n always fits).
-    let trim_to = func(a: uint32[list], limbs: int) -> uint32[list] {
-        let out: uint32[list] = new;
+    let trim_to = func(a: List<uint32>, limbs: int) -> List<uint32> {
+        let out: List<uint32> = new;
         for (let i = 0; i < a.length; i++) {
             if (i < limbs) {
                 out.append(a[i]);
@@ -198,7 +196,7 @@ export let RsaCore = module (
     };
 
     /// @brief The bytes without leading zero bytes (at least one byte).
-    export let strip = func(bytes: uint8[list]) -> uint8[list] {
+    export let strip = func(bytes: List<uint8>) -> List<uint8> {
         let start = 0;
         while (start < bytes.length - 1 && bytes[start] == 0) {
             start++;
@@ -208,7 +206,7 @@ export let RsaCore = module (
 
     /// @brief OS2IP of RFC 8017, section 4.2, as limbs of n's length, or an empty list when the value is not
     /// below n or the input is longer than k bytes.
-    export let os2ip_below = func(key: PublicCore, bytes: uint8[list]) -> uint32[list] {
+    export let os2ip_below = func(key: PublicCore, bytes: List<uint8>) -> List<uint32> {
         if (bytes.length > key.k) {
             return new;
         }
@@ -217,11 +215,11 @@ export let RsaCore = module (
     };
 
     /// @brief I2OSP of RFC 8017, section 4.1, to k bytes.
-    export let i2osp = func(key: PublicCore, x: uint32[list]) -> uint8[list] => mp.to_bytes_be(x, key.k);
+    export let i2osp = func(key: PublicCore, x: List<uint32>) -> List<uint8> => mp.to_bytes_be(x, key.k);
 
     /// @brief EMSA-PSS-ENCODE (RFC 8017, section 9.1.1) of a message digest with the given salt, for emBits =
     /// modBits - 1. An encoding that does not fit traps with `invalid argument`.
-    export let pss_encode = func(hash: Algorithm, digest: uint8[list], salt: uint8[list], em_bits: int) -> uint8[list] {
+    export let pss_encode = func(hash: Algorithm, digest: List<uint8>, salt: List<uint8>, em_bits: int) -> List<uint8> {
         last h_len = asym_hash.output_length(hash);
         last em_len = (em_bits + 7) / 8;
         if (em_len < h_len + salt.length + 2) {
@@ -243,7 +241,7 @@ export let RsaCore = module (
 
     /// @brief EMSA-PSS-VERIFY (RFC 8017, section 9.1.2) with a fixed salt length, or any salt length when
     /// `salt_length` is -1. MGF1 may use a separate digest.
-    export let pss_verify = func(hash: Algorithm, mask_hash: Algorithm, digest: uint8[list], em: uint8[list], em_bits: int,
+    export let pss_verify = func(hash: Algorithm, mask_hash: Algorithm, digest: List<uint8>, em: List<uint8>, em_bits: int,
         salt_length: int) -> bool {
         last h_len = asym_hash.output_length(hash);
         last em_len = (em_bits + 7) / 8;
@@ -284,8 +282,8 @@ export let RsaCore = module (
 
     /// @brief EME-OAEP encoding (RFC 8017, section 7.1.1, step 2) of the message with the label and the seed
     /// (hLen bytes) for a k-byte modulus. A message too long traps with `invalid argument`.
-    export let oaep_encode = func(hash: Algorithm, k: int, message: uint8[list], label: uint8[list], seed: uint8[list])
-        -> uint8[list] {
+    export let oaep_encode = func(hash: Algorithm, k: int, message: List<uint8>, label: List<uint8>, seed: List<uint8>)
+        -> List<uint8> {
         last h_len = asym_hash.output_length(hash);
         if (message.length > k - 2 * h_len - 2) {
             trap_with_message("invalid argument: message too long for RSA-OAEP with this key and hash");
@@ -309,7 +307,7 @@ export let RsaCore = module (
     /// list on failure. Every check is folded into one flag computed without data-dependent branches, so the
     /// reason for a failure is not visible in the steps taken (Manger's attack); only the message length is,
     /// after success.
-    export let oaep_decode = func(hash: Algorithm, em: uint8[list], label: uint8[list]) -> uint8[list][list] {
+    export let oaep_decode = func(hash: Algorithm, em: List<uint8>, label: List<uint8>) -> List<List<uint8>> {
         last h_len = asym_hash.output_length(hash);
         last k = em.length;
         if (k < 2 * h_len + 2) {
@@ -344,7 +342,7 @@ export let RsaCore = module (
     };
 
     /// @brief The DigestInfo prefix of EMSA-PKCS1-v1_5 (RFC 8017, section 9.2, note 1) for the hash.
-    export let digest_info_prefix = func(hash: Algorithm) -> uint8[list] => from_hex(match (hash) {
+    export let digest_info_prefix = func(hash: Algorithm) -> List<uint8> => from_hex(match (hash) {
         Algorithm.Sha224 => "302d300d06096086480165030402040500041c",
         Algorithm.Sha256 => "3031300d060960864801650304020105000420",
         Algorithm.Sha384 => "3041300d060960864801650304020205000430",
@@ -358,14 +356,14 @@ export let RsaCore = module (
 
     /// @brief EMSA-PKCS1-v1_5 encoding (RFC 8017, section 9.2) of a digest for a k-byte modulus, or an empty
     /// list when k is too short.
-    export let pkcs1v15_encode = func(hash: Algorithm, digest: uint8[list], k: int) -> uint8[list] {
+    export let pkcs1v15_encode = func(hash: Algorithm, digest: List<uint8>, k: int) -> List<uint8> {
         asym_hash.check(hash);
         let t = digest_info_prefix(hash);
         words.append_all(t, digest);
         if (k < t.length + 11) {
             return new;
         }
-        let em: uint8[list] = new([0, 1]);
+        let em: List<uint8> = new([0, 1]);
         for (let i = 0; i < k - t.length - 3; i++) {
             em.append(255);
         }
@@ -374,6 +372,6 @@ export let RsaCore = module (
         return em;
     };
 
-    let from_hex = func(text: string) -> uint8[list] => mp.to_bytes_be(mp.from_hex(text, (text.byte_length + 7) / 8),
+    let from_hex = func(text: string) -> List<uint8> => mp.to_bytes_be(mp.from_hex(text, (text.byte_length + 7) / 8),
         text.byte_length / 2);
 );

@@ -49,7 +49,7 @@ let CoreTests = module (
     };
 
     export let test_secret_bytes_redacts_copies_and_wipes = func {
-        let source: uint8[list] = new([9, 8, 7]);
+        let source: List<uint8> = new([9, 8, 7]);
         let secret = new SecretBytes(source);
         source[0] = 0;
         test.assert_equal_int32(9, secret.expose()[0] as int);
@@ -68,8 +68,8 @@ let CoreTests = module (
     };
 
     export let test_generic_secret = func {
-        let bytes: uint8[list] = new([5, 6]);
-        let secret = new Secret<uint8[list]>(bytes, zero_bytes);
+        let bytes: List<uint8> = new([5, 6]);
+        let secret = new Secret<List<uint8>>(bytes, zero_bytes);
         test.assert_equal_string("Secret(<redacted>)", secret.to_string());
         test.assert_equal_int32(6, secret.expose()[1] as int);
         secret.wipe();

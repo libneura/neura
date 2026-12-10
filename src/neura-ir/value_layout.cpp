@@ -34,7 +34,6 @@ std::string type_identity(const IrType& type) {
 
 bool inline_value(const IrProgram& program, const IrType& type) {
     if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Any) return true;
-    if (type.kind == TypeKind::Object) return HookIndex(program).carrying(type);
     return type.kind == TypeKind::Enum && type.symbol < program.symbols.size() &&
            has_enum_payload(program, type.symbol);
 }
@@ -48,7 +47,7 @@ const IrType* boxed_payload(const IrType& word) {
 }
 
 ValueLayouts::ValueLayouts(const IrProgram& program)
-    : program_(program), hooks_(program), boxed_(recursive_payloads(program)) {
+    : program_(program), boxed_(recursive_payloads(program)) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind == SymbolKind::Class && item.name == "$class") any_reference_ = item.type;
@@ -60,7 +59,7 @@ ValueLayouts::ValueLayouts(const IrProgram& program)
 
 bool ValueLayouts::inline_value(const IrType& type) const {
     if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Any) return true;
-    return hooks_.carrying(type) || (type.kind == TypeKind::Enum && payload_enums_.contains(type.symbol));
+    return type.kind == TypeKind::Enum && payload_enums_.contains(type.symbol);
 }
 
 bool ValueLayouts::boxed(SymbolId variant, std::size_t payload) const {
@@ -193,18 +192,6 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.words = {tag_type, IrType{TypeKind::Integer, "uint64", no_symbol, {}},
                         IrType{TypeKind::String, "string", no_symbol, {}}, any_reference_};
         result.suffixes = {".$any.tag", ".bits", ".text", ".reference"};
-        result.carries_policy = hooks_.carrying(any_reference_);
-        if (result.carries_policy) {
-            result.words.push_back(tag_type);
-            result.suffixes.push_back(".reference.policy");
-        }
-        return result;
-    }
-    if (type.kind == TypeKind::Object) {
-        result.form = ValueLayout::Form::Reference;
-        result.carries_policy = true;
-        result.words = {type, tag_type};
-        result.suffixes = {"", ".policy"};
         return result;
     }
     if (type.kind == TypeKind::Tuple) {
@@ -212,7 +199,6 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.parts = type.arguments;
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
             const auto& inner = layout(type.arguments[i], where);
-            result.carries_policy |= inner.carries_policy;
             auto& positions = result.elements.emplace_back();
             for (std::size_t word = 0; word < inner.words.size(); ++word) {
                 positions.push_back(result.words.size());
@@ -252,7 +238,6 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
             const auto& inner = layout(boxed(result.variants[v], p) ? box_word(variant.payload_types[p])
                                                                      : variant.payload_types[p],
                                        where);
-            result.carries_policy |= inner.carries_policy;
             for (std::size_t w = 0; w < inner.words.size(); ++w) {
                 const auto key = word_key(inner.words[w]);
                 auto found = std::ranges::find(pools, key, &Pool::key);

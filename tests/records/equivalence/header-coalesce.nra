@@ -1,0 +1,23 @@
+// A header's constructor runs the body's field initializers after it stores
+// the components. An initializer that coalesces an optional component with
+// '??' needs a temporary, which belongs to the constructor that runs it.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (export name: string);
+
+let Holder = class (export let note: string?, export other: Node?) (
+    export let shown: string = note ?? "none";
+    export let label: string = other?.name ?? "anonymous";
+    export let length: int = (note ?? "").byte_length;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let given = new Holder("noted", new Node("given"));
+        let empty = new Holder(nil, nil);
+        console.print_line(given.shown + " " + given.label + " " + given.length.to_string());
+        console.print_line(empty.shown + " " + empty.label + " " + empty.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);

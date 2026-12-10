@@ -1,0 +1,29 @@
+// The written-out form of header-order.header.nra.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (
+    export last low: int;
+    export let high: int;
+
+    export let init = func(low: int, high: int = 10) {
+        instance.low = low;
+        instance.high = high;
+        instance.width = instance.high - instance.low;
+        instance.label = $"{instance.low}..{instance.high}";
+        instance.twice = instance.width * 2;
+    };
+
+    export let width: int;
+    export last label: string;
+    export last twice: int;
+    export let describe = func -> string => $"{label} {width} {twice}";
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3).describe());
+        console.print_line(new Range(1, 4).describe());
+        return program.ExitCode.Ok;
+    };
+);

@@ -127,12 +127,6 @@ if(SUITE STREQUAL "build")
     endif()
     build_error("--native: the image is NVR 1.${newer_minor}; this launcher runs up to 1.${supported_minor}"
                 --native newer.nvr)
-    success("${NEURA}" build --native "${SOURCE_DIR}/examples/types/class-hooks.nra" -o hooks)
-    invoke(hooks "${TEST_DIR}/hooks")
-    if(NOT hooks_status STREQUAL "0" OR NOT hooks_stdout STREQUAL "guest\nno administrator\n" OR
-       NOT hooks_stderr STREQUAL "")
-        message(FATAL_ERROR "native class hooks: status ${hooks_status}\n${hooks_stdout}${hooks_stderr}")
-    endif()
     success("${NEURA}" assemble "${tests}/scoped-tasks.nvra" -o tasks.nvr)
     success("${NEURA}" build --native tasks.nvr -o tasks)
     success("${NEURA}" inspect tasks -o extracted-tasks.nvr)

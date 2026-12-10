@@ -5,18 +5,18 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Concurrent.Channel as channels;
 
-let report = func(out: channels.Sender<int>, value: int) -> void {
+const report = func(out: channels.Sender<int>, value: int) -> void {
     out.send(value);
 };
 
-let spawn_pair = func(out: channels.Sender<int>) -> void {
+const spawn_pair = func(out: channels.Sender<int>) -> void {
     scope {
         spawn report(out, 100);
         spawn report(out, 200);
     }
 };
 
-let alone = func -> int => 7;
+const alone = func -> int => 7;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

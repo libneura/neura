@@ -18,23 +18,23 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **GradientLimit** · [`export let GradientLimit = class implements limits.AdaptiveLimit`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L27)
-  A gradient adaptive limit. Tagged `.Final`, `.NotThreadSafe`.
-- **GradientLimit.GradientLimit** · [`export let init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64, backoff: float64, floor: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L47)
+- **GradientLimit** · [`export const GradientLimit = class implements limits.AdaptiveLimit`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L27)
+  A gradient adaptive limit. Tagged `.NotThreadSafe`.
+- **GradientLimit.GradientLimit** · [`export const init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64, backoff: float64, floor: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L47)
   A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial <= max, 0 < smoothing <= 1, tolerance >= 1, 0 < backoff <= 1, and queue_floor >= 1.
-- **GradientLimit.GradientLimit** · [`export let limit = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L77)
+- **GradientLimit.GradientLimit** · [`export const limit = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L77)
   The integer part of the estimate.
-- **GradientLimit.GradientLimit** · [`export let estimated = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L80)
+- **GradientLimit.GradientLimit** · [`export const estimated = func -> float64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L80)
   The estimate with its fraction.
-- **GradientLimit.GradientLimit** · [`export let rtt_no_load = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L83)
+- **GradientLimit.GradientLimit** · [`export const rtt_no_load = func -> durations.Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L83)
   The no-load RTT, zero before the first sample.
-- **GradientLimit.GradientLimit** · [`export let queue_size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L86)
+- **GradientLimit.GradientLimit** · [`export const queue_size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L86)
   The queue allowance for the current estimate.
-- **GradientLimit.GradientLimit** · [`export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L93)
+- **GradientLimit.GradientLimit** · [`export const on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L93)
   Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument: rtt".
-- **GradientLimit.GradientLimit** · [`export let reset_rtt_noload = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L120)
+- **GradientLimit.GradientLimit** · [`export const reset_rtt_noload = func`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L120)
   Forgets the no-load RTT and cuts the estimate to `max(min_limit, queue)`, as Netflix's probe does.
-- **GradientLimit.GradientLimit** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L127)
+- **GradientLimit.GradientLimit** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L127)
   Text such as "GradientLimit(limit 50)".
 - **GradientLimit** · [`export let create = func -> GradientLimit`](https://github.com/libneura/neura/blob/main/stdlib/std/net/resilience/gradient-limit.nra#L132)
   Netflix's defaults: initial 50, min 1, max 1000, smoothing 0.2, tolerance 2, backoff 0.9, queue floor 4. Tagged `.NoDiscard`.

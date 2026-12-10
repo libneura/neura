@@ -15,7 +15,7 @@ export let Biscuit = module (
     /// @brief Algorithm to use for a new Biscuit next key.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .Since("0.3.0")
-    export let KeyAlgorithm = enum (Ed25519, P256);
+    export const KeyAlgorithm = enum (Ed25519, P256);
 
     /// @brief An exact Datalog value delivered to an explicitly registered application function.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
@@ -42,8 +42,8 @@ export let Biscuit = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let verify_chain = func(token: uint8[list], root: keys.PublicKey, stable_ids: bool = false)
-        -> Result<datalog.Block[list]> {
+    let verify_chain = func(token: List<uint8>, root: keys.PublicKey, stable_ids: bool = false)
+        -> Result<List<datalog.Block>> {
         require_algorithm(root.algorithm)?;
         return wire.verify(token, root, stable_ids);
     };
@@ -52,16 +52,16 @@ export let Biscuit = module (
     /// The caller uses authorize for access decisions.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let verify = func(token: uint8[list], root: ed25519.Ed25519PublicKey) -> Result<Unit> {
+    export let verify = func(token: List<uint8>, root: ed25519.Ed25519PublicKey) -> Result<Unit> {
         let _ = verify_chain(token, new keys.PublicKey(root))?;
         return Result<Unit>.Ok(Unit.Value);
-    } or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<Unit> {
+    } or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<Unit> {
         let _ = verify_chain(token, new keys.PublicKey(root))?;
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let authorize_with = func(token: uint8[list], root: keys.PublicKey, code: string,
-        functions: ExternalFunction[list]) -> Result<Unit> {
+    let authorize_with = func(token: List<uint8>, root: keys.PublicKey, code: string,
+        functions: List<ExternalFunction>) -> Result<Unit> {
         last registry = externals.bind(functions)?;
         last trusted = authorizer.parse(code)?;
         last blocks = verify_chain(token, root, true)?;
@@ -74,15 +74,15 @@ export let Biscuit = module (
     /// handle arbitrary token-selected operands. Unregistered names cause an authorization error.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let authorize = func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string) -> Result<Unit> =>
+    export let authorize = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string) -> Result<Unit> =>
         authorize_with(token, new keys.PublicKey(root), code, new)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string) -> Result<Unit> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string) -> Result<Unit> =>
             authorize_with(token, new keys.PublicKey(root), code, new)
-        or func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string,
-            functions: ExternalFunction[list]) -> Result<Unit> =>
+        or func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string,
+            functions: List<ExternalFunction>) -> Result<Unit> =>
                 authorize_with(token, new keys.PublicKey(root), code, functions)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string,
-            functions: ExternalFunction[list]) -> Result<Unit> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string,
+            functions: List<ExternalFunction>) -> Result<Unit> =>
                 authorize_with(token, new keys.PublicKey(root), code, functions);
 
     let prepare_block = func(code: string, attenuation: bool) -> Result<datalog.Block> {
@@ -97,14 +97,14 @@ export let Biscuit = module (
         return Result<datalog.Block>.Ok(block);
     };
 
-    let require_seed_length = func(seed: uint8[list]) {
+    let require_seed_length = func(seed: List<uint8>) {
         if (seed.length != 32) {
             trap_with_message("invalid argument: Biscuit next seed must be 32 bytes");
         }
     };
 
-    let mint_using = func(code: string, root: keys.PrivateKey, algorithm: KeyAlgorithm, seed: uint8[list],
-        generated: bool) -> Result<uint8[list]> {
+    let mint_using = func(code: string, root: keys.PrivateKey, algorithm: KeyAlgorithm, seed: List<uint8>,
+        generated: bool) -> Result<List<uint8>> {
         require_algorithm(root.algorithm)?;
         last block = prepare_block(code, false)?;
         last selected = kind(algorithm);
@@ -124,23 +124,23 @@ export let Biscuit = module (
     /// Ed25519 uses a seed, and P-256 uses a canonical big-endian scalar. A wrong size traps.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let mint_with = func(code: string, root: ed25519.Ed25519PrivateKey, next_seed: uint8[list],
-        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]> =>
+    export let mint_with = func(code: string, root: ed25519.Ed25519PrivateKey, next_seed: List<uint8>,
+        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>> =>
             mint_using(code, new keys.PrivateKey(root), algorithm, next_seed, false)
-        or func(code: string, root: ecdsa.EcPrivateKey, next_seed: uint8[list],
-            algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]> =>
+        or func(code: string, root: ecdsa.EcPrivateKey, next_seed: List<uint8>,
+            algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>> =>
                 mint_using(code, new keys.PrivateKey(root), algorithm, next_seed, false);
 
     /// @brief Mints an open token with a fresh next key from OS entropy.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
     export let mint = func(code: string, root: ed25519.Ed25519PrivateKey, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519)
-        -> Result<uint8[list]> => mint_using(code, new keys.PrivateKey(root), algorithm, new, true)
+        -> Result<List<uint8>> => mint_using(code, new keys.PrivateKey(root), algorithm, new, true)
         or func(code: string, root: ecdsa.EcPrivateKey, algorithm: KeyAlgorithm = KeyAlgorithm.P256)
-        -> Result<uint8[list]> => mint_using(code, new keys.PrivateKey(root), algorithm, new, true);
+        -> Result<List<uint8>> => mint_using(code, new keys.PrivateKey(root), algorithm, new, true);
 
-    let append_using = func(token: uint8[list], root: keys.PublicKey, code: string, algorithm: KeyAlgorithm,
-        seed: uint8[list], generated: bool) -> Result<uint8[list]> {
+    let append_using = func(token: List<uint8>, root: keys.PublicKey, code: string, algorithm: KeyAlgorithm,
+        seed: List<uint8>, generated: bool) -> Result<List<uint8>> {
         require_algorithm(root.algorithm)?;
         last block = prepare_block(code, true)?;
         last selected = kind(algorithm);
@@ -160,23 +160,23 @@ export let Biscuit = module (
     /// A wrong next-key size traps.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let append_with = func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string, next_seed: uint8[list],
-        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]> =>
+    export let append_with = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string, next_seed: List<uint8>,
+        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>> =>
             append_using(token, new keys.PublicKey(root), code, algorithm, next_seed, false)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string, next_seed: uint8[list],
-            algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string, next_seed: List<uint8>,
+            algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>> =>
                 append_using(token, new keys.PublicKey(root), code, algorithm, next_seed, false);
 
     /// @brief Appends checks to a verified open token with a fresh next key from OS entropy.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let append = func(token: uint8[list], root: ed25519.Ed25519PublicKey, code: string,
-        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]> =>
+    export let append = func(token: List<uint8>, root: ed25519.Ed25519PublicKey, code: string,
+        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>> =>
             append_using(token, new keys.PublicKey(root), code, algorithm, new, true)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey, code: string, algorithm: KeyAlgorithm = KeyAlgorithm.P256)
-        -> Result<uint8[list]> => append_using(token, new keys.PublicKey(root), code, algorithm, new, true);
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey, code: string, algorithm: KeyAlgorithm = KeyAlgorithm.P256)
+        -> Result<List<uint8>> => append_using(token, new keys.PublicKey(root), code, algorithm, new, true);
 
-    let seal_using = func(token: uint8[list], root: keys.PublicKey) -> Result<uint8[list]> {
+    let seal_using = func(token: List<uint8>, root: keys.PublicKey) -> Result<List<uint8>> {
         require_algorithm(root.algorithm)?;
         return wire.seal(token, root);
     };
@@ -184,12 +184,12 @@ export let Biscuit = module (
     /// @brief Seals a verified open token by replacing its next-key secret with a final signature.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let seal = func(token: uint8[list], root: ed25519.Ed25519PublicKey) -> Result<uint8[list]> =>
+    export let seal = func(token: List<uint8>, root: ed25519.Ed25519PublicKey) -> Result<List<uint8>> =>
         seal_using(token, new keys.PublicKey(root))
-        or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list]> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<uint8>> =>
             seal_using(token, new keys.PublicKey(root));
 
-    let identifiers = func(token: uint8[list], root: keys.PublicKey, stable: bool) -> Result<uint8[list][list]> {
+    let identifiers = func(token: List<uint8>, root: keys.PublicKey, stable: bool) -> Result<List<List<uint8>>> {
         require_algorithm(root.algorithm)?;
         return wire.revocation_identifiers(token, root, stable);
     };
@@ -198,21 +198,21 @@ export let Biscuit = module (
     /// Use stable_revocation_identifiers when comparing P-256 credentials against a revocation list.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let revocation_identifiers = func(token: uint8[list], root: ed25519.Ed25519PublicKey)
-        -> Result<uint8[list][list]> => identifiers(token, new keys.PublicKey(root), false)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list][list]> =>
+    export let revocation_identifiers = func(token: List<uint8>, root: ed25519.Ed25519PublicKey)
+        -> Result<List<List<uint8>>> => identifiers(token, new keys.PublicKey(root), false)
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<List<uint8>>> =>
             identifiers(token, new keys.PublicKey(root), false);
 
     /// @brief Returns each verified block's signature for an application revocation list.
     /// P-256 signatures use the low-S DER representative. Normalize stored identifiers with the same API.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let stable_revocation_identifiers = func(token: uint8[list], root: ed25519.Ed25519PublicKey)
-        -> Result<uint8[list][list]> => identifiers(token, new keys.PublicKey(root), true)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list][list]> =>
+    export let stable_revocation_identifiers = func(token: List<uint8>, root: ed25519.Ed25519PublicKey)
+        -> Result<List<List<uint8>>> => identifiers(token, new keys.PublicKey(root), true)
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<List<uint8>>> =>
             identifiers(token, new keys.PublicKey(root), true);
 
-    let request_using = func(token: uint8[list], root: keys.PublicKey) -> Result<uint8[list]> {
+    let request_using = func(token: List<uint8>, root: keys.PublicKey) -> Result<List<uint8>> {
         require_algorithm(root.algorithm)?;
         return wire.third_party_request(token, root);
     };
@@ -220,12 +220,12 @@ export let Biscuit = module (
     /// @brief Encodes a request bound to the last signature of a verified open Biscuit.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let third_party_request = func(token: uint8[list], root: ed25519.Ed25519PublicKey) -> Result<uint8[list]> =>
+    export let third_party_request = func(token: List<uint8>, root: ed25519.Ed25519PublicKey) -> Result<List<uint8>> =>
         request_using(token, new keys.PublicKey(root))
-        or func(token: uint8[list], root: ecdsa.EcPublicKey) -> Result<uint8[list]> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey) -> Result<List<uint8>> =>
             request_using(token, new keys.PublicKey(root));
 
-    let create_using = func(request: uint8[list], code: string, signer: keys.PrivateKey) -> Result<uint8[list]> {
+    let create_using = func(request: List<uint8>, code: string, signer: keys.PrivateKey) -> Result<List<uint8>> {
         require_algorithm(signer.algorithm)?;
         return wire.create_third_party(request, prepare_block(code, false)?, signer);
     };
@@ -234,13 +234,13 @@ export let Biscuit = module (
     /// Treat the request as opaque input and authenticate the requester independently if needed.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let create_third_party = func(request: uint8[list], code: string, signer: ed25519.Ed25519PrivateKey)
-        -> Result<uint8[list]> => create_using(request, code, new keys.PrivateKey(signer))
-        or func(request: uint8[list], code: string, signer: ecdsa.EcPrivateKey) -> Result<uint8[list]> =>
+    export let create_third_party = func(request: List<uint8>, code: string, signer: ed25519.Ed25519PrivateKey)
+        -> Result<List<uint8>> => create_using(request, code, new keys.PrivateKey(signer))
+        or func(request: List<uint8>, code: string, signer: ecdsa.EcPrivateKey) -> Result<List<uint8>> =>
             create_using(request, code, new keys.PrivateKey(signer));
 
-    let append_third_using = func(token: uint8[list], root: keys.PublicKey, expected_signer: string,
-        response: uint8[list], algorithm: KeyAlgorithm, seed: uint8[list], generated: bool) -> Result<uint8[list]> {
+    let append_third_using = func(token: List<uint8>, root: keys.PublicKey, expected_signer: string,
+        response: List<uint8>, algorithm: KeyAlgorithm, seed: List<uint8>, generated: bool) -> Result<List<uint8>> {
         require_algorithm(root.algorithm)?;
         last expected = keys.parse_id(expected_signer)?;
         last next: keys.PrivateKey;
@@ -259,23 +259,23 @@ export let Biscuit = module (
     /// The expected signer is the Datalog public-key literal. A wrong next-key size traps.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let append_third_party_with = func(token: uint8[list], root: ed25519.Ed25519PublicKey,
-        expected_signer: string, response: uint8[list], next_seed: uint8[list],
-        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<uint8[list]> =>
+    export let append_third_party_with = func(token: List<uint8>, root: ed25519.Ed25519PublicKey,
+        expected_signer: string, response: List<uint8>, next_seed: List<uint8>,
+        algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519) -> Result<List<uint8>> =>
             append_third_using(token, new keys.PublicKey(root), expected_signer, response, algorithm, next_seed, false)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey, expected_signer: string, response: uint8[list],
-            next_seed: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey, expected_signer: string, response: List<uint8>,
+            next_seed: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>> =>
                 append_third_using(token, new keys.PublicKey(root), expected_signer, response, algorithm, next_seed, false);
 
     /// @brief Appends a verified third-party response with a fresh next key from OS entropy.
     /// The expected signer is the Datalog public-key literal.
     /// @see [Std.Crypto.Token.Biscuit](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Biscuit)
     .[NoDiscard, Since("0.3.0")]
-    export let append_third_party = func(token: uint8[list], root: ed25519.Ed25519PublicKey,
-        expected_signer: string, response: uint8[list], algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519)
-        -> Result<uint8[list]> =>
+    export let append_third_party = func(token: List<uint8>, root: ed25519.Ed25519PublicKey,
+        expected_signer: string, response: List<uint8>, algorithm: KeyAlgorithm = KeyAlgorithm.Ed25519)
+        -> Result<List<uint8>> =>
             append_third_using(token, new keys.PublicKey(root), expected_signer, response, algorithm, new, true)
-        or func(token: uint8[list], root: ecdsa.EcPublicKey, expected_signer: string, response: uint8[list],
-            algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<uint8[list]> =>
+        or func(token: List<uint8>, root: ecdsa.EcPublicKey, expected_signer: string, response: List<uint8>,
+            algorithm: KeyAlgorithm = KeyAlgorithm.P256) -> Result<List<uint8>> =>
                 append_third_using(token, new keys.PublicKey(root), expected_signer, response, algorithm, new, true);
 );

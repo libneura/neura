@@ -18,9 +18,9 @@ import Std.Net.Core.Urn as urn;
 let SealTests = module (
     export let test_no_seal_is_in_the_universe = func() -> void {
         // Each sealed class is in the universe, so the closure over its constructors ran.
-        test.assert(types.of<random.Random>() != nil);
-        test.assert(types.of<grpc.ServerStream>() != nil);
-        test.assert(types.of<string_maps.StringMap<int32>>() != nil);
+        test.assert_equal_string("Random", types.of<random.Random>().name);
+        test.assert_equal_string("ServerStream", types.of<grpc.ServerStream>().name);
+        test.assert_equal_string("StringMap<int32>", types.of<string_maps.StringMap<int32>>().name);
         for (let name in ["StringBuilder.Seal", "Random.Seal", "Uri.Seal", "Urn.Seal", "Spiffe.Seal", "H2.Seal",
             "Grpc.Seal", "StringMap.Seal", "Channel.Seal"]) {
             test.assert(registry.find_name(name) == nil);
@@ -55,7 +55,10 @@ let SealTests = module (
 
     export let test_a_sealed_method_is_listed_and_not_invocable = func() -> void {
         last finish = types.of<grpc.ServerStream>().method("finish");
-        test.assert(finish != nil);
+        if (finish == nil) {
+            test.fail("finish is not listed");
+            return;
+        }
         test.assert(finish.exported);
         test.assert(!finish.invocable);
         test.assert_equal_string("?", finish.parameters[0].type_name());

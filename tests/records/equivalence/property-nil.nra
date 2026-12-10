@@ -9,9 +9,9 @@ let Named = interface (
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let nobody: Named = nil;
+        let nobody: Named? = nil;
         console.print_line("before");
-        console.print_line(nobody.name);
+        console.print_line((nobody as Named).name);
         return program.ExitCode.Ok;
     };
 );

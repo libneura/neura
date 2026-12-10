@@ -9,22 +9,22 @@ let Node = class (
     export let next: Node? = nil;
 );
 
-let not_nil = func(x: int?) -> int {
+const not_nil = func(x: int?) -> int {
     if (x != nil) { return x + 1; }
     return 0;
 };
-let early = func(x: int?) -> int {
+const early = func(x: int?) -> int {
     if (x == nil) { return 0; }
     return x + 2;
 };
-let both = func(x: int?) -> bool => x != nil && x > 3;
-let either = func(x: int?) -> bool => x == nil || x > 3;
-let pick = func(x: int?) -> int => if (x != nil) x else -1;
-let negated = func(x: int?) -> int {
+const both = func(x: int?) -> bool => x != nil && x > 3;
+const either = func(x: int?) -> bool => x == nil || x > 3;
+const pick = func(x: int?) -> int => if (x != nil) x else -1;
+const negated = func(x: int?) -> int {
     if (!(x == nil)) { return x; }
     return -2;
 };
-let sum = func(first: Node?) -> int {
+const sum = func(first: Node?) -> int {
     let total = 0;
     let node = first;
     while (node != nil) {
@@ -33,29 +33,29 @@ let sum = func(first: Node?) -> int {
     }
     return total;
 };
-let set_first = func(node: Node?) {
+const set_first = func(node: Node?) {
     if (node != nil) { node.value = 40; }
 };
-let local = func() -> int {
+const local = func() -> int {
     let y: int? = 4;
     if (y == nil) { return 0; }
     let g = y * 2;
     return g;
 };
 
-let guard = func(x: int?, k: int?) -> int => match (k) {
+const guard = func(x: int?, k: int?) -> int => match (k) {
     Optional.Some(v) if (x != nil) => x + v,
     _ => 0,
 };
-let arms = func(x: int?) -> int => if (x == nil) 0 else x + 1;
-let gen = iterator(x: int?) -> int {
+const arms = func(x: int?) -> int => if (x == nil) 0 else x + 1;
+const gen = iterator(x: int?) -> int {
     if (x == nil) {
         return;
     }
     yield x;
     yield x + 1;
 };
-let found = func(x: int?) -> int {
+const found = func(x: int?) -> int {
     loop {
         if (x != nil) {
             break;

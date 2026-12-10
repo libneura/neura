@@ -29,7 +29,7 @@ export let AppendCoverage = module:program.Entry (
         return value;
     };
 
-    let growing_checksum = func(pieces: string[list], chunks: string[list], rounds: int) -> int64 {
+    let growing_checksum = func(pieces: List<string>, chunks: List<string>, rounds: int) -> int64 {
         last builder = builders.create();
         for (let i = 0; i < rounds; i += 1) {
             append_record(builder, pieces[i % pieces.length], i as int64);
@@ -40,7 +40,7 @@ export let AppendCoverage = module:program.Entry (
         return mix_bytes(0, builder.to_string());
     };
 
-    let short_lived_checksum = func(pieces: string[list], rounds: int, initial: int64) -> int64 {
+    let short_lived_checksum = func(pieces: List<string>, rounds: int, initial: int64) -> int64 {
         let checksum = initial;
         for (let i = 0; i < rounds; i += 1) {
             last builder = builders.create();
@@ -59,13 +59,13 @@ export let AppendCoverage = module:program.Entry (
             rounds = result.value_or<int32>(int32s.parse(args[0]), DefaultRounds);
         }
         // The six middle pieces cover 15, 16 and 17 UTF-8 bytes in both forms.
-        last pieces: string[list] = new([
+        last pieces: List<string> = new([
             "", "b",
             "abcdefghijklmno", "abcdefghijklmnop", "abcdefghijklmnopq",
             "é🙂é🙂abc", "é🙂é🙂abcd", "é🙂é🙂abcde",
             strings.repeat("0123456789abcdef", 4), strings.repeat("é🙂ab", 8)
         ]);
-        last chunks: string[list] = new([
+        last chunks: List<string> = new([
             strings.repeat("0123456789abcdef", 256), strings.repeat("é🙂ab", 512)
         ]);
         last initial = growing_checksum(pieces, chunks, rounds);

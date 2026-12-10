@@ -13,10 +13,10 @@ let Resource = class implements closeable.Closeable (
 );
 
 let kept: Optional<Resource> = Optional<Resource>.None;
-let keep = func(r: Resource) -> void {
+const keep = func(r: Resource) -> void {
     kept = Optional<Resource>.Some(r);
 };
-let work = func() -> Result<int> {
+const work = func() -> Result<int> {
     using (const source = new Resource(1)) {
         keep(source);
     }

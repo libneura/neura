@@ -3,4 +3,4 @@
 let Box = class (
     export let size: int = 1;
 );
-let size_of = func(box: Box?) -> int => box.size;
+const size_of = func(box: Box?) -> int => box.size;

@@ -11,10 +11,10 @@ let Kit = module (
     );
 
     .Internal
-    export let Pair = record (a: int32, b: int32);
+    export const Pair = record (a: int32, b: int32);
 
     .Internal
-    export let Mode = enum (Fast, Slow);
+    export const Mode = enum (Fast, Slow);
 
     export let Outer = class (
         export last s: Secret;
@@ -26,7 +26,7 @@ let Kit = module (
 
     export let take = func(s: Secret) -> int32 => s.v;
     export let take_outer = func(o: Outer) -> int32 => o.s.v;
-    export let take_list = func(xs: Secret[list]) -> int32 => xs.length as int32;
+    export let take_list = func(xs: List<Secret>) -> int32 => xs.length as int32;
     export let take_pair = func(p: Pair) -> int32 => p.a + p.b;
     export let take_mode = func(m: Mode = Mode.Slow) -> int32 => if (m == Mode.Fast) 1 else 2;
     export let give = func() -> Secret => new Secret();

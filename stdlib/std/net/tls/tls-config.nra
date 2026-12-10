@@ -31,14 +31,13 @@ import * from Std.Core.Unit;
 .Since("0.3.0")
 export let TlsConfig = module (
     /// @brief A TLS protocol version.
-    export let TlsVersion = enum (Tls12, Tls13);
+    export const TlsVersion = enum (Tls12, Tls13);
 
     /// @brief Whether a configuration is for the connecting or the accepting side.
-    export let TlsRole = enum (Client, Server);
+    export const TlsRole = enum (Client, Server);
 
     /// @brief A validated TLS configuration.
-    .Final
-    export let TlsConfig = class (
+    export const TlsConfig = class (
         /// @brief Client or server.
         export last role: TlsRole;
         /// @brief The lowest version accepted.
@@ -46,7 +45,7 @@ export let TlsConfig = module (
         /// @brief The highest version offered.
         export last max_version: TlsVersion;
         /// @brief The ALPN protocols, most preferred first.
-        last protocols: string[list];
+        last protocols: List<string>;
         /// @brief The SNI and verification name of a client; empty to use the dialed host.
         export last server_name: string;
         /// @brief The CA bundle (PEM) a client verifies the server with; empty for the system store.
@@ -64,7 +63,7 @@ export let TlsConfig = module (
         export last kernel_offload: bool;
 
         /// @brief Use `TlsConfigBuilder`.
-        export let init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: string[list],
+        export const init = func(for_role: TlsRole, lowest: TlsVersion, highest: TlsVersion, alpn: List<string>,
             name: string, ca: string, certificate: string, key: string, client_ca: string, timeout: Duration,
             offload: bool = false) {
             role = for_role;
@@ -82,8 +81,8 @@ export let TlsConfig = module (
 
         /// @brief The ALPN protocols, most preferred first. A copy.
         .NoDiscard
-        export let alpn = func -> string[list] {
-            let copy: string[list] = new;
+        export const alpn = func -> List<string> {
+            let copy: List<string> = new;
             for (let name in protocols) {
                 copy.append(name);
             }
@@ -92,16 +91,16 @@ export let TlsConfig = module (
 
         /// @brief True when this side presents a certificate as a client (mutual TLS) or requires one as a server.
         .Pure
-        export let is_mutual = func -> bool =>
+        export const is_mutual = func -> bool =>
             if (role == TlsRole.Client) certificate_file.byte_length > 0 else client_ca_file.byte_length > 0;
 
         /// @brief True when both TLS 1.2 and 1.3 are allowed, the range the host's basic TLS service negotiates.
         .Pure
-        export let allows_both_versions = func -> bool =>
+        export const allows_both_versions = func -> bool =>
             min_version == TlsVersion.Tls12 && max_version == TlsVersion.Tls13;
 
         /// @brief Equal when every setting is.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: TlsConfig) {
                 return false;
             }
@@ -113,7 +112,7 @@ export let TlsConfig = module (
         };
 
         /// @brief A hash consistent with equals.
-        export override let hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let h = hashing.combine(role.to_string().hash_code(), min_version.to_string().hash_code());
             h = hashing.combine(h, max_version.to_string().hash_code());
             for (let name in protocols) {
@@ -129,7 +128,7 @@ export let TlsConfig = module (
 
         /// @brief Text such as "TlsConfig(Client, Tls12..Tls13, alpn h2,http/1.1, sni example.com)". File
         /// paths are named; their contents are never read here.
-        export override let to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "TlsConfig(" + role.to_string() + ", " + min_version.to_string() + ".."
                 + max_version.to_string();
             if (protocols.length > 0) {
@@ -150,14 +149,14 @@ export let TlsConfig = module (
 
     /// @brief Collects settings; `build_client` or `build_server` validates them. Setting a value again replaces
     /// it.
-    .[Final, NotThreadSafe]
-    export let TlsConfigBuilder = class (
+    .[NotThreadSafe]
+    export const TlsConfigBuilder = class (
         /// @brief The lowest version.
         let lowest: TlsVersion = TlsVersion.Tls12;
         /// @brief The highest version.
         let highest: TlsVersion = TlsVersion.Tls13;
         /// @brief The ALPN list.
-        let protocols: string[list] = new;
+        let protocols: List<string> = new;
         /// @brief The server name.
         let name: string = "";
         /// @brief The CA file.
@@ -173,14 +172,14 @@ export let TlsConfig = module (
         let offload: bool = false;
 
         /// @brief The versions accepted, from `lowest` through `highest` (default TLS 1.2 through 1.3).
-        export let set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion) {
+        export const set_versions = func(lowest_version: TlsVersion, highest_version: TlsVersion) {
             lowest = lowest_version;
             highest = highest_version;
         };
 
         /// @brief The ALPN protocols, most preferred first (for example "h2", "http/1.1").
-        export let set_alpn = func(names: string[list]) {
-            let copy: string[list] = new;
+        export const set_alpn = func(names: List<string>) {
+            let copy: List<string> = new;
             for (let protocol in names) {
                 copy.append(protocol);
             }
@@ -188,43 +187,43 @@ export let TlsConfig = module (
         };
 
         /// @brief The SNI name a client sends and verifies the certificate against; empty uses the host.
-        export let set_server_name = func(host_name: string) {
+        export const set_server_name = func(host_name: string) {
             name = host_name;
         };
 
         /// @brief The PEM CA bundle a client trusts instead of the system store. `build_server` refuses it: a server
         /// requires client certificates with `set_client_ca_file`.
-        export let set_ca_file = func(path: string) {
+        export const set_ca_file = func(path: string) {
             ca = path;
         };
 
         /// @brief The PEM certificate chain and private key this side presents (a server's identity, or a
         /// client's for mutual TLS).
-        export let set_certificate = func(certificate_path: string, key_path: string) {
+        export const set_certificate = func(certificate_path: string, key_path: string) {
             certificate = certificate_path;
             key = key_path;
         };
 
         /// @brief A server's PEM CA bundle for client certificates; setting it requires mutual TLS.
-        export let set_client_ca_file = func(path: string) {
+        export const set_client_ca_file = func(path: string) {
             client_ca = path;
         };
 
         /// @brief Requests kernel record processing during network handshakes where OpenSSL supports it.
         /// Check `TlsStream.enable_kernel_offload()` to require actual offload after the handshake.
         .Since("0.3.1")
-        export let set_kernel_offload = func(enabled: bool) {
+        export const set_kernel_offload = func(enabled: bool) {
             offload = enabled;
         };
 
         /// @brief The longest a handshake may take; zero waits without limit.
-        export let set_handshake_timeout = func(limit: Duration) {
+        export const set_handshake_timeout = func(limit: Duration) {
             timeout = limit;
         };
 
         /// @brief A validated client configuration, or a `tls.config` error.
         .NoDiscard
-        export let build_client = func -> Result<TlsConfig> {
+        export const build_client = func -> Result<TlsConfig> {
             check_common()?;
             if (client_ca.byte_length > 0) {
                 return invalid("a client configuration has no client-CA file");
@@ -238,7 +237,7 @@ export let TlsConfig = module (
 
         /// @brief A validated server configuration, or a `tls.config` error.
         .NoDiscard
-        export let build_server = func -> Result<TlsConfig> {
+        export const build_server = func -> Result<TlsConfig> {
             check_common()?;
             if (certificate.byte_length == 0) {
                 return invalid("a server needs a certificate and key");
@@ -257,10 +256,10 @@ export let TlsConfig = module (
         };
 
         /// @brief Text such as "TlsConfigBuilder".
-        export override let to_string = func -> string => "TlsConfigBuilder";
+        export override const to_string = func -> string => "TlsConfigBuilder";
 
         /// @brief The checks shared by both roles.
-        let check_common = func -> Result<Unit> {
+        const check_common = func -> Result<Unit> {
             if (lowest == TlsVersion.Tls13 && highest == TlsVersion.Tls12) {
                 return problem("the lowest version is above the highest");
             }
@@ -279,7 +278,7 @@ export let TlsConfig = module (
 
     /// @brief Ok when `names` is a valid ALPN list (RFC 7301 section 3.1), else a `tls.config` error.
     .NoDiscard
-    export let check_alpn = func(names: string[list]) -> Result<Unit> {
+    export let check_alpn = func(names: List<string>) -> Result<Unit> {
         let total = 0;
         for (let protocol in names) {
             if (protocol.byte_length < 1 || protocol.byte_length > 255) {
@@ -315,7 +314,7 @@ export let TlsConfig = module (
 
     /// @brief True when both lists hold the same names in the same order.
     .Pure
-    let same_names = func(a: string[list], b: string[list]) -> bool {
+    let same_names = func(a: List<string>, b: List<string>) -> bool {
         if (a.length != b.length) {
             return false;
         }

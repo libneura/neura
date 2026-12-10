@@ -752,7 +752,7 @@ Each gap has a number, a kind (**bug**, **missing test**, **missing check**, **a
 - *Tasks* (`spawn`): the count, the queued messages and the pending host requests are the run's `max_tasks`, `max_queued_messages` and `max_pending_requests`; a task's steps are the run's own `steps_` (one count for all tasks), so a program cannot give a task a budget.
 - *Channel and select capacities, timers and deadlines the program picks:* a capacity only caps a buffer, and the run's `max_queued_messages` bounds the total queued; a deadline is a time, and no wall-time limit exists to bound.
 - *Kernel calls:* the step charge is the table's formula over the arguments, evaluated and charged against the run's limit before the call (`charge_kernel_steps`); a scalar the program passes cannot lower it, and a kernel with a work budget is not bound (no kernel has one).
-- *Class hooks* (`hook-enter`): the nesting limit is the runtime's constant (64); a hook runs on the run's step count.
+- *Class hooks* (`hook-enter`, only in images before NVR 1.16, since class hooks were removed): the nesting limit is the runtime's constant (64); a hook runs on the run's step count.
 - *Generators:* a resume runs on the run's step count; no number of the program stands in for a limit.
 - *Collection sizes in an image or program* (`allocate-collection`, `repeat-collection`, `append-run` counts): checked against the run's heap cells and the element limit before allocation (gap 13); the `append-run` count is clamped by the run's steps and heap (`append_run`).
 - *Host answers' sizes:* gap 16, a heap value charged to the run's heap.

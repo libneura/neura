@@ -11,36 +11,36 @@ help: rename it to 'sealed_'
   |                            ~~~~~~~                    ~~~~~~~
 
 error[E0284]: 'record' is a reserved word
-  --> $DIR/reserved-word-names.nra:7:18
+  --> $DIR/reserved-word-names.nra:7:20
    |
- 7 | let count = func(record: int, scope: int) -> int {
-   |                  ^^^^^^ a reserved word names only a member
+ 7 | const count = func(record: int, scope: int) -> int {
+   |                    ^^^^^^ a reserved word names only a member
    |
    = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
 help: rename it to 'record_'
    |
- 7 | let count = func(record_: int, scope: int) -> int {
-   |                  ~~~~~~~
+ 7 | const count = func(record_: int, scope: int) -> int {
+   |                    ~~~~~~~
  8 |     let last = record_ + scope;
    |                ~~~~~~~
-15 | let use = func() -> int => count(record_: 1, scope: 2);
-   |                                  ~~~~~~~
+15 | const use = func() -> int => count(record_: 1, scope: 2);
+   |                                    ~~~~~~~
 
 error[E0284]: 'scope' is a reserved word
-  --> $DIR/reserved-word-names.nra:7:31
+  --> $DIR/reserved-word-names.nra:7:33
    |
- 7 | let count = func(record: int, scope: int) -> int {
-   |                               ^^^^^ a reserved word names only a member
+ 7 | const count = func(record: int, scope: int) -> int {
+   |                                 ^^^^^ a reserved word names only a member
    |
    = help: a reserved word may name a value member of a class, record, interface or module; choose a name that says what the value is
 help: rename it to 'scope_'
    |
- 7 | let count = func(record: int, scope_: int) -> int {
-   |                               ~~~~~~
+ 7 | const count = func(record: int, scope_: int) -> int {
+   |                                 ~~~~~~
  8 |     let last = record + scope_;
    |                         ~~~~~~
-15 | let use = func() -> int => count(record: 1, scope_: 2);
-   |                                             ~~~~~~
+15 | const use = func() -> int => count(record: 1, scope_: 2);
+   |                                               ~~~~~~
 
 error[E0284]: 'last' is a reserved word
   --> $DIR/reserved-word-names.nra:8:9
@@ -83,8 +83,8 @@ help: rename it to 'with_'
    |
 17 | let with_ = 3;
    |     ~~~~~
-19 | let more = func() -> int => with_ + 1;
-   |                             ~~~~~
+19 | const more = func() -> int => with_ + 1;
+   |                               ~~~~~
 
 error[E0284]: 'loop' is a reserved word
   --> $DIR/reserved-word-names.nra:30:18
@@ -121,8 +121,8 @@ help: rename it to 'sealed_'
    |
 43 |     if (value is sealed_: Shape) {
    |                  ~~~~~~~
-44 |         return sealed_ != nil;
-   |                ~~~~~~~
+44 |         return sealed_ === sealed_;
+   |                ~~~~~~~     ~~~~~~~
 
 error[E0284]: 'last' is a reserved word
   --> $DIR/reserved-word-names.nra:51:10

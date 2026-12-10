@@ -7,7 +7,7 @@
 requests, so each must accept valid input and reject each kind of problem it
 exists to find. The migration scripts (`check-expectation-shift.py`, the image
 reading of `check-migration-images.py`, and the source finding and report
-reading of `migrate.py`) are tested here on their own
+reading of `migrate.py`, and the rename of `rename-collections.py`) are tested here on their own
 inputs, which need no build. This script runs them on small inputs built in a temporary
 directory and compares the exit status and the reported problem.
 
@@ -882,10 +882,20 @@ def expectation_shift() -> None:
     wide = module.SourceShift("let é = not x;\n", "let é = !x;\n")
     same("expectation shift: columns in bytes", str(wide.position(1, 14)), "(1, 11)")
 
+    # A suggestion quotes its line with the fix applied: it moved when the
+    # source line's own edit makes the new quoted text of the old.
+    same("expectation shift: a suggestion's line with the source line's edit",
+         str(module.same_edit("let f = func(r_: int) {", "const f = func(r_: int) {",
+                              "let f = func(r: int) {", "const f = func(r: int) {")), "True")
+    same("expectation shift: a suggestion's line with another edit",
+         str(module.same_edit("let f = func(r_: int) {", "var f = func(r_: int) {",
+                              "let f = func(r: int) {", "const f = func(r: int) {")), "False")
+
     # --jobs checks the expectations in several processes and reports what
     # one process reports: the same count and the same problems in the same
     # order. Two commits of a scratch repository: one expectation moved
-    # with its source, one with a changed message, one removed.
+    # with its source, one with a changed message, one removed, and one
+    # moved with a library file outside the checked prefix.
     with tempfile.TemporaryDirectory(prefix="neura-shift-") as directory:
         root = Path(directory)
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]
@@ -895,6 +905,11 @@ def expectation_shift() -> None:
         for name in ("t", "u", "v"):
             (area / f"{name}.nra").write_text(SHIFT_OLD_SOURCE, encoding="utf-8")
             (area / f"{name}.stderr").write_text(SHIFT_OLD.replace("t.nra", f"{name}.nra"), encoding="utf-8")
+        library = root / "stdlib" / "s.nra"
+        library.parent.mkdir()
+        library.write_text(SHIFT_OLD_SOURCE, encoding="utf-8")
+        (area / "w.nra").write_text("", encoding="utf-8")
+        (area / "w.stderr").write_text(SHIFT_OLD.replace("$DIR/t.nra", "$ROOT/stdlib/s.nra"), encoding="utf-8")
         subprocess.run([*git, "add", "-A"], cwd=root, check=True)
         subprocess.run([*git, "commit", "-q", "-m", "old"], cwd=root, check=True)
         for name in ("t", "u"):
@@ -903,6 +918,8 @@ def expectation_shift() -> None:
         (area / "u.stderr").write_text(SHIFT_NEW.replace("t.nra", "u.nra").replace("unknown name", "unknown"),
                                        encoding="utf-8")
         (area / "v.stderr").unlink()
+        library.write_text(SHIFT_NEW_SOURCE, encoding="utf-8")
+        (area / "w.stderr").write_text(SHIFT_NEW.replace("$DIR/t.nra", "$ROOT/stdlib/s.nra"), encoding="utf-8")
         subprocess.run([*git, "add", "-A"], cwd=root, check=True)
         subprocess.run([*git, "commit", "-q", "-m", "new"], cwd=root, check=True)
         saved = module.ROOT
@@ -917,7 +934,7 @@ def expectation_shift() -> None:
             module.show.cache_clear()
             module.source_shift.cache_clear()
         same("expectation shift: one process", f"{alone[0]} checked, {len(alone[1])} problems",
-             "2 checked, 2 problems")
+             "3 checked, 2 problems")
         same("expectation shift: --jobs reports what one process reports", str(parallel), str(alone))
 
 
@@ -1126,9 +1143,60 @@ def migration_images() -> None:
          "('Utf8Reader', 'std/io/utf8-reader.nra')")
 
 
+def collection_renames() -> None:
+    """rename-collections.py renames each collection by what its name is bound to in the file."""
+    module = load_script("rename-collections")
+    interface = ("import * from Std.Collections.Map;\nimport Std.Collections.HashMap as maps;\n"
+                 "let f = func(a: Map<int, int>, b: maps.HashMap<int, int>) -> HashMapIterator<int, int> => nil;\n")
+    same("rename-collections: the interface becomes MapView and the class Map, in one pass",
+         module.rename_text(interface),
+         "import * from Std.Collections.MapView;\nimport Std.Collections.Map as maps;\n"
+         "let f = func(a: MapView<int, int>, b: maps.Map<int, int>) -> MapIterator<int, int> => nil;\n")
+    aliased = "import Std.Collections.List as list;\nlet g = func(a: list.List<int>, b: other.List<int>) {};\n"
+    same("rename-collections: an alias of the interface's module, and no other",
+         module.rename_text(aliased),
+         "import Std.Collections.ListView as list;\nlet g = func(a: list.ListView<int>, b: other.List<int>) {};\n")
+    unbound = "let Set = enum (Set, Get);\nlet h = func(s: Set) -> Set<int> => s.Set;\n// a Set of names\n"
+    same("rename-collections: a name the file does not bind to the interface stays", module.rename_text(unbound),
+         unbound)
+    listed = "import { Set } from Std.Collections.Set;\nlet k = func(s: Set<int>) {};\n"
+    same("rename-collections: a name listed in an import", module.rename_text(listed),
+         "import { SetView } from Std.Collections.SetView;\nlet k = func(s: SetView<int>) {};\n")
+    own = "export let List = module (\n    export let List = interface<T>:Collection<T> ();\n);\n"
+    same("rename-collections: the interface's own file", module.rename_text(own),
+         "export let ListView = module (\n    export let ListView = interface<T>:Collection<T> ();\n);\n")
+    same("rename-collections: the files it reads", str([module.candidate(path) for path in (
+        "stdlib/std/collections/map.nra", "tests/stdlib/x.py", "tests/frontend.cmake", "docs/lang/Stdlib.md",
+        "prompts/neura/SKILL.md", "scripts/test-checks.py", "scripts/rename-collections.py",
+        "prompts/generate-stdlib-api.py", "tests/bench-wall/java/HashMap.java", "CHANGELOG.md", "wiki/Stdlib.md",
+        "docs/design/Revision031.md", "prompts/neura/references/stdlib-api.md", "README.md")]),
+         str([True, True, True, True, True] + [False] * 9))
+    links = "/// @see [Std.Collections.HashSet](https://example/wiki/Stdlib-Collections-HashSet) LinkedHashMap\n"
+    same("rename-collections: module paths and wiki pages, not other words", module.rename_text(links),
+         "/// @see [Std.Collections.Set](https://example/wiki/Stdlib-Collections-Set) LinkedHashMap\n")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "stdlib/std/collections").mkdir(parents=True)
+        (root / "stdlib/std/collections/list-view.nra").write_text("", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status = module.run(root, True)
+        same("rename-collections: a tree that has the new names is refused", f"{status} {output.getvalue().strip()}",
+             "2 refused: the tree already has the new collection names; the rename runs once, on the old text")
+
+
 def migrate_reading() -> None:
     """migrate.py finds embedded Neura source and reads check --fix reports."""
     module = load_script("migrate")
+    same("migrate: one category runs as itself", str(module.combined(["final"]) is module.CATEGORIES["final"]),
+         "True")
+    both = module.combined(["final", "headers"])
+    same("migrate: categories run together fix both codes and skip both own tests",
+         str((both.codes, "tests/ui/tags/retired-final*" in both.skip, "tests/ui/classes/retired-set*" in both.skip,
+              bool(re.search(both.spelling, ".Final\nlet A") and re.search(both.spelling, "x) => set;")))),
+         "(('E0234', 'E0296'), True, True, True)")
     cmake = 'file(WRITE x.nra [=[\nlet a = 1;\n]=])\nset(X [[not neura]])\n'
     blocks = list(module.embedded_blocks("tests/a.cmake", cmake))
     same("migrate: a CMake bracket argument", str([(b[2], b[3]) for b in blocks]), "[('let a = 1;\\n', True)]")
@@ -1159,6 +1227,20 @@ def migrate_reading() -> None:
     report.read("b.nra", "conflict E0201 b.nra:4:2 needs a hand: its fixes differ, one is \"x\"\n")
     same("migrate: a conflict needs a hand", str(report.hands),
          "['b.nra: E0201 b.nra:4:2 needs a hand: its fixes differ, one is \"x\"']")
+
+    # --root names a tree to rewrite that need not hold the scripts: the
+    # Markdown reader comes from migrate.py's own directory.
+    with tempfile.TemporaryDirectory() as directory:
+        tree = Path(directory)
+        (tree / "docs").mkdir()
+        (tree / "docs" / "a.md").write_text("# A\n\nText without examples.\n", encoding="utf-8")
+        saved, module.ROOT = module.ROOT, tree
+        try:
+            report = module.Report()
+            module.fix_markdown(Path("neura"), "docs/a.md", next(iter(module.CATEGORIES.values())), True, report)
+        finally:
+            module.ROOT = saved
+        same("migrate: a --root tree without scripts/", f"{report.edits} {report.hands}", "{} []")
 
     # The literal rule: no diagnostic but the category's before the fix,
     # none at all after it.
@@ -1221,6 +1303,44 @@ def migrate_reading() -> None:
         "#[[ a bracket comment ]]", "#[=[ another ]=]", "color: #fff;", "&#38;", "# Note: a comment",
         r'"let x = 1;\n#Pure\nlet f = 2;"', r'"\n#[Final]"', "sin#Pure", r"\n#endif")]),
          str([True, True, True] + [False] * 7 + [True, True, False, False]))
+
+    # The list-type category's spelling runs from the element type, where
+    # the fix writes `List<`, to the last `[list]` of the type.
+    lists = re.compile(module.CATEGORIES["list-type"].spelling)
+    same("migrate: the list suffix spelling", str([m and m.group(0) for m in (lists.search(text) for text in (
+        "let x: int[list] = new;", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]",
+        "int[list][]", "values[0]", "let a = [list];", "f.Box<T>[list]"))]),
+         str(["int[list]", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]", "int[list]", None,
+              None, "f.Box<T>[list]"]))
+
+    # A `[list]` inside typeof(...) is found by lowering only once the rest
+    # of the file checks, so a file that keeps one after the fix is listed.
+    late = re.compile(module.CATEGORIES["list-type"].late[0])
+    same("migrate: the list suffix inside typeof", str([bool(late.search(text)) for text in (
+        "let a = typeof(int[list]).name;", "typeof( Box<int>[list] )", "typeof(List<int>)",
+        "let a: int[list] = typeof(x);", "typeof(x);\nlet b: int[list];")]),
+         str([True, True, False, False, False]))
+
+    # list-suffix-text.py rewrites `[list]` in text the compiler does not
+    # read: `->` is an arrow, and a suffix with no element is left alone, so
+    # every line ends (a function type in parentheses once looped).
+    text = load_script("list-suffix-text")
+    same("list-suffix-text: elements, nesting, arrows and suffixes left alone", str([text.convert(line) for line in (
+        "let x: int[list] = new;", "(int, string)[list]", "Map<string, int[list]>[list]", "T[][list]",
+        "int[list][list][]", "(func() -> int)[list]", "(func(int) -> (int, bool))[list]", "f.Box<T>[list]",
+        "Base$k[list]", "let a = [list];", "f(x)[list]", ") [list]", "Map<f(x)[list], int>[list]")]),
+         str([("let x: List<int> = new;", 0), ("List<(int, string)>", 0), ("List<Map<string, List<int>>>", 0),
+              ("List<T[]>", 0), ("List<List<int>>[]", 0), ("List<(func() -> int)>", 0),
+              ("List<(func(int) -> (int, bool))>", 0), ("List<f.Box<T>>", 0), ("List<Base$k>", 0),
+              ("let a = [list];", 1), ("f(x)[list]", 1), (") [list]", 1), ("List<Map<f(x)[list], int>>", 1)]))
+    with tempfile.TemporaryDirectory() as directory:
+        sample = Path(directory) / "sample.py"
+        sample.write_text("a = '(func() -> int)[list]'\nb = 'int[list]'\nc = 'f(x)[list]'\n", encoding="utf-8")
+        result = subprocess.run([sys.executable, str(SCRIPTS / "list-suffix-text.py"), f"{sample}:1,3"],
+                                capture_output=True, text=True, timeout=60)
+        same("list-suffix-text: only the lines given, and a suffix left alone is reported",
+             str((result.returncode, sample.read_text(encoding="utf-8"), result.stdout.count("left 1"))),
+             str((1, "a = 'List<(func() -> int)>'\nb = 'int[list]'\nc = 'f(x)[list]'\n", 1)))
 
     # A re-blessed expectation that no source edit reached is kept only where
     # each changed line is the old one with the printed tag form replaced.
@@ -1557,6 +1677,7 @@ def main() -> int:
     tag_substitution()
     migration_images()
     migrate_reading()
+    collection_renames()
 
     print(f"{failures} unexpected results.")
     return 1 if failures else 0

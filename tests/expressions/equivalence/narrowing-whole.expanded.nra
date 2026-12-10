@@ -9,7 +9,7 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-let describe = func(shape: Shape, limit: int) -> string {
+const describe = func(shape: Shape, limit: int) -> string {
     match.is (shape) {
         circle: Circle => {
             return "circle " + circle.radius.to_string();

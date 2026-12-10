@@ -2,5 +2,5 @@
 let Owner = class (
     export let name: string = "";
 );
-let find = func(key: int) -> Owner? => nil;
-let name = func(key: int) -> string => find(key).name;
+const find = func(key: int) -> Owner? => nil;
+const name = func(key: int) -> string => find(key).name;

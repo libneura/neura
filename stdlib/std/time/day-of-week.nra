@@ -4,7 +4,7 @@
 .Since("0.1.0")
 export let DayOfWeek = module (
     /// @brief The seven weekdays in ISO order, with Monday at ordinal zero.
-    export let DayOfWeek = enum (Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday);
+    export const DayOfWeek = enum (Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday);
 
     /// @brief The day `days` after `day`; negative counts go back.
     .[Pure, ThreadSafe]

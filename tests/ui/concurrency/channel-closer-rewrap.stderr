@@ -3,10 +3,10 @@ error[E0407]: expected 2 argument(s)
     |
   5 |     new channels.Closer<int64>(incoming.select_handle()).close();
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected 2 arguments, found 1
-   ::: $ROOT/stdlib/std/concurrent/channel.nra:118:20
+   ::: $ROOT/stdlib/std/concurrent/channel.nra:117:22
     |
-118 |         export let init = func(seal: Seal, shared: State) {
-    |                    ---- 'init' takes 2 parameters
+117 |         export const init = func(seal: Seal, shared: State) {
+    |                      ---- 'init' takes 2 parameters
     |
     = note: parameter 'shared' is not given a value
 

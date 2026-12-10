@@ -4,7 +4,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let say = func(text: string) -> void {
+const say = func(text: string) -> void {
     console.print_line(text);
 };
 

@@ -1462,6 +1462,14 @@ void Validator::state(const Function& function, const Exit& exit,
     const bool extended = extended_reference_state(exit);
     if (extended && image_.minor_version < hooks_minor_version)
         invalid(where + ": reference state operation requires NVR 1.8");
+    if (image_.minor_version >= no_hooks_minor_version && (extended || is_hook_operation(exit.operation)))
+        invalid(where + ": class hooks were removed in NVR 1." + std::to_string(no_hooks_minor_version) + ": " +
+                (exit.operation == StateOp::HookEnter   ? std::string("hook-enter")
+                 : exit.operation == StateOp::HookLeave ? std::string("hook-leave")
+                 : exit.operation == StateOp::ClassCast ? std::string("a cast that checks a nil's policy")
+                 : exit.operation == StateOp::ReadField || exit.operation == StateOp::ReadGlobal
+                     ? std::string("a read with a typed fallback")
+                     : std::string("a write of a whole destination")));
     switch (exit.operation) {
     case StateOp::ReadComponent:
     case StateOp::WriteComponent: {

@@ -1,5 +1,5 @@
-import Std.Collections.HashMap as maps;
-import Std.Collections.HashSet as sets;
+import Std.Collections.Map as maps;
+import Std.Collections.Set as sets;
 import Std.Core.Hash as hashing;
 import Std.Core.Optional as optionals;
 import Std.Io.Console as console;
@@ -11,11 +11,11 @@ import Std.Program as program;
 // library's, finds every key it holds. An absent value hashes to 0 and a
 // present one to its payload's hash_code().
 let OptionalHashRoutes = module:program.Entry (
-    let Box = record (n: int);
+    const Box = record (n: int);
 
-    let IntHolder = record (value: int?);
-    let TextHolder = record (value: string?);
-    let BoxHolder = record (value: Box?);
+    const IntHolder = record (value: int?);
+    const TextHolder = record (value: string?);
+    const BoxHolder = record (value: Box?);
 
     let generic_hash = func<T>(value: T) -> uint32 => value.hash_code();
 

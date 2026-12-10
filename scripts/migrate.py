@@ -49,8 +49,13 @@ Files that keep the retired form on purpose (its own tests, history) are the
 category's `skip` patterns. The script ends with what needs a hand: sites
 without a fix, blocks it could not rewrite, files refused, prose to edit.
 
-Usage: migrate.py CATEGORY --neura BIN [--dry-run] [--jobs N] [--paths PREFIX...]
-       migrate.py CATEGORY --neura BIN --verify PARENT COMMIT [--hand FILE...]
+Usage: migrate.py CATEGORY... --neura BIN [--dry-run] [--jobs N] [--paths PREFIX...]
+       migrate.py CATEGORY... --neura BIN --verify PARENT COMMIT [--hand FILE...]
+
+Several categories whose sites share a test or a library program run as
+one: their codes are fixed together, in one commit, and every expectation
+shift must be explained by an edit of one of them. One category runs as it
+always has.
 
 The exit status is 0 when nothing needs a hand and 1 otherwise. A
 demonstration category runs only with --dry-run (or inside --verify's
@@ -84,6 +89,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# check-doc-examples.py, whose parser finds the documented code, comes from
+# this script's own directory, whatever --root names, so that a tree to
+# rewrite need not hold it.
+SCRIPTS = Path(__file__).resolve().parent
 TIMEOUT = 300
 
 
@@ -106,6 +115,12 @@ class Category:
     # old printed form, its replacement), applied line by line to a UI
     # expectation. None when the messages do not change.
     printed: tuple[str, str] | None = None
+    # A retired form that the compiler finds only once the rest of the file
+    # checks: (its pattern, what it is). A file that still holds it after
+    # the fix, or whose dry run stops at an error of another code while it
+    # holds it, needs a second run after its other errors are fixed, or a
+    # hand.
+    late: tuple[str, str] | None = None
 
 
 HISTORY = ("CHANGELOG.md", "docs/design/*030.md", "docs/design/*031.md")
@@ -352,7 +367,98 @@ CATEGORIES = {
         # replaces, not a digit separator (1'000) nor a byte literal.
         spelling=r"(?<![\w'])'(?:\\u\{[0-9A-Fa-f]+\}|\\x[0-9A-Fa-f]{2}|\\[^\n]|[^'\\\n])'",
     ),
+    # The retired tag '.Final' (E0234) on a class or a method becomes the
+    # introducer 'const': the fix removes the tag, or its item of a group,
+    # and writes 'const' for 'let'. Its own tests keep the tag.
+    "final": Category(
+        codes=("E0234",),
+        skip=HISTORY + ("tests/ui/tags/retired-final*", "docs/diagnostics/E0234.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"[.#]Final\b|`Final`",
+        # From the tag to the declaration's introducer, which the fix
+        # replaces.
+        spelling=r"\.(?:\[[^\]\n]*)?\bFinal\b[\s\S]*?\b(?:let|const)\b",
+    ),
+    # The retired constructor shorthand 'init = func(...) => set;' (E0296)
+    # becomes a class header, or the explicit 'init' with one assignment per
+    # parameter where a header would not keep the class exactly. Its own
+    # tests keep the shorthand.
+    "headers": Category(
+        codes=("E0296",),
+        skip=HISTORY + ("tests/ui/classes/retired-set*", "docs/diagnostics/E0296.md", "docs/lang/Neura0.3.1.md"),
+        prose=r"=>\s*set\b",
+        # The class from its word to the shorthand's 'set': the fix writes
+        # the header after 'class' and removes members up to the
+        # constructor, or rewrites '=> set'.
+        spelling=r"\bclass\b[\s\S]*?=>\s*set\b[\s\S]*?;|=>\s*set\b",
+    ),
+    # 'let' on a declaration that is closed (E0582) becomes 'const', and
+    # 'const' on an interface (E0583) becomes 'let'. A 'let' function of a
+    # 'let' class or module stays open: no diagnostic reaches it.
+    "closed": Category(
+        codes=("E0582", "E0583"),
+        skip=HISTORY + ("tests/ui/classes/closed-declared-let*", "tests/ui/classes/interface-declared-const*",
+                        "docs/diagnostics/E0582.md", "docs/diagnostics/E0583.md", "docs/lang/Neura0.3.1.md"),
+        # The introducer the fix replaces.
+        spelling=r"\b(?:let|const)\b",
+    ),
+    # The retired listed destructuring `let (a, b) = x, y;` (E0224), one
+    # value per name, becomes the multiple declaration `let a, b = x, y;`:
+    # the parentheses go, and a tuple annotation's elements are written
+    # after the names, one type for a run of names with the same element.
+    # Its own tests keep the old form.
+    "listed-destructuring": Category(
+        codes=("E0224",),
+        skip=HISTORY + ("tests/ui/bindings/retired-listed-destructuring*", "docs/diagnostics/E0224.md",
+                        "docs/lang/Neura0.3.1.md"),
+        prose=r"`[^`\n]*\b(?:let|const) \([^`\n)]*\)[^`\n=]*=[^`\n;]*,[^`\n]*`",
+        # From the '(' before the names to the end of the annotation, or to
+        # the ')' when there is none: the fix removes the parentheses and
+        # writes the types after the names.
+        spelling=r"(?:(?<=\blet )|(?<=\bconst ))\([^()=;]*\)(?:\s*:\s*\([^=;]*\))?",
+    ),
+    # The retired list suffix `T[list]` (E0297) becomes `List<T>`: the fix
+    # writes `List<` before the element type once for each `[list]` and
+    # replaces each `[list]` with `>`. Its own tests and pages keep the
+    # suffix. The compiler already prints `List<T>`, so no message changes.
+    # The release notes are not skipped: their checked examples must follow
+    # the rule, and the running text that names the retired suffix is only
+    # listed, as all running text is.
+    "list-type": Category(
+        codes=("E0297",),
+        skip=HISTORY + ("tests/ui/lists/retired-list-suffix*", "docs/diagnostics/E0297.md"),
+        prose=r"\[\s*list\s*\]",
+        # From the element type, where `List<` is written, to the last
+        # `[list]`: a name with its type arguments, or a parenthesized type.
+        spelling=r"(?:[A-Za-z_][\w.]*(?:<[^;{}\n]*?>)?|\([^;{}\n]*?\))(?:\s*\[\s*(?:list)?\s*\])*\s*\[\s*list\s*\]",
+        # `typeof(int[list])` is an index expression to the parser, so
+        # lowering reports it, after the file's other errors (E0297.md).
+        late=(r"\btypeof\s*\([^;\n]*\[\s*list\s*\]", "a '[list]' inside typeof(...)"),
+    ),
 }
+
+def combined(names: list[str]) -> Category:
+    """The categories `names` as one: categories whose sites share a test or
+    a library program are rewritten in one run, so that every expectation
+    shift is explained by an edit of one of them. One name is its category
+    unchanged."""
+    if len(names) == 1:
+        return CATEGORIES[names[0]]
+    parts = [CATEGORIES[name] for name in names]
+    printed = [part.printed for part in parts if part.printed]
+    if len(printed) > 1:
+        raise SystemExit("at most one of the categories run together may change the printed form")
+
+    def either(patterns):
+        patterns = [pattern for pattern in patterns if pattern]
+        return "|".join(f"(?:{pattern})" for pattern in patterns) if patterns else None
+
+    return Category(codes=tuple(code for part in parts for code in part.codes),
+                    skip=tuple(dict.fromkeys(pattern for part in parts for pattern in part.skip)),
+                    prose=either(part.prose for part in parts),
+                    spelling=either(part.spelling for part in parts),
+                    demonstration=any(part.demonstration for part in parts),
+                    printed=printed[0] if printed else None)
+
 
 # Strings in tests that may hold Neura source, as (pattern, group, raw).
 # A raw string is written back as it is; one with escapes is only listed.
@@ -701,7 +807,7 @@ def fix_markdown(neura: Path, path: str, category: Category, dry_run: bool, repo
     codes = ",".join(category.codes)
     prose = category.prose
     spelling = re.compile(category.spelling) if category.spelling else None
-    module = load_script(ROOT / "scripts" / "check-doc-examples.py")
+    module = load_script(SCRIPTS / "check-doc-examples.py")
     source = ROOT / path
     text = source.read_text(encoding="utf-8")
     lines = text.split("\n")
@@ -795,7 +901,7 @@ def verify(options, scratch: Path) -> int:
     subprocess.run([*git, "commit", "-q", "-m", "parent"], cwd=tree, check=True)
     images = load_script(Path(__file__).resolve().parent / "check-migration-images.py")
     staged = images.stage(options.neura.resolve(), tree)
-    run = subprocess.run([sys.executable, str(Path(__file__).resolve()), options.category, "--neura", str(staged),
+    run = subprocess.run([sys.executable, str(Path(__file__).resolve()), *options.category, "--neura", str(staged),
                           "--root", str(tree), "--jobs", str(options.jobs), *(["--paths", *options.paths]
                                                                           if options.paths else [])],
                          capture_output=True, text=True)
@@ -813,7 +919,7 @@ def verify(options, scratch: Path) -> int:
         print(f"differs: {path}")
     hand = sorted(set(options.hand))
     if files == hand:
-        print(f"verified: {commit} is the output of {options.category} on {parent}"
+        print(f"verified: {commit} is the output of {' and '.join(options.category)} on {parent}"
               + (f", apart from {len(hand)} files changed by hand" if hand else ""))
         return 0
     for path in sorted(set(files) - set(hand)):
@@ -858,7 +964,8 @@ def rebless_printed(neura: Path, category: Category, done: set[str], report: Rep
 def main() -> int:
     global ROOT
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("category", choices=sorted(CATEGORIES))
+    parser.add_argument("category", nargs="+", choices=sorted(CATEGORIES),
+                        help="one category, or several whose sites share tests, rewritten as one")
     parser.add_argument("--neura", required=True, type=Path)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--jobs", type=int, default=3)
@@ -874,8 +981,10 @@ def main() -> int:
                              "edits and its sites without a fix")
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     options = parser.parse_args()
-    if CATEGORIES[options.category].demonstration and not options.dry_run and not options.verify and not options.root:
-        parser.error(f"{options.category} is a demonstration, which edits text that is not a retired form; "
+    if len(set(options.category)) != len(options.category):
+        parser.error("a category is named twice")
+    if combined(options.category).demonstration and not options.dry_run and not options.verify and not options.root:
+        parser.error(f"{' and '.join(options.category)} is a demonstration, which edits text that is not a retired form; "
                      "it runs only with --dry-run")
     if options.root:
         ROOT = options.root.resolve()
@@ -893,15 +1002,18 @@ def main() -> int:
         parser.error("--hand applies only with --verify")
     if options.sites and not options.dry_run:
         parser.error("--sites applies only with --dry-run")
-    category = CATEGORIES[options.category]
+    category = combined(options.category)
     codes = ",".join(category.codes)
     neura = options.neura.resolve()
     files = [path for path in tracked(options.paths) if not skipped(category, path)]
     report = Report()
 
     library = [path for path in files if path.startswith("stdlib/") and path.endswith(".nra")]
+    # Each file's last report, for the category's late form.
+    reports: dict[str, str] = {}
     for path in library:
         _, found, changed, base = fix_file(neura, path, codes, options.dry_run, library=True)
+        reports[path] = found
         report.read(path, found, base)
         if changed:
             report.changed.add(path)
@@ -913,11 +1025,26 @@ def main() -> int:
         with concurrent.futures.ThreadPoolExecutor(max_workers=options.jobs) as pool:
             for path, found, changed, base in pool.map(
                     lambda path: fix_file(neura, path, codes, options.dry_run, library=False), programs):
+                reports[path] = found
                 report.read(path, found, base)
                 if changed:
                     report.changed.add(path)
         if report.changed == before:
             break
+
+    if category.late:
+        late, what = category.late
+        for path in library + programs:
+            # A test may hold bytes that are not UTF-8 on purpose.
+            text = (ROOT / path).read_bytes().decode("utf-8", "surrogateescape")
+            found = re.search(late, text)
+            # A dry run edits nothing, and a check whose rounds reach no
+            # error of another code also fixes the late form.
+            if found is None or (options.dry_run and not records(reports.get(path, ""), "error")):
+                continue
+            line = text.count("\n", 0, found.start()) + 1
+            report.hands.append(f"{path}:{line}: {what} remains after the fix, which reaches it only once the "
+                                f"file's other errors are fixed: fix them and run the category again, or edit it")
 
     for path in files:
         if path.startswith("tests/") and Path(path).suffix in EMBEDDED:

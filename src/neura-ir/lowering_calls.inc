@@ -277,30 +277,6 @@ bool default_shape(const Expr& expr) {
     }
 }
 
-// The shortest decimal that reads back as `value`. Every float16, bfloat16
-// and float32 value is a double, and the decimal nearest a double is nearer
-// to it than to any other value of the narrower format.
-std::string float_text(double value) {
-    std::array<char, 64> buffer{};
-    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    std::string text(buffer.data(), error == std::errc{} ? end : buffer.data());
-    if (text.find_first_of(".e") == std::string::npos) text += ".0";
-    return text;
-}
-
-double float_value(std::uint64_t bits, const FloatFormat& format) {
-    const auto fraction = bits & ((std::uint64_t{1} << format.fraction_bits) - 1);
-    const auto exponent = (bits >> format.fraction_bits) & ((std::uint64_t{1} << format.exponent_bits) - 1);
-    const bool negative = ((bits >> (format.width() - 1)) & 1) != 0;
-    const auto bias = static_cast<int>(format.bias());
-    const auto fraction_bits = static_cast<int>(format.fraction_bits);
-    const double magnitude = exponent == 0
-        ? std::ldexp(static_cast<double>(fraction), 1 - bias - fraction_bits)
-        : std::ldexp(static_cast<double>(fraction | (std::uint64_t{1} << format.fraction_bits)),
-                     static_cast<int>(exponent) - bias - fraction_bits);
-    return negative ? -magnitude : magnitude;
-}
-
 } // namespace
 
 void Lowering::record_defaults(SymbolId function, const Declaration& decl, Context& context) {
@@ -328,10 +304,41 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         if (mentions_type_parameter(type) && !(optional_payload(type) && written.kind == ExprKind::Nil))
             reject("only an optional type takes a default, nil, when its type mentions a type parameter");
         const auto not_constant = [&] {
-            return Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
+            auto error = Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
                 .with_code("E0485")
-                .label("not a constant")
-                .help("use an overload, or test for a marker value in the body");
+                .label("not a constant");
+            // A class header's component (Types.md, Class headers) whose
+            // default constructs a value, or whose type is a class or a list,
+            // can be a field of the class body instead: its initializer runs
+            // in each construction, after the components are stored.
+            const bool constructs = written.kind == ExprKind::New || written.kind == ExprKind::Call;
+            const bool reference = type.kind == TypeKind::Object || type.kind == TypeKind::List;
+            if (decl.header && (constructs || reference)) {
+                const Declaration* field = nullptr;
+                if (const auto owner = symbol(function).owner; owner < entries_.size() && entries_[owner].declaration)
+                    for (const auto& member : entries_[owner].declaration->members)
+                        if (member.component && member.name == parameter.name) field = &member;
+                const auto type_text = source_text(parameter.type.span);
+                auto value_text = source_text(written.span);
+                // A class is constructed with 'new' until value records
+                // (step 4) make 'C(...)' a construction: suggest the form
+                // that compiles in the body.
+                if (value_text && written.kind == ExprKind::Call && !written.operands.empty()) {
+                    try {
+                        const auto callee = expression(written.operands.front(), context);
+                        if (callee.symbol != no_symbol && symbol(callee.symbol).kind == SymbolKind::Class)
+                            value_text = "new " + *value_text;
+                    } catch (const Diagnostic&) {
+                    }
+                }
+                if (field && type_text && value_text) {
+                    error.help("declare it in the class body instead of the header: '" +
+                               std::string(field->exported ? "export " : "") + (field->last ? "last " : "let ") +
+                               parameter.name + ": " + *type_text + " = " + *value_text + ";'");
+                    return error;
+                }
+            }
+            return error.help("use an overload, or test for a marker value in the body");
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);
@@ -461,7 +468,7 @@ IrNode Lowering::literal_default(const IrAttributeValue& recorded, const IrType&
     }
     case 3: {
         auto result = node(IrOp::Float, span, type);
-        result.text = float_text(float_value(literal.integer, *float_format(type)));
+        result.text = float_literal_text(literal.integer, *float_format(type));
         return result;
     }
     default: {
@@ -1537,6 +1544,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
     for (std::size_t i = 0; i < expr.operands.size(); ++i) {
         const auto& hole = expr.operands[i];
         auto input = expression(hole, context);
+        std::optional<IrNode> direct;
         if (input.type.kind == TypeKind::Void)
             throw Diagnostic(hole.span, "a hole of type void has no value to format").with_code("E0416");
         if (input.op == IrOp::Reference && input.symbol != no_symbol &&
@@ -1587,6 +1595,9 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             kind = FormatKind::Boolean;
         } else if (reference) {
             variant = "Object";
+            // The direct form keeps the hole's own class, whose to_string
+            // it calls; the formatter's argument is the root class.
+            direct = input;
             const auto payload = symbol(own_member(argument, "Object")).payload_types;
             if (!payload.empty() && optional_payload(payload.front()))
                 input = fit_optional(std::move(input), IrType(payload.front()), hole.span, context);
@@ -1599,7 +1610,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             text.operands.push_back(std::move(input));
             input = std::move(text);
         }
-        if (unpacked.size() < types.size()) unpacked.push_back(input);
+        if (unpacked.size() < types.size()) unpacked.push_back(direct ? std::move(*direct) : input);
         if (widened && *widened != input.type) {
             auto converted = node(IrOp::Convert, hole.span, *widened);
             converted.operands.push_back(std::move(input));
@@ -1659,15 +1670,13 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
 // Std.Io.Console.vformat writes for the same holes, without a call that can
 // reach every class's to_string, so an interpolation is as pure and as
 // isolated as the to_string calls its holes make. A hole with a
-// specification, a nested hole, or a hole of a type parameter keeps
-// vformat: nothing is returned.
+// specification or a nested hole keeps vformat: nothing is returned. A hole
+// of a type parameter arrives as its value's text, which each specialization
+// makes with its type's own to_string.
 std::optional<IrNode> Lowering::direct_interpolation(const Expr& expr, std::vector<IrNode> holes, Context& context) {
     const auto& syntax = *expr.interpolation;
     for (const auto& hole : syntax.holes) {
         if (!hole.specification.empty() || hole.specification_span || !hole.nested.empty()) return std::nullopt;
-    }
-    for (const auto& hole : holes) {
-        if (hole.type.kind == TypeKind::TypeParameter) return std::nullopt;
     }
     // The pattern's pieces: text with its doubled braces made single, and
     // `{index}` for a hole.

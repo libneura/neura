@@ -1,0 +1,64 @@
+error[E0295]: class hook clauses were removed
+ --> $DIR/removed-class-hook.nra:5:5
+  |
+5 |     | get: instance;
+  |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+  |
+  = note: a class has no hook clauses; accessor clauses after a member are unchanged
+  = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+error[E0295]: class hook clauses were removed
+  --> $DIR/removed-class-hook.nra:10:5
+   |
+10 |     | set: { return value; };
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+   |
+   = note: a class has no hook clauses; accessor clauses after a member are unchanged
+   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+error[E0295]: class hook clauses were removed
+  --> $DIR/removed-class-hook.nra:15:5
+   |
+15 |     | get: instance;
+   |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+   |
+   = note: a class has no hook clauses; accessor clauses after a member are unchanged
+   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+error[E0295]: class hook clauses were removed
+  --> $DIR/removed-class-hook.nra:16:5
+   |
+16 |     | override set: value;
+   |     ^^^^^^^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+   |
+   = note: a class has no hook clauses; accessor clauses after a member are unchanged
+   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+error[E0295]: class hook clauses were removed
+  --> $DIR/removed-class-hook.nra:22:5
+   |
+22 |     | get: instance;
+   |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+   |
+   = note: a class has no hook clauses; accessor clauses after a member are unchanged
+   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+error[E0295]: class hook clauses were removed
+  --> $DIR/removed-class-hook.nra:26:5
+   |
+26 |     .[Cold] | get: instance;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+   |
+   = note: a class has no hook clauses; accessor clauses after a member are unchanged
+   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+error[E0295]: class hook clauses were removed
+  --> $DIR/removed-class-hook.nra:27:5
+   |
+27 |     export | set: value;
+   |     ^^^^^^^^^^^^^^^^^^^^ a class hook clause at the head of a class
+   |
+   = note: a class has no hook clauses; accessor clauses after a member are unchanged
+   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
+
+For more information about this error, try `neura explain E0295`.

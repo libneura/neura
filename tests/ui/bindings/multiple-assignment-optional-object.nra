@@ -1,0 +1,11 @@
+// A field place through an optional is E0592, as in a single assignment:
+// a class type never holds nil, so a multiple assignment checks none of
+// the objects that hold its places when it runs.
+let Gauge = class (
+    export let level: int = 0;
+    export let inner: Gauge? = nil;
+);
+
+const f = func(gauge: Gauge) {
+    gauge.level, gauge.inner.level = 1, 2;
+};

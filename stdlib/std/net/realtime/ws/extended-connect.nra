@@ -48,9 +48,9 @@ export let ExtendedConnect = module (
     /// section 5.1). `secure` selects `https` (wss) or `http` (ws); an empty `origin` or `extensions` is left
     /// out, as is an empty protocol list.
     .NoDiscard
-    export let request_headers = func(secure: bool, authority: string, path: string, protocols: string[list],
-        extensions: string, origin: string) -> handshake.Header[list] {
-        last list: handshake.Header[list] = new;
+    export let request_headers = func(secure: bool, authority: string, path: string, protocols: List<string>,
+        extensions: string, origin: string) -> List<handshake.Header> {
+        last list: List<handshake.Header> = new;
         list.append(new handshake.Header(":method", "CONNECT"));
         list.append(new handshake.Header(":protocol", ProtocolToken));
         list.append(new handshake.Header(":scheme", if (secure) "https" else "http"));
@@ -75,7 +75,7 @@ export let ExtendedConnect = module (
     /// Connection or Upgrade field, and `sec-websocket-version: 13`. The offer's key is empty: extended CONNECT
     /// has no key.
     .NoDiscard
-    export let validate_request = func(headers: handshake.Header[list]) -> Result<handshake.ClientOffer> {
+    export let validate_request = func(headers: List<handshake.Header>) -> Result<handshake.ClientOffer> {
         for (let header in headers) {
             if (strings.to_ascii_lower(header.name) != header.name) {
                 return fail<handshake.ClientOffer>("field names must be lowercase: " + header.name);
@@ -110,8 +110,8 @@ export let ExtendedConnect = module (
     /// @brief The fields of a successful response (`:status 200`) with the chosen subprotocol and extension
     /// response.
     .NoDiscard
-    export let response_headers = func(protocol: Optional<string>, extensions: string) -> handshake.Header[list] {
-        last list: handshake.Header[list] = new;
+    export let response_headers = func(protocol: string?, extensions: string) -> List<handshake.Header> {
+        last list: List<handshake.Header> = new;
         list.append(new handshake.Header(":status", "200"));
         match (protocol) {
             Optional.Some(name) => {
@@ -128,8 +128,8 @@ export let ExtendedConnect = module (
     /// @brief Checks a response as a client must: `:status` 2xx (a CONNECT succeeds with 2xx, RFC 9110 section
     /// 9.3.6), a subprotocol the client offered if any, and only extensions the client offered.
     .NoDiscard
-    export let validate_response = func(offered_protocols: string[list], offered_extensions: string,
-        headers: handshake.Header[list]) -> Result<handshake.ServerAcceptance> {
+    export let validate_response = func(offered_protocols: List<string>, offered_extensions: string,
+        headers: List<handshake.Header>) -> Result<handshake.ServerAcceptance> {
         last status = field(headers, ":status");
         if (status.byte_length != 3 || status.byte_at(0) != 50) {
             return fail<handshake.ServerAcceptance>("the :status must be 2xx, not \"" + status + "\"");
@@ -172,7 +172,7 @@ export let ExtendedConnect = module (
     /// to 443 or 80. The connection carries only this WebSocket and belongs to it: it is closed on every failure,
     /// and when the WebSocket closes. Needs the net capability, and the clock for TLS.
     .[NoDiscard, Since("0.3.1")]
-    export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: string[list],
+    export let connect_http2 = func(secure: bool, authority: string, path: string, protocols: List<string>,
         random: RandomSource, options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
         last client = if (secure) h2.connect_client(authority, new h2.H2Settings())?
             else h2.connect_cleartext(authority, duration.of_seconds(30), new h2.H2Settings())?;
@@ -191,24 +191,24 @@ export let ExtendedConnect = module (
     /// `ws.handshake`, sending nothing, when the server's SETTINGS did not allow extended CONNECT. The caller keeps
     /// the connection: it stays open on failure and when the WebSocket closes.
     .[NoDiscard, Since("0.3.1")]
-    export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: string[list], random: RandomSource,
+    export let connect_http2_on = func(client: h2.H2Client, path: string, protocols: List<string>, random: RandomSource,
         options: ws.WebSocketOptions) -> Result<ws.WebSocket> => open_on(client, path, protocols, random, options, false);
 
     /// @brief The extended CONNECT; when `owns`, the WebSocket's close also closes `client`.
-    let open_on = func(client: h2.H2Client, path: string, protocols: string[list], random: RandomSource,
+    let open_on = func(client: h2.H2Client, path: string, protocols: List<string>, random: RandomSource,
         options: ws.WebSocketOptions, owns: bool) -> Result<ws.WebSocket> {
         client.await_settings()?;
         if (!client.extended_connect()) {
             return fail<ws.WebSocket>("the server does not allow extended CONNECT (SETTINGS_ENABLE_CONNECT_PROTOCOL)");
         }
-        last fields: (string, string)[list] = new;
+        last fields: List<(string, string)> = new;
         for (let header in request_headers(client.scheme == "https", client.authority, path, protocols, "", "")) {
             fields.append((header.name, header.value));
         }
         last stream = client.open_stream(fields, false, 2147483647)?;
         match (stream.next()) {
             Result.Ok(h2.StreamEvent.Fields(list)) => {
-                last received: handshake.Header[list] = new;
+                last received: List<handshake.Header> = new;
                 for (let field in list) {
                     let (name, value) = field;
                     received.append(new handshake.Header(name, value));
@@ -239,13 +239,13 @@ export let ExtendedConnect = module (
     /// extended CONNECT.
     /// @stub no HTTP/3 or QUIC transport in the runtime
     .NoDiscard
-    export let connect_http3 = func(authority: string, path: string, protocols: string[list], random: RandomSource,
+    export let connect_http3 = func(authority: string, path: string, protocols: List<string>, random: RandomSource,
         options: ws.WebSocketOptions) -> Result<ws.WebSocket> {
         trap_with_message("unsupported: Std.Net.Realtime.Ws.ExtendedConnect.connect_http3 is not implemented in Neura 0.3.1 (no HTTP/3 or QUIC transport in the runtime)");
     };
 
     /// @brief The value of the field `name` (exact, lowercase), or the empty string.
-    let field = func(headers: handshake.Header[list], name: string) -> string {
+    let field = func(headers: List<handshake.Header>, name: string) -> string {
         for (let header in headers) {
             if (header.name == name) {
                 return header.value;

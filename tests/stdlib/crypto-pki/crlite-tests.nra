@@ -10,7 +10,7 @@ import * from Std.Core.Result;
 // CRLite cascades built by mozilla/filter-cascade and recorded rust-cascade test data, with the membership the
 // reference defines (support/crlite-vectors.nra, scripts/crypto-vectors/gen-pki-crlite.py).
 let CrliteTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_bloom_layers_compare_by_dimensions_and_bits = func {
         last layer = new crlite.BloomLayer(8, 2, new([37]));
@@ -67,7 +67,7 @@ let CrliteTests = module (
     export let test_revocation_decisions = func {
         last cascade = test.assert_ok(crlite.parse(decode(vectors.cascades[1])));
         last issuer = test.assert_ok(certificate.parse(decode(vectors.issuer[0])));
-        last covered: uint8[list][list] = new([sha2.sha256(issuer.public_key.der_bytes)]);
+        last covered: List<List<uint8>> = new([sha2.sha256(issuer.public_key.der_bytes)]);
         last rows = vectors.decisions;
         for (let i = 0; i < rows.length; i += 2) {
             last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[i + 1])));
@@ -78,7 +78,7 @@ let CrliteTests = module (
         }
         // An issuer the filter does not cover.
         last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[1])));
-        last other: uint8[list][list] = new([sha2.sha256(subject.public_key.der_bytes)]);
+        last other: List<List<uint8>> = new([sha2.sha256(subject.public_key.der_bytes)]);
         test.assert(crlite.check(cascade, subject, issuer, other) == crlite.Decision.NotCovered);
     };
 
@@ -87,7 +87,7 @@ let CrliteTests = module (
     export let test_verdict_follows_the_encoding = func {
         last cascade = test.assert_ok(crlite.parse(decode(vectors.cascades[1])));
         last issuer = test.assert_ok(certificate.parse(decode(vectors.issuer[0])));
-        last covered: uint8[list][list] = new([sha2.sha256(issuer.public_key.der_bytes)]);
+        last covered: List<List<uint8>> = new([sha2.sha256(issuer.public_key.der_bytes)]);
         last rows = vectors.decisions;
         let checked = 0;
         for (let i = 0; i < rows.length; i += 2) {

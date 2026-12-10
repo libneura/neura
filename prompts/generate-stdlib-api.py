@@ -47,8 +47,8 @@ singleton headers that give members their context (two spaces of indentation mea
 Interface members appear without `export` because interfaces declare them that way.
 
 Search this file instead of reading it whole, for example `grep -n "export let create" stdlib-api.md` or
-`grep -n -A40 '### .Std.Collections.HashMap.' stdlib-api.md`. The import of a module is `import` and the
-heading, such as `import Std.Collections.HashMap as maps;`. The full source of each module is in the installed
+`grep -n -A40 '### .Std.Collections.Map.' stdlib-api.md`. The import of a module is `import` and the
+heading, such as `import Std.Collections.Map as maps;`. The full source of each module is in the installed
 library below `share/neura/stdlib/std/`.
 """
 

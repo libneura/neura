@@ -18,8 +18,8 @@ const Size = 4194304;
 
 // Byte i is i % 251. One period is made by a loop and its hex text doubled, which keeps the work in the built-in
 // concatenation and hex kernels instead of 4 MiB of single appends.
-let data = func -> uint8[list] {
-    let period: uint8[list] = new;
+const data = func -> List<uint8> {
+    let period: List<uint8> = new;
     for (let i: int = 0; i < 251; i++) {
         period.append(i as uint8);
     }
@@ -27,10 +27,10 @@ let data = func -> uint8[list] {
     while (text.byte_length < 2 * Size) {
         text = text + text;
     }
-    return result.expect<uint8[list]>(hex.decode(text.slice(0, 2 * Size)), "data");
+    return result.expect<List<uint8>>(hex.decode(text.slice(0, 2 * Size)), "data");
 };
 
-let read_all = func(stream: tcp_stream.TcpStream) -> int {
+const read_all = func(stream: tcp_stream.TcpStream) -> int {
     let total = 0;
     while (true) {
         match (stream.read(65536)) {
@@ -47,7 +47,7 @@ let read_all = func(stream: tcp_stream.TcpStream) -> int {
     }
 };
 
-let peer = func(port: int) -> int {
+const peer = func(port: int) -> int {
     let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)),
         "connect");
     last total = read_all(stream);

@@ -129,8 +129,8 @@ let Proofs = module (
         | proof: {==};
 );
 """)
-        # The entry names a class or any type, which makes the file 1.21.
-        marker = self.emit(source, "usable.nir", minor=21)
+        # The entry names a class or any type, which makes the file 1.22.
+        marker = self.emit(source, "usable.nir", minor=22)
         image_from_source = self.directory / "source.nvr"
         image_from_ir = self.directory / "artifact.nvr"
         self.neura("build", source, "-o", image_from_source)

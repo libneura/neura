@@ -103,7 +103,7 @@ FEATURES = [
     "int-widths", "loops", "recursion", "mutual-recursion", "classes", "absent-optional", "destroy",
     "interfaces", "closures", "arrays", "lists", "index-fault", "text", "slice", "kernel", "floats", "nan",
     "tasks", "channels", "fault-path", "nan-payloads", "nan-stores", "nan-to-bits", "nan-negate-abs",
-    "sqrt-special", "tuples", "enums", "class-hooks", "any", "expressions",
+    "sqrt-special", "tuples", "enums", "any", "expressions",
 ]
 
 
@@ -222,7 +222,7 @@ def section_integers(p, k):
     flavor = p.pick(flavors)
     bit = p.fault("overflow-" + name)
     reduce = "(value % 1000000007) as int64" if name == "uint64" else "value as int64"
-    p.declarations.append(fill("""let s${k}_arith = func(n: int32, faulty: bool) -> $T {
+    p.declarations.append(fill("""const s${k}_arith = func(n: int32, faulty: bool) -> $T {
     let acc: $T = $init;
     for (let i: int32 = 0; i < n; i++) {
         acc = (acc % $M) * $C + ((i % $K) as $T);
@@ -234,7 +234,7 @@ def section_integers(p, k):
     return acc;
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let value = s${k}_arith(size * $m + $a, $fault);
     console.println("s$k $T {}", value);
     return $reduce;
@@ -250,7 +250,7 @@ def section_loops(p, k):
     shape = p.between(0, 3)
     a, b, c = p.between(2, 6), p.between(3, 9), p.between(1, 5)
     if shape == 0:
-        body = """let s${k}_loops = func(n: int32) -> int64 {
+        body = """const s${k}_loops = func(n: int32) -> int64 {
     let total: int64 = 0;
     let i: int32 = 0;
     while (i < n) {
@@ -272,7 +272,7 @@ def section_loops(p, k):
 };
 """
     elif shape == 1:
-        body = """let s${k}_loops = func(n: int32) -> int64 {
+        body = """const s${k}_loops = func(n: int32) -> int64 {
     let total: int64 = 1;
     let steps: int32 = 0;
     let x: int64 = (n as int64) + $b;
@@ -285,7 +285,7 @@ def section_loops(p, k):
 };
 """
     elif shape == 2:
-        body = """let s${k}_loops = func(n: int32) -> int64 {
+        body = """const s${k}_loops = func(n: int32) -> int64 {
     let weights: int32[] = [$a, $b, $c, 7];
     let total: int64 = 0;
     for (let i: int32 = 0; i < n * 2; i += $c) {
@@ -304,7 +304,7 @@ def section_loops(p, k):
 };
 """
     else:
-        body = """let s${k}_loops = func(n: int32) -> int64 {
+        body = """const s${k}_loops = func(n: int32) -> int64 {
     let total: int64 = 0;
     let count: int32 = 0;
     for (let v in 0 .. n * $a : $c) {
@@ -318,7 +318,7 @@ def section_loops(p, k):
 };
 """
     p.declarations.append(fill(body, k=k, a=a, b=b, c=c) + fill("""
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let value = s${k}_loops(size * $m);
     console.println("s$k loops {}", value);
     return value;
@@ -332,35 +332,35 @@ def section_recursion(p, k):
     p.feature("recursion", "mutual-recursion")
     bit = p.fault("deep-recursion")
     a, b = p.between(2, 7), p.between(3, 11)
-    p.declarations.append(fill("""let s${k}_descend = func(depth: int32, acc: int64) -> int64 {
+    p.declarations.append(fill("""const s${k}_descend = func(depth: int32, acc: int64) -> int64 {
     if (depth <= 0) {
         return acc;
     }
     return s${k}_descend(depth - 1, mix(acc, (depth as int64) + $a));
 };
 
-let s${k}_tree = func(n: int32) -> int64 {
+const s${k}_tree = func(n: int32) -> int64 {
     if (n < 2) {
         return n as int64;
     }
     return s${k}_tree(n - 1) + s${k}_tree(n - 2) * $a;
 };
 
-let s${k}_ping = func(depth: int32, acc: int64) -> int64 {
+const s${k}_ping = func(depth: int32, acc: int64) -> int64 {
     if (depth <= 0) {
         return acc;
     }
     return s${k}_pong(depth - 1, mix(acc, 1));
 };
 
-let s${k}_pong = func(depth: int32, acc: int64) -> int64 {
+const s${k}_pong = func(depth: int32, acc: int64) -> int64 {
     if (depth <= 0) {
         return mix(acc, 2);
     }
     return s${k}_ping(depth - 1, mix(acc, (depth as int64) * $b));
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let depth = size % $d + $e;
     let down = s${k}_descend(depth, 0);
     let tree = s${k}_tree(size % 8 + $f);
@@ -410,8 +410,8 @@ let Derived$k = class:Base$k (
     };
 );
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let items: Base$k[list] = new;
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
+    let items: List<Base$k> = new;
     for (let i: int32 = 0; i < size % 5 + $b; i++) {
         if (i % 2 == 0) {
             items.append(new Base$k());
@@ -485,10 +485,10 @@ def section_interfaces(p, k):
 );
 
 """, k=k) + "\n".join(implementations) + fill("""
-let s${k}_through = func(op: Op$k, value: int64) -> int64 => op.apply(value) + op.apply(value + 1);
+const s${k}_through = func(op: Op$k, value: int64) -> int64 => op.apply(value) + op.apply(value + 1);
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let ops: Op$k[list] = new;
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
+    let ops: List<Op$k> = new;
     $construct
     let check: int64 = 0;
     for (let round: int32 = 0; round < size * $m; round++) {
@@ -509,19 +509,19 @@ def section_closures(p, k):
     p.feature("closures")
     bit = p.fault("closure-division")
     a, b = p.between(2, 9), p.between(1, 30)
-    p.declarations.append(fill("""let s${k}_make = func(offset: int64) -> func(int64) -> int64 {
+    p.declarations.append(fill("""const s${k}_make = func(offset: int64) -> func(int64) -> int64 {
     return new func(value: int64) -> int64 {
         return (value * $a + offset) & Mask;
     };
 };
 
-let s${k}_compose = func(first: func(int64) -> int64, second: func(int64) -> int64) -> func(int64) -> int64 {
+const s${k}_compose = func(first: func(int64) -> int64, second: func(int64) -> int64) -> func(int64) -> int64 {
     return new func(value: int64) -> int64 {
         return second(first(value));
     };
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let scale: int64 = (size as int64) + $b;
     let adders: (func(int64) -> int64)[] = [s${k}_make(1), s${k}_make(scale), s${k}_make($b)];
     let both = s${k}_compose(adders[0], adders[1]);
@@ -570,7 +570,7 @@ def section_collections(p, k):
         "items.remove_at(items.length);",
         "check = mix(check, grid[1][items.length + 5] as int64);",
     ])
-    p.declarations.append(fill("""let s${k}_grid = func(size: int32) -> int32[][] {
+    p.declarations.append(fill("""const s${k}_grid = func(size: int32) -> int32[][] {
     last row = 0 .. size;
     {
         last middle = [size, $a];
@@ -578,8 +578,8 @@ def section_collections(p, k):
     }
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let items: $E[list] = new;
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
+    let items: List<$E> = new;
     for (let i: int32 = 0; i < size * $m + 3; i++) {
         items.append($make);
     }
@@ -614,7 +614,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     for (let flag in marks) {
         flags = flags * 2 + (if (flag) 1 else 0);
     }
-    let words: string[list] = new;
+    let words: List<string> = new;
     for (let i: int32 = 0; i < size % 6 + 2; i++) {
         words.append("w" + i.to_string());
     }
@@ -640,7 +640,7 @@ def section_text(p, k):
     words = ", ".join(f'"{w}"' for w in p.random.sample(WORDS, 4))
     sep = p.pick([",", ";", "|"])
     p.use("builders", "strings")
-    p.declarations.append(fill("""let s${k}_run = func(size: int32, faults: int32) -> int64 {
+    p.declarations.append(fill("""const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let words: string[] = [$words];
     let builder = builders.create();
     for (let i: int32 = 0; i < size + $a; i++) {
@@ -656,7 +656,7 @@ def section_text(p, k):
     let text = builder.to_string();
     let parts = strings.split(text, "$sep");
     let check: int64 = 0;
-    let rebuilt: string[list] = new;
+    let rebuilt: List<string> = new;
     for (let part in parts) {
         last trimmed = strings.trim(part);
         rebuilt.append(trimmed);
@@ -685,8 +685,8 @@ def section_kernel(p, k):
     p.feature("kernel", "lists")
     p.use("crc32", "sha256", "sorting", "strings")
     a, b = p.between(3, 31), p.between(1, 17)
-    p.declarations.append(fill("""let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let data: uint8[list] = new;
+    p.declarations.append(fill("""const s${k}_run = func(size: int32, faults: int32) -> int64 {
+    let data: List<uint8> = new;
     for (let i: int32 = 0; i < size * $m + 5; i++) {
         data.append(((i * $a + $b) % 251) as uint8);
     }
@@ -695,7 +695,7 @@ def section_kernel(p, k):
     for (let byte in digest) {
         check = mix(check, byte as int64);
     }
-    let keys: int64[list] = new;
+    let keys: List<int64> = new;
     let seed: int64 = $a;
     for (let i: int32 = 0; i < size + 4; i++) {
         seed = (seed * 1103515245 + 12345) & 2147483647;
@@ -724,7 +724,7 @@ def section_floats(p, k):
     p.use("math")
     bit = p.fault("nan-conversion")
     a, b = p.pick(["0.75", "0.5", "1.25", "0.125"]), p.pick(["0.125", "2.5", "0.0625"])
-    p.declarations.append(fill("""let s${k}_fold = func(x: float64) -> int64 {
+    p.declarations.append(fill("""const s${k}_fold = func(x: float64) -> int64 {
     if (x != x) {
         return -1;
     }
@@ -734,7 +734,7 @@ def section_floats(p, k):
     return (x * 1000.0) as int64;
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let x: float64 = $start;
     let y: float32 = 1.5;
     let nans: int32 = 0;
@@ -780,7 +780,7 @@ def section_tasks(p, k):
     p.use("channels", "tasks")
     bit = p.fault("task-trap")
     a = p.between(2, 7)
-    p.declarations.append(fill("""let s${k}_produce = func(out: channels.Sender<int32>, closer: channels.Closer<int32>, n: int32, broken: bool) -> int32 {
+    p.declarations.append(fill("""const s${k}_produce = func(out: channels.Sender<int32>, closer: channels.Closer<int32>, n: int32, broken: bool) -> int32 {
     for (let i: int32 = 0; i < n; i++) {
         out.send(i * $a + 1);
     }
@@ -791,7 +791,7 @@ def section_tasks(p, k):
     return n;
 };
 
-let s${k}_consume = func(incoming: channels.Receiver<int32>) -> int64 {
+const s${k}_consume = func(incoming: channels.Receiver<int32>) -> int64 {
     let sum: int64 = 0;
     let open = true;
     while (open) {
@@ -807,7 +807,7 @@ let s${k}_consume = func(incoming: channels.Receiver<int32>) -> int64 {
     return sum;
 };
 
-let s${k}_work = func(id: int32, n: int32) -> int64 {
+const s${k}_work = func(id: int32, n: int32) -> int64 {
     let total: int64 = 0;
     for (let i: int32 = 0; i < n; i++) {
         total = (total * 3 + (id as int64) + (i as int64)) & Mask;
@@ -815,7 +815,7 @@ let s${k}_work = func(id: int32, n: int32) -> int64 {
     return total;
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let (out, incoming, closer) = channels.open<int32>($cap);
     let total: int64 = 0;
     scope {
@@ -825,7 +825,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     }
     let fan: int64 = 0;
     scope {
-        let pending: tasks.Task<int64>[list] = new;
+        let pending: List<tasks.Task<int64>> = new;
         for (let id: int32 = 0; id < size % 4 + 2; id++) {
             pending.append(spawn s${k}_work(id, size + id));
         }
@@ -865,16 +865,16 @@ def section_nan_bits(p, k):
     export let narrow: float32 = 0.0 as float32;
 );
 
-let s${k}_through = func(x: float64, depth: int32) -> float64 {
+const s${k}_through = func(x: float64, depth: int32) -> float64 {
     if (depth <= 0) {
         return x;
     }
     return s${k}_through(x, depth - 1);
 };
 
-let s${k}_fold = func(bits: uint64) -> int64 => ((bits >> 34) as int64) ^ ((bits & 1073741823) as int64);
+const s${k}_fold = func(bits: uint64) -> int64 => ((bits >> 34) as int64) ^ ((bits & 1073741823) as int64);
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let patterns: uint64[] = [$wide];
     let singles: uint32[] = [$narrow];
     let cell = new Cell$k();
@@ -935,16 +935,16 @@ def section_tuples(p, k):
                  "(string, int32)": "(x[0].byte_length + x[1]) as int64"}[pair]
     p.declarations.append(fill("""let s${k}_global: (int32, int64) = (1, 2);
 
-let s${k}_make = func(i: int32) -> $S => $make;
+const s${k}_make = func(i: int32) -> $S => $make;
 
-let s${k}_read = func(t: $S, acc: int64) -> int64 => mix(acc, $read);
+const s${k}_read = func(t: $S, acc: int64) -> int64 => mix(acc, $read);
 
-let s${k}_swap = func(x: (int32, int64)) -> (int64, int32) => (x[1], x[0]);
+const s${k}_swap = func(x: (int32, int64)) -> (int64, int32) => (x[1], x[0]);
 
 let S${k}Holder = class (
     export let cursor: $S;
     export let marks: (int32, bool) = (0, false);
-    export let rows: $S[list] = new;
+    export let rows: List<$S> = new;
     export let init = func(start: $S) {
         cursor = start;
     };
@@ -955,7 +955,7 @@ let S${k}Holder = class (
     };
 );
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let first = s${k}_make(0);
     let holder = new S${k}Holder(first);
     let acc: int64 = 0;
@@ -970,7 +970,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         acc = mix(acc, (holder.marks[0] as int64) + (if (holder.marks[1]) 11 else 1));
     }
     let table: $P[] = [$pm0, $pm1, $pm2];
-    let sums: $P[list] = new;
+    let sums: List<$P> = new;
     for (let i: int32 = 0; i < size % 4 + 2; i++) {
         sums.append($pm);
     }
@@ -1026,7 +1026,7 @@ def section_enums(p, k):
         ("Maybe", "Maybe(optional.Optional<int32>)",
          f"{E}.Maybe(if (i % 2 == 0) optional.Optional<int32>.Some(i) else optional.Optional<int32>.None)",
          "optional.value_or<int32>(o, 13) as int64", "\"maybe \" + optional.value_or<int32>(o, -1).to_string()"),
-        ("Rows", "Rows(int32[list])", f"{E}.Rows(new([i, i + 1, i * $c]))", "(rows.length + rows[0]) as int64",
+        ("Rows", "Rows(List<int32>)", f"{E}.Rows(new([i, i + 1, i * $c]))", "(rows.length + rows[0]) as int64",
          "\"rows \" + rows.length.to_string()"),
         ("Real", "Real(float64)", f"{E}.Real((i as float64) * 0.5)", "(r * 4.0) as int64",
          "\"real \" + r.to_string()"),
@@ -1040,28 +1040,28 @@ def section_enums(p, k):
     makes = "\n".join(f"    if (pick == {n}) {{ return {make}; }}" for n, (_, _, make, _, _) in enumerate(chosen[:-1]))
     reads = "\n".join(f"        {E}.{name}{bindings[name]} => {read}," for name, _, _, read, _ in chosen)
     texts = "\n".join(f"        {E}.{name}{bindings[name]} => {text}," for name, _, _, _, text in chosen)
-    p.declarations.append(fill("""let $E = enum ($D);
+    p.declarations.append(fill("""const $E = enum ($D);
 
 let s${k}_global: $E = $first;
 
-let s${k}_make = func(i: int32) -> $E {
+const s${k}_make = func(i: int32) -> $E {
     last pick = i % $n;
 $makes
     return $last;
 };
 
-let s${k}_read = func(s: $E, acc: int64) -> int64 => mix(acc, match (s) {
+const s${k}_read = func(s: $E, acc: int64) -> int64 => mix(acc, match (s) {
 $reads
 });
 
-let s${k}_text = func(s: $E) -> string => match (s) {
+const s${k}_text = func(s: $E) -> string => match (s) {
 $texts
 };
 
 let S${k}Holder = class (
     export let cursor: $E = $first;
     export let marks: (int32, $E) = (0, $first);
-    export let rows: $E[list] = new;
+    export let rows: List<$E> = new;
     export let put = func(next: $E, index: int32) {
         marks = (index, cursor);
         cursor = next;
@@ -1069,7 +1069,7 @@ let S${k}Holder = class (
     };
 );
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let holder = new S${k}Holder();
     let acc: int64 = 0;
     for (let i: int32 = 0; i < size + 5; i++) {
@@ -1107,77 +1107,6 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
-def section_class_hooks(p, k):
-    """Carry live and nil policies through calls, inline values and collection elements."""
-    p.feature("class-hooks", "classes", "lists", "arrays", "tuples")
-    codes = p.random.sample(range(1, 24), 5)
-    p.declarations.append(fill("""let S${k}Item = class (
-    | get: {
-        if (instance != nil) {
-            instance.gets = mix(instance.gets, $b);
-        }
-        return instance;
-    };
-    | set: {
-        if (instance != nil) {
-            instance.sets = mix(instance.sets, $d);
-        } else if (value != nil) {
-            value.sets = mix(value.sets, $c);
-        }
-        return value;
-    };
-
-    export let gets: int64 = 0;
-    export let sets: int64 = 0;
-    export let alternate_sets: int64 = 0;
-    export let code = func() -> int64 => $b;
-);
-
-let S${k}Alternate = class:S${k}Item (
-    | override set: {
-        if (value != nil) {
-            value.alternate_sets = mix(value.alternate_sets, $e);
-        } else if (instance != nil) {
-            instance.alternate_sets = mix(instance.alternate_sets, $a);
-        }
-        return value;
-    };
-);
-
-let s${k}_pass = func(value: S${k}Item?) -> S${k}Item? => value;
-
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
-    let previous: S${k}Item? = nil;
-    last saved: S${k}Item?[list] = new;
-    last owned: S${k}Item[list] = new;
-    for (let i = 0; i < size; i++) {
-        last value: S${k}Item = if (i % 3 == 0) new S${k}Item() else new S${k}Alternate();
-        owned.append(value);
-        last row: S${k}Item?[] = [value, previous];
-        previous = s${k}_pass(row[i % 2]);
-        last pair: (S${k}Item?, int32) = (previous, i);
-        saved.append(pair[0]);
-        saved[i] = if (i % 2 == 0) nil else row[0];
-    }
-    let total: int64 = 0;
-    for (let value in saved) {
-        if (value != nil) {
-            total = mix(total, value.code());
-        }
-    }
-    let trace: int64 = 0;
-    for (let value in owned) {
-        trace = mix(trace, value.gets);
-        trace = mix(trace, value.sets);
-        trace = mix(trace, value.alternate_sets);
-    }
-    console.println("s$k class hooks {} {}", trace, total);
-    return mix(trace, total);
-};
-""", k=k, a=codes[0], b=codes[1], c=codes[2], d=codes[3], e=codes[4]))
-    p.calls.append(k)
-
-
 SECTIONS = [
     (section_integers, 100),
     (section_loops, 80),
@@ -1199,7 +1128,7 @@ def section_any(p, k):
     number = p.between(1, 200)
     half = p.between(31745, 32767)
     brain = p.between(32641, 32767)
-    p.declarations.append(fill("""let s${k}_read = func(value: any) -> int64 => match.is (value) {
+    p.declarations.append(fill("""const s${k}_read = func(value: any) -> int64 => match.is (value) {
     small: int32 => small as int64,
     wide: int64 => wide,
     half: float16 => half.to_bits() as int64,
@@ -1209,9 +1138,9 @@ def section_any(p, k):
     _ => -1,
 };
 
-let s${k}_read_optional = func(value: any?) -> int64 => if (value != nil) s${k}_read(value) else 7;
+const s${k}_read_optional = func(value: any?) -> int64 => if (value != nil) s${k}_read(value) else 7;
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     last values: any?[] = [$number as int32, $number as int64, float16.from_bits($half as uint16),
                           bfloat16.from_bits($brain as uint16), true, "neura", nil];
     let result: int64 = 0;
@@ -1241,19 +1170,19 @@ let S${k}Leaf = class : S${k}Base (
     export let extra: int32 = $step;
 );
 
-let s${k}_grade = func(value: int32) -> string {
+const s${k}_grade = func(value: int32) -> string {
     return unless (value > $mid) "low";
     return if (value > $top) "top" else "mid";
 };
 
-let s${k}_level = func(item: S${k}Base) -> int32 {
+const s${k}_level = func(item: S${k}Base) -> int32 {
     if (item is leaf: S${k}Leaf && leaf.extra > 0) {
         return leaf.level + leaf.extra;
     }
     return if (item !is S${k}Leaf) item.level else -1;
 };
 
-let s${k}_run = func(size: int32, faults: int32) -> int64 {
+const s${k}_run = func(size: int32, faults: int32) -> int64 {
     let names: string[] = ["a\\u{e9}", "b", "c\\x41", "d\\'"];
     let text = "s$k:";
     let check: int64 = 0;
@@ -1262,7 +1191,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
         check = mix(check, i as int64);
     }
     let marker: byte = b'$letter';
-    let items: S${k}Base[list] = new();
+    let items: List<S${k}Base> = new();
     items.append(new S${k}Base());
     items.append(new S${k}Leaf());
     for (let item in items) {
@@ -1283,7 +1212,7 @@ let s${k}_run = func(size: int32, faults: int32) -> int64 {
     p.calls.append(k)
 
 
-def build_program(seed, *, class_hooks=False, any_values=True):
+def build_program(seed, *, any_values=True):
     """The program for a seed: its source text and the argument list to run it with."""
     p = Program(seed)
     p.use("console", "program", "int32s", "result")
@@ -1333,16 +1262,6 @@ def build_program(seed, *, class_hooks=False, any_values=True):
         section_enums(p, k)
         p.calls.remove(k)
         p.calls.insert(0, k)
-    # The old oracle can compare the common corpus by omitting this section. It is off by default: its hook
-    # clauses test their never-absent instance and value for nil, which only hook code may see absent, and class
-    # hooks are being removed in 0.3.1 (Status.md, Optional types).
-    p.random = random.Random(f"class hooks {seed}")
-    if class_hooks and p.chance(50):
-        k = p.next_id
-        p.next_id += 1
-        section_class_hooks(p, k)
-        p.calls.remove(k)
-        p.calls.insert(0, k)
     # Its own random stream leaves the earlier corpus unchanged when omitted.
     p.random = random.Random(f"any values {seed}")
     if any_values and p.chance(50):
@@ -1373,9 +1292,9 @@ def build_program(seed, *, class_hooks=False, any_values=True):
 
 const Mask: int64 = 1073741823;
 
-let mix = func(check: int64, value: int64) -> int64 => (check * 31 + value) & Mask;
+const mix = func(check: int64, value: int64) -> int64 => (check * 31 + value) & Mask;
 
-let on = func(faults: int32, bit: int32) -> bool => ((faults >> bit) & 1) == 1;
+const on = func(faults: int32, bit: int32) -> bool => ((faults >> bit) & 1) == 1;
 
 """ + "\n".join(p.declarations) + f"""
 export let Fuzz = module:program.Entry (

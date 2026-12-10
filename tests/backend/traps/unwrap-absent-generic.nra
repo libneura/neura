@@ -5,7 +5,7 @@ import Std.Program as program;
 
 // In a generic body `o as T` unwraps one layer; the instance at a class
 // type traps as a nil reference does, the instance at int with its own reason.
-let take = func<T>(o: T?) -> T => o as T;
+const take = func<T>(o: T?) -> T => o as T;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentGeneric = module:program.Entry (

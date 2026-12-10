@@ -31,8 +31,8 @@ let GenericClosures = module:program.Entry (
         };
     };
 
-    let Action = enum (Callback(func() -> int));
-    let Deferred = enum<T> (Callback(func() -> T));
+    const Action = enum (Callback(func() -> int));
+    const Deferred = enum<T> (Callback(func() -> T));
 
     let remember_action = func<T>(value: T) -> Action {
         return Action.Callback(read_later<T>(value));
@@ -71,13 +71,10 @@ let GenericClosures = module:program.Entry (
         return new bound(callback.read);
     };
 
-    let Holder = class<T> (
-        export let value: T;
-    );
+    let Holder = class<T> (export let value: T);
 
     let hold_callback = func<T>(callback: func(T) -> T) -> Holder<func(T) -> T> {
-        let result = new Holder<func(T) -> T>();
-        result.value = callback;
+        let result = new Holder<func(T) -> T>(callback);
         return result;
     };
 

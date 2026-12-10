@@ -2,12 +2,12 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-let note = func(text: string, value: int) -> int {
+const note = func(text: string, value: int) -> int {
     console.print_line(text);
     return value;
 };
 
-let pick = func(n: int) -> int {
+const pick = func(n: int) -> int {
     return if (n < 1) note("a", 1) else if (n < 2) note("b", 2) else if (n < 3) note("c", 3) else note("d", 4);
 };
 

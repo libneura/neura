@@ -1,0 +1,9 @@
+error[E0593]: the initializer of 'shown' uses method 'describe'
+ --> $DIR/header-initializer-calls-method.nra:5:32
+  |
+5 |     export let shown: string = describe();
+  |                                ^^^^^^^^ field initializers run in declaration order, after the header's components are stored, on a partly constructed 'instance'
+  |
+  = help: an initializer may read the components and an earlier field that has a value
+
+For more information about this error, try `neura explain E0593`.

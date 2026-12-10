@@ -18,8 +18,8 @@ export let LimboRunner = module (
     export let only: string = "";
     export let strict: bool = true;
 
-    export let run = func(cases: string[], certificates: string[], signatures: string[]) -> string[list] {
-        let mismatches: string[list] = new;
+    export let run = func(cases: string[], certificates: string[], signatures: string[]) -> List<string> {
+        let mismatches: List<string> = new;
         for (let i = 0; i < cases.length; i += 11) {
             last id = cases[i];
             if (only.byte_length > 0 && id != only) {
@@ -44,9 +44,9 @@ export let LimboRunner = module (
 
     /// @brief "" when the path validates, else the failure text.
     let run_case = func(id: string, cases: string[], at: int, certificates: string[], signatures: string[]) -> string {
-        let peer: certificate.Certificate[list] = new;
-        let pool: certificate.Certificate[list] = new;
-        let anchors: certificate.Certificate[list] = new;
+        let peer: List<certificate.Certificate> = new;
+        let pool: List<certificate.Certificate> = new;
+        let anchors: List<certificate.Certificate> = new;
         for (let j = 0; j < certificates.length; j += 3) {
             if (certificates[j] != id) {
                 continue;
@@ -72,8 +72,8 @@ export let LimboRunner = module (
         if (peer.length != 1) {
             return "no peer";
         }
-        let keys: string[list] = new;
-        let values: string[list] = new;
+        let keys: List<string> = new;
+        let values: List<string> = new;
         for (let j = 0; j < signatures.length; j += 3) {
             if (signatures[j] == id) {
                 keys.append(signatures[j + 1]);
@@ -135,7 +135,7 @@ export let LimboRunner = module (
         return false;
     };
 
-    let must_hex = func(text: string) -> uint8[list] {
+    let must_hex = func(text: string) -> List<uint8> {
         match (hex.decode(text)) {
             Result.Ok(bytes) => {
                 return bytes;

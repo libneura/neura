@@ -6,7 +6,7 @@ let Owner = class (
     export let name: string = "";
 );
 let Pet = class (
-    export let owner: Owner = nil;
+    export let owner: Owner? = nil;
     export let age: int = 0;
 );
-let pick = func(ready: bool, done: bool, x: bool) -> bool => ready || done ?? x;
+const pick = func(ready: bool, done: bool, x: bool) -> bool => ready || done ?? x;

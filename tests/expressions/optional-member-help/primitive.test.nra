@@ -1,4 +1,4 @@
-let show = func(count: int32?) -> string {
+const show = func(count: int32?) -> string {
     if (count != nil) {
         return count.to_string();
     }

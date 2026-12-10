@@ -14,23 +14,23 @@ export let Attributes = module (
 
     /// @brief The kind of declaration an attribute was written on.
     .Since("0.3.0")
-    export let AttributeTarget = enum (Type, Field, Variant, Method, Parameter);
+    export const AttributeTarget = enum (Type, Field, Variant, Method, Parameter);
 
     /// @brief The tags of a type.
     .Since("0.3.0")
-    export let of_type = func(type: model.TypeDescriptor) -> Attribute[list] => type.attributes;
+    export let of_type = func(type: model.TypeDescriptor) -> List<Attribute> => type.attributes;
 
     /// @brief The tags of a field.
     .Since("0.3.0")
-    export let of_field = func(field: model.FieldInfo) -> Attribute[list] => field.attributes;
+    export let of_field = func(field: model.FieldInfo) -> List<Attribute> => field.attributes;
 
     /// @brief The first attribute named `tag` among `items`, or nil.
     .Since("0.3.0")
-    export let find = func(items: Attribute[list], tag: string) -> Attribute => model.find_attribute(items, tag);
+    export let find = func(items: List<Attribute>, tag: string) -> Attribute? => model.find_attribute(items, tag);
 
     /// @brief Whether `items` has an attribute named `tag`.
     .Since("0.3.0")
-    export let has = func(items: Attribute[list], tag: string) -> bool => model.find_attribute(items, tag) != nil;
+    export let has = func(items: List<Attribute>, tag: string) -> bool => model.find_attribute(items, tag) != nil;
 
     /// @brief The wire name of a field: its `#SerialName` argument, or its declared name.
     .Since("0.3.0")
@@ -72,7 +72,58 @@ export let Attributes = module (
     .Since("0.3.0")
     export let written = func(field: model.FieldInfo) -> bool => field.exported && field.dynamic && !skipped(field);
 
-    let named = func(items: Attribute[list], fallback: string) -> string {
+    /// @brief Whether a serializer requires a field's member. When the field feeds a parameter of the constructor
+    /// that decoding calls (`decoding_constructor`), the member is required exactly when that parameter is not
+    /// optional and has no default (`ParamInfo.has_default`): the argument replaces a field initializer, so the
+    /// field's own value at its declaration does not count. Any other written field's member is required when its
+    /// type is not optional and it has no value at its declaration (`FieldInfo.has_default`: a field initializer or
+    /// a header component's default). `JsonBridge` fails on a missing required member and `SchemaBuilder` lists it
+    /// as required; every other member may be missing.
+    .Since("0.3.1")
+    export let required = func(field: model.FieldInfo) -> bool {
+        if (!written(field)) {
+            return false;
+        }
+        if (field.owner >= 0) {
+            last constructor = decoding_constructor(model.descriptor_of(field.owner));
+            if (constructor != nil) {
+                for (let parameter in constructor.parameters) {
+                    if (parameter.name == field.name) {
+                        return !parameter.has_default && !optional_ordinal(parameter.type_ordinal);
+                    }
+                }
+            }
+        }
+        return !field.has_default && !optional_ordinal(field.type_ordinal);
+    };
+
+    /// @brief The constructor through which decoding builds an object of `type`: the first exported constructor
+    /// whose parameters are all named after fields of the same types (a record's, a header's, or a written `init`'s
+    /// that names the fields), or nil when decoding calls a constructor without parameters and sets every member.
+    .Since("0.3.1")
+    export let decoding_constructor = func(type: model.TypeDescriptor) -> model.ConstructorInfo? {
+        for (let constructor in type.constructors) {
+            if (constructor.exported && constructor.parameters.length > 0 && names_fields(constructor.parameters, type)) {
+                return constructor;
+            }
+        }
+        return nil;
+    };
+
+    let names_fields = func(parameters: List<model.ParamInfo>, type: model.TypeDescriptor) -> bool {
+        for (let parameter in parameters) {
+            last field = type.field(parameter.name);
+            if (field == nil || field.type_ordinal != parameter.type_ordinal) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    let optional_ordinal = func(ordinal: int) -> bool =>
+        ordinal >= 0 && model.is_standard_optional(model.descriptor_of(ordinal));
+
+    let named = func(items: List<Attribute>, fallback: string) -> string {
         last tag = model.find_attribute(items, "SerialName");
         if (tag == nil) {
             return fallback;

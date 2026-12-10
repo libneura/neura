@@ -11,7 +11,7 @@ import Std.Encoding.Utf8 as utf8;
 import JweEcdhVectors as vectors;
 
 let JweEcdhTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(data: string) -> string => test.assert_ok(utf8.decode(bytes(data)));
 
     let code = func(cause: error.Error) -> string => match (cause) {

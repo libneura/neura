@@ -6,10 +6,10 @@ let Owner = class (
     export let name: string = "";
 );
 let Pet = class (
-    export let owner: Owner = nil;
+    export let owner: Owner? = nil;
     export let age: int = 0;
 );
 let Tools = module (
     export let answer = 42;
 );
-let read = func() => Tools?.answer;
+const read = func() => Tools?.answer;

@@ -534,8 +534,6 @@ add_library(neura_compiler STATIC
     src/neura-ir/reflect.cpp
     src/neura-ir/containment.cpp
     src/neura-ir/inline_limit.cpp
-    src/neura-ir/hook_arguments.cpp
-    src/neura-ir/class_hooks.cpp
     src/neura-ir/value_layout.cpp
     src/neura-ir/storage.cpp
     src/neura-ir/static_initialization.cpp
@@ -558,8 +556,6 @@ add_library(neura_compiler STATIC
     src/neura-ir/reference_initialization.cpp
     src/neura-ir/definite_assignment.cpp
     src/neura-ir/presence.cpp
-    src/neura-ir/nil_narrowing.cpp
-    src/neura-ir/nil_table.cpp
     src/neura-ir/reference_storage.cpp
     src/ir-optimization/analysis.cpp
     src/ir-optimization/effects.cpp
@@ -1904,7 +1900,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME stdlib-random-prediction COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/random/prediction/prediction.py" --neura "$<TARGET_FILE:neura>")
     set_tests_properties(stdlib-random-prediction PROPERTIES TIMEOUT 300)
-    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_hooks lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
+    foreach(suite IN ITEMS formatter_tests lsp_format_regressions test_protocol lsp_protocol lsp_editor_regressions lsp_parameters lsp_startup lsp_scaling laws refactor_protocol debug_protocol coverage release_gate image_inspection)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py")
             add_test(NAME tooling-${suite} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling/${suite}.py" "$<TARGET_FILE:neura>")
@@ -2084,31 +2080,27 @@ if(BUILD_TESTING AND NEURA_SDK)
     # a two-word enum does, in exact tier-0 steps.
     add_test(NAME expressions-optional-steps COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-steps.py" "$<TARGET_FILE:neura>")
+    # Collection programs (docs/lang/Collections.md), each in every tier,
+    # with the JIT on and off, optimized or not, and from a .nir module.
+    add_test(NAME collections-equivalence COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
+    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    # Building, lookup, iteration and removal grow linearly, by step counts.
+    add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(collections-scale PROPERTIES TIMEOUT 300)
     add_test(NAME expressions-nil-narrowing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.nra")
-    add_test(NAME expressions-nil-dispatch COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-dispatch.py" "$<TARGET_FILE:neura>")
-    add_test(NAME expressions-nil-summary-kinds COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-summary-kinds.py" "$<TARGET_FILE:neura>")
-    add_test(NAME expressions-nil-table COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-table.py" "$<TARGET_FILE:neura>")
     # The one-word optional: the same image from source and through .nir.
     add_test(NAME expressions-optional-layout COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-layout.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-optional-layout PROPERTIES TIMEOUT 300)
-    add_test(NAME expressions-nil-override-defaults COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-override-defaults.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-loop-scaling COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-loop-scaling.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-optional-scaling COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-scaling.py" "$<TARGET_FILE:neura>")
-    add_test(NAME expressions-nil-warnings COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-warnings.py" "$<TARGET_FILE:neura>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-warnings.nra")
-    add_test(NAME expressions-nil-intentional COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-intentional.py" "$<TARGET_FILE:neura>"
-        "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME stdlib-nil-warnings COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/nil-warnings.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
@@ -2134,9 +2126,24 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME calls-private-members COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/calls/private-members.py" "$<TARGET_FILE:neura>")
     set_tests_properties(calls-private-members PROPERTIES TIMEOUT 300)
+    # Multiple declarations and multiple assignment: the order of their
+    # phases and stores, in every build and tier (CoreLanguage.md).
+    add_test(NAME expressions-multiple-assignment COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/multiple-assignment.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-multiple-assignment PROPERTIES TIMEOUT 600)
+    # Multiple declarations and assignments at scale: thousands of names and
+    # places, nesting limits, and every prefix of the forms.
+    add_test(NAME expressions-multiple-assignment-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/multiple-assignment-scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(expressions-multiple-assignment-scale PROPERTIES TIMEOUT 600)
     add_test(NAME records-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/records.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-boundary PROPERTIES TIMEOUT 300)
+    # A field read before construction assigns it, forged into a .nir
+    # artifact, traps at run time in every build and tier.
+    add_test(NAME records-forged-initializer-order COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/forged-initializer-order.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(records-forged-initializer-order PROPERTIES TIMEOUT 300)
     add_test(NAME records-codecs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/codecs.py" "$<TARGET_FILE:neura>")
     set_tests_properties(records-codecs PROPERTIES TIMEOUT 300)
@@ -2195,9 +2202,22 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME hook-operations COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/operations.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME hook-references COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/references.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(hook-operations hook-references PROPERTIES TIMEOUT 300)
+    set_tests_properties(hook-operations PROPERTIES TIMEOUT 300)
+
+    # The reference state forms of class hooks in images before NVR 1.16: the
+    # loader's refusals, and the run-time policy cast and fallback reads in
+    # every execution mode.
+    add_test(NAME hook-forms COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/hooks/forms.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(hook-forms PROPERTIES TIMEOUT 300)
+
+    # A class hook image in the 0.3.0 format (NVR 1.9) still runs in every
+    # execution mode and reads in the tools (docs/runtime/NVR.md, Class hooks).
+    add_test(NAME released-hooks030 COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/released/hooks030.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(released-hooks030 PROPERTIES TIMEOUT 300)
 
     add_executable(neura_island_lexer_tests tests/lexer/html_island_tests.cpp)
     target_link_libraries(neura_island_lexer_tests PRIVATE neura_compiler)
@@ -2365,6 +2385,12 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
     set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)
+    # The header-or-body decision of a class (docs/lang/Types.md, Class
+    # headers): groups written to confuse it, a header cut off after every
+    # token, and the growth of the decision and of E0296 with the input.
+    add_test(NAME class-headers COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/class_headers.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(class-headers PROPERTIES TIMEOUT 300)
     # Whether value members support an enum is decided once per enum. On
     # these 42 enums held by value in layers, following each path took
     # minutes in `neura build`.
@@ -2390,7 +2416,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/ir-optimization/summaries_tests.cpp
         tests/ir-optimization/evaluator.cpp
         tests/ir-optimization/float_reference.cpp
-        tests/ir-optimization/hooks_tests.cpp
         tests/ir-optimization/main.cpp
         tests/ir-optimization/pass_tests.cpp
         tests/ir-optimization/structure_tests.cpp
@@ -2403,7 +2428,7 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     # Each suite is a separate test, so a failure names the kind of evidence
     # that broke.
-    foreach(suite IN ITEMS structure verifier behavior concurrency hooks)
+    foreach(suite IN ITEMS structure verifier behavior concurrency)
         add_test(NAME ir-optimization-${suite}
             COMMAND neura_ir_tests ${suite} "${CMAKE_CURRENT_SOURCE_DIR}")
     endforeach()
@@ -2558,6 +2583,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # NeuraIR and optimization); the forges come from neura_backend_tests.
     add_test(NAME nir-visibility-routes COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-visibility-routes.py" "$<TARGET_FILE:neura>"
+        "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
+    # A forged artifact cannot make a never-absent value nil: each forge traps
+    # at its projection in both builds, at every tier, with the JIT on and off.
+    add_test(NAME nir-absent-reference-forges COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/absent-reference-forges.py" "$<TARGET_FILE:neura>"
         "$<TARGET_FILE:neura_backend_tests>" "${CMAKE_CURRENT_SOURCE_DIR}")
     # The sanitizer jobs raise it: backend-tier3 took 5,419 s of its 9,000 there (Tier 2 run 46275845565)
     # and reached the limit when it shared a shard with pointer-qualification (run 46302333378).

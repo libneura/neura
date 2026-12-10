@@ -19,7 +19,7 @@ let Ticket = class (
     };
 );
 
-let read = func() -> string {
+const read = func() -> string {
     .Unit("characters")
     last width: int32 = 3;
     let ticket = new Ticket("A");

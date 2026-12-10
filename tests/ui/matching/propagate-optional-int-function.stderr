@@ -1,8 +1,8 @@
 error[E0497]: '?' outside a function that returns a Result or an optional
  --> $DIR/propagate-optional-int-function.nra:4:13
   |
-3 | let next = func(x: int?) -> int {
-  |                             --- declared here
+3 | const next = func(x: int?) -> int {
+  |                               --- declared here
 4 |     return x? + 1;
   |             ^ the enclosing function returns int32
   |

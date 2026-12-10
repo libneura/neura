@@ -162,8 +162,8 @@ export let UnicodeNameLookup = module (
 
     /// @brief The first `limit` records of a block, fewer in the last block.
     .Pure
-    let decode = func(block: int, limit: int) -> string[list] {
-        last result: string[list] = new;
+    let decode = func(block: int, limit: int) -> List<string> {
+        last result: List<string> = new;
         let position = number(names.BlockOffsets, block << 2);
         let previous = "";
         for (let index = block << names.BlockShift; index < names.RecordCount && result.length < limit;
@@ -184,7 +184,7 @@ export let UnicodeNameLookup = module (
         let position = start;
         last shared = digit(names.Stream, position);
         position += 1;
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         if (shared > 0) {
             let words = 0;
             for (let i in 0 .. previous.byte_length) {
@@ -392,7 +392,7 @@ export let UnicodeNameLookup = module (
     /// the characters above U+007F that map to ASCII are those of UpperFrom, such as U+0131 to I and U+00DF to SS.
     .Pure
     let upper = func(text: string) -> string {
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             last byte = text.byte_at(i);
@@ -433,7 +433,7 @@ export let UnicodeNameLookup = module (
         if (count < width) {
             count = width;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let shift = (count - 1) << 2; shift >= 0; shift -= 4) {
             bytes.append(digits.byte_at((value >> shift) & 15));
         }

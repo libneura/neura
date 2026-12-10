@@ -10,19 +10,19 @@ import Std.Core.Result as result;
 .Since("0.1.0")
 export let ZoneOffset = module (
     /// @brief An immutable fixed offset from UTC with whole-minute resolution.
-    .[Final, NoDiscard, Immutable, ThreadSafe]
-    export let ZoneOffset = class implements Comparable<ZoneOffset> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const ZoneOffset = class implements Comparable<ZoneOffset> (
         /// @brief The signed offset in seconds east of UTC: -64,800 through 64,800, a multiple of 60.
         export last total_seconds: int;
 
         /// @brief Stores the supplied offset in seconds.
-        export let init = func(total: int) {
+        export const init = func(total: int) {
             total_seconds = total;
         };
 
         /// @brief By total seconds, west before east.
         .Pure
-        export let compare_to = func(other: ZoneOffset) -> Ordering {
+        export const compare_to = func(other: ZoneOffset) -> Ordering {
             if (total_seconds < other.total_seconds) {
                 return Ordering.Less;
             }
@@ -31,7 +31,7 @@ export let ZoneOffset = module (
 
         /// @brief Tests equality of offsets in seconds.
         /// Reading the argument can run its class hook.
-        export override let equals = func(other: class) -> bool {
+        export override const equals = func(other: class) -> bool {
             if (other !is that: ZoneOffset) {
                 return false;
             }
@@ -40,11 +40,11 @@ export let ZoneOffset = module (
 
         /// @brief Hashes the offset in seconds.
         .Pure
-        export override let hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
+        export override const hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
 
         /// @brief Z for zero; otherwise +HH:MM or -HH:MM.
         .Pure
-        export override let to_string = func -> string => calendar.offset_text(total_seconds);
+        export override const to_string = func -> string => calendar.offset_text(total_seconds);
     );
 
     /// @brief The zero offset from UTC.

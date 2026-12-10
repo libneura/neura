@@ -57,15 +57,14 @@ export let StubResolver = module (
 
     /// @brief One upstream server: a datagram (or stream) transport and an optional stream transport for
     /// truncated answers.
-    .Final
-    export let Upstream = class (
+    export const Upstream = class (
         /// @brief The first transport tried.
         export last primary: transports.DnsTransport;
         /// @brief The stream transport for truncated answers.
-        export last fallback: Optional<transports.DnsTransport>;
+        export last fallback: transports.DnsTransport?;
 
         /// @brief A server reached through `first` only; or with a stream fallback.
-        export let init = func(first: transports.DnsTransport) {
+        export const init = func(first: transports.DnsTransport) {
             primary = first;
             fallback = Optional<transports.DnsTransport>.None;
         } or func(first: transports.DnsTransport, stream: transports.DnsTransport) {
@@ -74,31 +73,30 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Upstream(MemoryTransport(a, 2 records))".
-        export override let to_string = func -> string => "Upstream(" + primary.to_string() + ")";
+        export override const to_string = func -> string => "Upstream(" + primary.to_string() + ")";
     );
 
     /// @brief Where an answer came from.
-    export let Source = enum (Hosts, Cache, Network);
+    export const Source = enum (Hosts, Cache, Network);
 
     /// @brief The outcome of a lookup.
-    .Final
-    export let Answer = class (
+    export const Answer = class (
         /// @brief The question finally answered (the last search candidate tried).
         export last question: messages.Question;
         /// @brief The name the records belong to after following CNAMEs.
         export last canonical_name: names.DnsName;
         /// @brief The aliases followed, in order.
-        export last aliases: names.DnsName[list];
+        export last aliases: List<names.DnsName>;
         /// @brief The records of the type asked (empty for NXDOMAIN or NODATA).
-        export last records: messages.ResourceRecord[list];
+        export last records: List<messages.ResourceRecord>;
         /// @brief NOERROR or NXDOMAIN.
         export last rcode: int;
         /// @brief Where it came from.
         export last source: Source;
 
         /// @brief An answer.
-        export let init = func(asked: messages.Question, canonical: names.DnsName, alias_list: names.DnsName[list],
-            found: messages.ResourceRecord[list], code: int, origin: Source) {
+        export const init = func(asked: messages.Question, canonical: names.DnsName, alias_list: List<names.DnsName>,
+            found: List<messages.ResourceRecord>, code: int, origin: Source) {
             question = asked;
             canonical_name = canonical;
             aliases = alias_list;
@@ -109,16 +107,16 @@ export let StubResolver = module (
 
         /// @brief Whether the name does not exist.
         .NoDiscard
-        export let is_name_error = func -> bool => rcode == messages.RcodeNameError;
+        export const is_name_error = func -> bool => rcode == messages.RcodeNameError;
 
         /// @brief Whether the name exists without records of the type.
         .NoDiscard
-        export let is_no_data = func -> bool => rcode == messages.RcodeNoError && records.length == 0;
+        export const is_no_data = func -> bool => rcode == messages.RcodeNoError && records.length == 0;
 
         /// @brief The addresses among the records (A and AAAA).
         .NoDiscard
-        export let addresses = func -> ips.IpAddr[list] {
-            last out: ips.IpAddr[list] = new;
+        export const addresses = func -> List<ips.IpAddr> {
+            last out: List<ips.IpAddr> = new;
             for (let resource_record in records) {
                 match (resource_record.data) {
                     messages.RecordData.A(v4) => {
@@ -135,31 +133,30 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "Answer(www.example.com. IN A, 2 records, Network)".
-        export override let to_string = func -> string => "Answer(" + question.to_string() + ", "
+        export override const to_string = func -> string => "Answer(" + question.to_string() + ", "
             + records.length.to_string() + " records, rcode " + rcode.to_string() + ", " + source.to_string() + ")";
     );
 
     /// @brief A split-horizon route: a suffix and its servers.
-    .Final
-    let Route = class (
+    const Route = class (
         /// @brief The suffix.
         export last suffix: names.DnsName;
         /// @brief Its servers.
-        export last servers: Upstream[list];
+        export last servers: List<Upstream>;
 
         /// @brief A route.
-        export let init = func(zone: names.DnsName, upstreams: Upstream[list]) {
+        export const init = func(zone: names.DnsName, upstreams: List<Upstream>) {
             suffix = zone;
             servers = upstreams;
         };
 
         /// @brief Text such as "Route(corp.example.)".
-        export override let to_string = func -> string => "Route(" + suffix.to_string() + ")";
+        export override const to_string = func -> string => "Route(" + suffix.to_string() + ")";
     );
 
     /// @brief The resolver.
-    .[Final, NotThreadSafe]
-    export let StubResolver = class (
+    .[NotThreadSafe]
+    export const StubResolver = class (
         /// @brief Search list, ndots, attempts, rotate and edns0.
         export last config: resolv_confs.ResolvConf;
         /// @brief The hosts table.
@@ -167,17 +164,17 @@ export let StubResolver = module (
         /// @brief The answer cache.
         export last cache: caches.DnsCache;
         /// @brief The default servers.
-        last servers: Upstream[list];
+        last servers: List<Upstream>;
         /// @brief The split-horizon routes.
-        last routes: Route[list] = new;
+        last routes: List<Route> = new;
         /// @brief The source of query IDs.
         last ids: RandomSource;
         /// @brief The rotation counter.
         let rotation: int = 0;
 
         /// @brief A resolver. With no servers every network lookup fails with `dns.no_servers`.
-        export let init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
-            upstreams: Upstream[list], random: RandomSource) {
+        export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
+            upstreams: List<Upstream>, random: RandomSource) {
             config = settings;
             hosts = table;
             cache = store;
@@ -186,7 +183,7 @@ export let StubResolver = module (
         };
 
         /// @brief Sends names within `suffix` to `upstreams` (split horizon). Err when the suffix does not parse.
-        export let add_route = func(suffix: string, upstreams: Upstream[list]) -> Result<int> {
+        export const add_route = func(suffix: string, upstreams: List<Upstream>) -> Result<int> {
             last zone = names.parse(suffix)?;
             routes.append(new Route(zone, upstreams));
             return Result<int>.Ok(routes.length);
@@ -194,13 +191,13 @@ export let StubResolver = module (
 
         /// @brief The servers for a name: the longest matching route, else the defaults.
         .NoDiscard
-        export let servers_for = func(name: names.DnsName) -> Upstream[list] {
+        export const servers_for = func(name: names.DnsName) -> List<Upstream> {
             last best = route_of(name);
             return if (best >= 0) routes[best].servers else servers;
         };
 
         /// @brief The index of the longest route matching `name`, or -1 for the default servers.
-        let route_of = func(name: names.DnsName) -> int {
+        const route_of = func(name: names.DnsName) -> int {
             let best = -1;
             let best_length = -1;
             for (let i = 0; i < routes.length; i++) {
@@ -215,12 +212,12 @@ export let StubResolver = module (
 
         /// @brief The candidate names for `name` after search-list expansion.
         .NoDiscard
-        export let candidates = func(name: string) -> Result<names.DnsName[list]> {
-            last out: names.DnsName[list] = new;
+        export const candidates = func(name: string) -> Result<List<names.DnsName>> {
+            last out: List<names.DnsName> = new;
             last absolute = names.parse(name)?;
             if (strings.ends_with(name, ".")) {
                 out.append(absolute);
-                return Result<names.DnsName[list]>.Ok(out);
+                return Result<List<names.DnsName>>.Ok(out);
             }
             let dots = 0;
             for (let i = 0; i < name.byte_length; i++) {
@@ -250,13 +247,13 @@ export let StubResolver = module (
             if (!as_is_first) {
                 out.append(absolute);
             }
-            return Result<names.DnsName[list]>.Ok(out);
+            return Result<List<names.DnsName>>.Ok(out);
         };
 
         /// @brief Looks up records of `qtype` for `name`: the hosts table for the name as given (A and AAAA), then each
         /// search-list candidate.
         .NoDiscard
-        export let lookup = func(name: string, qtype: int) -> Result<Answer> {
+        export const lookup = func(name: string, qtype: int) -> Result<Answer> {
             // The hosts table sees the name as given, before any search domain is appended.
             match (from_hosts(new messages.Question(names.parse(name)?, qtype, messages.ClassIn))) {
                 Optional.Some(answer) => {
@@ -266,8 +263,8 @@ export let StubResolver = module (
                 },
             }
             last tries = candidates(name)?;
-            let no_data: Optional<Answer> = Optional<Answer>.None;
-            let last_answer: Optional<Answer> = Optional<Answer>.None;
+            let no_data: Answer? = Optional<Answer>.None;
+            let last_answer: Answer? = Optional<Answer>.None;
             for (let candidate in tries) {
                 last answer = lookup_name(candidate, qtype)?;
                 if (answer.records.length > 0) {
@@ -294,21 +291,21 @@ export let StubResolver = module (
         /// @brief The addresses of `host`: an address literal as itself; else the hosts table; else A and AAAA
         /// lookups (A first). Err (Io NotFound) when there are none.
         .NoDiscard
-        export let resolve = func(host: string) -> Result<ips.IpAddr[list]> {
+        export const resolve = func(host: string) -> Result<List<ips.IpAddr>> {
             match (ips.parse(host)) {
                 Result.Ok(ip) => {
-                    last literal: ips.IpAddr[list] = new;
+                    last literal: List<ips.IpAddr> = new;
                     literal.append(ip);
-                    return Result<ips.IpAddr[list]>.Ok(literal);
+                    return Result<List<ips.IpAddr>>.Ok(literal);
                 },
                 Result.Err(_) => {
                 },
             }
             last from_hosts = hosts.lookup(host);
             if (from_hosts.length > 0) {
-                return Result<ips.IpAddr[list]>.Ok(from_hosts);
+                return Result<List<ips.IpAddr>>.Ok(from_hosts);
             }
-            last out: ips.IpAddr[list] = new;
+            last out: List<ips.IpAddr> = new;
             for (let ip in (lookup(host, messages.TypeA)?).addresses()) {
                 out.append(ip);
             }
@@ -316,15 +313,15 @@ export let StubResolver = module (
                 out.append(ip);
             }
             if (out.length == 0) {
-                return Result<ips.IpAddr[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
+                return Result<List<ips.IpAddr>>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
                     message: "dns: no address for the name", path: host });
             }
-            return Result<ips.IpAddr[list]>.Ok(out);
+            return Result<List<ips.IpAddr>>.Ok(out);
         };
 
         /// @brief Looks up one absolute name (no search list): hosts, cache, then the network with CNAME chasing.
         .NoDiscard
-        export let lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer> {
+        export const lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer> {
             last question = new messages.Question(name, qtype, messages.ClassIn);
             match (from_hosts(question)) {
                 Optional.Some(answer) => {
@@ -350,11 +347,11 @@ export let StubResolver = module (
         };
 
         /// @brief Text such as "StubResolver(2 servers, 1 routes)".
-        export override let to_string = func -> string => "StubResolver(" + servers.length.to_string() + " servers, "
+        export override const to_string = func -> string => "StubResolver(" + servers.length.to_string() + " servers, "
             + routes.length.to_string() + " routes)";
 
         /// @brief The hosts-table answer to an A or AAAA question.
-        let from_hosts = func(question: messages.Question) -> Optional<Answer> {
+        const from_hosts = func(question: messages.Question) -> Answer? {
             if (question.qtype != messages.TypeA && question.qtype != messages.TypeAaaa) {
                 return Optional<Answer>.None;
             }
@@ -363,7 +360,7 @@ export let StubResolver = module (
             if (found.length == 0) {
                 return Optional<Answer>.None;
             }
-            last records: messages.ResourceRecord[list] = new;
+            last records: List<messages.ResourceRecord> = new;
             for (let ip in found) {
                 last data = match (ip) {
                     ips.IpAddr.V4(v4) => messages.RecordData.A(v4),
@@ -376,10 +373,10 @@ export let StubResolver = module (
         };
 
         /// @brief Queries the network for `question`, following CNAMEs, and caches the result.
-        let chase = func(question: messages.Question) -> Result<Answer> {
-            last collected: messages.ResourceRecord[list] = new;
+        const chase = func(question: messages.Question) -> Result<Answer> {
+            last collected: List<messages.ResourceRecord> = new;
             let current = question.name;
-            last seen: names.DnsName[list] = new;
+            last seen: List<names.DnsName> = new;
             seen.append(current);
             let links = 0;
             while (true) {
@@ -450,7 +447,7 @@ export let StubResolver = module (
         };
 
         /// @brief Sends a query for `name` and `qtype` to the right servers.
-        let query_servers = func(name: names.DnsName, qtype: int) -> Result<messages.Message> {
+        const query_servers = func(name: names.DnsName, qtype: int) -> Result<messages.Message> {
             last upstreams = servers_for(name);
             if (upstreams.length == 0) {
                 return Result<messages.Message>.Err(errors.custom("dns.no_servers", "no name servers configured"));
@@ -481,7 +478,7 @@ export let StubResolver = module (
         };
 
         /// @brief One exchange with one server, with TC fallback and response matching.
-        let ask = func(upstream: Upstream, name: names.DnsName, qtype: int) -> Result<messages.Message> {
+        const ask = func(upstream: Upstream, name: names.DnsName, qtype: int) -> Result<messages.Message> {
             last query = messages.query(ids.next_int_below(65536), name, qtype);
             if (config.edns0) {
                 query.edns = Optional<messages.Edns>.Some(messages.edns_of(EdnsPayloadSize));
@@ -504,10 +501,10 @@ export let StubResolver = module (
         };
 
         /// @brief The answer for `question` from cached or collected records.
-        let assemble = func(question: messages.Question, records: messages.ResourceRecord[list], code: int,
+        const assemble = func(question: messages.Question, records: List<messages.ResourceRecord>, code: int,
             origin: Source) -> Result<Answer> {
             let current = question.name;
-            last finals: messages.ResourceRecord[list] = new;
+            last finals: List<messages.ResourceRecord> = new;
             for (let resource_record in records) {
                 if (resource_record.rtype == messages.TypeCname) {
                     match (resource_record.data) {
@@ -528,8 +525,8 @@ export let StubResolver = module (
     /// @brief One `Upstream` per name server of `settings` (`effective_nameservers`, port 53): UDP first, TCP for
     /// truncated answers, each waiting `timeout_seconds`. The UDP half needs the `neura.net.udp.*` services.
     .NoDiscard
-    export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> Upstream[list] {
-        last out: Upstream[list] = new;
+    export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> List<Upstream> {
+        last out: List<Upstream> = new;
         last limit = durations.of_seconds(settings.timeout_seconds as int64);
         for (let address in settings.nameserver_addresses(resolv_confs.DnsPort)) {
             out.append(new Upstream(new udp_dns.UdpDnsTransport(address, limit),
@@ -556,8 +553,8 @@ export let StubResolver = module (
     };
 
     /// @brief The CNAME targets among records.
-    let alias_targets = func(records: messages.ResourceRecord[list]) -> names.DnsName[list] {
-        last out: names.DnsName[list] = new;
+    let alias_targets = func(records: List<messages.ResourceRecord>) -> List<names.DnsName> {
+        last out: List<names.DnsName> = new;
         for (let resource_record in records) {
             match (resource_record.data) {
                 messages.RecordData.Cname(target) => {
@@ -571,7 +568,7 @@ export let StubResolver = module (
     };
 
     /// @brief Whether `list` holds `name`.
-    let contains_name = func(list: names.DnsName[list], name: names.DnsName) -> bool {
+    let contains_name = func(list: List<names.DnsName>, name: names.DnsName) -> bool {
         for (let item in list) {
             if (item.equals(name)) {
                 return true;

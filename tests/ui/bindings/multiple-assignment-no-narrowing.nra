@@ -1,0 +1,13 @@
+// Assigning a value of the class to an optional local does not narrow it,
+// in a multiple assignment as in a single one (Types.md, Narrowing: an
+// assignment ends a narrowing): a read through it is still E0592.
+let Gauge = class (
+    export let level: int = 0;
+);
+
+const f = func() -> int {
+    let a: Gauge? = nil;
+    let b = 0;
+    a, b = new Gauge(), 1;
+    return a.level + b;
+};

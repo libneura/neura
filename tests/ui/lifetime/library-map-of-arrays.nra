@@ -1,12 +1,12 @@
-// The same rule for arrays, on the same path: a HashMap cannot keep int[] values (E0451), reported at the
+// The same rule for arrays, on the same path: a Map cannot keep int[] values (E0451), reported at the
 // program's use.
 import Std.Io.Console as console;
 import Std.Program as program;
-import Std.Collections.HashMap as hm;
+import Std.Collections.Map as hm;
 
-let S = enum (Empty, Borrow(&int));
+const S = enum (Empty, Borrow(&int));
 
-let peek = func(s: S) -> int => match (s) {
+const peek = func(s: S) -> int => match (s) {
     S.Borrow(value) => value,
     S.Empty => 0,
 };

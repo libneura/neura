@@ -6,7 +6,7 @@ Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the 
 
 Only `any` adds to NeuraIR: one type kind and three operations. Nothing is added to NVR, NVM or the tiers: an `any` uses the runtime’s existing word types. A program that uses no feature of this note builds the image it builds today, byte for byte.
 
-A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events).
+A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events) in 0.3.0; class hooks were removed in 0.3.1, and it runs none.
 
 ## What exists at the baseline
 
@@ -27,7 +27,7 @@ Checked against the code of the milestone branch on 2026-11-17.
 
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
-let describe = func(value: any) -> string {
+let describe = func(value: any?) -> string {
     return match.is (value) {
         count: int64 => "an integer",
         float64 => "a float",
@@ -57,7 +57,7 @@ let describe = func(value: any) -> string {
 
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
-let Shape = enum (Dot, Line(int), Box { size: (int, int), label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: string? });
 
 let area = func(shape: Shape) -> int {
     return match (shape) {
@@ -153,10 +153,10 @@ The root reference has one additional `uint32` nil-policy word when the linked p
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
 let Owner = class ( export let name: string = ""; );
-let Pet = class ( export let owner: Owner = nil; );
+let Pet = class ( export let owner: Owner? = nil; );
 
 let owner_name = func(pet: Pet) -> string {
-    return pet?.owner?.name ?? "nobody";
+    return (pet as Pet?)?.owner?.name ?? "nobody";
 };
 ```
 

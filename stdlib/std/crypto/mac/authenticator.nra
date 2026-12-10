@@ -14,10 +14,10 @@ export let Authenticator = module (
         let tag_length = func -> int;
         /// @brief Adds the bytes to the message. Traps with "invalid state: mac finished" after `finish` or
         /// `verify`.
-        let update = func(bytes: uint8[list]);
+        let update = func(bytes: List<uint8>);
         /// @brief Ends the computation and returns the tag. A second `finish` or `verify` traps.
-        let finish = func -> uint8[list];
+        let finish = func -> List<uint8>;
         /// @brief Ends the computation and reports whether `tag` is the full, correct tag.
-        let verify = func(tag: uint8[list]) -> bool;
+        let verify = func(tag: List<uint8>) -> bool;
     );
 );

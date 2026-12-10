@@ -74,7 +74,7 @@ let Entry = class (
     export last message = "ready";
 );
 
-let message_or_empty = func(val: Entry?) -> string {
+const message_or_empty = func(val: Entry?) -> string {
     if (!val) {
         return "";
     }
@@ -168,6 +168,25 @@ sealed let Square = class implements Shape (
 
 A word written twice, or a pair that does not combine, is [E0274](../diagnostics/E0274.md). The earlier dot forms, such as `let.override` and `get.virtual`, are [E0273](../diagnostics/E0273.md), and the tags `.Sealed` and `.Synchronized` are [E0294](../diagnostics/E0294.md); `neura check --fix` rewrites both into the words, which changes nothing else in the program. A member that only implements an interface's requirement takes no `override` ([E0591](../diagnostics/E0591.md)).
 
+## Closed and open declarations
+
+On a definition, `const` is closed and `let` open ([Closed and open declarations](CoreLanguage.md#closed-and-open-declarations)). A class declared `const` cannot be extended ([E0912](../diagnostics/E0912.md)), and a method declared `const` cannot be overridden or implemented ([E0913](../diagnostics/E0913.md)); `override const` overrides a method and closes it. The tag `.Final` is retired, as [E0234](../diagnostics/E0234.md); `neura check --fix` removes it and writes `const` as the class's or method's introducer. A definition that nothing can extend or override is written `const`: a function at file level, a static or extension function, the function members of a `const` class or module and of a singleton, an enum, a record and a singleton; `let` there is [E0582](../diagnostics/E0582.md), whose fix writes `const`. An interface, and an interface's requirement without a body, is written `let` ([E0583](../diagnostics/E0583.md)). `last` never introduces a function, a method or a type (E0582, no fix); a local function value may still be `last`.
+
+<!-- example: check -->
+```neura
+let Shape = class (
+    export let area = func -> int => 0;
+);
+
+const Square = class : Shape (
+    export override const area = func -> int => 4;
+);
+```
+
+## Class headers
+
+A class may declare its fields and its one constructor in a header, the grammar of a record's: `class (export x: int, let label: string = "")` ([Class headers](Types.md#class-headers)). The body follows and is optional, and `implements` stands between them. A class with a base has no header. The constructor stores the components in order, and then the body's field initializers run, so they may read the components. The constructor shorthand `init = func(...) => set;` is retired, as [E0296](../diagnostics/E0296.md); `neura check --fix` writes the header, or the explicit `init` with one assignment per parameter where a header would change the class, and never changes who can construct it.
+
 ## Import statements
 
 An import is a statement at the top of a file or directly in a module body ([Imports](Modules.md#imports)). It binds the last segment of its path, or the name after `as`; `import * from` and `import { ... } from` promote a module's exports, all of them or the listed ones; and `import extensions from` enables a module's extension functions.
@@ -181,7 +200,7 @@ import { Duration, of_seconds as seconds } from Std.Time.Duration;
 
 let wait: Duration = seconds(2);
 let kind: errors.ParseErrorKind = ParseErrorKind.Empty;
-let greet = func {
+const greet = func {
     Console.print_line("hello");
 };
 ```
@@ -216,6 +235,10 @@ A return that happens only when a condition is false is written `return unless (
 
 A tuple is written in parentheses ([Tuples](Types.md#tuples)): the type `(int32, string)`, the value `(1, "a")`, the destructuring `let (a, b) = pair;` and the pattern `(x, y)`. One element has a comma before `)`, `(int32,)` and `(7,)`, since `(e)` is a group; `()` is [E0204](../diagnostics/E0204.md), and `last (a, b) = ...` stays [E0536](../diagnostics/E0536.md). Square brackets are an array's. The bracket spelling of 0.3.0 is retired: a tuple type, destructuring or pattern in brackets is [E0276](../diagnostics/E0276.md), and a bracket literal that lowering makes a tuple is [E0288](../diagnostics/E0288.md), each with the fix that writes parentheses (none for the pattern `[]`, or for a literal that is also typed as an array), and a program builds the same image with either spelling. Compiler messages and what a program prints, `typeof`, reflection's type names and a tuple's `to_string`, spell a tuple as the source does: `(A, B)` and `(A,)`, a value `(1, a)` and `(7,)`.
 
+## Multiple declarations and assignment
+
+Several names are declared at once without parentheses ([Multiple declarations](CoreLanguage.md#multiple-declarations)): `let a, b = x, y;`, also with `const` and `last`, and a type follows its group of names, as parameters do, `let id: int64, name: string = get();`. The values are one per name or a single tuple, evaluated left to right before any name is bound, except at file level, where each global is initialized as its own declaration would be; `_` discards one, and `last a, b: int;` defers both. Several places are assigned at once ([Multiple assignment](CoreLanguage.md#multiple-assignment)): `a, b = b, a;` swaps. The places' receivers and indices are evaluated first, left to right, then the values, then the stores, in order. A trap before the stores leaves every place unchanged; a field place through an optional is E0592, as a single assignment's is, so no object is checked for nil when it runs; a trap at a store leaves the stores before it done. A list element is taken as its list and index, and its bounds are checked at its store. Only `=` assigns several places, and the same binding or field twice among them is [E0598](../diagnostics/E0598.md). Names in parentheses with one value each, `let (a, b) = x, y;`, are retired ([E0224](../diagnostics/E0224.md)); the fix writes `let a, b = x, y;`.
+
 ## Byte literals
 
 A byte is written `b'A'` ([Byte literals](CoreLanguage.md#byte-literals)), a `byte` wherever it stands; it does not widen, so an `int32` is written `b'A' as int32`. The escapes are `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"` and `\xHH`; a `\u` escape is [E0261](../diagnostics/E0261.md). The character literal `'A'` of 0.3.0 is retired: every one is [E0290](../diagnostics/E0290.md), reported with the file's other errors whether or not lowering reaches it. `neura check --fix` writes `b'A'` where the literal was a `byte` and `b'A' as T` where its context made it another integer type `T`, in parentheses under a prefix operator, and a program builds the same image with either spelling. A literal that lowering did not type or typed two ways, one in a statement that has another error, one that with its `-` is the least value of its type, one whose fix would nest past the syntax or lowering limit, and the default of a parameter that is not a `byte` have no fix ([E0290](../diagnostics/E0290.md)).
@@ -231,6 +254,12 @@ A copy of a record is written `with(source) { field: value, ... }` ([Copy constr
 ## `loop`
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
+
+## `List<T>` and the collection names
+
+The built-in growable list is written `List<T>` ([Arrays and lists](Collections.md)): `List<string>`, `List<List<int>>`, `List<int>[]`, and `new List<int>([1, 2])`. `List` is a [built-in type name](Types.md#built-in-type-names), as `string` is, and no class, record, interface, tagged union, type alias, type parameter or import of a type may take a built-in type name ([E0589](../diagnostics/E0589.md)); 0.3.0 accepted a program's own `List`. The 0.3.0 suffix `T[list]` is retired, as [E0297](../diagnostics/E0297.md), so 0.3.1 rejects a program that still writes it; `neura check --fix` writes `List<T>`, and the program it gives builds the image that 0.3.0 built from the suffix spelling. Messages, `typeof`, reflection and the debugger print `List<T>`.
+
+The library's hash collections take the short names: `HashMap` is now `Map` and `HashSet` is `Set`, and the interfaces that were `List`, `Map` and `Set` are `ListView`, `MapView` and `SetView` ([Map and Set](Collections.md#map-and-set)). The rename changes no behavior. A program that hashes keys a peer chooses uses `TreeMap` or `TreeSet`.
 
 ## Laws
 
@@ -495,7 +524,7 @@ No `write()`, `handle()`, mutable indexing, or mutable-borrow method is availabl
 import Std.Core.Cell as cell;
 import * from Std.Core.Pointer;
 
-let sum = func(data: ConstPointer<int64>) -> int64 {
+const sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
 };
 
@@ -555,7 +584,7 @@ Unlike an unchecked array pointer, it never permits access outside the valid col
 ```neura
 import * from Std.Core.Pointer;
 
-let new_view = func -> ListPointer<int64> {
+const new_view = func -> ListPointer<int64> {
     let data: int64[] = [10, 20, 30, 40, 50];
     return new(data, 0, data.length);
 };
@@ -626,7 +655,7 @@ A list view and its subviews hold the structural version recorded at constructio
 
 **0.3.1 decision.** The three released pointer types support ordinary upcasts to `class`, `any`, and implemented interfaces. `typeof` and type descriptors identify the pointer class. Reflection exposes no backing fields or native handle.
 
-Static use of a managed pointer at the `Std.DynamicForeign` boundary is an error. For an erased argument, native argument packing checks the object's runtime class and uses its existing argument-layout failure for a managed pointer before a foreign call.
+Static use of a managed pointer at the `Std.DynamicForeign` boundary is an error. The rule is checked at each instantiation of a generic: a type argument that is or holds a managed pointer (a `Pointer<int>` for a `T: class`, a `T?` or a `Box<T>`) makes a native argument of that type E0403 at the instantiating call. For an erased argument, native argument packing checks the object's runtime class and uses its existing argument-layout failure for a managed pointer before a foreign call.
 
 `Pointer<T>`, `ConstPointer<T>`, and `ListPointer<T>` values are never shared between live tasks. Each class is `#NotThreadSafe`. Giving one to a spawned task, sending one on a channel or in a `select` send arm, or passing one to a parallel item produces E0602. Reading one through a `const` global from a spawned call or a parallel worker produces E0601. A join result moves them from the finished task to the joining task. Isolated parallel work uses its own heap and cannot use a live view of the original storage.
 
@@ -728,7 +757,6 @@ The library must not simulate exclusive ownership solely through runtime referen
 - A `UniquePointer` stays in its task (`#NotThreadSafe`, E0602). Since a task's result is a type argument of `Task<T>`, a task cannot return one in 0.3.1.
 - A closure that captures an owner moves it, except a callback written at a call of `with_read` or `with_mut`: that callback borrows the other owners it names for the call, which keep their owner afterwards. Inside it, `move()` on such an owner, or any use of the owner whose `with_read` or `with_mut` is running, is E0463.
 - `defer owner.with_read(...)` and `defer owner.with_mut(...)` borrow the owner until the deferred call runs, at the end of its block: moving or assigning the owner before then is E0463.
-- A nil test of a `UniquePointer` field read through a binding that is never assigned, such as `if (holder.owner) { holder.owner.move(); }`, narrows the field for the nil analysis (W0006) until the field is assigned or a call is made, other than the owner's own `with_read`, `with_mut` and `to_string`: another reference to the holder could clear the field. The narrowing only decides the warning; the run-time check of the owner is the guarantee.
 - `Std.Reflect` does not show a `UniquePointer`'s `move`, `with_read` or `with_mut`.
 - A `with_read` or `with_mut` callback is a lambda or the name of a function, written at the call (E0464), where it is checked. A function value passed in or kept in a binding is rejected, and so is `with_read` or `with_mut` taken as a function value. `defer` keeps the callback written in it.
 - The target is lent to the callback as its parameter and cannot escape it (rule 6, E0462). It, or a part of it that can refer to objects, is not returned, stored in a field, a global, an element, a list or a binding outside the callback, or sent on a channel. It is not passed to a function whose retention summary keeps it, or to a function value. It is not captured by a function value whose body keeps it, or by a task, even one joined inside the callback. A function value that returns it is given to no function but a `with_read`, which returns what its callback returns. A number, a string or a deeply immutable value read from it may leave. This is the escape check of a `using` resource, over the callback's body; a named function is checked by its summary. It is also not sent by a `select`'s send arm, or kept by a class's own `to_string`, `equals` or `hash_code` that a value's member runs, or by a `get` or `set` clause of a part of it, including a set clause's `instance`, the part a store replaces. A reference to a field or an element of the target holds the target. The check is default-deny: the target reaching an operation it does not list as safe is an error. It is conservative: appending the target to a list that never leaves the callback is rejected too, and so is a callback two levels inside the lent one that names the target.
@@ -1245,7 +1273,7 @@ let Point = class (
 let Node = class (
     export let value: int64 = 0;
     export let parent: WeakPointer<Node>? = nil;
-    export let children: SharedPointer<Node>[list] = new;
+    export let children: List<SharedPointer<Node>> = new;
 
     export let init = func(initial: int64) {
         value = initial;
@@ -1263,9 +1291,9 @@ let Config = class (
 
 // ---------- Functions ----------
 
-let double = func(value: int64) -> int64 => value * 2;
+const double = func(value: int64) -> int64 => value * 2;
 
-let sum = func(data: ConstPointer<int64>) -> int64 {
+const sum = func(data: ConstPointer<int64>) -> int64 {
     return data.read();
 };
 
@@ -1554,7 +1582,7 @@ Each row names the tests that carry the item in this repository. `qualify.py` is
 | 3 | Soft clearing, at the heap limit | the `test_soft_*` tests of `qualify.py`, including `test_soft_reads_around_an_evicting_object_allocation`; the backend tests `soft-pointer.nra` and `heap-limit.nra` |
 | 4 | Bounds and extreme indices | `test_bounds_and_nil`; `test_list_pointer_indices_at_the_extremes`: an index of a view is an `int32`, so its extremes are -1, the `int32` minimum and maximum and exactly the length, each trapping with the same reason in every tier and both builds, through `value_at` and `set`, over an array, a subview and a list; an `int64` index is rejected at compile time (E0403) |
 | 5, 6 | Nested views, resizing and stale views | `test_retained_fixed_array_and_live_list`, `test_empty_views_and_stale_access` |
-| 7, 8 | Unique ownership transfers, use after move | `test_unique_pointer_moves_its_owner`, `spec-unique.nra`; `ui` programs `moved-*` and `hooked-moved*` (E0460) |
+| 7, 8 | Unique ownership transfers, use after move | `test_unique_pointer_moves_its_owner`, `spec-unique.nra`; `ui` programs `moved-*` (E0460) |
 | 9 | Borrow escape rejection | the `borrow-*` programs of `ui` (E0462). A list the target holds may shrink (`borrow-list-shrinks`, accepted), but what `ArrayList.remove_at` takes out of it may not be kept (`borrow-removed-by-the-library`, E0462 at the call). The escape walk's `RemoveAt` case is an allow entry under default-deny: without it `borrow-list-shrinks` is rejected. The built-in list's `remove_at` has no result, so no program can keep what it removes |
 | 10, 11 | Conflicting borrows, const-correctness | `callback-*` and `defer-*` programs of `ui` (E0463); `read-changes-*` (E0467); `test_static_rejections` |
 | 12 | Concurrent atomic operations | `schedules`: `test_compare_exchange_has_one_winner` (four tasks compare-exchange from one expected target and exactly one wins) and `test_swap_hands_each_target_to_one_caller`; `test_atomic_loads_are_live`; `qualify.py` cross-task tests. Each of the first two fails when a call is placed between the check and the write |

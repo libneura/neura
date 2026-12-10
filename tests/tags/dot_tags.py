@@ -112,13 +112,12 @@ class DotTagTests(unittest.TestCase):
     def test_hash_is_reported_before_the_error_the_dot_spelling_gives(self):
         cases = (
             ("@Depricated\nlet value = 1;\n", "E0900", 1, 2, 10),
-            ("let read = func(@Pure value: int) -> int => value;\n", "E0901", 1, 18, 4),
+            ("const read = func(@Pure value: int) -> int => value;\n", "E0901", 1, 20, 4),
             ("@[Since(version: )]\nlet value = 1;\n", "E0910", 1, 18, 1),
             ("@[]\nlet value = 1;\n", "E0910", 1, 3, 1),
-            ("let count = func() {\n    @Note(\"Loop\")\n    while (false) {}\n};\n", "E0909", 3, 5, 5),
+            ("const count = func() {\n    @Note(\"Loop\")\n    while (false) {}\n};\n", "E0909", 3, 5, 5),
             ("@Note(\"Destructure\")\nlet (value, status) = (1, true);\n", "E0909", 2, 1, 3),
             ("@Note(\"Discard\")\nlet _ = 1;\n", "E0909", 1, 1, 16),
-            ("let Session = class (\n    @Deprecated\n    | get: instance;\n);\n", "E0215", 2, 5, 11),
         )
         for source, *location in cases:
             with self.subTest(source=source):
@@ -134,7 +133,7 @@ class DotTagTests(unittest.TestCase):
         result = self.neura("check", "--fix", "--dry-run", "program.nra")
         self.assertNotIn(b"edit ", result.stdout)
         # Inside an interpolation hole, an HTML hole and an @if condition.
-        self.diagnostic('let f = func() -> string => $"{1 # 2}";\n', "E0272", 1, 34, 1)
+        self.diagnostic('const f = func() -> string => $"{1 # 2}";\n', "E0272", 1, 36, 1)
         self.diagnostic("let page = html() { <p>{ 1 # 2 }</p> };\n", "E0272", 1, 28, 1)
         self.diagnostic("let page = html() { @if (1 # 2) { <p>x</p> } };\n", "E0272", 1, 28, 1)
         # A '#' that begins a tag leaves the error that stopped there.
@@ -164,7 +163,7 @@ class DotTagTests(unittest.TestCase):
         # the reading reaches the sigil (the first program shows it), and
         # when it is abandoned for the comparison, which stops at 'class',
         # what it recorded goes with it.
-        kept = "let a = func<T>() -> int32 => 1;\nlet v = a < class ( #Note let x: int32 = 1; ) >();\n"
+        kept = "const a = func<T>() -> int32 => 1;\nlet v = a < class ( #Note let x: int32 = 1; ) >();\n"
         self.diagnostic(kept, "E0272", 2, 21, 1)
         abandoned = "let a = 1;\nlet c = 2;\nlet v = a < class ( #Note let x = 1; ) > c;\n"
         self.source.write_text(abandoned)
@@ -173,8 +172,8 @@ class DotTagTests(unittest.TestCase):
         self.assertIn(b"program.nra:3:13: error[E0204]", result.stderr)
 
     def test_hash_in_an_interpolation_is_reported_and_fixed(self):
-        source = 'let f = func() -> string => $"{(func(#Note("x") v: int32) -> int32 => v)(3)}";\n'
-        self.diagnostic(source, "E0272", 1, 38, 1)
+        source = 'const f = func() -> string => $"{(func(#Note("x") v: int32) -> int32 => v)(3)}";\n'
+        self.diagnostic(source, "E0272", 1, 40, 1)
         self.require_success("check", "--fix", "--fix-only=E0272", "program.nra")
         self.assertEqual(self.source.read_text(), source.replace("#Note", ".Note"))
 

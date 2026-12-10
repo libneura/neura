@@ -14,13 +14,13 @@ export let NBody = module:program.Entry (
     const DaysPerYear: float64 = 365.24;
 
     let Planets = class (
-        export let x: float64[list];
-        export let y: float64[list];
-        export let z: float64[list];
-        export let vx: float64[list];
-        export let vy: float64[list];
-        export let vz: float64[list];
-        export let mass: float64[list];
+        export let x: List<float64>;
+        export let y: List<float64>;
+        export let z: List<float64>;
+        export let vx: List<float64>;
+        export let vy: List<float64>;
+        export let vz: List<float64>;
+        export let mass: List<float64>;
 
         // The sun, Jupiter, Saturn, Uranus, and Neptune.
         export let init = func {

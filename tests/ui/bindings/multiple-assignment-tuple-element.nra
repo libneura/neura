@@ -1,0 +1,6 @@
+// A tuple's elements are immutable, in a multiple assignment too.
+const f = func() -> int {
+    let t = (1, 2);
+    t[0], t[1] = 3, 4;
+    return t[0];
+};

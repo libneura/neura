@@ -1,8 +1,8 @@
 error[E0485]: a default is a literal, nil, or a variant without payload
- --> $DIR/default-name.nra:3:23
+ --> $DIR/default-name.nra:3:25
   |
-3 | let f = func(a: int = other) -> int => a;
-  |                       ^^^^^ not a constant
+3 | const f = func(a: int = other) -> int => a;
+  |                         ^^^^^ not a constant
   |
   = help: use an overload, or test for a marker value in the body
 

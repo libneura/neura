@@ -16,12 +16,12 @@ export let Crc32c = module (
 
     /// @brief The CRC32C of every byte of `bytes`.
     .NoDiscard
-    export let of = func(bytes: uint8[list]) -> uint32 => of_range(bytes, 0, bytes.length);
+    export let of = func(bytes: List<uint8>) -> uint32 => of_range(bytes, 0, bytes.length);
 
     /// @brief The CRC32C of `bytes[start]` up to but not including `bytes[end]`. Traps with "invalid argument:
     /// range" unless 0 <= start <= end <= length.
     .NoDiscard
-    export let of_range = func(bytes: uint8[list], start: int, end: int) -> uint32 {
+    export let of_range = func(bytes: List<uint8>, start: int, end: int) -> uint32 {
         if (start < 0 || end < start || end > bytes.length) {
             trap_with_message("invalid argument: range");
         }

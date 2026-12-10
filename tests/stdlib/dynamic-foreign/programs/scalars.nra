@@ -11,6 +11,7 @@ import Std.DynamicForeign.SymbolLookup as lookups;
 import Std.DynamicForeign.MethodHandle as methods;
 import Std.DynamicForeign.FunctionDescriptor as descriptor_types;
 import Std.DynamicForeign.ForeignValue as values;
+import Std.DynamicForeign.MemorySegment as segments;
 
 // Scalars of every width, strings, out-parameters, a variadic call, and a
 // global variable.
@@ -39,7 +40,7 @@ export let Main = module:program.Entry (
         let length = handle(lib, "string_length", descriptors.of(layouts.Int32, layouts.Address));
         console.print_line(values.describe(length.invoke("héllo")));
         let greeting = handle(lib, "greeting", descriptors.of(layouts.Address));
-        let text = values.as_segment(greeting.invoke()).reinterpret(64);
+        let text = (values.as_segment(greeting.invoke()) as segments.MemorySegment).reinterpret(64);
         console.print_line(text.get_utf8(0));
 
         let divide = handle(lib, "divide", descriptors.of_void(layouts.Int32, layouts.Int32, layouts.Address,

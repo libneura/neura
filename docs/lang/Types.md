@@ -379,7 +379,10 @@ the field, and the field's own initializer then stores over it. A direct
 forward read is [E0306](../diagnostics/E0306.md). A static field has an
 initializer unless its type is optional, `T?`, in which case it starts
 absent; any other static field without one is
-[E0595](../diagnostics/E0595.md). A trap during initialization ends the
+[E0595](../diagnostics/E0595.md). Such a field has no initializer to wait
+for, so it is never pending: it is absent from the start of its type's
+initialization, and a read at any point of it gives `nil`, while one written
+`= nil` has an initializer and faults when read before it has run. A trap during initialization ends the
 execution.
 
 Initialization runs on the root task, the task that runs `main`. A spawned

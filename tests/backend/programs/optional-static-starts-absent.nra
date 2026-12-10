@@ -1,0 +1,82 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+// A static of an optional type without an initializer has nothing to wait
+// for: it is absent from the start of its type's initialization, so a read
+// through a call from an earlier static initializer, from a file-level
+// initializer that runs first, or from a base's initializer that reenters
+// the type sees nil, never an uninitialized global (Types.md, Static
+// initialization). Each layout: a one-word `C?`, a `V?` of a scalar, a
+// record and a tuple, an `any?`, and `C??` and `int??`, whose absence is
+// None, not Some(nil).
+let Marker = class (
+    export let size: int = 3;
+);
+
+const Pair = record (left: int, right: string);
+
+let Defaults = class (
+    export static let seen: string = inspect();
+    static let reference: Marker?;
+    static let count: int?;
+    static let pair: Pair?;
+    static let tuple: (int, string)?;
+    static let anything: any?;
+    static let nested: Marker??;
+    static let numbers: int??;
+
+    static const inspect = func -> string => (reference == nil).to_string() + " " + (count == nil).to_string()
+        + " " + (pair == nil).to_string() + " " + (tuple == nil).to_string() + " "
+        + (anything == nil).to_string() + " " + (nested == nil).to_string() + " "
+        + (numbers == nil).to_string();
+);
+
+// A file-level initializer that runs at program start, before the class
+// below it in the file, reads a `V?` and a `C?` of a class with nothing else
+// to initialize.
+let early: bool = Later.value == nil && Later.other == nil;
+
+let Later = class (
+    export static let value: int?;
+    export static let other: Marker?;
+);
+
+// A base's static initializer that reenters the derived type, which is
+// still initializing, through a static call.
+let Base = class (
+    export static let probe: string = Derived.peek();
+);
+
+let Derived = class:Base (
+    export static let label: string?;
+    export static let made: int = 1;
+
+    export static const peek = func -> string => if (label == nil) "absent" else "present";
+);
+
+// A generic class shares its statics across its applications.
+let Cell = class<T> (
+    export let held: T?;
+    export static let first: bool = check();
+    export static let shared: Marker?;
+
+    static const check = func -> bool => shared == nil;
+
+    export const size = func -> int => shared?.size ?? 0;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(Defaults.seen);
+        console.print_line(early.to_string());
+        console.print_line(Derived.made.to_string() + " " + Base.probe);
+        console.print_line(Cell.first.to_string() + " " + new Cell<int>().size().to_string());
+        Cell.shared = new Marker();
+        console.print_line(new Cell<string>().size().to_string());
+        Later.value = 6;
+        Derived.label = "set";
+        console.print_line(Derived.peek() + " " + (Later.value ?? 0).to_string());
+        return program.ExitCode.Ok;
+    };
+);

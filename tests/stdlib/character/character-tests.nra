@@ -308,16 +308,17 @@ let CharacterTests = module (
         last also_a = 65 as char;
         last b = character.of(66);
         test.assert((a as uint32) == 65 && a.to_string() == "A");
-        test.assert(a.equals(also_a) && !a.equals(b) && !(a == also_a));
+        test.assert(a.equals(also_a) && !a.equals(b) && a == also_a && a != b && a < b);
         test.assert(a.hash_code() == 65 && a.hash_code() == also_a.hash_code());
         test.assert(character.of(128512).hash_code() == 128512 && character.hash(128512) == 128512);
         test.assert(a.compare_to(b) == Ordering.Less && b.compare_to(a) == Ordering.Greater);
         test.assert(a.compare_to(also_a) == Ordering.Equal);
-        test.assert(character.compare(1, 2) == Ordering.Less && character.compare(2, 2) == Ordering.Equal);
+        test.assert(character.compare(a, b) == Ordering.Less && character.compare(b, b) == Ordering.Equal);
         test.assert(character.of(128512).to_string() == character.to_string(128512));
         test.assert(character.to_string(233).byte_length == 2);
         test.assert(a.to_lower().equals(character.of(97)) && a.to_lower().to_upper().equals(a));
-        test.assert(character.of(453).to_title().code_point == 453 && character.of(454).to_title().code_point == 453);
+        test.assert(character.of(453).to_title() == character.of(453));
+        test.assert(character.of(454).to_title() == character.of(453));
         test.assert(character.of(223).to_upper_string() == "SS");
         test.assert(character.of(304).to_lower_string().byte_length == 3);
         test.assert(a.is_letter() && a.is_upper() && !a.is_lower() && a.is_alphabetic() && a.is_alpha());
@@ -423,7 +424,23 @@ let CharacterTests = module (
 
     export let test_hash_set_of_characters = func() -> void {
         last set = hash_set.create<C>();
-        test.assert(set.add(character.of(65)) && !set.add(new C(65)) && set.add(character.of(66)));
+        test.assert(set.add(character.of(65)) && !set.add(65 as char) && set.add(character.of(66)));
         test.assert(set.size() == 2 && set.contains(character.of(66)));
+    };
+
+    // A `&char` refers to the storage of a char, as a `&uint32` does to a
+    // uint32's (docs/lang/Types.md, Characters).
+    let advance = func(target: &C, by: uint32) {
+        target = ((target as uint32) + by) as char;
+    };
+
+    export let test_char_reference = func() -> void {
+        let letter: C = 'a';
+        advance(&letter, 1);
+        let alias: &C = &letter;
+        advance(&alias, 2);
+        test.assert(letter == 'd' && alias == 'd');
+        alias = '\u{1F600}';
+        test.assert(letter as uint32 == 128512);
     };
 );

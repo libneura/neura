@@ -120,18 +120,6 @@ private:
         return result;
     }
 
-    // A call or an allocation writes no frame slot: only the facts of slots
-    // that the function stores to are dropped, as before any unknown effect.
-    static void forget_stored(Flow& flow, const Body& scan) {
-        if (!scan.writes) {
-            flow.forget();
-            return;
-        }
-        const auto stored = [&](SymbolId id) { return scan.writes->stored.contains(id); };
-        std::erase_if(flow.non_nil, stored);
-        std::erase_if(flow.tags, [&](const auto& entry) { return stored(entry.first) || stored(entry.second.subject); });
-    }
-
     // The facts that hold at every iteration of `loop` and after it: those of
     // slots that the function never stores to and that no Initialize inside
     // the loop writes again.
@@ -422,12 +410,14 @@ private:
             return false;
         case IrOp::Load:
             return flow.non_nil.contains(reference_load(node, scan));
+        // A call or an allocation writes no slot of this frame: in executable
+        // IR only this function's Initialize and Store do (a reference to a
+        // local is shared storage by now, reference_storage.hpp), and the
+        // flow follows those, the ones in the call's operands included.
         case IrOp::Allocate:
-            forget_stored(flow, scan);
             return class_reference(node.type);
         case IrOp::Call:
         case IrOp::VirtualCall:
-            forget_stored(flow, scan);
             return class_reference(node.type) && proved_result(target(node));
         case IrOp::Field:
         case IrOp::Index:

@@ -240,8 +240,32 @@ void TaskAnalysis::find_stray_accesses() {
                                              (symbol(owner).kind == SymbolKind::Function && valid(symbol(owner).owner) &&
                                               symbol(symbol(owner).owner).kind == SymbolKind::Class &&
                                               !capture_layout(symbol(owner).owner)));
+        // A compound assignment to a field (count += 1) keeps its place's
+        // object in a constant local of the compiler's own: where that
+        // object is the receiver, the local is the receiver. A local the
+        // program names stays another reference.
+        std::set<SymbolId> receivers;
+        if (method) {
+            std::set<SymbolId> stored;
+            each_node(body.instructions, [&](const IrNode& node) {
+                if (!valid(node.symbol) || symbol(node.symbol).kind != SymbolKind::Local) return;
+                if (node.op == IrOp::Store) stored.insert(node.symbol);
+                if (node.op != IrOp::Initialize) return;
+                const bool first = !stored.contains(node.symbol) && !receivers.contains(node.symbol);
+                stored.insert(node.symbol);
+                if (first && symbol(node.symbol).constant && symbol(node.symbol).name.starts_with('$') &&
+                    node.operands.size() == 1 && node.operands.front().op == IrOp::Receiver) {
+                    receivers.insert(node.symbol);
+                } else {
+                    receivers.erase(node.symbol);
+                }
+            });
+        }
         each_node(body.instructions, [&](const IrNode& node) {
-            const bool through_receiver = method && !node.operands.empty() && node.operands.front().op == IrOp::Receiver;
+            const bool through_receiver =
+                method && !node.operands.empty() &&
+                (node.operands.front().op == IrOp::Receiver ||
+                 (node.operands.front().op == IrOp::Load && receivers.contains(node.operands.front().symbol)));
             if (node.op == IrOp::Field && valid(node.symbol) && symbol(node.symbol).kind == SymbolKind::Field) {
                 const auto cls = symbol(node.symbol).owner;
                 if (!declared_monitor(cls) || through_receiver || stray_access_.contains(cls)) return;

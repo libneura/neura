@@ -1,0 +1,26 @@
+// A monitor's own method changes its fields in place: a compound assignment,
+// an increment, and the same through `instance` all reach the field through
+// the receiver, so the class stays a monitor and tasks may share it.
+synchronized let Counter = class (
+    let count: int64 = 0;
+    let name: string = "";
+
+    export let add = func(amount: int64) {
+        count += amount;
+        count++;
+        instance.count -= 1;
+        count <<= 1;
+        name += "x";
+    };
+
+    export let total = func -> int64 => count;
+);
+
+let work = func(counter: Counter) => counter.add(1);
+
+let run = func() {
+    let counter = new Counter();
+    scope {
+        spawn work(counter);
+    }
+};

@@ -1,0 +1,19 @@
+// A compound assignment to a field of another instance is a stray access
+// (E0602), as a plain assignment is: the receiver's guard does not cover the
+// other instance, so the class is not a monitor.
+synchronized let Counter = class (
+    let count: int64 = 0;
+
+    export let give = func(peer: Counter) {
+        peer.count += 1;
+    };
+);
+
+let work = func(counter: Counter) => counter.give(counter);
+
+let run = func() {
+    let counter = new Counter();
+    scope {
+        spawn work(counter);
+    }
+};

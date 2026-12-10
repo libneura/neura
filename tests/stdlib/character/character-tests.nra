@@ -14,7 +14,7 @@ import Std.Core.UnicodeScript as unicode_script;
 // for code points assigned by Unicode 15.1 agree with Python 3.13's
 // unicodedata; exhaustive-tests.nra covers every code point.
 let CharacterTests = module (
-    let C = character.Character;
+    let C = char;
     let Category = character.GeneralCategory;
     let Bidi = character.BidiClass;
 
@@ -305,9 +305,9 @@ let CharacterTests = module (
 
     export let test_value_class = func() -> void {
         last a = character.of(65);
-        last also_a = new C(65);
+        last also_a = 65 as char;
         last b = character.of(66);
-        test.assert(a.code_point == 65 && a.to_string() == "A");
+        test.assert((a as uint32) == 65 && a.to_string() == "A");
         test.assert(a.equals(also_a) && !a.equals(b) && !(a == also_a));
         test.assert(a.hash_code() == 65 && a.hash_code() == also_a.hash_code());
         test.assert(character.of(128512).hash_code() == 128512 && character.hash(128512) == 128512);

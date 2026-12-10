@@ -484,20 +484,25 @@ def test_worker_environment(args, image):
         host = Host(args, image, "--ready-workers", "1", env=env)
         try:
             check(request(host.port, "GET", "/hello")[0] == 200, "host without --allow-env")
+            # The worker that answered is leaving and the next ready one is
+            # being started, so one look may find only a process that exits
+            # before it is read: look again until one is read.
             deadline = time.time() + 10
             workers = []
-            while time.time() < deadline and not workers:
-                workers = host.children(running=True)
-                time.sleep(0.1)
-            check(workers, "no ready worker to inspect")
             read = 0
-            for pid in workers:
-                try:
-                    text = Path(f"/proc/{pid}/environ").read_bytes()
-                except FileNotFoundError:
-                    continue  # Exited meanwhile.
-                read += 1
-                check(b"hunter2" not in text and b"AUDIT_PLAIN" not in text, f"a worker's environment: {text[:200]!r}")
+            while time.time() < deadline and read == 0:
+                workers = host.children(running=True)
+                for pid in workers:
+                    try:
+                        text = Path(f"/proc/{pid}/environ").read_bytes()
+                    except (FileNotFoundError, ProcessLookupError):
+                        continue  # Exited meanwhile.
+                    read += 1
+                    check(b"hunter2" not in text and b"AUDIT_PLAIN" not in text,
+                          f"a worker's environment: {text[:200]!r}")
+                if read == 0:
+                    time.sleep(0.1)
+            check(workers, "no ready worker to inspect")
             check(read > 0, "no worker's environment was read")
         finally:
             host.stop()

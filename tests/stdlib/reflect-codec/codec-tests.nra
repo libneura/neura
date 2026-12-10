@@ -274,7 +274,7 @@ let CodecTests = module (
             "$ Optionals", "$.count int32", "$.label nil:string?", "$.place Address", "$.place.city string",
             "$.place.zip int32", "$.pair (int32, int32)", "$.pair[0] int32", "$.pair[1] int32",
             "$.absent_layers nil:Node??", "$.inner_absent nil:Node?", "$.layers Node", "$.layers.name string",
-            "$.layers.next nil:Node?", "$.nodes Node?[list]", "$.nodes[0] Node", "$.nodes[0].name string",
+            "$.layers.next nil:Node?", "$.nodes List<Node?>", "$.nodes[0] Node", "$.nodes[0].name string",
             "$.nodes[0].next nil:Node?", "$.nodes[1] nil:Node?", "$.holding Holding", "$.holding[0] Node",
             "$.holding[0].name string", "$.holding[0].next nil:Node?"];
         test.assert_equal_int32(expected.length, trail.seen.length);

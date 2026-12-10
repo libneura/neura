@@ -464,15 +464,23 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
                   message.find("a loop latch requires NeuraIR format 1.1") != std::string::npos,
               message);
     }
+    // The 1.2 writer check rests on operators.nra, for a 1.2 operation, and
+    // on fallback.nra, for a payload enum and a match: a match with a `_`
+    // arm still needs only 1.2. aggregates.nra no longer pins 1.2, since its
+    // match has no `_` arm: its last arm tests the tag and traps for a value
+    // no arm matches, statements in the match's scoped value, a 1.4 form.
     {
         auto current = write_nir(lower_files({versions / "operators.nra"}));
         check_equal(static_cast<int>(current[6]), 2, "operators uses NeuraIR 1.2");
         current[6] = 1;
         expect_nir_error(current, "bitwise operations require NeuraIR format 1.2");
     }
-    // The match of aggregates.nra has no `_` arm, so its last arm tests the
-    // tag and traps for a value no arm matches: statements in the match's
-    // scoped value, a 1.4 form.
+    {
+        auto current = write_nir(lower_files({versions / "fallback.nra"}));
+        check_equal(static_cast<int>(current[6]), 2, "fallback uses NeuraIR 1.2");
+        current[6] = 1;
+        expect_nir_error(current, "invalid");
+    }
     {
         auto current = write_nir(lower_files({versions / "aggregates.nra"}));
         check_equal(static_cast<int>(current[6]), 4, "aggregates uses NeuraIR 1.4");

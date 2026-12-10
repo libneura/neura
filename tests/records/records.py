@@ -7,6 +7,7 @@ the record's attributes survive the round trip.
 
 Usage: records.py <neura>
 """
+import itertools
 import os
 import pathlib
 import re
@@ -666,6 +667,7 @@ import * from Std.Core.Optional;
 
 const Box = class (export let v: int = 1);
 const R = record (c: Box, n: int);
+const Z = record (c: Box, s: string, l: int[list]);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
@@ -683,14 +685,14 @@ export let Main = module : program.Entry (
     }};
 );
 """
-    def forged_runs(self, element, value, read, forge):
+    def forged_runs(self, element, value, read, forge, build=()):
         """Builds the program, applies `forge(listing, append, constant)` to
         its listing, where `append` is the element append's argument list and
         `constant` the next constant index, and runs the image in each mode."""
         with tempfile.TemporaryDirectory() as scratch:
             directory = pathlib.Path(scratch)
             (directory / 'app.nra').write_text(self.FORGED.format(element=element, value=value, read=read))
-            result = run('build', '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
+            result = run('build', *build, '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = run('disassemble', 'app.nvr', '-o', 'app.nvra', cwd=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -770,13 +772,13 @@ export let Main = module : program.Entry (
         forged = listing.replace(append, append.replace(word, f'constant:{tag_type}:{constant}', 1))
         return RecordDescriptorTests.add_constant(forged, f'constant {constant} type {tag_type} bytes {tag}')
 
-    def tag_runs(self, element, value, read):
+    def tag_runs(self, element, value, read, build=()):
         """The output of OPTIONAL as built, at tier 0, and of the image whose
         appended elements carry the tag 7, in each mode."""
         with tempfile.TemporaryDirectory() as scratch:
             directory = pathlib.Path(scratch)
             (directory / 'app.nra').write_text(self.OPTIONAL.format(element=element, value=value, read=read))
-            result = run('build', '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
+            result = run('build', *build, '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
             built = run('run', '--tier=0', 'app.nvr', cwd=directory)
             result = run('disassemble', 'app.nvr', '-o', 'app.nvra', cwd=directory)
@@ -847,28 +849,48 @@ export let Main = module : program.Entry (
         for element, present, absent, (name, read, built_present, forged_present, built_absent, forged_absent) in cases:
             for value, built_text, forged_text in ((present, built_present, forged_present),
                                                    (absent, built_absent, forged_absent)):
-                with self.subTest(construct=name, value=value):
-                    built, outcomes = self.tag_runs(element, value, read)
-                    if built_text is None:
-                        self.assertEqual(built[0], 134, built[2])
-                        self.assertIn('absent optional value', built[2])
-                    else:
-                        self.assertEqual((built[0], tidy(built[1])), (0, built_text), built[2])
-                    for status, stdout, stderr in outcomes:
-                        self.assertEqual((status, tidy(stdout)), (0, forged_text), stderr)
+                for build in ((), ('--no-optimize',)):
+                    with self.subTest(construct=name, value=value, build=build):
+                        built, outcomes = self.tag_runs(element, value, read, build)
+                        if built_text is None:
+                            self.assertEqual(built[0], 134, built[2])
+                            self.assertIn('absent optional value', built[2])
+                        else:
+                            self.assertEqual((built[0], tidy(built[1])), (0, built_text), built[2])
+                        for status, stdout, stderr in outcomes:
+                            self.assertEqual((status, tidy(stdout)), (0, forged_text), stderr)
         # Over the absent form's words, a use of the nil class word traps.
         def forge(listing, append, constant):
             return self.forge_tag(listing, append, constant)
         reads = ('if (r != nil) { total += r.c.v + r.n; }',
                  'total += match (r) { nil => 0, Optional.Some(present) => present.c.v + present.n, };')
-        for read in reads:
-            with self.subTest(read=read, value='nil'):
-                for status, stdout, stderr in self.forged_runs('R?', 'nil', read, forge):
+        for read, build in itertools.product(reads, ((), ('--no-optimize',))):
+            with self.subTest(read=read, value='nil', build=build):
+                for status, stdout, stderr in self.forged_runs('R?', 'nil', read, forge, build):
                     self.assertEqual((status, stdout), (139, ''), stderr)
                     self.assertIn('trap: nil class reference', stderr)
-            with self.subTest(read=read, value='record'):
-                for status, stdout, stderr in self.forged_runs('R?', 'R(box, i)', read, forge):
+            with self.subTest(read=read, value='record', build=build):
+                for status, stdout, stderr in self.forged_runs('R?', 'R(box, i)', read, forge, build):
                     self.assertEqual((status, stdout), (0, '20100\n'), stderr)
+
+    def test_a_forged_present_tag_over_a_zeroed_payload_gives_one_outcome_per_component(self):
+        # A `Z?` whose record holds a class, a string and a list, written
+        # absent and then forged present (tag 7) over the words of the absent
+        # form. Each component is dereferenced on its own; the outcome is the
+        # same in every mode and for both builds. The class word is nil and
+        # traps; the string word is the empty text and reads as such; the
+        # list word is no live handle and traps as an invalid handle.
+        def forge(listing, append, constant):
+            return self.forge_tag(listing, append, constant)
+        reads = (('class', 'if (r != nil) { total += r.c.v; }', (139, '', 'trap: nil class reference')),
+                 ('string', 'if (r != nil) { if (r.s == "") { total += 1; } }', (0, '200\n', '')),
+                 ('list', 'if (r != nil) { total += r.l.length; }', (139, '', 'trap: invalid reference handle')))
+        for (component, read, expected), build in itertools.product(reads, ((), ('--no-optimize',))):
+            with self.subTest(component=component, build=build):
+                outcomes = self.forged_runs('Z?', 'nil', read, forge, build)
+                for status, stdout, stderr in outcomes:
+                    self.assertEqual((status, stdout), expected[:2], stderr)
+                    self.assertIn(expected[2], stderr)
 
 CLOSED = '''let Shape = class (
     export const sides = func -> int => 0;

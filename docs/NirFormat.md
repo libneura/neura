@@ -209,6 +209,16 @@ The verifier checks the structure:
 
 The verifier does no flow analysis. It does not check that a store precedes every read on every path, that the binding is assigned exactly once, that no assignment happens in a loop, or that no closure captures the binding before its assignment. The frontend's definite-assignment pass is responsible for these rules, and the runtime trap catches only a read before the first store in a frame. The optimizer treats the declaration as having no effect. It does not treat a load of such a binding as pure, because that load can trap.
 
+Fields are different: a deferred `last` field or a record's component keeps the value its construction gave it, and lowering relies on that, as a caller's narrowing does across a `mut` call. So the verifier admits a store to one only in the forms lowering emits, on NeuraIR as lowered and as a `.nir` file holds it (after specialization the program is the compiler's own and these rules are not applied):
+
+- A store to a deferred `last` field is in an `init` of the field's own class, through its receiver, outside any loop, at most once on each path, and before the receiver is used as a value other than to read or store a field or to run the base constructor. A path ends at a `return`, `break`, `continue`, `fail` or `trap message`.
+- A store to any component of a record is in that record's `init`, through its receiver.
+- A store into a borrowed record, a `mut` method's receiver or the record of an `&R` held by a binding, is the rebuild that lowering makes of a component store: the place is saved in a constant local by the statement just before, and the store's value is an `allocate` of the record's constructor whose every `last` component is that component read from the local.
+- A call names a class's `init` only to construct, by `allocate` or as a derived constructor's first statement; a direct or virtual call of one is refused.
+- The receiver of a call of a `function.mut` method, and the place of an element or component borrow, is a place whose components on the way are `let`, under a binding or field that can be assigned, an element of an array or a list, the record an `&R` borrows, or the receiver of a `mut` method.
+
+A `.nir` input or imported artifact that breaks one of these rules is refused with E0706.
+
 #### Versioning
 
 A file is written as 1.10 only when a symbol has an attribute or a body contains a deferred initialization. Every other program is written in the earliest version that can encode it, and its bytes are unchanged. A 1.9 reader rejects a 1.10 file with `NeuraIR format 1.10 is not supported; this reader accepts 1.0 through 1.9`. A 1.10 reader reads every earlier file. In a file that declares an earlier version, it rejects the attribute bit (`symbol attributes require NeuraIR format 1.10`) and deferred initialization (`deferred initialization requires NeuraIR format 1.10`).

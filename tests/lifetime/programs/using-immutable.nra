@@ -1,0 +1,99 @@
+// `using` over a resource of a #Final, #Immutable class, which cannot count
+// its own closes: a global counts them. The block is left by falling off its
+// end, by a `?` failure, by a `return` of Ok and of Err, and by `break` and
+// `continue` in a loop, and `close` runs exactly once on each exit.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let closes: int = 0;
+
+.[Final, Immutable]
+let Stream = class implements closeable.Closeable (
+    export last name: string;
+    export let init = func(label: string) { name = label; };
+    export let size = func -> int => name.byte_length;
+    export let close = func -> Result<Unit> {
+        closes = closes + 1;
+        console.print_line("close " + name);
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);
+
+let check = func(stream: Stream, fail: bool) -> Result<int> {
+    if (fail) {
+        return Result<int>.Err(error.custom("check", stream.name + " failed"));
+    }
+    return Result<int>.Ok(stream.size());
+};
+
+let falls = func() -> Result<int> {
+    let total = 0;
+    using (const stream = new Stream("falls")) {
+        total = stream.size();
+    }
+    return Result<int>.Ok(total);
+};
+
+let propagates = func() -> Result<int> {
+    using (const stream = new Stream("propagates")) {
+        let size = check(stream, true)?;
+        console.print_line("not reached " + size.to_string());
+    }
+    return Result<int>.Ok(0);
+};
+
+let returns = func(ok: bool) -> Result<int> {
+    using (const stream = new Stream(if (ok) "returns ok" else "returns err")) {
+        if (ok) {
+            return Result<int>.Ok(check(stream, false)?);
+        }
+        return Result<int>.Err(error.custom("body", "the body failed"));
+    }
+};
+
+let loops = func() -> Result<int> {
+    let count = 0;
+    for (const i in 0..4) {
+        using (const stream = new Stream("loop " + i.to_string())) {
+            if (i == 1) {
+                continue;
+            }
+            if (i == 2) {
+                break;
+            }
+            count = count + stream.size();
+        }
+    }
+    return Result<int>.Ok(count);
+};
+
+let show = func(label: string, outcome: Result<int>) -> void {
+    match (outcome) {
+        Result.Ok(value) => {
+            console.print_line(label + ": ok " + value.to_string());
+        },
+        Result.Err(failure) => {
+            console.print_line(label + ": error " + error.message(failure));
+        },
+    }
+};
+
+let UsingImmutable = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        show("falls", falls());
+        console.print_line("closes " + closes.to_string());
+        show("propagates", propagates());
+        console.print_line("closes " + closes.to_string());
+        show("returns ok", returns(true));
+        console.print_line("closes " + closes.to_string());
+        show("returns err", returns(false));
+        console.print_line("closes " + closes.to_string());
+        show("loops", loops());
+        console.print_line("closes " + closes.to_string());
+        return program.ExitCode.Ok;
+    };
+);

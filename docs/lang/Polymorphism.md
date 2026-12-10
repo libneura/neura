@@ -28,6 +28,42 @@ let Shapes = module (
 );
 ```
 
+### Private members
+
+A member that is not exported is private to the class or module that declares it. A subclass, or a module that inherits it, cannot see, call or override it. A call written in the declaring class names that member and runs it, whatever the class of the receiver at run time: `helper()`, `instance.helper()`, and `other.helper()` on a parameter of the class all run the declaring class's `helper`. Dispatch by name, which picks the implementation in the receiver's class, its bases and then its interface defaults, considers exported members only.
+
+A member of the same name in a subclass is another member with a slot of its own, exported or not, and needs no `override`. A private namesake is called only from its own class. An exported namesake is a new member: its class's subclasses override it with `override`, and it never replaces the base's private member. A private method without a body is never implemented, so a class that has one cannot be instantiated ([E0505](../diagnostics/E0505.md)). A base's private member does not implement an interface requirement for a subclass, so an interface default of that name still runs for the subclass. Exported members keep the rules above: an inherited exported member is replaced only with `override` ([E0502](../diagnostics/E0502.md)).
+
+<!-- example: run -->
+```neura
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Base = class (
+    let helper = func() -> int => 1;
+    export let run = func() -> int => helper();
+);
+
+let Derived = class : Base (
+    let helper = func() -> int => 2;
+    export let own = func() -> int => helper();
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let item = new Derived();
+        console.print_line(item.run().to_string() + " " + item.own().to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+1 2
+```
+
+The rule binds the call, not the declaration, so a base constructor that calls its private helper runs the base's helper before a subclass has set its fields. The format of `.nir` modules does not change: each call already records the member it names, so a module written before the rule links unchanged and runs the declared member once built. An image keeps the method selection it was built with, because the compiler resolves dispatch into the image's tables and a runtime selects nothing by name. Reflection lists both members, the class's own first, and `invoke_named` calls the first exported method of the name; a private method traps there as before. The debugger stops in the member that runs and names it with its class, and the editor's references and rename of one private member leave the other alone.
+
 ## Generic functions and classes
 
 A generic declaration introduces type parameters in angle brackets after `func` or `class`. A call or type application supplies arguments in angle brackets:

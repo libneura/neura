@@ -1,0 +1,9 @@
+// A library module compiled to old-base.nir by the compiler before private
+// members bound to the class that declares them.
+export let OldBase = module (
+    export let Base = class (
+        export let init = func() {};
+        let helper = func() -> int => 1;
+        export let run = func() -> int => helper();
+    );
+);

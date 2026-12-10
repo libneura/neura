@@ -54,6 +54,7 @@ benchmarks
 c-import
 c-import-windows-coff
 calls-format-corpus
+calls-private-members
 concurrency-frontend
 concurrency-io
 concurrency-monitors
@@ -174,6 +175,7 @@ lifetime-programs-region-loop-limit
 lifetime-programs-region-return-cleanup
 lifetime-programs-region-scope
 lifetime-programs-using-deopt
+lifetime-programs-using-immutable
 lifetime-programs-using-matrix
 lifetime-programs-using-nil
 lifetime-programs-using-scope

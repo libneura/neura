@@ -9,6 +9,7 @@
 #include "law_program.hpp"
 #include "attributes.hpp"
 #include "tags.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -65,6 +66,7 @@ void append_type_key(std::string& key, const IrType& type) {
 std::string type_key(const IrType& type) {
     std::string key;
     append_type_key(key, type);
+    work::add(work::Count::TypeKeyCharacters, key.size());
     return key;
 }
 
@@ -249,7 +251,7 @@ private:
         return roots;
     }
     Roots typed(const IrType& type, Roots roots) const {
-        return type.kind == TypeKind::Void || a_.immutable(type) ? Roots{} : roots;
+        return type.kind == TypeKind::Void || a_.untracked(type) ? Roots{} : roots;
     }
     // `renders` is true for the reasons that rendering allows (Html030.md,
     // "Typing and ownership"): reads of reassignable or mutable bindings, the
@@ -1187,9 +1189,11 @@ std::vector<SymbolId> PurityAnalysis::hook_targets(const IrNode& node) const {
     return hooks_ ? hooks_->targets(node) : std::vector<SymbolId>{};
 }
 
-PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque)
+PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque,
+                               std::set<SymbolId> tracked)
     : program_(program), opaque_(std::move(opaque)), dispatch_(program), modules_(program),
-      hooks_(program.hooks_elaborated ? std::make_shared<const HookIndex>(program) : nullptr) {
+      hooks_(program.hooks_elaborated ? std::make_shared<const HookIndex>(program) : nullptr),
+      tracked_(std::move(tracked)) {
     for (const auto& body : program.bodies) bodies_[body.owner].push_back(&body);
     const auto is_opaque = [&](SymbolId id) {
         return opaque_ && valid(id) && symbol(id).kind == SymbolKind::Function && opaque_(id);
@@ -1348,7 +1352,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
     for (std::size_t k = 0; k < slots; ++k) {
         auto& kind = summary.retention[k];
         if (k == 0 && function_kind && valid(item.owner) && symbol(item.owner).kind == SymbolKind::Class &&
-            immutable(IrType{TypeKind::Object, symbol(item.owner).name, item.owner, {}})) {
+            untracked(IrType{TypeKind::Object, symbol(item.owner).name, item.owner, {}})) {
             // The receiver of an #Immutable class is not tracked either.
             kind = Retention::Unknown;
             summary.retained_at.emplace(0, Cause{"is the receiver of an immutable class, which is not tracked",
@@ -1360,7 +1364,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
             if (scalar(type)) continue;
             // The tracking leaves out immutable values, which may still be
             // kept: they are not described.
-            if (immutable(type)) {
+            if (untracked(type)) {
                 kind = Retention::Unknown;
                 summary.retained_at.emplace(k, Cause{"is a value of an immutable reference type, which is not tracked",
                                                      symbol(item.parameters[k - 1]).span, no_symbol});
@@ -1388,7 +1392,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
         summary.ownership = Ownership::Fresh;
         return;
     }
-    if (immutable(item.type)) {
+    if (untracked(item.type)) {
         summary.ownership = Ownership::Unknown;
         summary.ownership_cause = Cause{"returns an immutable reference type, which is not tracked", item.span, no_symbol};
         return;
@@ -1460,6 +1464,52 @@ bool PurityAnalysis::immutable(const IrType& type) const {
     if (const auto found = immutable_.find(key); found != immutable_.end()) return found->second;
     const bool result = immutable_type(program_, type);
     immutable_.emplace(key, result);
+    return result;
+}
+
+bool PurityAnalysis::untracked(const IrType& type) const {
+    if (!immutable(type)) return false;
+    if (tracked_.empty()) return true;
+    const auto key = type_key(type);
+    if (const auto found = untracked_.find(key); found != untracked_.end()) return found->second;
+    // Whether a value of the immutable type `item` may be, or refer to, a
+    // value of a tracked class: the class or one it derives from, or a type
+    // whose parts, payloads, fields or type arguments may. A type parameter
+    // may stand for any type.
+    std::set<SymbolId> visiting;
+    const std::function<bool(const IrType&)> holds = [&](const IrType& item) -> bool {
+        switch (item.kind) {
+        case TypeKind::Bool:
+        case TypeKind::Integer:
+        case TypeKind::Float:
+        case TypeKind::String:
+        case TypeKind::Void:
+        case TypeKind::Module:
+            return false;
+        case TypeKind::TypeParameter:
+            return true;
+        default:
+            break;
+        }
+        if (std::ranges::any_of(item.arguments, holds)) return true;
+        if (!valid(item.symbol) || !visiting.insert(item.symbol).second) return false;
+        if (item.kind == TypeKind::Object) {
+            for (const auto cls : tracked_)
+                if (dispatch_.derives(cls, item.symbol)) return true;
+            std::set<SymbolId> chain;
+            for (auto cls = item.symbol; valid(cls) && chain.insert(cls).second; cls = symbol(cls).base) {}
+            for (const auto& field : program_.symbols)
+                if (field.kind == SymbolKind::Field && chain.contains(field.owner) && holds(field.type)) return true;
+        } else if (item.kind == TypeKind::Enum) {
+            for (const auto& variant : program_.symbols)
+                if (variant.kind == SymbolKind::Variant && variant.owner == item.symbol &&
+                    std::ranges::any_of(variant.payload_types, holds))
+                    return true;
+        }
+        return false;
+    };
+    const bool result = !holds(type);
+    untracked_.emplace(key, result);
     return result;
 }
 

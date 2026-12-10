@@ -126,9 +126,29 @@ Every input is a function of `--seed` and its iteration number. A failure prints
 
 `neura_worker_call_fuzz` (`worker_call_fuzz.cpp`, CTest `server-worker-call-fuzz`) answers mutated sequences of the calls a request worker makes, with the host's own code: `worker::answer_call` for configuration lookups and metrics, and `SqlHost::answer` on a real session for SQL (an SQLite pool in a temporary directory, in builds with SQL; without SQL every SQL call is refused). The worker is the less trusted side of the channel. The seeds are recorded sequences built with the worker's encoders: a pool lookup, a connection, a table, a transaction, inserts and queries with every value kind, a cursor read in pages, configuration keys including the host's `sql.` keys, counters and gauges. Each input mutates one sequence one to four times: a call's bytes as above (with large counts and lengths such as 999,999,999 among the boundary values), or calls duplicated, dropped, swapped or taken from another sequence. Findings are a crash, an answer the worker could not decode, that names another call or would not fit in a channel frame, a lookup of a `sql.` key, a metric table over 1,024 names or a counter below zero, a sequence running more than 5 s past its 250 ms session deadline, and more than 64 MiB held at once beyond what was held before the sequence, counted for C++ allocations and for SQLite's (the fuzzer turns SQLite's memory counts on). Every run from iteration 0 first answers the recorded sequences unmutated.
 
-`--large-values` also runs, after them, queries that build a value of 999,999,999 bytes inside the host (`randomblob`, `zeroblob`, `hex`). They fail the 64 MiB bound: the SQLite connections keep SQLite's default value length of 1,000,000,000 bytes, so one statement of a worker makes the host hold about 1 GB. CTest leaves them out.
+`--large-values` also runs, after them, queries that build a value of 999,999,999 bytes inside the host (`randomblob`, `zeroblob`, `hex`) and a sort of as many rows of 900,000 bytes. The server pool's bound on one value, 1,000,000 bytes, refuses the first with `TooLarge`; the sort is held in memory under the host's bound on SQLite's memory ([memory bounds](../../docs/runtime/Sql.md#memory-bounds)) and fails with `TooLarge` there, or at the session's deadline. The fuzz host sets that bound to 32 MiB with `sql.memory_bytes`, below the 64 MiB finding threshold, so a sort the bound allows is never a finding. CTest runs them.
 
 ```sh
 build/neura_worker_call_fuzz run --seed 1 --iterations 20000
-build/neura_worker_call_fuzz run --seed 1 --iterations 10 --large-values   # fails at iteration 5
+build/neura_worker_call_fuzz run --seed 1 --iterations 20000 --large-values
 ```
+
+## The HTTP mutation tests
+
+The six files in `tests/stdlib/net-fuzz/` (HTTP/1, HTTP/2, WebSocket, server-sent events, gRPC and multipart; CTest `stdlib-net-fuzz` and `stdlib-net-fuzz-<family>`) run the standard library's parsers on mutations of recorded inputs (`support/mutator.nra`). Each file lists its campaigns: a seed input, a check that runs a parser on one input, and the generator seed of the random edits. A campaign's inputs are every truncation of the seed, two bit flips of every `stride`th byte, and `rounds` inputs of one to four random edits. A check must return on every input; a trap fails the test.
+
+The CTest entry first runs the file's tests with `neura test` under the file's `--max-steps`, which bounds each test, so one campaign of thousands of inputs. A bound of that size cannot see one input whose work is far out of proportion to its length. So `budget.py` then builds the file as a program and runs every input again on its own, with fresh state, through `neura run --each`, under a step limit of its own:
+
+    budget(input) = startup + steps_per_byte * class(length)
+
+`startup` is the steps of a run that checks nothing (the member `noop`), measured once per file. `steps_per_byte` is the campaign's own, the last argument of its `Campaign`. `class(length)` is the smallest power of two that is at least the input's length in bytes plus 64. The inputs of one class run in one `--each` run, so the budget of an input is at least `startup + steps_per_byte * (length + 64)` and less than twice that. An input over its budget, or one whose check traps, is a finding: the script prints the file, the campaign, its generator seed, the input's index among the campaign's inputs (in the order above), its length, the budget and the trap, then the input in hex, and the entry fails.
+
+Each campaign's `steps_per_byte` is about three times the smallest value under which all its inputs pass, which `budget.py --calibrate` finds; after a parser change makes a campaign slower in proportion, calibrate again rather than raise the per-test limit.
+
+```sh
+python3 tests/stdlib/net-fuzz/budget.py --neura build/neura --file tests/stdlib/net-fuzz/http1-tests.nra --work /tmp/fuzz-http1
+python3 tests/stdlib/net-fuzz/budget.py --neura build/neura --file tests/stdlib/net-fuzz/http1-tests.nra --work /tmp/fuzz-http1 --calibrate
+build/neura run /tmp/fuzz-http1/http1-tests.nvr -- response-heads <hex>   # one input again
+```
+
+The per-input runs are separate runs of one image rather than tests: `neura test --max-steps` bounds a whole test, and running the inputs in parallel workers would need the parsers' values to cross between tasks, which they cannot. `--each` starts each run from the image's initial state in the same process, so the per-input pass takes a few seconds per file.

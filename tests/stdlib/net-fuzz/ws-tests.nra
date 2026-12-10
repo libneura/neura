@@ -8,6 +8,7 @@ import Std.Core.Optional as optional;
 import Std.Core.Result as results;
 import Std.Text.Strings as strings;
 import Std.Test as test;
+import Std.Program as program;
 
 // Mutation fuzzing of WebSocket frames, message assembly and close bodies as a server reads a client's frames, and
 // of the opening handshake on both sides (support/mutator.nra). Each input must give Ok or Err, never a trap.
@@ -113,21 +114,34 @@ let WsFuzzTests = module (
         }
     };
 
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> mutator.Campaign[list] => new([
+        new mutator.Campaign("frames", new func -> uint8[list] => client_frames(), 1, 1500, 31, read_frames, 81),
+        new mutator.Campaign("server-handshakes", new func -> uint8[list] => strings.to_bytes(Request),
+            2, 1000, 32, server_side, 48),
+        new mutator.Campaign("client-handshakes", new func -> uint8[list] => strings.to_bytes(Response),
+            2, 1000, 33, client_side, 66)
+    ]);
+
     export let test_frames = func {
-        last seed = client_frames();
-        test.assert(read_frames(seed));
-        test.assert(mutator.run(seed, 1, 1500, 31, read_frames) > 0);
+        test.assert(read_frames(client_frames()));
+        test.assert(mutator.run(mutator.named(campaigns(), "frames")) > 0);
     };
 
     export let test_server_handshake = func {
-        last seed = strings.to_bytes(Request);
-        test.assert(server_side(seed));
-        test.assert(mutator.run(seed, 2, 1000, 32, server_side) > 0);
+        test.assert(server_side(strings.to_bytes(Request)));
+        test.assert(mutator.run(mutator.named(campaigns(), "server-handshakes")) > 0);
     };
 
     export let test_client_handshake = func {
-        last seed = strings.to_bytes(Response);
-        test.assert(client_side(seed));
-        test.assert(mutator.run(seed, 2, 1000, 33, client_side) > 0);
+        test.assert(client_side(strings.to_bytes(Response)));
+        test.assert(mutator.run(mutator.named(campaigns(), "client-handshakes")) > 0);
     };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let WsFuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(WsFuzzTests.campaigns(), args);
 );

@@ -81,6 +81,8 @@ A tuple type stores its ordered element types in `arguments`. Tuple construction
 
 Structural callable types have an absent `symbol` and carry their parameter types followed by the result type. A closure constructor names its capture initializer in `symbol`, stores capture expressions in `operands`, and carries the capture layout's generic arguments in `type_arguments`. A call closure evaluates its function value, then its arguments. Specialization lowers both operations to allocation and virtual dispatch. Enum types carry the application arguments, while enum construct and project nodes continue to name the declaration's variant. Specialization remaps both the enum and variant symbols.
 
+A virtual call names the declared member in `symbol` and takes the receiver as its first operand. The member it runs is the one the receiver's class or module selects by name among exported members, unless the named member is not exported: then the call runs that member, whatever the receiver ([private members](lang/Polymorphism.md#private-members)). The symbol's exported flag, bit 0 of its flags, decides which. This is a rule of the call's meaning, not of the encoding, so no version adds it: every version reads the same bytes, a file written before the rule gets it when it is built, and an image built by an earlier compiler, which a 0.3.0 runtime executes, keeps the selection that compiler made.
+
 `nil` has a reference type and no operands. A class test takes one reference and names the target in its sole type argument. A class cast takes the reference and uses the node result type as the target. Value members use the first operand's type after specialization to select scalar, aggregate, or class behavior.
 
 ### Revision 1.9: tasks

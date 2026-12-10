@@ -296,6 +296,57 @@ let App = module:program.Entry (
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertEqual(outputs, 'ada\n')
 
+    def test_private_namesakes_stop_in_the_class_that_declares_them(self):
+        # docs/lang/Polymorphism.md, Private members: Base's call of its
+        # private helper runs Base's helper on a Derived, so the stop is in
+        # Base.helper, and Derived's own call stops in Derived.helper. The
+        # object shows the field of each class.
+        path = self.source('private.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
+let Base = class (
+    let count: int = 1;
+    let helper = func() -> int {
+        return count;
+    };
+    export let run = func() -> int => helper();
+);
+let Derived = class : Base (
+    let count: int = 2;
+    let helper = func() -> int {
+        return count;
+    };
+    export let own = func() -> int => helper();
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let item = new Derived();
+        console.print_line(item.run().to_string() + " " + item.own().to_string());
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)},
+                                               'breakpoints': [{'line': 6}, {'line': 13}]})
+        self.client.request('configurationDone')
+        for name, line in (('Base.helper', 6), ('Derived.helper', 13)):
+            self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+            frame = self.frame()
+            self.assertEqual((frame['name'], frame['line']), (name, line))
+            scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+            this = next(item for item in self.client.request(
+                'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']
+                if item['name'] == 'this')
+            counts = [item['value'] for item in self.client.request(
+                'variables', {'variablesReference': this['variablesReference']})['variables']
+                if item['name'] == 'count']
+            self.assertEqual(counts, ['1', '2'])
+            self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+        outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
+        self.assertEqual(outputs, '1 2\n')
+
     def test_hooked_nil_inspection_uses_raw_storage(self):
         source = '''import Std.Program as program;
 import Std.Io.Console as console;

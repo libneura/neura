@@ -477,7 +477,9 @@ private:
                     bool supplied = false;
                     for (auto lower = cls; valid(lower) && lower != scope; lower = symbol(lower).base)
                         for (const auto other : children(lower, SymbolKind::Function))
-                            if (symbol(other).name == symbol(id).name && symbol(other).has_body) supplied = true;
+                            if (symbol(other).name == symbol(id).name && symbol(other).has_body &&
+                                may_select(program_, id, other))
+                                supplied = true;
                     if (!supplied) return true;
                 }
         return false;
@@ -487,7 +489,7 @@ private:
     // declaration of each name, base methods after the type's own.
     std::vector<SymbolId> methods(SymbolId type) const {
         std::vector<SymbolId> result;
-        std::set<std::string> seen;
+        std::map<std::string, std::vector<SymbolId>> seen;
         const auto take = [&](SymbolId scope) {
             for (const auto id : children(scope, SymbolKind::Function)) {
                 const auto& item = symbol(id);
@@ -511,7 +513,14 @@ private:
                     const auto* value = pointer_value_type(program_, scope);
                     if (!value || mutable_part(program_, *value)) continue;
                 }
-                if (seen.insert(item.name).second) result.push_back(id);
+                // A member further down the chain hides one of a base only
+                // when a call of the base's could run it (dispatch.hpp): a
+                // private member and its namesakes are listed apart.
+                auto& taken = seen[item.name];
+                if (std::ranges::none_of(taken, [&](SymbolId other) { return may_select(program_, id, other); })) {
+                    taken.push_back(id);
+                    result.push_back(id);
+                }
             }
         };
         if (valid(type) && symbol(type).kind == SymbolKind::Interface) {

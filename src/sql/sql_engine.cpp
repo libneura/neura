@@ -167,6 +167,14 @@ std::uint64_t parse_number(std::string_view key, std::string_view text, std::uin
     return value;
 }
 
+} // namespace
+
+std::uint64_t parse_memory_bytes(std::string_view key, std::string_view text) {
+    return parse_number(key, text, min_memory_bytes, max_memory_bytes);
+}
+
+namespace {
+
 void check_url(const PoolConfig& config) {
     if (is_sqlite_url(config.url)) {
         if (config.url.size() == 7) throw std::runtime_error("pool " + config.name + ": sqlite: needs a path");

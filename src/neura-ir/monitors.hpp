@@ -47,8 +47,8 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
 
 // In a program that spawns a task, makes each synchronized method take its
 // receiver's guard: the method's body moves to a hidden method named
-// `$locked.<name>`, and the method enters the guard, calls it, and exits the
-// guard. A call on the receiver itself from a locked body calls the locked
+// `$locked.<name>` (`$locked.<symbol>.<name>` for a private method), and the
+// method enters the guard, calls it, and exits the guard. A call on the receiver itself from a locked body calls the locked
 // method, so a synchronized method may call its siblings. The base-most class
 // with synchronized methods opens the guard among its field initializers. In
 // a program without a spawn this does nothing, so the methods stay plain.

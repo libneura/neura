@@ -5,6 +5,7 @@ import Std.Core.Result as results;
 import Std.Text.Strings as strings;
 import Std.Test as test;
 import Std.Net.Http.Wire as wire;
+import Std.Program as program;
 
 // Mutation fuzzing of the HTTP/1 response and request heads, Content-Length and the chunked body decoder, whole and
 // in random pieces (support/mutator.nra). Each input must give Ok or Err, never a trap.
@@ -46,23 +47,40 @@ let Http1FuzzTests = module (
         return true;
     };
 
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> mutator.Campaign[list] => new([
+        new mutator.Campaign("response-heads", new func -> uint8[list] => strings.to_bytes(Response),
+            1, 1500, 11, response_head, 72),
+        new mutator.Campaign("request-heads", new func -> uint8[list] => strings.to_bytes(Request),
+            1, 1500, 12, request_head, 69),
+        new mutator.Campaign("chunked-bodies", new func -> uint8[list] => strings.to_bytes(Body),
+            1, 1500, 13, whole_body, 159),
+        new mutator.Campaign("pieced-bodies", new func -> uint8[list] => strings.to_bytes(Body),
+            2, 1000, 14, pieced_body, 156)
+    ]);
+
     export let test_response_heads = func {
-        last seed = strings.to_bytes(Response);
-        test.assert(response_head(seed));
-        test.assert(mutator.run(seed, 1, 1500, 11, response_head) > 0);
+        test.assert(response_head(strings.to_bytes(Response)));
+        test.assert(mutator.run(mutator.named(campaigns(), "response-heads")) > 0);
     };
 
     export let test_request_heads = func {
-        last seed = strings.to_bytes(Request);
-        test.assert(request_head(seed));
-        test.assert(mutator.run(seed, 1, 1500, 12, request_head) > 0);
+        test.assert(request_head(strings.to_bytes(Request)));
+        test.assert(mutator.run(mutator.named(campaigns(), "request-heads")) > 0);
     };
 
     export let test_chunked_bodies = func {
         last seed = strings.to_bytes(Body);
         test.assert(whole_body(seed));
         test.assert(pieced_body(seed));
-        test.assert(mutator.run(seed, 1, 1500, 13, whole_body) > 0);
-        test.assert(mutator.run(seed, 2, 1000, 14, pieced_body) > 0);
+        test.assert(mutator.run(mutator.named(campaigns(), "chunked-bodies")) > 0);
+        test.assert(mutator.run(mutator.named(campaigns(), "pieced-bodies")) > 0);
     };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let Http1FuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(Http1FuzzTests.campaigns(), args);
 );

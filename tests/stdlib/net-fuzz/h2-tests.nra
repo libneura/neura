@@ -2,6 +2,7 @@
 import Std.Net.Http.H2 as h2;
 import Std.Net.Http.Headers as headers;
 import Std.Encoding.Hex as hex;
+import Std.Program as program;
 import Std.Net.Http.Message as messages;
 import Mutator as mutator;
 import * from Std.Core.Optional;
@@ -98,19 +99,33 @@ let H2FuzzTests = module (
         Result.Err(_) => false,
     };
 
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> mutator.Campaign[list] => new([
+        new mutator.Campaign("server-connections", new func -> uint8[list] => client(), 2, 1200, 21, serve, 171),
+        new mutator.Campaign("settings", new func -> uint8[list] => test.assert_ok<uint8[list]>(
+            hex.decode("000100001000000300000064000400" + "00ffff000500004000")), 1, 500, 22, settings, 12),
+        new mutator.Campaign("frame-headers", new func -> uint8[list] => test.assert_ok<uint8[list]>(
+            hex.decode("00000c010500000001")), 1, 300, 23, frame_header, 3)
+    ]);
+
     export let test_server_connection = func {
-        last seed = client();
-        test.assert(serve(seed));
+        test.assert(serve(client()));
         test.assert_equal<int>(2, served);
-        test.assert(mutator.run(seed, 2, 1200, 21, serve) > 0);
+        test.assert(mutator.run(mutator.named(campaigns(), "server-connections")) > 0);
     };
 
     export let test_frame_headers_and_settings = func {
-        last seed = test.assert_ok<uint8[list]>(hex.decode("000100001000000300000064000400" + "00ffff000500004000"));
-        test.assert(settings(seed));
-        test.assert(mutator.run(seed, 1, 500, 22, settings) > 0);
-        last header = test.assert_ok<uint8[list]>(hex.decode("00000c010500000001"));
-        test.assert(frame_header(header));
-        test.assert(mutator.run(header, 1, 300, 23, frame_header) > 0);
+        last all = campaigns();
+        test.assert(settings(mutator.named(all, "settings").seed()));
+        test.assert(mutator.run(mutator.named(all, "settings")) > 0);
+        test.assert(frame_header(mutator.named(all, "frame-headers").seed()));
+        test.assert(mutator.run(mutator.named(all, "frame-headers")) > 0);
     };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let H2FuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(H2FuzzTests.campaigns(), args);
 );

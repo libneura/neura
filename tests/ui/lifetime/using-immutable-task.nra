@@ -1,0 +1,23 @@
+// An #Immutable resource is held to the same rule as any other: it may not be captured by a task that is not joined
+// inside the block.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+.[Final, Immutable]
+let Resource = class implements closeable.Closeable (
+    export last id: int64;
+    export let init = func(value: int64) { id = value; };
+    export let size = func -> int64 => id;
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+let use = func(r: Resource) -> int64 => r.size();
+let work = func() -> Result<int> {
+    scope {
+        using (const source = new Resource(1)) {
+            spawn use(source);
+        }
+    }
+    return Result<int>.Ok(0);
+};

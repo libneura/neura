@@ -54,27 +54,27 @@ The following public declarations are taken from the module source; each links t
   This configuration with the stream lifetime limit `limit` (1 through 2^60), or a `quic.config` error. Tagged `.NoDiscard`. Since 0.3.1.
 - **QuicConfig.QuicConfig** · [`export let with_open_streams = func(limit: int64) -> Result<QuicConfig>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L119)
   This configuration with the open-stream limit `limit` (1 through 65,536), or a `quic.config` error. Tagged `.NoDiscard`. Since 0.3.1.
-- **QuicConfig.QuicConfig** · [`export let with_handshake_limits = func(total: int64, per_source: int64) -> Result<QuicConfig>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L131)
-  This configuration with an endpoint's handshake limits: `total` handshakes in progress (1 through 1,024) and `per_source` of them from one source (1 through `total`); or a `quic.config` error. Tagged `.NoDiscard`. Since 0.3.1.
-- **QuicConfig.QuicConfig** · [`export let new_controller = func -> Result<CongestionController>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L146)
+- **QuicConfig.QuicConfig** · [`export let with_handshake_limits = func(total: int64, per_source: int64) -> Result<QuicConfig>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L141)
+  This configuration with an endpoint's handshake limits: `total` handshakes in progress (1 through 1,024) and `per_source` of them from one source (1 through `total`); or a `quic.config` error. A source is an address (an IPv4 address or an IPv6 /64), not a client, so clients behind one NAT or proxy share its `per_source`. While a source holds that many, every further client from it is refused, and its `connect` fails at once with `ConnectionReset`. A handshake leaves the count when it fails, when the QUIC stack ends it (at `idle_timeout` for a client that falls silent), when `accept` takes it, or when it has not finished within the TLS configuration's handshake timeout (30 seconds when that is zero) from when the endpoint took it; a finished one keeps its place until it is accepted. So clients that stall their handshakes refuse the other clients from their address until the sooner of the two timeouts, and for as long as they keep starting new ones. Behind a proxy or load balancer that does not pass on clients' addresses, every client has the proxy's address: raise `per_source`, up to `total`. Tagged `.NoDiscard`. Since 0.3.1.
+- **QuicConfig.QuicConfig** · [`export let new_controller = func -> Result<CongestionController>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L156)
   A new congestion controller of the configured algorithm as a library state machine: NewReno, since `create` refuses the others. Tagged `.NoDiscard`.
-- **QuicConfig.QuicConfig** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L160)
+- **QuicConfig.QuicConfig** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L170)
   Text such as "QuicConfig(Cubic, alpn h3, 100/100 streams, datagrams 65535)".
-- **QuicConfig** · [`export let create = func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, idle_timeout: Duration, max_datagram_size: int64, congestion: CongestionAlgorithm, early_data: bool) -> Result<QuicConfig>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L174)
+- **QuicConfig** · [`export let create = func(tls_config: tls.TlsConfig, max_bidirectional_streams: int64, max_unidirectional_streams: int64, max_datagram_frame_size: uint64, idle_timeout: Duration, max_datagram_size: int64, congestion: CongestionAlgorithm, early_data: bool) -> Result<QuicConfig>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L184)
   A checked configuration (see the module documentation). Tagged `.NoDiscard`.
-- **QuicConfig** · [`export const DefaultStreamLifetime: int64 = 100000`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L233)
+- **QuicConfig** · [`export const DefaultStreamLifetime: int64 = 100000`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L243)
   The default stream lifetime limit of a connection (`QuicConfig.stream_lifetime`). Since 0.3.1.
-- **QuicConfig** · [`export const MaxStreamLifetime: int64 = 1152921504606846976`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L236)
+- **QuicConfig** · [`export const MaxStreamLifetime: int64 = 1152921504606846976`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L246)
   The largest stream lifetime limit, 2^60. Since 0.3.1.
-- **QuicConfig** · [`export const DefaultOpenStreams: int64 = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L239)
+- **QuicConfig** · [`export const DefaultOpenStreams: int64 = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L249)
   The default open-stream limit of a connection (`QuicConfig.max_open_streams`). Since 0.3.1.
-- **QuicConfig** · [`export const MaxOpenStreams: int64 = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L242)
+- **QuicConfig** · [`export const MaxOpenStreams: int64 = 65536`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L252)
   The largest open-stream limit. Since 0.3.1.
-- **QuicConfig** · [`export const DefaultHandshakes: int64 = 64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L245)
+- **QuicConfig** · [`export const DefaultHandshakes: int64 = 64`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L255)
   The default limit on an endpoint's handshakes in progress (`QuicConfig.max_handshakes`). Since 0.3.1.
-- **QuicConfig** · [`export const MaxHandshakes: int64 = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L248)
+- **QuicConfig** · [`export const MaxHandshakes: int64 = 1024`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L258)
   The largest limit on an endpoint's handshakes in progress. Since 0.3.1.
-- **QuicConfig** · [`export const DefaultHandshakesPerSource: int64 = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L252)
+- **QuicConfig** · [`export const DefaultHandshakesPerSource: int64 = 8`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/quic-config.nra#L262)
   The default limit on an endpoint's handshakes in progress from one source (`QuicConfig.max_handshakes_per_source`). Since 0.3.1.
 <!-- END SOURCE API -->
 

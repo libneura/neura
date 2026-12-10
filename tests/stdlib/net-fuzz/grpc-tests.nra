@@ -7,6 +7,7 @@ import Std.Core.Result as results;
 import Std.Net.Rpc.Status as statuses;
 import Std.Text.Strings as strings;
 import Std.Test as test;
+import Std.Program as program;
 import Std.Net.Rpc.Timeout as timeouts;
 import Std.Net.Rpc.GrpcWeb as web;
 
@@ -113,28 +114,47 @@ let GrpcFuzzTests = module (
         return clean;
     };
 
-    export let test_framed_messages = func {
-        last seed = framed();
-        test.assert(read_framed(seed));
-        test.assert(mutator.run(seed, 1, 1500, 51, read_framed) > 0);
-        let _ = mutator.run(seed, 3, 800, 52, whole_body);
-    };
-
-    export let test_text_and_delimited = func {
-        last text = strings.to_bytes(web.encode_text(framed()));
-        test.assert(text_body(text));
-        test.assert(mutator.run(text, 3, 800, 53, text_body) > 0);
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    let delimited_seed = func -> uint8[list] {
         last seed = framing.encode_delimited(strings.to_bytes("one"));
         for (let b in framing.encode_delimited(strings.to_bytes(strings.repeat("x", 200)))) {
             seed.append(b);
         }
-        test.assert(delimited(seed));
-        test.assert(mutator.run(seed, 1, 800, 54, delimited) > 0);
+        return seed;
+    };
+
+    export let campaigns = func -> mutator.Campaign[list] => new([
+        new mutator.Campaign("framed-messages", new func -> uint8[list] => framed(), 1, 1500, 51, read_framed, 330),
+        new mutator.Campaign("whole-bodies", new func -> uint8[list] => framed(), 3, 800, 52, whole_body, 42),
+        new mutator.Campaign("text-bodies", new func -> uint8[list] => strings.to_bytes(web.encode_text(framed())), 3,
+            800, 53, text_body, 45),
+        new mutator.Campaign("delimited", new func -> uint8[list] => delimited_seed(), 1, 800, 54, delimited, 48),
+        new mutator.Campaign("metadata", new func -> uint8[list] => strings.to_bytes(Trailers), 1, 2000, 55, metadata,
+            270)
+    ]);
+
+    export let test_framed_messages = func {
+        test.assert(read_framed(framed()));
+        test.assert(mutator.run(mutator.named(campaigns(), "framed-messages")) > 0);
+        let _ = mutator.run(mutator.named(campaigns(), "whole-bodies"));
+    };
+
+    export let test_text_and_delimited = func {
+        test.assert(text_body(strings.to_bytes(web.encode_text(framed()))));
+        test.assert(mutator.run(mutator.named(campaigns(), "text-bodies")) > 0);
+        test.assert(delimited(delimited_seed()));
+        test.assert(mutator.run(mutator.named(campaigns(), "delimited")) > 0);
     };
 
     export let test_metadata = func {
-        last seed = strings.to_bytes(Trailers);
-        test.assert(metadata(seed));
-        test.assert(mutator.run(seed, 1, 2000, 55, metadata) > 0);
+        test.assert(metadata(strings.to_bytes(Trailers)));
+        test.assert(mutator.run(mutator.named(campaigns(), "metadata")) > 0);
     };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let GrpcFuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(GrpcFuzzTests.campaigns(), args);
 );

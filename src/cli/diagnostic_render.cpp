@@ -1,5 +1,7 @@
 #include "diagnostic_render.hpp"
 
+#include "util/work_counts.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -118,6 +120,7 @@ struct Line {
 };
 
 std::shared_ptr<const Line> measure(std::string_view text) {
+    work::add(work::Count::LineCharactersMeasured, text.size());
     auto line = std::make_shared<Line>();
     line->cells = cells(text);
     line->columns.reserve(line->cells.size() + 1);
@@ -812,6 +815,7 @@ std::size_t apply_edits(std::string& text, std::vector<DiagnosticEdit> edits) {
     }
     if (applied.empty()) return 0;
     result.append(text, at, std::string::npos);
+    work::add(work::Count::EditCharactersWritten, result.size());
     text = std::move(result);
     return applied.size();
 }

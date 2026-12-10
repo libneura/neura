@@ -1,6 +1,7 @@
 #include "evaluator.hpp"
 
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/dispatch.hpp"
 #include "neura-ir/host_binding.hpp"
 #include "neura-ir/kernel_signature.hpp"
 #include "neura-ir/nominal.hpp"
@@ -1545,11 +1546,13 @@ private:
     }
 
     // The method with `method`'s name that the runtime class or its nearest
-    // base defines with a body.
+    // base defines with a body, among those the call may run
+    // (neura-ir/dispatch.hpp): a private method runs itself.
     SymbolId implementation(SymbolId cls, SymbolId method, const IrNode& node) const {
         for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
             const auto found = own_member(scope, symbol(method).name);
-            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body) {
+            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body &&
+                may_select(program_, method, found)) {
                 return found;
             }
         }
@@ -1558,7 +1561,8 @@ private:
         for (const auto& view : nominal_views(program_, symbol(cls).type)) {
             if (view.symbol >= program_.symbols.size() || symbol(view.symbol).kind != SymbolKind::Interface) continue;
             const auto found = own_member(view.symbol, symbol(method).name);
-            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body) {
+            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body &&
+                may_select(program_, method, found)) {
                 return found;
             }
         }

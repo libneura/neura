@@ -18,6 +18,7 @@
 #include "task_analysis.hpp"
 #include "nominal.hpp"
 #include "tags.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -540,6 +541,7 @@ private:
         // in the size of the whole type at each level, so a type nested d
         // deep cost d squared, and a nested literal's d nodes d cubed.
         IrType result{original.kind, original.name, original.symbol, {}};
+        work::add(work::Count::SpecializedTypeNodes);
         result.arguments.reserve(original.arguments.size());
         for (const auto& argument : original.arguments) {
             result.arguments.push_back(type(argument, context, where));

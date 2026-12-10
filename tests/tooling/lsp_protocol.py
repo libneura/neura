@@ -666,6 +666,39 @@ class LanguageServerTests(unittest.TestCase):
                 self.client.open(path, text)
                 self.assertEqual(sorted(labels(path, 0, column)), expected)
 
+    def test_private_namesakes_are_separate_symbols(self):
+        # docs/lang/Polymorphism.md, Private members: Base's helper and
+        # Derived's helper are two members. References and rename of one,
+        # from its declaration or from a call, touch no use of the other.
+        source = ('let Base = class (\n'
+                  '    let helper = func() -> int => 1;\n'
+                  '    export let run = func() -> int => helper();\n'
+                  '    export let other_run = func(other: Base) -> int => other.helper();\n'
+                  ');\n'
+                  'let Derived = class : Base (\n'
+                  '    let helper = func() -> int => 2;\n'
+                  '    export let own = func() -> int => helper();\n'
+                  ');\n')
+        path = self.root / 'private.nra'
+        self.client.open(path, source)
+
+        def places(method, line, word, nth=0, **extra):
+            result = self.client.request(method, {**params(path, *self.at(source, line, word, nth)), **extra})
+            if method == 'textDocument/rename':
+                return sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                              for change in result['documentChanges'] for edit in change['edits'])
+            return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in result)
+
+        base = [self.at(source, 1, 'helper'), self.at(source, 2, 'helper'), self.at(source, 3, 'helper')]
+        derived = [self.at(source, 6, 'helper'), self.at(source, 7, 'helper')]
+        context = {'context': {'includeDeclaration': True}}
+        for line in (1, 2, 3):
+            self.assertEqual(places('textDocument/references', line, 'helper', **context), base)
+            self.assertEqual(places('textDocument/rename', line, 'helper', newName='step'), base)
+        for line in (6, 7):
+            self.assertEqual(places('textDocument/references', line, 'helper', **context), derived)
+            self.assertEqual(places('textDocument/rename', line, 'helper', newName='step'), derived)
+
     def test_rename_of_listed_import_names(self):
         words, main = self.open_listed()
         source = self.LISTED_MAIN

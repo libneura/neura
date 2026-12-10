@@ -1,0 +1,64 @@
+// A `using` block over a resource of an #Immutable class: calls of its methods, reads of its fields, its text,
+// and a function that only reads it keep nothing, so the block is accepted, with the class tagged #Final too, with
+// #Immutable alone, and through a binding of an interface type. What it produced may leave the block.
+import Std.Io.Closeable as closeable;
+import Std.Io.Console as console;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+.[Final, Immutable]
+let Stream = class implements closeable.Closeable (
+    export last id: int64;
+    export let init = func(value: int64) { id = value; };
+    export let size = func -> int64 => id;
+    export override let to_string = func -> string => "Stream(" + id.to_string() + ")";
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+.Immutable
+let Handle = class implements closeable.Closeable (
+    export last name: string;
+    export let init = func(value: string) { name = value; };
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+// An immutable part that cannot refer to its resource.
+.Immutable
+let Stat = class (
+    export last bytes: int64;
+    export let init = func(value: int64) { bytes = value; };
+);
+
+// A mutable resource that hands out its immutable part.
+let File = class implements closeable.Closeable (
+    let stat: Stat;
+    export let init = func(bytes: int64) { stat = new Stat(bytes); };
+    export let info = func -> Stat => stat;
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+let reads = func(stream: Stream) -> int64 => stream.size();
+let describe = func(stream: Stream) -> string => stream.to_string();
+let kept: Stat = nil;
+
+let work = func() -> Result<int64> {
+    using (const stream = new Stream(1)) {
+    }
+    using (const stream = new Stream(2)) {
+        let total = stream.size() + stream.id + reads(stream);
+        console.print_line(describe(stream) + " " + stream.to_string());
+        kept = new Stat(stream.size());
+        if (stream == stream && total > 1) {
+            return Result<int64>.Ok(total);
+        }
+    }
+    using (const handle = new Handle("h")) {
+        console.print_line(handle.name);
+    }
+    using (const resource: closeable.Closeable = new Stream(3)) {
+    }
+    using (const file = new File(4)) {
+        kept = file.info();
+    }
+    return Result<int64>.Ok(0);
+};

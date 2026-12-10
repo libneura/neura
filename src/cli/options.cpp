@@ -139,6 +139,8 @@ bool parse_policy_option(Options& options, std::string_view arg, Next next) {
     } else if (arg == "--sql-pool") {
         options.sql_pools.emplace_back(next());
         options.capabilities.sql = true;
+    } else if (arg == "--sql-memory-bytes") {
+        options.sql_memory_bytes = next();
     } else {
         return false;
     }
@@ -683,6 +685,9 @@ Options read_options(int argc, char** argv) {
     }
     if (!options.sql_pools.empty() && options.runtime && *options.runtime != RuntimeMode::Off) {
         throw RuntimeError("--sql-pool applies only to a direct run; run without --runtime", 1);
+    }
+    if (options.sql_memory_bytes && options.runtime && *options.runtime != RuntimeMode::Off) {
+        throw RuntimeError("--sql-memory-bytes applies only to a direct run; run without --runtime", 1);
     }
 #if defined(_WIN32) && !defined(NEURA_HAS_SERVICE)
     // A build without the runtime service (cmake/windows/service.cmake).

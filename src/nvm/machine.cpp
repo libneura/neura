@@ -753,7 +753,13 @@ public:
 
     std::uint64_t steps() const { return steps_; }
     std::uint64_t live_heap_cells() const { return live_cells_; }
-    std::uint64_t peak_heap_cells() const { return peak_cells_; }
+    // The peak heap cells --stats and the trace report: the heap's high-water
+    // mark, or the most cells of answers held for the run at once if more,
+    // since --max-held-answer-cells defaults to the heap limit and a run needs
+    // a limit that holds both. The held mark is not in `peak_cells_`, which
+    // the tier shadow compares: it replays completions after the run has taken
+    // them, so its held count differs.
+    std::uint64_t peak_heap_cells() const { return std::max(peak_cells_, peak_held_cells_); }
     std::uint64_t collections() const { return collections_; }
     std::uint64_t next_collection() const { return next_collection_; }
     std::uint64_t soft_evictions() const { return soft_evictions_; }
@@ -1196,6 +1202,13 @@ private:
         std::uint64_t max_cells = 0;
         bool clamped_cells = false;
         std::uint64_t charged_cells = 0;
+        // The run's live cells when the item started (after the collection
+        // that bounds its budget, if one ran), with the item's charged cells
+        // counted, and the peak of the item's own heap, set when it ends by
+        // any path. Their sum, at the join, is a bound on the limit the item
+        // needs, and goes into the run's peak (docs/runtime/NVM.md, "Heap").
+        std::uint64_t start_live_cells = 0;
+        std::uint64_t own_peak_cells = 0;
         bool started = false;
         bool done = false;
         bool trapped = false;
@@ -1416,6 +1429,7 @@ private:
             } else {
                 record.answer_cells = cells;
                 scheduler_->held_answer_cells += cells;
+                peak_held_cells_ = std::max(peak_held_cells_, scheduler_->held_answer_cells);
             }
         }
         ++scheduler_->held;
@@ -3069,6 +3083,13 @@ private:
         };
         try {
             State child(image, limits, item, shadowed);
+            // Whatever way the item ends (result, trap, a fault out of the
+            // step), its own peak is recorded for the join.
+            struct RecordPeak {
+                ParallelItem& item;
+                const State& state;
+                ~RecordPeak() { item.own_peak_cells = state.peak_heap_cells(); }
+            } record_peak{item, child};
             const auto event = child.advance();
             if (event.kind == Event::Kind::Completed) {
                 item.result = child.export_value(event.result, image.functions[item.function].result_type);
@@ -3188,6 +3209,10 @@ private:
             fault(TrapKind::HeapLimit, "no heap cells of the run's " + std::to_string(limits_.max_heap_cells) +
                                            " are left for a parallel item");
         }
+        // `live_cells_` here is after the collection above if one ran, so it
+        // is the reachable cells then; otherwise it is at least those, as the
+        // clamp's own count is.
+        item->start_live_cells = live_cells_ + item->charged_cells;
         item->clamped_cells = declared_cells > remaining_cells;
         item->max_cells = std::min(declared_cells, remaining_cells);
         {
@@ -3255,6 +3280,13 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         lock.unlock();
 #endif
+        // The item's heap is its own and is not in `live_cells_`, yet the
+        // run's limit bounds it (its budget is the limit less what the run
+        // held at its start). The run's peak covers it: with a limit of at
+        // least this sum the item's budget is at least its own peak. Both
+        // terms are fixed by the run before and by the item alone, so the
+        // value does not depend on the workers.
+        peak_cells_ = std::max(peak_cells_, finished->start_live_cells + finished->own_peak_cells);
         remove_live_cells(finished->charged_cells);
         // An item that used up the budget the run's limit clamped it to ended
         // the run, not the item: the run's own trap, as --max-steps gives
@@ -5613,6 +5645,7 @@ private:
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
+    std::uint64_t peak_held_cells_ = 0;
     Heap::TextCounters text_baseline_{};
     std::vector<std::uint64_t> function_steps_;
     std::uint64_t next_collection_ = std::min<std::uint64_t>(256, limits_.max_heap_cells);

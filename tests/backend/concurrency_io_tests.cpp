@@ -1954,27 +1954,53 @@ NEURA_TEST(concurrency, a_started_request_costs_8_cells_and_its_answer_is_charge
     check_equal(held.trace.peak_heap_cells - none.trace.peak_heap_cells, std::uint64_t{8},
                 "a delivered, untaken request costs 8 cells");
     // Concurrency.md section 10.3: a 65,540-byte answer delivered and
-    // never taken is host data, outside the peak heap cells; taken, it is in.
+    // never taken is host data, not heap cells; taken, it is. The reported
+    // peak is the larger of the heap's and the held answers' (a run needs a
+    // limit that holds both, since --max-held-answer-cells defaults to the
+    // heap limit), so the untaken answer shows as its own 65,541 cells, which
+    // are the held mark and not a heap cell: the limits below show it.
     const auto baseline = peak("answer-none");
     const auto untaken = peak("answer-untaken");
     const auto taken = peak("answer-taken");
     std::cout << "peak heap cells: answer-none " << baseline.trace.peak_heap_cells << ", answer-untaken "
               << untaken.trace.peak_heap_cells << ", answer-taken " << taken.trace.peak_heap_cells << "\n";
-    check_equal(untaken.trace.peak_heap_cells - baseline.trace.peak_heap_cells, std::uint64_t{8},
-                "the untaken answer adds only its record's 8 cells");
-    check(taken.trace.peak_heap_cells >= untaken.trace.peak_heap_cells + 65'540,
+    check_equal(untaken.trace.peak_heap_cells, std::uint64_t{65'541}, "the untaken answer is reported as its held cells");
+    check(taken.trace.peak_heap_cells >= baseline.trace.peak_heap_cells + 65'540,
           "the taken answer is in the peak heap cells");
-    // A heap limit that the untaken answer fits under, with the held-answer
-    // limit raised above the answer (by default it is the heap limit): the
-    // take converts the answer and traps, as a fault of the taking task at
-    // the take.
+    // A heap limit that the untaken answer's record fits under, with the
+    // held-answer limit raised above the answer (by default it is the heap
+    // limit): the answer costs no heap cells, and the take converts it and
+    // traps, as a fault of the taking task at the take.
     nvm::RunLimits small;
-    small.max_heap_cells = untaken.trace.peak_heap_cells + 1'000;
+    small.max_heap_cells = baseline.trace.peak_heap_cells + 8 + 1'000;
     small.max_held_answer_cells = 100'000;
     check(peak("answer-untaken", small).trace.outcome.completed, "the untaken answer fits under the limit");
     const auto converted = peak("answer-taken", small);
     check_trap(converted, nvm::TrapKind::HeapLimit, "(task 0", "answer-taken under the limit");
     check(converted.trace.trap.function == 0 && converted.trace.trap.block == 3, "the trap names the take's block");
+    // Two such answers delivered before either is taken, then taken one after
+    // the other with the first dropped before the second take. The heap never
+    // holds both (a limit under the held cells completes when the held limit
+    // is raised), yet --max-held-answer-cells defaults to the heap limit, so
+    // the run needs a limit over both answers: the reported peak is the held
+    // cells (65,541 + 65,551), and it is a limit the run completes in, while one
+    // cell less traps at the second take on the held answers. Each call runs
+    // tiers 0, 1, 2 and 2 with the JIT, and the shadow oracle.
+    const auto both = peak("answers-held");
+    check(both.trace.outcome.completed, "answers-held completes");
+    check_equal(both.trace.peak_heap_cells, std::uint64_t{65'541 + 65'551}, "the reported peak holds both held answers");
+    nvm::RunLimits heap_only;
+    heap_only.max_heap_cells = 100'000;
+    heap_only.max_held_answer_cells = 200'000;
+    check(peak("answers-held", heap_only).trace.outcome.completed, "the heap alone needs under 100,000 cells");
+    nvm::RunLimits at_peak;
+    at_peak.max_heap_cells = both.trace.peak_heap_cells;
+    const auto completed = peak("answers-held", at_peak);
+    check(completed.trace.outcome.completed, "answers-held completes with the reported peak as its heap limit");
+    check_equal(completed.output, both.output, "the same output at the reported peak");
+    at_peak.max_heap_cells = both.trace.peak_heap_cells - 1;
+    check_trap(peak("answers-held", at_peak), nvm::TrapKind::HeapLimit, "held host answers exceed",
+               "answers-held one cell under the reported peak");
     // The record's 8 cells are checked at the start, before anything changes.
     nvm::RunLimits tight;
     tight.max_heap_cells = none.trace.peak_heap_cells + 7;

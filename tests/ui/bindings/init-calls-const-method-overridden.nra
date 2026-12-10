@@ -1,7 +1,7 @@
-// A 'const' method can still be overridden ('override const' or 'override
-// let'), and a call to it dispatches to the override, so it is not final:
-// the constructor calling it is E0594, and '.Final' on the method is the
-// remedy the help names.
+// A constructor may call a 'const' method on 'instance' because no subclass
+// can override it: an override of the method, 'override const' or
+// 'override let', is E0913, so no code a subclass supplies runs while its
+// fields are still unassigned.
 let Heap = class (
     let size: int;
     export let init = func(n: int) {

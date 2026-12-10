@@ -1,11 +1,9 @@
-error[E0306]: 'high' is used before its declaration
+error[E0593]: the initializer of 'width' reads field 'high'
  --> $DIR/header-later-field.nra:6:29
   |
 6 |     export let width: int = high - low;
-  |                             ^^^^ used here
-7 |     export let high: int = low + 10;
-  |                ---- 'high' is declared here, later in the file
+  |                             ^^^^ field initializers run in declaration order, before 'init', on a partly constructed 'instance'
   |
-  = help: move the declaration of 'high' above its first use
+  = help: an initializer may read an earlier field that has a value; compute this one in 'init'
 
-For more information about this error, try `neura explain E0306`.
+For more information about this error, try `neura explain E0593`.

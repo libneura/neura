@@ -703,17 +703,139 @@ export let Main = module : program.Entry (
             self.assertEqual((status, stdout), (139, ''), stderr)
             self.assertIn('trap: nil class reference', stderr)
 
+    # Each construct over a `T?` of a record, read in the loop of OPTIONAL;
+    # R holds a class word and an int, J a string and an int.
+    OPTIONAL = """
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+
+const Box = class (export let v: int = 1);
+const R = record (c: Box, n: int);
+const J = record (s: string, n: int);
+const W = record (o: R?, k: int);
+const JW = record (o: J?, k: int);
+let JWJson = derive json.Codec<JW>;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        let box = new Box();
+        let rs: {element}?[list] = new;
+        for (let i = 0; i < 200; i++) {{
+            rs.append({value});
+        }}
+        let total = 0;
+        let text = "";
+        for (let r in rs) {{
+            {read}
+        }}
+        console.print_line(total.to_string() + " " + text);
+        return program.ExitCode.Ok;
+    }};
+);
+"""
+
+    @staticmethod
+    def forge_tag(listing, append, constant, tag='07000000'):
+        """Writes the element's tag word, the first word after the list, from
+        a new constant of the tag's type."""
+        word = append.split()[1]
+        assert word.startswith('constant:'), append
+        tag_type = word.split(':')[1]
+        forged = listing.replace(append, append.replace(word, f'constant:{tag_type}:{constant}', 1))
+        return RecordDescriptorTests.add_constant(forged, f'constant {constant} type {tag_type} bytes {tag}')
+
+    def tag_runs(self, element, value, read):
+        """The output of OPTIONAL as built, at tier 0, and of the image whose
+        appended elements carry the tag 7, in each mode."""
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'app.nra').write_text(self.OPTIONAL.format(element=element, value=value, read=read))
+            result = run('build', '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            built = run('run', '--tier=0', 'app.nvr', cwd=directory)
+            result = run('disassemble', 'app.nvr', '-o', 'app.nvra', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            listing = (directory / 'app.nvra').read_text()
+            # The element append takes the list and the tag and record
+            # words; text and JSON append bytes with two arguments.
+            appends = [append for append in
+                       re.findall(r'exit state append-element immediate 0 arguments \[ ([^]]*) \]', listing)
+                       if len(append.split()) == 4]
+            self.assertEqual(len(appends), 1, 'the program appends its elements in one place')
+            constants = re.findall(r'(?m)^constant (\d+) ', listing)
+            (directory / 'forged.nvra').write_text(self.forge_tag(listing, appends[0], len(constants)))
+            result = run('assemble', 'forged.nvra', '-o', 'forged.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            outcomes = []
+            for tier, env in self.MODES:
+                result = run('run', *tier, 'forged.nvr', cwd=directory, env=env)
+                outcomes.append((result.returncode, result.stdout, result.stderr))
+            return (built.returncode, built.stdout, built.stderr), outcomes
+
     def test_a_tag_word_out_of_range_in_an_optional_record_reads_no_wild_word(self):
         # A `T?` tag of 7, which no variant has, written with each element.
-        # The loader takes the image. Over the absent form's words (a nil
-        # class word) a read of the record traps at every tier; over a
-        # record's words every tier gives the same result, and no run dies.
+        # The loader takes the image and nothing range-checks the tag word.
+        # Every construct reads the words as values of their own types, so
+        # no run reads a wild word: over a record's words the tag reads as
+        # present with the real values; over the absent form's words (a nil
+        # class word, zeros) it reads as present with those, and only a use
+        # of the nil class word traps. Where a construct compares the tag
+        # with another value than 0 the tag reads otherwise, stated below.
+        # Each row: construct, its read, then the output for present
+        # elements as built and as forged, and for absent ones the same.
+        rows = (
+            ('presence', 'if (r != nil) { total += r.n; }', '19900', '19900', '0', '0'),
+            ('coalesce', 'total += (r ?? R(box, -1)).n;', '19900', '19900', '-200', '0'),
+            ('unwrap', 'if (r != nil) { total += 1; } total += (r as R).n;', '20100', '20100', None, '200'),
+            ('chain', 'total += r?.n ?? -3;', '19900', '19900', '-600', '0'),
+            ('nil test', 'if (r == nil) { total += 100; } else { total += 1; }', '200', '200', '20000', '200'),
+            ('value test', 'if (r == R(box, 5)) { total += 1000; } if (r != R(box, 5)) { total += 1; }',
+             '1199', '1199', '200', '200'),
+            ('match, nil first', 'total += match (r) { nil => -1, Optional.Some(p) => p.n, };',
+             '19900', '19900', '-200', '0'),
+            # A match tests each arm's variant in written order and takes
+            # the last arm otherwise: `Some` first tests the tag against 1,
+            # so a tag of 7 takes the nil arm.
+            ('match, Some first', 'total += match (r) { Optional.Some(p) => p.n, nil => -1, };',
+             '19900', '-200', '-200', '-200'),
+            ('hash', 'if (W(r, 1).hash_code() == W(R(box, 5), 1).hash_code()) { total += 1; } '
+                     'if (W(r, 1).hash_code() == W(nil, 1).hash_code()) { total += 1000; }', '1', '1', '200000', '0'),
+            # A record's equality compares the tag words of its optional
+            # components with each other, so 7 differs from a present 1.
+            ('component equality', 'if (W(r, 1) == W(R(box, 5), 1)) { total += 1000; } '
+                                   'if (W(r, 1).equals(W(R(box, 5), 1))) { total += 1; }', '1001', '0', '0', '0'),
+            ('to_string', 'if (total < 2) { text = text + W(r, 1).to_string() + ";"; } total += 1;',
+             '200 W(o: R(c: Box#, n: 0), k: 1);W(o: R(c: Box#, n: 1), k: 1);',
+             '200 W(o: R(c: Box#, n: 0), k: 1);W(o: R(c: Box#, n: 1), k: 1);',
+             '200 W(o: nil, k: 1);W(o: nil, k: 1);', '200 W(o: R(c: nil, n: 0), k: 1);W(o: R(c: nil, n: 0), k: 1);'),
+        )
+        # A derived JSON encoder matches `Some` first: a tag of 7 writes the
+        # component as absent.
+        json_row = ('JSON encode', 'if (total < 2) { text = text + match (JWJson.encode(JW(r, 1))) '
+                    '{ Result.Ok(t) => t, Result.Err(e) => "error", } + ";"; } total += 1;',
+                    '200 {"o":{"s":"s0","n":0},"k":1};{"o":{"s":"s1","n":1},"k":1};',
+                    '200 {"k":1};{"k":1};', '200 {"k":1};{"k":1};', '200 {"k":1};{"k":1};')
+        tidy = lambda text: re.sub(r'Box#\d+', 'Box#', text.strip())
+        cases = [('R', 'R(box, i)', 'nil', row) for row in rows]
+        cases.append(('J', 'J("s" + i.to_string(), i)', 'nil', json_row))
+        for element, present, absent, (name, read, built_present, forged_present, built_absent, forged_absent) in cases:
+            for value, built_text, forged_text in ((present, built_present, forged_present),
+                                                   (absent, built_absent, forged_absent)):
+                with self.subTest(construct=name, value=value):
+                    built, outcomes = self.tag_runs(element, value, read)
+                    if built_text is None:
+                        self.assertEqual(built[0], 134, built[2])
+                        self.assertIn('absent optional value', built[2])
+                    else:
+                        self.assertEqual((built[0], tidy(built[1])), (0, built_text), built[2])
+                    for status, stdout, stderr in outcomes:
+                        self.assertEqual((status, tidy(stdout)), (0, forged_text), stderr)
+        # Over the absent form's words, a use of the nil class word traps.
         def forge(listing, append, constant):
-            tag = append.split()[1]
-            self.assertTrue(tag.startswith('constant:'), append)
-            tag_type = tag.split(':')[1]
-            forged = listing.replace(append, append.replace(tag, f'constant:{tag_type}:{constant}', 1))
-            return self.add_constant(forged, f'constant {constant} type {tag_type} bytes 07000000')
+            return self.forge_tag(listing, append, constant)
         reads = ('if (r != nil) { total += r.c.v + r.n; }',
                  'total += match (r) { nil => 0, Optional.Some(present) => present.c.v + present.n, };')
         for read in reads:
@@ -722,10 +844,8 @@ export let Main = module : program.Entry (
                     self.assertEqual((status, stdout), (139, ''), stderr)
                     self.assertIn('trap: nil class reference', stderr)
             with self.subTest(read=read, value='record'):
-                outcomes = self.forged_runs('R?', 'R(box, i)', read, forge)
-                self.assertGreaterEqual(outcomes[0][0], 0, outcomes[0][2])
-                self.assertEqual(outcomes, [outcomes[0]] * len(outcomes))
-
+                for status, stdout, stderr in self.forged_runs('R?', 'R(box, i)', read, forge):
+                    self.assertEqual((status, stdout), (0, '20100\n'), stderr)
 
 CLOSED = '''let Shape = class (
     export const sides = func -> int => 0;

@@ -18,17 +18,19 @@ let Holder = class (
         instance.note = note;
         instance.count = 1;
         instance.named = instance.other != nil;
+        instance.shown = $"<{instance.note ?? "none"}>";
     };
     export let count: int;
     export let named: bool;
+    export let shown: string;
 );
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let given = new Holder(new Node("given"), "noted");
         let empty = new Holder(nil, nil);
-        console.print_line($"{given.other?.name ?? "absent"} {given.note ?? "absent"} {given.count} {given.named}");
-        console.print_line($"{empty.other?.name ?? "absent"} {empty.note ?? "absent"} {empty.count} {empty.named}");
+        console.print_line($"{given.other?.name ?? "absent"} {given.note ?? "absent"} {given.count} {given.named} {given.shown}");
+        console.print_line($"{empty.other?.name ?? "absent"} {empty.note ?? "absent"} {empty.count} {empty.named} {empty.shown}");
         return program.ExitCode.Ok;
     };
 );

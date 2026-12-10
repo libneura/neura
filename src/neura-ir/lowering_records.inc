@@ -693,6 +693,16 @@ void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initia
                                     [&](const IrBody& item) { return item.owner == constructor; });
     if (found == program_.bodies.rend()) return;
     const auto body = std::prev(found.base());
+    // An initializer's temporaries (of `??`, an interpolated string, ...)
+    // were declared for the class's initializer body; the constructor's body
+    // now holds them.
+    const std::function<void(IrNode&)> adopt = [&](IrNode& node) {
+        if (node.op == IrOp::Initialize && node.symbol < program_.symbols.size() &&
+            symbol(node.symbol).kind == SymbolKind::Local && symbol(node.symbol).owner == id)
+            symbol(node.symbol).owner = constructor;
+        for (auto* nodes : {&node.operands, &node.body, &node.alternative})
+            for (auto& child : *nodes) adopt(child);
+    };
     // An optional `let` field without an initializer, a component among
     // them, starts absent before any constructor runs, as in a class whose
     // `init` is written out: that store stays with the class's initializers,
@@ -704,6 +714,7 @@ void Lowering::lower_header_constructor(SymbolId id, std::vector<IrNode>& initia
             absent.push_back(std::move(initializer));
             continue;
         }
+        adopt(initializer);
         if (initializer.op != IrOp::Initialize || symbol(initializer.symbol).kind != SymbolKind::Field) {
             body->instructions.push_back(std::move(initializer));
             continue;

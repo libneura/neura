@@ -2,7 +2,8 @@
 // starts absent before the constructor runs, as the written-out class's
 // field does (header-optional.expanded.nra), and the constructor then
 // stores the argument. A field initializer of the body reads the
-// components, which have their values by then. The images are the same.
+// components, which have their values by then, also through the
+// temporaries of '??' and an interpolated string. The images are the same.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -11,14 +12,15 @@ let Node = class (export name: string);
 let Holder = class (export let other: Node? = nil, export let note: string?) (
     export let count: int = 1;
     export let named: bool = other != nil;
+    export let shown: string = $"<{note ?? "none"}>";
 );
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let given = new Holder(new Node("given"), "noted");
         let empty = new Holder(nil, nil);
-        console.print_line($"{given.other?.name ?? "absent"} {given.note ?? "absent"} {given.count} {given.named}");
-        console.print_line($"{empty.other?.name ?? "absent"} {empty.note ?? "absent"} {empty.count} {empty.named}");
+        console.print_line($"{given.other?.name ?? "absent"} {given.note ?? "absent"} {given.count} {given.named} {given.shown}");
+        console.print_line($"{empty.other?.name ?? "absent"} {empty.note ?? "absent"} {empty.count} {empty.named} {empty.shown}");
         return program.ExitCode.Ok;
     };
 );

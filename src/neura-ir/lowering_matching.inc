@@ -156,6 +156,17 @@ std::string grouped(std::size_t value) {
     return text;
 }
 
+// The key and the shown form of a character literal pattern: the
+// character itself when it is printable ASCII other than a quote or a
+// backslash, else its code point as `'\u{H}'`.
+std::string character_key(std::uint32_t code_point) {
+    if (code_point >= 0x20 && code_point < 0x7F && code_point != '\'' && code_point != '\\')
+        return std::string("'") + static_cast<char>(code_point) + "'";
+    char text[16];
+    std::snprintf(text, sizeof text, "'\\u{%X}'", static_cast<unsigned>(code_point));
+    return text;
+}
+
 unsigned listable_bits(const IrType& type) {
     if (type.kind != TypeKind::Integer) return 0;
     return type.name == "int8" || type.name == "uint8" ? 8 : 0;
@@ -220,6 +231,15 @@ std::string Lowering::unlisted_literal(const IrType& type, const std::set<std::s
                         (n >= 26 ? std::to_string(n / 26) : std::string{}) + "\"";
             if (!present.contains(text)) return text;
         }
+    }
+    if (type.kind == TypeKind::Char) {
+        // The least code point the column does not list; surrogates are no
+        // `char`.
+        for (std::uint32_t n = 0; n <= 0x10FFFF; ++n) {
+            if (n >= 0xD800 && n <= 0xDFFF) continue;
+            if (auto text = character_key(n); !present.contains(text)) return text;
+        }
+        return {};
     }
     if (type.kind != TypeKind::Integer) return {};
     const bool is_signed = type.name.rfind("int", 0) == 0;
@@ -887,7 +907,8 @@ Lowering::CoverPattern Lowering::present_pattern(const PatternSyntax& pattern, c
 }
 
 // A literal on a value of its type, compared with the built-in equality of
-// that type: integers by value, strings by their bytes, Booleans. No
+// that type: integers and characters by value, strings by their bytes,
+// Booleans. No
 // `equals` or user-defined operator takes part. The literal is typed by the
 // matched value, as an initializer is by its declared type. Another type
 // with literal constants and built-in equality is one more kind here.
@@ -896,19 +917,22 @@ Lowering::CoverPattern Lowering::literal_pattern(const PatternSyntax& pattern, c
     const auto& type = value.type;
     const auto& written = *pattern.literal;
     const auto shown = source_text(written.span).value_or("");
-    const bool comparable = type.kind == TypeKind::Integer || type.kind == TypeKind::String || type.kind == TypeKind::Bool;
+    const bool comparable = type.kind == TypeKind::Integer || type.kind == TypeKind::String ||
+                            type.kind == TypeKind::Bool || type.kind == TypeKind::Char;
     if (!comparable)
         throw Diagnostic(pattern.span, "a value of type " + describe(type) + " is never " +
                                        (shown.empty() ? std::string("this literal") : "'" + shown + "'"))
             .with_code("E0490").label("the matched value has type " + describe(type))
-            .help("a literal pattern matches an integer, a string or a Boolean");
+            .help("a literal pattern matches an integer, a character, a string or a Boolean");
     const auto& spelled = written.kind == ExprKind::Unary ? written.operands.front() : written;
     const auto literal_kind = spelled.kind == ExprKind::String ? TypeKind::String
-                            : spelled.kind == ExprKind::Boolean ? TypeKind::Bool : TypeKind::Integer;
+                            : spelled.kind == ExprKind::Boolean ? TypeKind::Bool
+                            : spelled.character               ? TypeKind::Char : TypeKind::Integer;
     if (literal_kind != type.kind)
         throw Diagnostic(pattern.span, "a value of type " + describe(type) + " is never " +
                                        (literal_kind == TypeKind::String ? "a string" :
-                                        literal_kind == TypeKind::Bool ? "a Boolean" : "an integer"))
+                                        literal_kind == TypeKind::Bool ? "a Boolean" :
+                                        literal_kind == TypeKind::Char ? "a character" : "an integer"))
             .with_code("E0490").label("the matched value has type " + describe(type));
     // A literal whose suffix names another type than the value's is E0403
     // here, as an initializer of that type would be: no widening or
@@ -955,6 +979,13 @@ std::optional<std::string> Lowering::literal_key(const IrNode& literal) const {
     // `10`, `010`, `1'0` and `10s8` are one key, and `-0` is `0`.
     case IrOp::Integer:
     case IrOp::Unary: {
+        // A character's key is its code point, written as the literal of
+        // that code point: `'b'`, `'\u{62}'` and `'\x62'` are one key.
+        if (literal.op == IrOp::Integer && literal.type.kind == TypeKind::Char) {
+            const auto parsed = parse_integer_literal(literal.text);
+            if (!parsed || parsed->negative || parsed->magnitude > 0x10FFFF) return std::nullopt;
+            return character_key(static_cast<std::uint32_t>(parsed->magnitude));
+        }
         const bool negated = literal.op == IrOp::Unary;
         if (negated && (literal.text != "-" || literal.operands.size() != 1 ||
                         literal.operands.front().op != IrOp::Integer))

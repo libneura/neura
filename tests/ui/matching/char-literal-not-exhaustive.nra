@@ -1,0 +1,6 @@
+// Characters are never listed in full: a match on a `char` without `_`
+// names the least code point no arm lists.
+const kind = func(c: char) -> int => match (c) {
+    '\0' => 0,
+    'a' => 1,
+};

@@ -4050,8 +4050,8 @@ private:
                 .help("write a variant with its enum, as in 'Shape.Circle(r)'");
     }
 
-    // A literal: an integer, a string or a Boolean, or an integer negated
-    // with `-`. A floating-point literal and a range are E0231.
+    // A literal: an integer, a character, a string or a Boolean, or an
+    // integer negated with `-`. A floating-point literal and a range are E0231.
     PatternSyntax literal_pattern() {
         const auto start = cursor_;
         auto value = unary({});
@@ -4070,11 +4070,14 @@ private:
             throw Diagnostic(value.span, "a floating-point literal pattern is not supported").with_code("E0231")
                 .label("a pattern does not compare floating-point values")
                 .help("bind the value and test it in a guard");
-        const bool literal = !number->grouped && !number->character &&
-            (number->kind == Expr::Kind::Integer ||
+        // A character literal is a `char` (Types.md, Characters), never
+        // negated.
+        const bool literal = !number->grouped &&
+            ((number->kind == Expr::Kind::Integer && !(negated && number->character)) ||
              (!negated && (number->kind == Expr::Kind::String || number->kind == Expr::Kind::Boolean)));
         if (!literal)
-            throw Diagnostic(value.span, "a literal pattern is an integer, a string or a Boolean").with_code("E0231")
+            throw Diagnostic(value.span, "a literal pattern is an integer, a character, a string or a Boolean")
+                .with_code("E0231")
                 .label("not a literal pattern")
                 .help("bind the value and test it in a guard");
         PatternSyntax result{};

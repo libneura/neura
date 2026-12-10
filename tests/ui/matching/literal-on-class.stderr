@@ -4,6 +4,6 @@ error[E0490]: a value of type Wrapper is never '"a"'
 9 |     "a" => 1,
   |     ^^^ the matched value has type Wrapper
   |
-  = help: a literal pattern matches an integer, a string or a Boolean
+  = help: a literal pattern matches an integer, a character, a string or a Boolean
 
 For more information about this error, try `neura explain E0490`.

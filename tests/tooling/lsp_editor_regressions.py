@@ -306,8 +306,36 @@ class EditorRegressionTests(unittest.TestCase):
                          {'length', 'version', 'append', 'remove_at', 'equals', 'hash_code', 'to_string'})
         self.assertEqual(next(item['detail'] for item in listing if item['label'] == 'remove_at'),
                          'remove_at(index: int32) -> void')
+        self.assertEqual({item['label'] for item in self.complete('const work = func(items: List<int>) { items.<cursor> };')},
+                         {item['label'] for item in listing})
         functions = self.labels('const work = func(items: func() -> int[]) { items.<cursor> };')
         self.assertFalse({'equals', 'hash_code', 'to_string'} & functions)
+
+    def test_the_built_in_list_hovers_and_highlights_as_list_t(self):
+        # `List<T>` is the built-in list (docs/lang/Collections.md): its
+        # hover writes `List<T>`, an array's writes `T[]`, and `List` is
+        # highlighted as the type `string` is.
+        path = self.root / 'list-type.nra'
+        source = ('let work = func(items: List<int>, grid: List<string>[], text: string) -> int {\n'
+                  '    let nested: List<List<int>> = new;\n'
+                  '    return items.length + grid.length + nested.length;\n'
+                  '};\n')
+        self.client.open(path, source)
+        hover = lambda line, column: self.client.request('textDocument/hover', params(path, line, column))
+        self.assertIn('items: List<int32>', hover(0, 16)['contents']['value'])
+        self.assertIn('grid: List<string>[]', hover(0, 34)['contents']['value'])
+        self.assertIn('nested: List<List<int32>>', hover(1, 9)['contents']['value'])
+        data = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        line = column = 0
+        kinds = {}
+        for index in range(0, len(data), 5):
+            line += data[index]
+            column = data[index + 1] if data[index] else column + data[index + 1]
+            kinds[(line, column)] = data[index + 3]
+        text = source.splitlines()[0]
+        self.assertIn((0, text.index('string')), kinds)
+        self.assertEqual(kinds.get((0, text.index('List'))), kinds[(0, text.index('string'))])
+        self.assertEqual(kinds.get((0, text.index('List', text.index('grid')))), kinds[(0, text.index('string'))])
 
     def test_space_trigger_is_limited_to_override_member_names(self):
         def triggered(source):

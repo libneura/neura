@@ -1,5 +1,5 @@
 // Same algorithm, input, and output as ../../fixtures/order-ledger.nra (row 13).
-// Std.Collections.HashMap is the counterpart of java.util.HashMap here: the
+// Std.Collections.Map is the counterpart of java.util.HashMap here: the
 // grouped totals are sorted by key before they are reported, so no map order
 // is observed.
 import java.nio.charset.StandardCharsets;

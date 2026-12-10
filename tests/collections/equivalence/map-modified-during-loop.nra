@@ -1,0 +1,24 @@
+// Adding a key while a for-each loop walks a Map makes the loop's next step
+// fail (docs/lang/Collections.md, Map and Set); setting the value of a key
+// that is present does not.
+import Std.Io.Console as console;
+import Std.Collections.Map as map;
+import Std.Program as program;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items = map.create<string, int>();
+        items.set("a", 1);
+        items.set("b", 2);
+        for (let entry in items) {
+            items.set(entry[0], entry[1] * 10);
+        }
+        console.print_line(items.require("a").to_string() + " " + items.require("b").to_string());
+        for (let entry in items) {
+            console.print_line(entry[0]);
+            items.set("c", 3);
+        }
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

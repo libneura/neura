@@ -1,0 +1,110 @@
+// The built-in list `List<T>` (docs/lang/Collections.md): construction,
+// indexing, element assignment, growth, aliasing, the structural version,
+// iteration order, text, value equality and hashing, in generic code, in a
+// closure, in a class field and in a task.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class (
+    export let items: List<string> = new;
+);
+
+let sum = func<T>(items: List<T>, measure: func(T) -> int) -> int {
+    let total = 0;
+    for (let item in items) {
+        total += measure(item);
+    }
+    return total;
+};
+
+let squares = func(count: int) -> int {
+    let built: List<int> = new;
+    for (let i in 0 .. count) {
+        built.append(i * i);
+    }
+    return built[count - 1];
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Construction: a literal, a range, the type written, and empty.
+        let literal: List<int> = new([3, 1, 2]);
+        let range: List<int> = new(0 .. 4);
+        let written = new List<int>([7, 8]);
+        let empty: List<int> = new;
+        console.print_line(literal.to_string() + " " + range.to_string() + " " + written.to_string() + " " +
+                           empty.to_string() + " " + empty.length.to_string());
+
+        // Indexing, element assignment and the version: an element write
+        // leaves the version alone, an append or a removal advances it.
+        let version = literal.version;
+        literal[0] = 30;
+        console.print_line(literal[0].to_string() + " " + (literal.version == version).to_string());
+        literal.append(4);
+        literal.remove_at(1);
+        console.print_line(literal.to_string() + " " + (literal.version - version).to_string());
+
+        // A list is a reference: an alias sees every change.
+        let alias = literal;
+        alias.append(5);
+        console.print_line(literal.length.to_string() + " " + literal[literal.length - 1].to_string());
+
+        // Growth well past any initial size, in order.
+        let grown: List<int> = new;
+        for (let i in 0 .. 1000) {
+            grown.append(i);
+        }
+        console.print_line(grown.length.to_string() + " " + grown[0].to_string() + " " + grown[999].to_string());
+        while (grown.length > 1) {
+            grown.remove_at(grown.length - 1);
+        }
+        console.print_line(grown.to_string());
+
+        // Iteration is in index order; an element written during the loop
+        // is seen when the loop reaches it.
+        let order: List<string> = new(["a", "b", "c"]);
+        let seen = "";
+        let index = 0;
+        for (let item in order) {
+            seen += item;
+            if (index == 0) {
+                order[2] = "z";
+            }
+            index += 1;
+        }
+        console.print_line(seen);
+
+        // Nested lists, a list of tuples, and an array of lists.
+        let rows: List<List<int>> = new([new([1, 2]), new([3])]);
+        rows[1].append(4);
+        let pairs: List<(int, string)> = new([(1, "one"), (2, "two")]);
+        let grid: List<int>[] = [new([1]), new([2, 3])];
+        console.print_line(rows.to_string() + " " + pairs[1][1] + " " + grid[1].length.to_string());
+
+        // Value equality and hashing, element by element.
+        let a: List<int> = new([1, 2, 3]);
+        let b: List<int> = new([1, 2, 3]);
+        let c: List<int> = new([1, 2]);
+        console.print_line((a === b).to_string() + " " + (a === c).to_string() + " " + a.equals(b).to_string() + " " +
+                           (a.hash_code() == b.hash_code()).to_string());
+
+        // Generic code, a closure and a class field.
+        console.print_line(sum<string>(order, func(item: string) -> int => item.byte_length).to_string());
+        let log: List<string> = new;
+        let note = func(text: string) {
+            log.append(text);
+        };
+        note("first");
+        note("second");
+        let box = new Box();
+        box.items.append("held");
+        console.print_line(log.to_string() + " " + box.items.to_string());
+
+        // A task builds and reads its own list.
+        scope {
+            let task = spawn squares(10);
+            console.print_line(task.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,9 @@
+error[E0589]: 'List' is a built-in type name
+ --> $DIR/builtin-type-name-type-parameter.nra:2:17
+  |
+2 | let same = func<List>(x: List) -> List => x;
+  |                 ^^^^ this names a type, so it cannot take a built-in type name
+  |
+  = help: rename it; 'List' is the built-in list type, 'List<T>'
+
+For more information about this error, try `neura explain E0589`.

@@ -100,7 +100,7 @@ import Std.Core.StringBuilder as builders;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let csv = " alpha,beta,gamma ";
-        let parts = csv.trim().split(",");                 // string[list]
+        let parts = csv.trim().split(",");                 // List<string>
         console.print_line(strings.join(parts, " | "));
         console.print_line(parts[1].to_upper_case());
         console.print_line(csv.contains("beta").to_string());
@@ -398,7 +398,7 @@ name: "Ada"
 {"ok":true,"count":3}
 ```
 
-`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(JsonValue[list]) | Object((string, JsonValue)[list])`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
+`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(List<JsonValue>) | Object(List<(string, JsonValue)>)`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
 
 ## Time
 

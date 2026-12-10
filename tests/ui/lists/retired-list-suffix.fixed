@@ -1,0 +1,25 @@
+// The retired list suffix `T[list]` (E0297): one error per type, whose fix
+// writes `List<T>`, in every place a type is written.
+let total = func(values: List<int>) -> List<int> => values;
+
+let Bag = class (
+    export let items: List<string> = new;
+    export let rows: List<List<int>> = new;
+    export let lists: List<int[]> = new;
+);
+
+let rows = func(grid: List<int>[]) -> int => grid.length;
+
+let pairs = func(count: int) -> List<(int, string)> => new;
+
+let Box = class<T> (
+    export let item: T;
+);
+
+let nested = func -> List<Box<List<int>>> => new;
+
+let adjacent: List<int> = new;
+
+let generic = func<T>(item: T) -> List<T> => new List<T>([item]);
+
+let call = func -> int => generic<List<int>>(new).length;

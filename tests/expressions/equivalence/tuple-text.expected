@@ -6,7 +6,7 @@
 [(1, b), (2, c)] (int32, string)[]
 [(4,), (5,)] (int32,)[]
 ((1, true), (x,)) ((int32, bool), (string,))
-(int32,)[list]
+List<(int32,)>
 Box<(int32, string)> Box<(int32,)>
 (int32,)? (4,)
 One((5,)) Two((6, z))

@@ -1,0 +1,88 @@
+// Map and Set (docs/lang/Collections.md, Map and Set): insertion order
+// through updates, removals and re-insertion, missing keys, growth across
+// many doublings, text, float keys by bit pattern, and caller-supplied key
+// operations, in a generic function and a closure.
+import Std.Io.Console as console;
+import Std.Collections.Map as map;
+import Std.Collections.Set as set;
+import Std.Program as program;
+
+let keys = func<K, V>(items: map.Map<K, V>) -> string {
+    let text = "";
+    for (let entry in items) {
+        text += entry[0].to_string() + "=" + entry[1].to_string() + " ";
+    }
+    return text;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Insertion order: an update keeps the place, a removal and a
+        // re-insertion moves the key to the end.
+        let ages = map.create<string, int>();
+        ages.set("cy", 3);
+        ages.set("ada", 1);
+        ages.set("bo", 2);
+        ages.set("ada", 10);
+        ages.remove("cy");
+        ages.set("cy", 30);
+        console.print_line(keys<string, int>(ages) + ages.size().to_string());
+        console.print_line(ages.get_or("zed", -1).to_string() + " " + ages.contains_key("bo").to_string() + " " +
+                           ages.require("ada").to_string());
+
+        // Growth: the order survives every doubling and every compaction.
+        let grown = map.create<int, int>();
+        for (let i in 0 .. 3000) {
+            grown.set(i * 37 % 3001, i);
+        }
+        for (let i in 0 .. 2990) {
+            grown.remove(i * 37 % 3001);
+        }
+        console.print_line(keys<int, int>(grown) + grown.size().to_string());
+
+        // A set in insertion order, with duplicates refused.
+        let seen = set.create<string>();
+        let added = "";
+        for (let word in ["pear", "fig", "pear", "kiwi", "fig"]) {
+            added += seen.add(word).to_string() + " ";
+        }
+        seen.remove("pear");
+        seen.add("pear");
+        let order = "";
+        for (let word in seen) {
+            order += word + " ";
+        }
+        console.print_line(added + "| " + order + seen.size().to_string());
+
+        // Float keys compare by bit pattern: NaN finds NaN, and 0.0 and
+        // -0.0 are two keys.
+        let floats = map.create<float64, string>();
+        let nan = 0.0 / 0.0;
+        floats.set(nan, "nan");
+        floats.set(0.0, "zero");
+        floats.set(-0.0, "negative zero");
+        console.print_line(floats.size().to_string() + " " + floats.get_or(nan, "missing") + " " +
+                           floats.get_or(-0.0, "missing") + " " + floats.get_or(0.0, "missing"));
+
+        // Caller-supplied key operations: keys that differ only in case are
+        // one key, kept with the spelling first inserted.
+        let folded = map.with_keys<string, int>(func(key: string) -> uint32 => key.to_lower_case().hash_code(),
+                                                func(a: string, b: string) -> bool =>
+                                                    a.to_lower_case() == b.to_lower_case());
+        folded.set("Key", 1);
+        folded.set("KEY", 2);
+        folded.set("other", 3);
+        console.print_line(keys<string, int>(folded) + folded.size().to_string());
+
+        // A closure that fills a map it captured.
+        let counts = map.create<string, int>();
+        let count = func(word: string) {
+            counts.set(word, counts.get_or(word, 0) + 1);
+        };
+        for (let word in ["a", "b", "a", "c", "a"]) {
+            count(word);
+        }
+        console.print_line(keys<string, int>(counts));
+        return program.ExitCode.Ok;
+    };
+);

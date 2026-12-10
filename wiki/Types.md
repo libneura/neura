@@ -34,11 +34,15 @@ The built-in types are listed below. [Numbers](Numbers) specifies the numeric ty
 
 Low-precision formats such as FP8 and packed integer formats are not part of the language. Every numeric operation is computed by neuron circuits, so no type depends on hardware support.
 
-Arrays and lists are built-in collection types, written `string[]` and `string[list]` respectively. Arrays have a fixed length; lists can grow and shrink. Suffixes can be combined for nested collections. See [Arrays and lists](Collections) for their syntax and safety rules.
+Arrays and lists are built-in collection types, written `string[]` and `List<string>` respectively. Arrays have a fixed length; lists can grow and shrink. The two forms nest: `List<int[]>` is a list of arrays and `List<int>[]` an array of lists. See [Arrays and lists](Collections) for their syntax and safety rules.
+
+### Built-in type names
+
+The names of the built-in types in the table above other than `class`, together with `List` and [`any`](#the-type-any), are built-in type names: wherever a type is read, such a name means the built-in type, whatever the file declares or imports. No declaration that names a type takes one: a class, record, interface, tagged union, type alias, type parameter, or an import item or alias of a type is [E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md) when it does, in every scope, a module's members and the modules a file imports included. A module, an import alias of a module (`import Std.Core.Int32 as int32;`), a function, field, parameter or local binding with such a name keeps its meaning. `any` is reserved more widely: no module or import alias takes it either ([E0311](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0311.md)). (`class` is a keyword, so nothing takes it.) The rule exists because such a declaration would either be unreachable as a type, as a class named `string` is, or change what a program means: 0.3.0 allowed a program's own `List`, and `List<int>` now names the built-in list.
 
 ### Text primitives
 
-String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `uint8[list]` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
+String equality compares UTF-8 bytes. `text.byte_length` returns the byte count as `int` and `text.byte_at(index)` returns a checked `uint8`. `text.slice(start, end)` accepts a half-open range with endpoints on UTF-8 character boundaries. `string.from_utf8(bytes)` copies a `uint8[]` or `List<uint8>` and returns `(bool, string)`. Invalid input returns `(false, "")`. Valid empty input returns `(true, "")`.
 
 ### Primitive companions
 
@@ -87,7 +91,7 @@ A borrow of a local or value parameter is valid within the binding's activation 
   - keeping it in the boxed payload of a [recursive enum](#recursive-enums), even within its frame;
   - capturing it in an escaping closure or a task;
   - passing it to a closure, a function value or a generic function that may keep or return it, even within its frame.
-- **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `HashMap<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `HashMap<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
+- **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `Map<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `Map<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
 
 A borrow of a global, a static field or a field of a long-lived owner may be kept and returned. A function returning `&T` can return a borrow of a global, static field, or field of an explicitly constructed owner. A field borrow keeps its owner reachable for collection. After explicit destruction of that owner, accessing the borrow traps with `invalid reference handle`. Reading an uninitialized referent also traps. Primitive references are unavailable as generic type arguments. See [primitive-references.nra](https://github.com/libneura/neura/blob/main/examples/types/primitive-references.nra).
 

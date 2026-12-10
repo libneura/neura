@@ -432,7 +432,7 @@ private:
         case TypeKind::Array:
             return part(0) + "[]";
         case TypeKind::List:
-            return part(0) + "[list]";
+            return "List<" + part(0) + ">";
         case TypeKind::Tuple: {
             std::string text = "(";
             for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + shown(type.arguments[i]);

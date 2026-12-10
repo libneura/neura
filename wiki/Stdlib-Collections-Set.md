@@ -17,8 +17,62 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Set** · [`export let Set = interface<T>:Collection<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L9)
-  Read-only access to a collection of distinct elements.
+- **Set** · [`export let Set = class<T> implements MutableSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L17)
+  A mutable set that tests membership by hash and equality and iterates in insertion order. Tagged `.NotThreadSafe`.
+- **Set.Set** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L30)
+  Adopts the empty table and the key operations supplied by the module factory.
+- **Set.Set** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L37)
+  Returns the number of distinct elements.
+- **Set.Set** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L40)
+  Returns true when there are no distinct elements.
+- **Set.Set** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L43)
+  Replaces every list with a new one of the initial table size.
+- **Set.Set** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L49)
+  Reports whether the set holds an element equal to the probe under its key operations.
+- **Set.Set** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L53)
+  Adds the element and returns false for a duplicate. The set keeps the element it holds.
+- **Set.Set** · [`export let add_all = func(items: T[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L64)
+  Adds each element in order.
+- **Set.Set** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L74)
+  Removes the matching element. Returns false when absent.
+- **Set.Set** · [`export let to_list = func -> T[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L84)
+  A new built-in list in insertion order.
+- **Set.Set** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L99)
+  Returns a fail-fast iterator over the elements in insertion order.
+- **Set.Set** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L103)
+  In insertion order. The action must not change the set structurally.
+- **Set.Set** · [`export let remove_if = func(drop: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L120)
+  Calls `drop` once per element in insertion order, then removes the matches and compacts at most once. The predicate leaves the set structure unchanged. The number of removed elements.
+- **Set.Set** · [`export let retain_if = func(keep: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L125)
+  Calls `keep` once per element in insertion order, then removes rejected elements and compacts at most once. The predicate leaves the set structure unchanged. The number of removed elements.
+- **Set.Set** · [`export let is_subset_of = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L128)
+  Whether every element of this set is in `other`.
+- **Set.Set** · [`export let is_disjoint_from = func(other: Set<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L145)
+  Whether no element of this set is in `other`.
+- **Set.Set** · [`export let union = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L160)
+  A new set with this set's element operations: this set's elements in order, then the other's new elements in its order.
+- **Set.Set** · [`export let intersection = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L168)
+  This set's elements that are in `other`, in this set's order.
+- **Set.Set** · [`export let difference = func(other: Set<T>) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L171)
+  This set's elements that are not in `other`, in this set's order.
+- **Set.Set** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L174)
+  Compacts to the smallest table that holds the live entries and invalidates iterators.
+- **Set.Set** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L180)
+  Traps with "invalid state: ..." on a broken table invariant or when a live element's hash differs from its cached hash.
+- **Set.Set** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L197)
+  Another Set of the same size whose elements this set all contains.
+- **Set.Set** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L215)
+  The wrapping sum of the element hashes.
+- **Set.Set** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L231)
+  Formats elements as `{a, b, c}` in iteration order. The set prints "(this collection)" where its own text reaches it again.
+- **Set** · [`export let create = func<T> -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L397)
+  Creates an empty set using `equals` and `hash_code` for its elements.
+- **Set** · [`export let with_capacity = func<T>(capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L402)
+  Creates an empty table sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
+- **Set** · [`export let with_keys = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L407)
+  Creates an empty collection using the supplied hash and equality functions. Equality is an equivalence relation. Equal keys have equal hashes, and both results remain stable while stored.
+- **Set** · [`export let with_keys_and_capacity = func<T>(hash: func(T) -> uint32, same: func(T, T) -> bool, capacity: int) -> Set<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L415)
+  Creates an empty collection sized for `capacity` entries using the supplied key operations. Traps with `invalid argument: capacity` outside 0 through 2^29. Equal keys have equal hashes.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -38,7 +92,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -62,7 +116,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -84,7 +138,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -105,16 +159,18 @@ All of this needs G3.
 
 All of this needs G4. The interfaces are declared in `Std.Collections` and the concrete classes are marked as implementing them; no member changes.
 
+The read-only interfaces are `ListView<T>`, `SetView<T>` and `MapView<K, V>`; before 0.3.1 they were `List`, `Set` and `Map`, names that now belong to the built-in list `List<T>` and the hash classes `Map` and `Set` ([Map and Set](Collections#map-and-set)).
+
 ```text
 Iterable<T>
 └── Collection<T>            size, is_empty, contains, to_list, iterator
     ├── MutableCollection<T> add, remove, clear, ...
-    ├── List<T> ──────────── MutableList<T>
-    ├── Set<T> ───────────── MutableSet<T>
+    ├── ListView<T> ──────── MutableList<T>
+    ├── SetView<T> ───────── MutableSet<T>
     │   └── SortedSet<T>
     └── Queue<T> ─────────── Deque<T>
 
-Map<K, V> ── MutableMap<K, V>
+MapView<K, V> ── MutableMap<K, V>
 └── SortedMap<K, V>
 ```
 

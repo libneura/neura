@@ -121,6 +121,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md) | retired modifier tag |
 | [E0295](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0295.md) | removed class hook clause |
 | [E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md) | retired constructor shorthand |
+| [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md) | retired list suffix |
 | [E0301](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -302,6 +303,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |
 | [E0582](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0582.md) | let on a declaration that is closed |
 | [E0583](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0583.md) | const on an interface |
+| [E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md) | declaration takes a built-in type name |
 
 ## E06xx: Concurrency
 

@@ -1,0 +1,9 @@
+error[E0417]: List takes one type argument, its element type
+ --> $DIR/list-type-arguments.nra:2:25
+  |
+2 | let pairs = func(items: List<int, string>) -> int => 0;
+  |                         ^^^^^^^^^^^^^^^^^
+  |
+  = help: write 'List<T>', such as 'List<int>'
+
+For more information about this error, try `neura explain E0417`.

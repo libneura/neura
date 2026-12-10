@@ -1630,6 +1630,8 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
         {AttributeId::GeneratorResume, 23, "generator.resume", on_function, false, "s"},
         {AttributeId::UiFactory, 32, "ui.factory", on_function, false, "s"},
         {AttributeId::FieldDefault, 33, "field.default", on_field, false, "b"},
+        // Types.md, Records: a `mut` method's borrow box.
+        {AttributeId::FunctionMut, 34, "function.mut", on_function, false, "y"},
     };
     check_equal(attribute_registry().size(), rows.size(), "registered attributes");
     for (const auto& row : rows) {

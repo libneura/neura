@@ -220,7 +220,14 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
         .label(operand.span, "this has type " + describe(optional) + ", which may be absent");
     const auto written = source_text(operand.span);
     const auto named = describe(payload);
-    if (stable_place(receiver, true)) {
+    if (target && payload.kind == TypeKind::Record) {
+        // A test narrows a read, which is a copy of the record: an assignment
+        // writes into the optional itself, which has no place for the payload.
+        const auto shown = written.value_or("x");
+        error.help("a test does not make this assignable: it narrows reads of " + shown + ", and an assignment "
+                   "to a component writes into the optional itself; replace the record instead, as in 'if (" +
+                   shown + " != nil) { " + shown + " = with(" + shown + ") { " + member.text + ": ... }; }'");
+    } else if (stable_place(receiver, true)) {
         const bool vowel = !named.empty() &&
                            std::string_view("aeio").find(static_cast<char>(std::tolower(static_cast<unsigned char>(
                                named.front())))) != std::string_view::npos;

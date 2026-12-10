@@ -440,7 +440,8 @@ class StaticRequirementTests(unittest.TestCase):
             # conformance (docs/NirFormat.md, Revision 1.21).
             data = (directory / 'numbers.nir').read_bytes()
             self.assertEqual(data[4:8], bytes([1, 0, 22, 0]))
-            self.assertIn(b'NILS', data)
+            # No nil summaries: 1.22 carries none (docs/NirFormat.md, Revision 1.22).
+            self.assertNotIn(b'NILS', data)
             images = []
             for source, files in (('"numbers.nir".Numbers', []), ('Numbers', ['numbers.nra'])):
                 (directory / 'app.nra').write_text(STATIC_APP.format(source=source))

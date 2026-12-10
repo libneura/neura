@@ -412,7 +412,7 @@ A test narrows as [Narrowing](Types.md#narrowing) states: an optional local or p
 
 ### Nil-access and nil-argument warnings
 
-A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types.md#optional-types)). A member read through a `C?` is [E0592](../diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](../diagnostics/E0425.md) or [E0403](../diagnostics/E0403.md), so the warnings [`nil-access`](../diagnostics/W0006.md) and [`nil-argument`](../diagnostics/W0007.md) have no case left in a program that type-checks and are no longer reported. Their `-W` options are still accepted.
+A class or interface type is never absent, and a reference that may be absent is a `C?` ([Optional types](Types.md#optional-types)). A member read through a `C?` is [E0592](../diagnostics/E0592.md), and `nil` or a `C?` where a type without `?` is expected is [E0425](../diagnostics/E0425.md) or [E0403](../diagnostics/E0403.md), so the warnings [`nil-access`](../diagnostics/W0006.md) and [`nil-argument`](../diagnostics/W0007.md), and the nil analysis that reported them, are retired. Their names are still accepted by `-W`, `-Wno-`, `#Allow` and `#Deny`.
 
 ### Function values and closures
 

@@ -87,16 +87,12 @@ diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
 expressions-equivalence
-expressions-nil-dispatch
 expressions-nil-elision
 expressions-nil-loop-scaling
 expressions-optional-layout
 expressions-optional-scaling
 expressions-nil-narrowing
 expressions-optional-steps
-expressions-nil-override-defaults
-expressions-nil-summary-kinds
-expressions-nil-table
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
@@ -450,7 +446,6 @@ tooling-test-output
 tooling-test_protocol
 tools-components
 tools-install
-tools-nil-migrate
 tools-parity
 typed-numeric-literals
 ui-accessors

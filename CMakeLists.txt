@@ -556,8 +556,6 @@ add_library(neura_compiler STATIC
     src/neura-ir/reference_initialization.cpp
     src/neura-ir/definite_assignment.cpp
     src/neura-ir/presence.cpp
-    src/neura-ir/nil_narrowing.cpp
-    src/neura-ir/nil_table.cpp
     src/neura-ir/reference_storage.cpp
     src/ir-optimization/analysis.cpp
     src/ir-optimization/effects.cpp
@@ -2085,20 +2083,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME expressions-nil-narrowing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.nra")
-    add_test(NAME expressions-nil-dispatch COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-dispatch.py" "$<TARGET_FILE:neura>")
-    add_test(NAME expressions-nil-summary-kinds COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-summary-kinds.py" "$<TARGET_FILE:neura>")
-    add_test(NAME expressions-nil-table COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-table.py" "$<TARGET_FILE:neura>")
-    add_test(NAME tools-nil-migrate COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nil-migrate.py" "$<TARGET_FILE:neura>")
     # The one-word optional: the same image from source and through .nir.
     add_test(NAME expressions-optional-layout COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-layout.py" "$<TARGET_FILE:neura>")
     set_tests_properties(expressions-optional-layout PROPERTIES TIMEOUT 300)
-    add_test(NAME expressions-nil-override-defaults COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-override-defaults.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-nil-loop-scaling COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-loop-scaling.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-optional-scaling COMMAND "${Python3_EXECUTABLE}"

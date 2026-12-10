@@ -291,7 +291,6 @@ hook-operations 4
 hook-forms 5
 released-hooks030 3
 matching-nir 3
-expressions-nil-table 3
 stdlib-lists 3
 ui-modules 3
 source-tag-style 3
@@ -317,7 +316,6 @@ backend-stdlib 2
 stdlib-events 2
 ui-properties 2
 tooling-lsp_editor_regressions 2
-expressions-nil-override-defaults 2
 ui-copies 2
 stdlib-io-to-string 2
 backend-reference-overloads 2
@@ -370,7 +368,6 @@ stdlib-bool 1
 value-members-layered-enums 1
 laws-ordered-quantifiers 1
 laws-proof-core 1
-expressions-nil-dispatch 1
 tooling-lsp_format_regressions 1
 lifecycle-unit-lease 1
 nvm-wait-source 1
@@ -379,7 +376,6 @@ kernels-text 1
 pointer-polls 1
 laws-class-existentials 1
 ui-kernels 1
-expressions-nil-summary-kinds 1
 lifetime-wide-recursive-enum 1
 version-consistency 1
 app-ui-model-host-events 1

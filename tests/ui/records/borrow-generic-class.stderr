@@ -1,9 +1,10 @@
-error[E0293]: '&' stands before something that is not a place
- --> $DIR/borrow-generic-class.nra:7:10
-  |
-7 |     set(&c, new C(2));
-  |          ^ a reference reaches a variable or a field
-  |
-  = note: a primitive reference needs a Boolean, numeric, string or record type
+error[E0428]: '&' borrows a Boolean, numeric, string or record type, and C is none of them
+  --> $DIR/borrow-generic-class.nra:5:10
+   |
+ 5 |     set(&held, value);
+   |          ^^^^
+...
+11 |     replace(new C(2));
+   |     ----------------- instantiated here
 
-For more information about this error, try `neura explain E0293`.
+For more information about this error, try `neura explain E0428`.

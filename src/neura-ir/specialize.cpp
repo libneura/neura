@@ -689,73 +689,26 @@ private:
         return make_borrow_box(referent);
     }
 
-    // A box like the ones lowering makes (lowering.cpp, primitive_reference).
     IrType make_borrow_box(const IrType& referent) {
-        const auto written = type_text(referent);
-        const Span built_in{"<reference:" + written + ">"};
-        SymbolId base = no_symbol;
-        for (SymbolId id = 0; id < original_symbols_ && base == no_symbol; ++id)
-            if (box_value(id) != no_symbol) base = program_.symbols[id].base;
-        IrSymbol file{};
-        file.kind = SymbolKind::File;
-        file.name = built_in.file;
-        file.span = built_in;
-        const auto file_id = add(std::move(file));
-        IrSymbol layout{};
-        layout.kind = SymbolKind::Class;
-        layout.name = "$reference";
-        layout.span = built_in;
-        layout.owner = file_id;
-        layout.base = base;
-        const auto layout_id = add(std::move(layout));
-        const IrType type{TypeKind::Object, "&" + written, layout_id, {}};
-        program_.symbols[layout_id].type = type;
-        IrSymbol value{};
-        value.kind = SymbolKind::Field;
-        value.name = "$value";
-        value.span = built_in;
-        value.owner = layout_id;
-        value.type = referent;
-        const auto value_id = add(std::move(value));
-        box_values_[layout_id] = value_id;
-        const auto constructor = [&](bool initial) {
-            IrSymbol function{};
-            function.kind = SymbolKind::Function;
-            function.name = "init";
-            function.span = built_in;
-            function.owner = layout_id;
-            function.has_body = true;
-            const auto id = add(std::move(function));
-            std::vector<IrNode> body;
-            if (initial) {
-                IrSymbol parameter{};
-                parameter.kind = SymbolKind::Parameter;
-                parameter.name = "$initial";
-                parameter.span = built_in;
-                parameter.owner = id;
-                parameter.type = referent;
-                const auto parameter_id = add(std::move(parameter));
-                program_.symbols[id].parameters.push_back(parameter_id);
-                auto load = node_at(IrOp::Load, referent, built_in);
-                load.symbol = parameter_id;
-                auto receiver = node_at(IrOp::Receiver, type, built_in);
-                receiver.symbol = layout_id;
-                auto field = node_at(IrOp::Field, referent, built_in);
-                field.symbol = value_id;
-                field.operands.push_back(std::move(receiver));
-                auto store = node_at(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, built_in);
-                store.operands.push_back(std::move(field));
-                store.operands.push_back(std::move(load));
-                body.push_back(std::move(store));
-            }
-            program_.bodies.push_back({id, std::move(body)});
-            return id;
-        };
-        const auto initialized = constructor(true);
-        const auto empty = constructor(false);
-        program_.symbols[empty].overload_group = initialized;
-        borrow_boxes_.emplace(key(referent), layout_id);
+        const auto type = make_reference_box(program_, referent, type_text(referent));
+        box_values_.erase(type.symbol);
+        borrow_boxes_.emplace(key(referent), type.symbol);
         return type;
+    }
+
+    // `&T` of a type parameter as the type of a field, a binding or a
+    // result: at an instance whose `T` is a record that is E0428, as in code
+    // that names the record (Types.md, Records).
+    void reject_stored_record_borrow(const IrType& stored, const Span& span, const char* what,
+                                     const Context& context) const {
+        if (!is_primitive_reference(stored)) return;
+        const auto value = box_value(stored.symbol);
+        if (value == no_symbol || program_.symbols[value].type.kind != TypeKind::Record) return;
+        auto error = Diagnostic(span, "a record is borrowed only by a parameter, and " + stored.name +
+                                          " is the type of " + what).with_code("E0428")
+                         .label("a stored record borrow");
+        if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+        throw error.help("take " + stored.name + " as a parameter, or hold a copy of the record");
     }
 
     // `x = v` through `&T` in generic code replaces what `x` borrows: at an
@@ -951,6 +904,7 @@ private:
                 IrSymbol field = item;
                 field.owner = instance;
                 field.type = type(item.type, inner, item.span);
+                reject_stored_record_borrow(field.type, item.span, "a field", inner);
                 member_map_[instance][member] = add(std::move(field));
             } else if (item.kind == SymbolKind::Function && item.generics.empty()) {
                 if (deferrable(item, instance, dispatched)) {
@@ -986,6 +940,7 @@ private:
         copy.parameters.clear();
         Context inner{&substitution, nullptr, no_symbol, owner, context.instance, context.origin, true};
         copy.type = type(declaration.type, inner, declaration.span);
+        reject_stored_record_borrow(copy.type, declaration.span, "a result", inner);
         const auto parameters = declaration.parameters;
         const auto function = add(std::move(copy));
         function_origin_[function] = context.origin;
@@ -1370,6 +1325,7 @@ private:
                 IrSymbol local = program_.symbols[node.symbol];
                 local.owner = context.owner;
                 local.type = type(local.type, context, local.span);
+                reject_stored_record_borrow(local.type, local.span, "a binding", context);
                 local.attributes = specialized_attributes(std::move(local.attributes), context, local.span);
                 result.symbol = add(std::move(local));
                 (*context.symbols)[node.symbol] = result.symbol;

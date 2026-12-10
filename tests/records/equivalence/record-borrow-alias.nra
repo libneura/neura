@@ -1,16 +1,24 @@
 // Two borrows in one call of fields of two receivers that are one object
 // are not refused, and they are one place: a write through either is seen
-// through the other at once, for a record field and for an 'int' field.
+// through the other at once, for a record field and for an 'int' field, for
+// a record and its component, and for one element of one list.
 import Std.Io.Console as console;
 import Std.Program as program;
 
 const P = record (let x: int, let y: int);
-const H = class (export let p: P, export let count: int);
+const Q = record (let inner: P, let n: int);
+const H = class (export let p: P, export let count: int, export let q: Q, export let items: P[list]);
 
 const move_record = func(a: &P, b: &P) -> int {
     a.x = b.x + 1;
     b.y = a.x * 10;
     return a.y + b.x;
+};
+const move_nested = func(outer: &Q, inner: &P) -> int {
+    outer.inner.x = inner.x + 5;
+    inner.y = outer.inner.x * 2;
+    outer.n = inner.y + 1;
+    return outer.inner.y + outer.n;
 };
 const move_int = func(a: &int, b: &int) -> int {
     a = b + 1;
@@ -20,10 +28,12 @@ const move_int = func(a: &int, b: &int) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        const a = new H(P(1, 2), 3);
+        const a = new H(P(1, 2), 3, Q(P(4, 5), 6), new([P(7, 8)]));
         const b = a;
         console.print_line(move_record(&a.p, &b.p).to_string() + " " + a.p.to_string());
         console.print_line(move_int(&a.count, &b.count).to_string() + " " + a.count.to_string());
+        console.print_line(move_nested(&a.q, &b.q.inner).to_string() + " " + a.q.to_string());
+        console.print_line(move_record(&a.items[0], &b.items[0]).to_string() + " " + a.items[0].to_string());
         let total = 0;
         for (let i in 0 .. 3000) {
             a.p = P(i, 0);

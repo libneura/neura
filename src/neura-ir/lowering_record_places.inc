@@ -79,6 +79,8 @@ void Lowering::check_record_place(const IrNode& destination, const Context* cont
             throw writable_through("a lambda's captured binding is a copy that cannot be assigned")
                 .label(root.span, "captured here");
         if (root.op == IrOp::Field && root.text == "$accessor") break;
+        // A binding that lowering made, such as the present value of `?.`.
+        if (root.op == IrOp::Load && target.name.starts_with("$")) break;
         if (!target.constant) return;
         const std::string kind = root.op == IrOp::Field ? "field" : "binding";
         auto error = writable_through("'" + target.name + "' is a " +

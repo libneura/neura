@@ -137,7 +137,9 @@ std::uint16_t type_minor(const IrType& type) {
     if (type.kind == TypeKind::Char) return nir_char_minor;
     if (type.kind == TypeKind::Record) return nir_value_records_minor;
     if (never_absent_type(type)) return nir_non_null_minor;
-    if (type.kind == TypeKind::Object && type.name.starts_with('&')) return 7;
+    // A borrow of a type parameter names its referent as its argument (0.3.1).
+    if (type.kind == TypeKind::Object && type.name.starts_with('&'))
+        return type.arguments.empty() ? 7 : nir_value_records_minor;
     if (is_function_value(type) || (type.kind == TypeKind::Enum && !type.arguments.empty())) return 3;
     return type.kind == TypeKind::Tuple ? 2 : 0;
 }

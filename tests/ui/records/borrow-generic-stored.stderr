@@ -1,0 +1,11 @@
+error[E0428]: a record is borrowed only by a parameter, and &P is the type of a binding
+ --> $DIR/borrow-generic-stored.nra:3:38
+  |
+3 | const keep = func<T>(x: &T) -> int { let y: &T = &x; return 0; };
+  |                                      ^^^^^^^^^^^^^^^ a stored record borrow
+4 | const main = func() { let p = P(1); keep(&p); let n = 1; keep(&n); };
+  |                                     -------- instantiated here
+  |
+  = help: take &P as a parameter, or hold a copy of the record
+
+For more information about this error, try `neura explain E0428`.

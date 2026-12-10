@@ -1542,6 +1542,7 @@ private:
             return;
         }
         if (root == &place) return refuse("is neither an element nor a component of a record");
+        while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
         if (root->op != IrOp::Load && root->op != IrOp::Field && root->op != IrOp::Receiver)
             return refuse("takes a component of a value that is not a place");
         if (root->op == IrOp::Load && valid(root->symbol) &&
@@ -1637,7 +1638,8 @@ private:
             }
             // A record's box names the record as written; its `$value`
             // holds the record (records are nominal, so two may share a name).
-            const bool record = referent.kind == TypeKind::Record;
+            // So does the box of a type parameter's `&T`.
+            const bool record = referent.kind == TypeKind::Record || referent.kind == TypeKind::TypeParameter;
             const auto boxed = record && is_primitive_reference(node.type) && valid(node.type.symbol)
                 ? record_box_value(node.type.symbol) : std::optional<IrType>{};
             if (!is_primitive_reference(node.type) ||

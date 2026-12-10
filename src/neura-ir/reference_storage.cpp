@@ -2,6 +2,7 @@
 
 #include "pointer_safety.hpp"
 #include "value_record.hpp"
+#include "inline_limit.hpp"
 
 #include <iterator>
 #include <map>
@@ -82,6 +83,7 @@ private:
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
     void collect(const IrNode& node);
     const Box* box_holding(const IrType& value) const;
+    const Box& new_box(const IrType& value);
     std::size_t add_view(const IrType& box, View view);
     void collect_view(const IrNode& reference);
     void add_view_fields();
@@ -140,6 +142,20 @@ const Box* Materialization::box_holding(const IrType& value) const {
     return nullptr;
 }
 
+// The box of a record whose component is borrowed when nothing borrowed the
+// record itself, as in generic code whose instance names it only here.
+const Box& Materialization::new_box(const IrType& value) {
+    const auto type = make_reference_box(program_, value, describe_shape(program_, value));
+    Box box{type};
+    for (SymbolId id = type.symbol + 1; id < program_.symbols.size(); ++id) {
+        const auto& entry = symbol(id);
+        if (entry.owner == type.symbol && entry.kind == SymbolKind::Field) box.value = id;
+        if (entry.owner == type.symbol && entry.kind == SymbolKind::Function)
+            (entry.parameters.empty() ? box.empty : box.initialized) = id;
+    }
+    return boxes_.emplace(type.symbol, box).first->second;
+}
+
 std::size_t Materialization::add_view(const IrType& box, View view) {
     auto& views = views_[box.symbol].views;
     for (std::size_t i = 0; i < views.size(); ++i)
@@ -167,6 +183,7 @@ void Materialization::collect_view(const IrNode& reference) {
         path.insert(path.begin(), std::stoul(root->text));
         root = &root->operands.front();
     }
+    root = &unscoped(*root);
     IrType parent;
     if (root->op == IrOp::Field && root->operands.size() == 1 && is_primitive_reference(root->operands.front().type) &&
         boxes_.contains(root->operands.front().type.symbol) &&
@@ -176,7 +193,7 @@ void Materialization::collect_view(const IrNode& reference) {
         parent = root->operands.front().type;
     } else {
         const auto* box = box_holding(root->type);
-        if (box == nullptr) throw Diagnostic(reference.span, "invalid record borrow layout").with_code("E0899");
+        if (box == nullptr) box = &new_box(root->type);
         parent = box->type;
         if (root->op == IrOp::Index) {
             const auto kind = root->operands.front().type.kind == TypeKind::List ? View::Kind::List : View::Kind::Array;
@@ -307,6 +324,15 @@ IrNode Materialization::view_box(IrNode reference, SymbolId owner) {
         while (root->op == IrOp::Project && root->operands.size() == 1) {
             path.insert(path.begin(), std::stoul(root->text));
             root = &root->operands.front();
+        }
+        // A static's read runs its initialization first.
+        while (root->op == IrOp::ScopedValue && !root->body.empty()) {
+            for (auto it = root->body.begin(); it != root->body.end() - 1; ++it) {
+                rewrite(*it, owner);
+                body.push_back(std::move(*it));
+            }
+            auto last = std::move(root->body.back());
+            *root = std::move(last);
         }
         IrNode parent;
         if (root->op == IrOp::Field && root->operands.size() == 1 && is_primitive_reference(root->operands.front().type) &&
@@ -749,6 +775,73 @@ void Materialization::run() {
 
 bool is_primitive_reference(const IrType& type) {
     return type.kind == TypeKind::Object && type.name.starts_with('&');
+}
+
+IrType make_reference_box(IrProgram& program, const IrType& referent, const std::string& written) {
+    const Span built_in{"<reference:" + written + ">"};
+    const auto add = [&](IrSymbol item) {
+        program.symbols.push_back(std::move(item));
+        return static_cast<SymbolId>(program.symbols.size() - 1);
+    };
+    SymbolId base = no_symbol;
+    for (const auto& item : program.symbols)
+        if (item.kind == SymbolKind::Class && item.name == "$reference" && is_primitive_reference(item.type)) {
+            base = item.base;
+            break;
+        }
+    IrSymbol file{};
+    file.kind = SymbolKind::File;
+    file.name = built_in.file;
+    file.span = built_in;
+    const auto file_id = add(std::move(file));
+    IrSymbol layout{};
+    layout.kind = SymbolKind::Class;
+    layout.name = "$reference";
+    layout.span = built_in;
+    layout.owner = file_id;
+    layout.base = base;
+    const auto layout_id = add(std::move(layout));
+    const IrType type{TypeKind::Object, "&" + written, layout_id, {}};
+    program.symbols[layout_id].type = type;
+    IrSymbol value{};
+    value.kind = SymbolKind::Field;
+    value.name = "$value";
+    value.span = built_in;
+    value.owner = layout_id;
+    value.type = referent;
+    const auto value_id = add(std::move(value));
+    const auto constructor = [&](bool initial) {
+        IrSymbol function{};
+        function.kind = SymbolKind::Function;
+        function.name = "init";
+        function.span = built_in;
+        function.owner = layout_id;
+        function.has_body = true;
+        const auto id = add(std::move(function));
+        std::vector<IrNode> body;
+        if (initial) {
+            IrSymbol parameter{};
+            parameter.kind = SymbolKind::Parameter;
+            parameter.name = "$initial";
+            parameter.span = built_in;
+            parameter.owner = id;
+            parameter.type = referent;
+            const auto parameter_id = add(std::move(parameter));
+            program.symbols[id].parameters.push_back(parameter_id);
+            auto field = operation(IrOp::Field, built_in, referent, value_id);
+            field.operands.push_back(operation(IrOp::Receiver, built_in, type, layout_id));
+            auto store = operation(IrOp::Store, built_in);
+            store.operands.push_back(std::move(field));
+            store.operands.push_back(operation(IrOp::Load, built_in, referent, parameter_id));
+            body.push_back(std::move(store));
+        }
+        program.bodies.push_back({id, std::move(body)});
+        return id;
+    };
+    const auto initialized = constructor(true);
+    const auto empty = constructor(false);
+    program.symbols[empty].overload_group = initialized;
+    return type;
 }
 
 void materialize_reference_storage(IrProgram& program) {

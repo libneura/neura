@@ -1,4 +1,4 @@
-error[E0911]: class 'Pair' is internal to its library
+error[E0911]: record 'Pair' is internal to its library
   --> $DIR/internal-inferred-record.nra:4:34
    |
  4 | let total: int32 = kit.take_pair(new(1, 2));

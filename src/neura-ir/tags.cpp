@@ -120,7 +120,7 @@ SymbolId file_of(const IrProgram& program, SymbolId id) {
 std::string_view kind_word(const IrProgram& program, SymbolId id) {
     switch (tag_target(program, id)) {
     case TagTarget::Module: return "module";
-    case TagTarget::Class: return "class";
+    case TagTarget::Class: return has_attribute(program.symbols[id], AttributeId::ClassRecord) ? "record" : "class";
     case TagTarget::Interface: return "interface";
     case TagTarget::Enum: return "enum";
     case TagTarget::Variant: return "variant";

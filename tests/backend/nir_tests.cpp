@@ -450,12 +450,18 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
     range[6] = 3;
     expect_nir_error(range, "invalid operation tag 59");
     // A class type is never absent from NeuraIR 1.21 on, so a file that names
-    // one is written as 1.21, and one that declares an older version meant a
-    // type that may be nil: the reader refuses it and asks for a rebuild.
+    // one is written as 1.21. An older file that names one is read as it was
+    // written, and whoever links it reads the type as its optional
+    // (Revision 1.21). Lazy statics need a class, so the file that shows
+    // they need 1.5 is the one an older compiler wrote, at 1.5.
     auto statics = write_nir(lower_files({versions / "statics.nra"}));
     check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_non_null_minor), "a class type requires NeuraIR 1.21");
     statics[6] = nir_non_null_minor - 1;
-    expect_nir_error(statics, "may hold nil; rebuild the artifact from source");
+    read_nir(statics, "statics.nir");
+    auto old_statics = read_bytes(versions / "before-tasks" / "statics.nir");
+    check_equal(static_cast<int>(old_statics[6]), 5, "the older compiler wrote lazy statics as NeuraIR 1.5");
+    old_statics[6] = 4;
+    expect_nir_error(old_statics, "class initializers require NeuraIR format 1.5");
 }
 
 // NeuraIR 1.9 (Concurrency.md section 13): tasks and polls are the only reason
@@ -479,12 +485,14 @@ NEURA_TEST(nir, programs_without_tasks_keep_the_bytes_of_the_previous_writer) {
         {"operators", versions / "operators.nra", 2},
         {"range", versions / "range.nra", 4},
     };
-    // statics.nir names a class, which before NeuraIR 1.21 may be nil: the
-    // current reader refuses the old file and asks for a rebuild.
+    // statics.nir names a class, so the current writer writes 1.21 for it;
+    // the reader still reads the old file at its own version.
     {
         const auto old = read_bytes(versions / "before-tasks" / "statics.nir");
         check_equal(static_cast<int>(old[6]), 5, "statics: golden minor version");
-        expect_nir_error(old, "may hold nil; rebuild the artifact from source");
+        std::uint16_t minor = 0;
+        read_nir(old, "statics.nir", &minor);
+        check_equal(static_cast<int>(minor), 5, "statics: read at its own version");
     }
     for (const auto& golden : goldens) {
         const std::string name = golden.name;
@@ -618,12 +626,10 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     check(same_program(program, read), "a 1.20 program round-trips: " + mismatch);
     check(write_nir(read) == bytes, "a 1.20 program is rewritten byte for byte");
 
-    // The same bytes claiming 1.19 are rejected: the program names a class
-    // type, which a file older than 1.21 may hold nil in, and that is read
-    // before the first starting binding.
+    // The same bytes claiming 1.19 are rejected at the first starting binding.
     auto older = bytes;
     older[6] = static_cast<std::uint8_t>(nir_started_minor - 1);
-    expect_nir_error(older, "may hold nil; rebuild the artifact from source");
+    expect_nir_error(older, "a starting host binding needs NeuraIR format 1.20");
 
     // Without the starting binding and the request nodes, the file is older.
     const auto plain = lower_files({environment.fixtures() / "concurrency" / "discard.nra"});

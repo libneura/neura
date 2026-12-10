@@ -1479,8 +1479,10 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         throw Diagnostic(expr.span, "Std.Io.Console must export vformat").with_code("E0899");
     resolve(vformat);
 
-    // Each hole in written order: lowered, packed, and its kind noted.
+    // Each hole in written order: lowered, packed, and its kind noted, and
+    // its value as it is before packing widens it.
     std::vector<IrNode> packed;
+    std::vector<IrNode> unpacked;
     std::vector<std::optional<FormatKind>> kinds;
     std::vector<IrType> types;
     for (std::size_t i = 0; i < expr.operands.size(); ++i) {
@@ -1534,6 +1536,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             text.operands.push_back(std::move(input));
             input = std::move(text);
         }
+        unpacked.push_back(input);
         if (widened && *widened != input.type) {
             auto converted = node(IrOp::Convert, hole.span, *widened);
             converted.operands.push_back(std::move(input));
@@ -1569,6 +1572,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             .label(expr.operands[hole.operand].span,
                    "this hole is " + describe(types[hole.operand]));
     }
+    if (auto text = direct_interpolation(expr, std::move(unpacked), context)) return std::move(*text);
     auto pattern = node(IrOp::String, expr.span, string_type);
     pattern.text = syntax.pattern;
     auto values = node(IrOp::Collection, expr.span, collection_type(TypeKind::Array, argument_type));
@@ -1578,6 +1582,120 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
     result.operands.push_back(reference(console, expr.span, context, false));
     result.operands.push_back(std::move(pattern));
     result.operands.push_back(std::move(values));
+    return result;
+}
+
+// An interpolation whose holes have no format specification is the text of
+// its pieces joined (docs/lang/CoreLanguage.md, Interpolated strings): every
+// hole is evaluated into a constant local, once and in written order, and
+// then each is turned into text in written order, a string as it is, a
+// class or interface reference as `nil` or by its own to_string, which
+// dispatches on the hole's static type, and any other value by its value
+// text. A value type's hole already holds its text, made when the hole is
+// evaluated, as the formatter's argument held it. The result is what
+// Std.Io.Console.vformat writes for the same holes, without a call that can
+// reach every class's to_string, so an interpolation is as pure and as
+// isolated as the to_string calls its holes make. A hole with a
+// specification, a nested hole, or a hole of a type parameter keeps
+// vformat: nothing is returned.
+std::optional<IrNode> Lowering::direct_interpolation(const Expr& expr, std::vector<IrNode> holes, Context& context) {
+    const auto& syntax = *expr.interpolation;
+    for (const auto& hole : syntax.holes) {
+        if (!hole.specification.empty() || hole.specification_span || !hole.nested.empty()) return std::nullopt;
+    }
+    for (const auto& hole : holes) {
+        if (hole.type.kind == TypeKind::TypeParameter) return std::nullopt;
+    }
+    // The pattern's pieces: text with its doubled braces made single, and
+    // `{index}` for a hole.
+    std::vector<std::variant<std::string, std::size_t>> pieces;
+    const auto& pattern = syntax.pattern;
+    std::string text;
+    for (std::size_t i = 0; i < pattern.size(); ++i) {
+        const char c = pattern[i];
+        if ((c == '{' || c == '}') && i + 1 < pattern.size() && pattern[i + 1] == c) {
+            text += c;
+            ++i;
+        } else if (c == '{') {
+            const auto close = pattern.find('}', i);
+            if (close == std::string::npos) return std::nullopt;
+            std::size_t index = 0;
+            for (std::size_t j = i + 1; j < close; ++j) {
+                if (pattern[j] < '0' || pattern[j] > '9') return std::nullopt;
+                index = index * 10 + static_cast<std::size_t>(pattern[j] - '0');
+            }
+            if (index >= holes.size()) return std::nullopt;
+            if (!text.empty()) pieces.emplace_back(std::exchange(text, {}));
+            pieces.emplace_back(index);
+            i = close;
+        } else {
+            text += c;
+        }
+    }
+    if (!text.empty()) pieces.emplace_back(std::move(text));
+
+    auto result = node(IrOp::ScopedValue, expr.span, string_type);
+    std::vector<SymbolId> locals;
+    for (std::size_t i = 0; i < holes.size(); ++i) {
+        const auto& span = expr.operands[i].span;
+        const auto local = hidden_local("$hole", holes[i].type, span, context);
+        auto save = node(IrOp::Initialize, span);
+        save.symbol = local;
+        save.operands.push_back(std::move(holes[i]));
+        result.body.push_back(std::move(save));
+        locals.push_back(local);
+    }
+    const auto load = [&](std::size_t index) {
+        auto value = node(IrOp::Load, expr.operands[index].span, symbol(locals[index]).type);
+        value.symbol = locals[index];
+        return value;
+    };
+    const auto text_of = [&](std::size_t index) -> IrNode {
+        const auto& span = expr.operands[index].span;
+        const auto type = symbol(locals[index]).type;
+        if (type == string_type) return load(index);
+        if (class_reference(type)) {
+            auto to_string = value_member(type, "to_string", true);
+            if (to_string == no_symbol) to_string = member(root_class(), "to_string", true);
+            auto call = node(IrOp::VirtualCall, span, string_type);
+            call.symbol = to_string;
+            call.operands.push_back(load(index));
+            auto absent = node(IrOp::String, span, string_type);
+            absent.text = "nil";
+            auto select = node(IrOp::SelectValue, span, string_type);
+            auto absent_test = node(IrOp::Binary, span, bool_type);
+            absent_test.text = "==";
+            absent_test.operands.push_back(load(index));
+            absent_test.operands.push_back(node(IrOp::Nil, span, type));
+            select.operands.push_back(std::move(absent_test));
+            select.body.push_back(std::move(absent));
+            select.alternative.push_back(std::move(call));
+            return select;
+        }
+        auto value_text = node(IrOp::ValueText, span, string_type);
+        value_text.operands.push_back(load(index));
+        return value_text;
+    };
+    std::vector<IrNode> parts;
+    for (const auto& piece : pieces) {
+        if (const auto* literal = std::get_if<std::string>(&piece)) {
+            auto part = node(IrOp::String, expr.span, string_type);
+            part.text = *literal;
+            parts.push_back(std::move(part));
+        } else {
+            parts.push_back(text_of(std::get<std::size_t>(piece)));
+        }
+    }
+    if (parts.empty()) {
+        parts.push_back(node(IrOp::String, expr.span, string_type));
+    }
+    if (parts.size() == 1) {
+        result.body.push_back(std::move(parts.front()));
+    } else {
+        auto joined = node(IrOp::ConcatText, expr.span, string_type);
+        joined.operands = std::move(parts);
+        result.body.push_back(std::move(joined));
+    }
     return result;
 }
 

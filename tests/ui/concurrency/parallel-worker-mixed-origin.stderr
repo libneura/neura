@@ -1,0 +1,19 @@
+error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'to_string', which uses an object's identity
+  --> $DIR/parallel-worker-mixed-origin.nra:21:74
+   |
+17 | let plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+   |                                    ----------------------- calls 'to_string'
+...
+21 | ...int[], worker: func(int) -> int) -> int[] => parallel.map<int, int>(starts, worker, limits);
+   |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
+...
+25 |     return first.length + map_with(starts, plain).length;
+   |                                            ----- calls 'plain'
+   |                                            ----- 'plain' is a worker of this type, and it fails the check
+  ::: <class>:1:1
+   = <class>:1:1: uses an object's identity here
+   |
+   = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
+   = help: a class that does not override to_string writes the object's identity: override to_string in the class, or use a value read from the object
+
+For more information about this error, try `neura explain E0601`.

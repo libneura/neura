@@ -3,10 +3,14 @@
 #include "c-import/c_import.hpp"
 #include "lexer/lexer.hpp"
 #include "module_path.hpp"
+#include "neura-ir/host_binding.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/legacy_optional.hpp"
 #include "neura-ir/linker.hpp"
 #include "neura-ir/nir_format.hpp"
+#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/storage.hpp"
+#include "neura-ir/verifier.hpp"
 #include "nvr/format.hpp"
 #include "parser/html_template.hpp"
 #include "util/line_endings.hpp"
@@ -997,6 +1001,24 @@ SymbolId artifact_module(const ArtifactInput& artifact, std::string_view selecto
     throw Diagnostic(span, "ambiguous module in artifact '" + path + "'").with_code("E0703");
 }
 
+// The symbols of an artifact that its own source files declare, as opposed
+// to the library declarations it embeds.
+std::vector<bool> artifact_sources(const IrProgram& program) {
+    std::vector<bool> result(program.symbols.size());
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto file = source_file(program, id);
+        result[id] = file != no_symbol && program.symbols[file].library_path.empty();
+    }
+    return result;
+}
+
+// Whether an artifact is NeuraIR before 1.21 and names a class type, which
+// it then could hold nil, in its own declarations or bodies.
+bool reads_as_optional(const ArtifactInput& artifact) {
+    return artifact.minor_version < nir_non_null_minor &&
+        names_nullable_references(artifact.program, artifact_sources(artifact.program));
+}
+
 // Links the artifacts onto the installed standard library files they name.
 // The identity an artifact gives its library files is not trusted: each file is
 // rebuilt from `library`, and the linker rejects an artifact definition that
@@ -1026,11 +1048,16 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
     for (const auto& source : parsed) {
         if (!source.library_path.empty()) add_trusted(source.library_path, Span{source.file});
     }
+    std::vector<bool> legacy;
     for (const auto& artifact : artifacts) {
         for (const auto& symbol : artifact.program.symbols) {
             if (symbol.kind == SymbolKind::File && !symbol.library_path.empty())
                 add_trusted(symbol.library_path, artifact.span);
         }
+        // Before 1.21 its class types are read as their optionals, which
+        // the library's Optional gives.
+        legacy.push_back(reads_as_optional(artifact));
+        if (legacy.back()) add_trusted("std/core/optional.nra", artifact.span);
     }
     LinkedImports linked;
     if (!trusted_files.empty()) linked.program = lower_sources(trusted_files, {}, library);
@@ -1056,12 +1083,27 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         const auto& span = artifacts.front().span;
         link_ir(linked.program, builtin_reference_ir(name, span), span);
     }
-    for (auto& artifact : artifacts) {
+    // The artifacts before 1.21 are linked first, as they were written, so
+    // that one which embeds another's file links onto it; their class types
+    // are then read as optionals together.
+    std::vector<SymbolId> lifted;
+    std::string legacy_paths;
+    std::optional<Span> legacy_span;
+    for (std::size_t index = 0; index < artifacts.size(); ++index) {
+        auto& artifact = artifacts[index];
         const auto path = path_name(artifact.path);
         std::map<std::string, SymbolId> selectors;
         for (const auto& [selector, site] : artifact.selectors)
             selectors.emplace(selector, artifact_module(artifact, selector, site));
+        const auto sources = legacy[index] ? artifact_sources(artifact.program) : std::vector<bool>{};
         const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span, proof_fuel);
+        if (legacy[index]) {
+            for (SymbolId id = 0; id < sources.size() && id < remap.size(); ++id) {
+                if (sources[id] && remap[id] != no_symbol) lifted.push_back(remap[id]);
+            }
+            legacy_paths += (legacy_paths.empty() ? "" : ", ") + path;
+            if (!legacy_span) legacy_span = artifact.span;
+        }
         for (const auto mapped : remap) {
             if (mapped == no_symbol) continue;
             const auto& item = linked.program.symbols[mapped];
@@ -1072,6 +1114,30 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
         }
         for (const auto& [selector, id] : selectors)
             linked.modules.emplace(std::pair{path, selector}, remap[id]);
+    }
+    if (legacy_span) {
+        std::vector<bool> marked(linked.program.symbols.size());
+        for (const auto id : lifted) marked[id] = true;
+        SymbolId optional = no_symbol;
+        for (SymbolId id = 0; id < linked.program.symbols.size() && optional == no_symbol; ++id) {
+            if (is_library_optional(linked.program, id)) optional = id;
+        }
+        try {
+            lift_nullable_references(linked.program, marked, optional);
+        } catch (const NirError& error) {
+            throw Diagnostic(*legacy_span, legacy_paths + ": " + error.what()).with_code("E0706");
+        }
+        // What the lift writes must be valid NeuraIR: a file it cannot read
+        // faithfully is refused here, by name, not by a later stage.
+        try {
+            require_valid_lowered_ir(linked.program, "after reading NeuraIR before 1.21");
+        } catch (const Diagnostic& error) {
+            throw Diagnostic(*legacy_span, legacy_paths + ": NeuraIR before 1.21, where a class type may hold nil, "
+                                                          "cannot be read with its class types as optionals (" +
+                                               std::string(error.what()) +
+                                               "); rebuild the artifact from source with this compiler")
+                .with_code("E0706");
+        }
     }
     return linked;
 }
@@ -1094,8 +1160,8 @@ IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<Artif
 
 } // namespace
 
-void check_artifact_library(const fs::path& file, std::span<const std::uint8_t> bytes, const fs::path& library,
-                            std::size_t proof_fuel) {
+std::optional<IrProgram> check_artifact_library(const fs::path& file, std::span<const std::uint8_t> bytes,
+                                                const fs::path& library, std::size_t proof_fuel) {
     const Span site{path_name(file)};
     std::vector<ArtifactInput> artifacts;
     artifacts.push_back(parse_artifact(file, site, bytes, proof_fuel));
@@ -1108,9 +1174,12 @@ void check_artifact_library(const fs::path& file, std::span<const std::uint8_t> 
                (symbol.kind == SymbolKind::Class && symbol.type.kind == TypeKind::Object &&
                 symbol.type.name.starts_with('&'));
     });
-    if (!compared) return;
+    const auto legacy = reads_as_optional(artifacts.front());
+    if (!compared && !legacy) return std::nullopt;
     const auto trusted = library.empty() ? fs::path{} : fs::canonical(library);
-    link_artifacts({}, artifacts, trusted, proof_fuel);
+    auto linked = link_artifacts({}, artifacts, trusted, proof_fuel);
+    if (!legacy) return std::nullopt;
+    return std::move(linked.program);
 }
 
 SourceOverlayScope::SourceOverlayScope(const std::map<std::string, std::string, std::less<>>& sources,

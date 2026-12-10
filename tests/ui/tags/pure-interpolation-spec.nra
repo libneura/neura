@@ -1,0 +1,6 @@
+// A .Pure function cannot interpolate a hole with a format specification,
+// which Std.Io.Console.vformat formats with whatever to_string a class has
+// (E0917); the help says to turn the value into text first or to drop the
+// specification.
+.Pure
+let label = func(n: int) -> string => $"value {n:>5} here";

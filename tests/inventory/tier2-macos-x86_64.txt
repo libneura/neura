@@ -55,6 +55,7 @@ benchmarks
 c-import
 calls-format-corpus
 calls-private-members
+imports-legacy-classes
 concurrency-frontend
 concurrency-io
 concurrency-monitors
@@ -100,6 +101,7 @@ expressions-nil-warnings
 expressions-range-loop-stack
 expressions-string-joins
 expressions-returned-conditionals
+expressions-interpolation-text
 frontend
 fs-prefix-race
 hook-operations
@@ -147,6 +149,7 @@ lifecycle-unit-semver
 lifecycle-unit-sha256
 lifecycle-update
 lifetime-nir-checks
+lifetime-nir-minimum
 lifetime-programs-defer-calls
 lifetime-programs-defer-deopt
 lifetime-programs-defer-exits

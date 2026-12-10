@@ -1106,10 +1106,10 @@ private:
         value.name = text();
         value.symbol = reference();
         value.arguments = types(depth + 1);
-        if (never_absent_type(value) && minor_ < nir_non_null_minor)
-            fail("a class, interface or any type in NeuraIR before 1." + std::to_string(nir_non_null_minor) +
-                 " may hold nil; rebuild the artifact from source with this compiler");
-        if (type_minor(value) > minor_) fail("type requires a newer NeuraIR format");
+        // Before 1.21 a class, interface or any type could hold nil. The file
+        // is read as it was written; whoever links it reads each of those
+        // types as its optional (legacy_optional.hpp).
+        if (!never_absent_type(value) && type_minor(value) > minor_) fail("type requires a newer NeuraIR format");
         return value;
     }
 

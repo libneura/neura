@@ -17,7 +17,8 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Windows job is a debug build: its build takes about 25 minutes and its tests about 40.
+    timeout-minutes: 90
     steps:
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -43,3 +44,9 @@ jobs:
           fi
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure -R 'tooling-|source-docs|diagnostics|version-consistency'
+      - name: Slowest tests
+        if: always()
+        shell: bash
+        run: |
+          log=build/Testing/Temporary/LastTest.log
+          if [ -f "$log" ]; then grep -a -E -A 12 'Slowest test durations' "$log" || true; fi

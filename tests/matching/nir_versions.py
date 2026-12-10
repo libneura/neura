@@ -20,9 +20,10 @@ EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
 NARROWING_MINOR = 16
 # A class, interface or any type is never absent from NeuraIR 1.21 on, so a
-# file that names one is 1.21, and an older one naming it is refused.
+# file that names one is 1.21, and an older one naming it is read with those
+# types as optionals, or refused by name where that cannot be done.
 NON_NULL_MINOR = 21
-NON_NULL_REFUSAL = 'may hold nil; rebuild the artifact from source'
+NON_NULL_REFUSAL = 'NeuraIR before 1.21'
 
 SCOPED = '''import Std.Program as program;
 import * from Std.Core.Result;
@@ -92,8 +93,11 @@ def main():
                 older = scratch / (name + '.older.nir')
                 older.write_bytes(downgraded)
                 result = run('emit-ir', '--no-optimize', str(older))
-                if result.returncode != 1 or NON_NULL_REFUSAL not in result.stderr:
-                    failures.append(f'{name}: expected a 1.20 copy to be refused for its class types, '
+                if result.returncode == 0:
+                    if result.stdout == listing.stdout:
+                        failures.append(f'{name}: a 1.20 copy was read with its class types never absent')
+                elif NON_NULL_REFUSAL not in result.stderr:
+                    failures.append(f'{name}: expected a 1.20 copy read as optionals or refused by name, '
                                     f'got status {result.returncode}\n{result.stderr}')
             elif minor == NARROWING_MINOR:
                 # The prior feature version still represents the older program features. A reader
@@ -115,14 +119,10 @@ def main():
         scoped = scratch / 'scoped.nra'
         scoped.write_text(SCOPED, encoding='utf-8')
         data = bytearray(emit(scoped, scratch / 'scoped.nir'))
-        # A program that names a class type is refused for it before the
-        # scoped return is read.
-        names_class = data[6] == NON_NULL_MINOR
         data[6], data[7] = 10, 0
         (scratch / 'older.nir').write_bytes(data)
         result = run('build', str(scratch / 'older.nir'), '-o', str(scratch / 'older.nvr'))
-        expected = (NON_NULL_REFUSAL if names_class else
-                    f'a return inside a scoped value requires NeuraIR format 1.{ANY_MINOR}')
+        expected = f'a return inside a scoped value requires NeuraIR format 1.{ANY_MINOR}'
         if result.returncode == 0 or expected not in result.stderr:
             failures.append(f'a 1.10 file with a scoped return: expected "{expected}", got:\n{result.stderr}')
         # The any fixture includes variadics, generic results, a field and an overload.

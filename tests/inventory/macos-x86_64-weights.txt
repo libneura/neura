@@ -149,6 +149,7 @@ stdlib-duration 32
 stdlib-bit-set 32
 calls-format-corpus 30
 calls-private-members 5
+imports-legacy-classes 2
 lifetime-programs-using-deopt 28
 stdlib-system-clock 28
 nir-core-roundtrip 28
@@ -198,6 +199,7 @@ stdlib-crypto-fuzz 15
 stdlib-local-date-time 14
 app-ui-retained 14
 expressions-returned-conditionals 14
+expressions-interpolation-text 5
 backend-jit-off 14
 backend-floats 14
 stdlib-accessors 14
@@ -341,6 +343,7 @@ stdlib-net-socket-seqpacket 1
 laws-qualification 1
 app-frozen-storage 1
 lifetime-nir-checks 1
+lifetime-nir-minimum 1
 parallel-heap-clamp 1
 stdlib-comparators 1
 reflect-json-bridge-check 1

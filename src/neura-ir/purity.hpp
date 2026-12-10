@@ -262,4 +262,13 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
 void check_render_factories(const IrProgram& program, const std::function<bool(SymbolId)>& opaque,
                             bool specialized = false);
 
+// What to do when an effect is reached through text formatting, for the
+// task-safety and purity errors: `calls` is the chain of calls from the
+// checked function to the operation. A call of Std.Io.Console.vformat, which
+// an interpolation with a format specification makes, can run any class's
+// to_string; a class's to_string that is not overridden uses the object's
+// identity. Otherwise nothing.
+std::optional<std::string> formatting_help(const IrProgram& program,
+                                           const std::vector<std::pair<SymbolId, Span>>& calls);
+
 } // namespace neura

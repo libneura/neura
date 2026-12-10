@@ -1,0 +1,9 @@
+// A hole with a format specification is formatted by Std.Io.Console.vformat,
+// which can call any class's to_string, so the worker of a parallel map
+// cannot interpolate one (E0601); the help says to turn the value into text
+// first or to drop the specification.
+import Std.Concurrent.Parallel as parallel;
+
+let label = func(n: int) -> int => $"value {n:>5} here".byte_length;
+
+let run = func(starts: int[]) -> int[] => parallel.map<int, int>(starts, label, parallel.limits(100000000, 100000));

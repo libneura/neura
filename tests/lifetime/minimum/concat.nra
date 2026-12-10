@@ -1,0 +1,7 @@
+// minor: 15
+// older: invalid operation tag 73
+// A chain of string joins is a concat text operation (NeuraIR 1.15), and no
+// lifetime operation is used.
+export let Concat = module (
+    export let label = func(name: string, unit: string) -> string => "item " + name + " in " + unit + ".";
+);

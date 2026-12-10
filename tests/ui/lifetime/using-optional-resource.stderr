@@ -1,0 +1,9 @@
+error[E0474]: 'Resource?' may be absent, and 'using' binds a Closeable that is present
+  --> $DIR/using-optional-resource.nra:11:27
+   |
+11 |     using (const source = find(true)) {}
+   |                           ^^^^^^^^^^ this has type 'Resource?'; 'Resource' implements Closeable
+   |
+   = help: test it for nil first, then bind the present value
+
+For more information about this error, try `neura explain E0474`.

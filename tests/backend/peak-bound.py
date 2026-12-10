@@ -34,10 +34,6 @@ PROGRAMS = [
     ("concurrency/parallel/map.nra", [], True),
     ("concurrency/parallel/traps.nra", ["divide"], True),
     ("concurrency/parallel/traps.nra", ["heap"], True),
-    # Two answers held at once, taken one after the other (each 65,537 cells):
-    # the held cells pass the heap's peak, and the limit that bounds them is
-    # the heap limit.
-    ("stdlib/net/loopback/held-answers.nra", [], False),
     ("backend/programs/integers.nra", [], False),
     ("backend/programs/collections.nra", [], False),
 ]
@@ -68,7 +64,7 @@ with TemporaryDirectory() as scratch:
         label = " ".join([source, *arguments])
         for tier in ("0", "1", "2"):
             for workers in (("1", "4") if parallel else ("1",)):
-                options = ["--allow-net", "--stats", f"--tier={tier}", "--parallel-workers", workers]
+                options = ["--stats", f"--tier={tier}", "--parallel-workers", workers]
                 first = run(image, options, arguments)
                 peak = peak_of(first)
                 second = run(image, [*options, "--max-heap-cells", str(peak)], arguments)

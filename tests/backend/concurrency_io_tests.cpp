@@ -1978,6 +1978,29 @@ NEURA_TEST(concurrency, a_started_request_costs_8_cells_and_its_answer_is_charge
     const auto converted = peak("answer-taken", small);
     check_trap(converted, nvm::TrapKind::HeapLimit, "(task 0", "answer-taken under the limit");
     check(converted.trace.trap.function == 0 && converted.trace.trap.block == 3, "the trap names the take's block");
+    // Two such answers delivered before either is taken, then taken one after
+    // the other with the first dropped before the second take. The heap never
+    // holds both (a limit under the held cells completes when the held limit
+    // is raised), yet --max-held-answer-cells defaults to the heap limit, so
+    // the run needs a limit over both answers: the reported peak is the held
+    // cells (65,541 + 65,551), and it is a limit the run completes in, while one
+    // cell less traps at the second take on the held answers. Each call runs
+    // tiers 0, 1, 2 and 2 with the JIT, and the shadow oracle.
+    const auto both = peak("answers-held");
+    check(both.trace.outcome.completed, "answers-held completes");
+    check_equal(both.trace.peak_heap_cells, std::uint64_t{65'541 + 65'551}, "the reported peak holds both held answers");
+    nvm::RunLimits heap_only;
+    heap_only.max_heap_cells = 100'000;
+    heap_only.max_held_answer_cells = 200'000;
+    check(peak("answers-held", heap_only).trace.outcome.completed, "the heap alone needs under 100,000 cells");
+    nvm::RunLimits at_peak;
+    at_peak.max_heap_cells = both.trace.peak_heap_cells;
+    const auto completed = peak("answers-held", at_peak);
+    check(completed.trace.outcome.completed, "answers-held completes with the reported peak as its heap limit");
+    check_equal(completed.output, both.output, "the same output at the reported peak");
+    at_peak.max_heap_cells = both.trace.peak_heap_cells - 1;
+    check_trap(peak("answers-held", at_peak), nvm::TrapKind::HeapLimit, "held host answers exceed",
+               "answers-held one cell under the reported peak");
     // The record's 8 cells are checked at the start, before anything changes.
     nvm::RunLimits tight;
     tight.max_heap_cells = none.trace.peak_heap_cells + 7;

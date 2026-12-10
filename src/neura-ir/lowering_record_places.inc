@@ -241,7 +241,17 @@ void Lowering::resolve_mut_method(SymbolId id, const Declaration& decl) {
 void Lowering::reject_stored_record_borrow(const IrType& type, const Span& span, const char* what) const {
     if (!is_primitive_reference(type) || type.symbol == no_symbol) return;
     const auto value = own_member(type.symbol, "$value");
-    if (value == no_symbol || symbol(value).type.kind != TypeKind::Record) return;
+    if (value == no_symbol) return;
+    // `&T` of a type parameter is the type of a parameter or a binding: at
+    // an instance it may borrow a record, which only those may.
+    if (std::string_view(what) != "a binding" && mentions_type_parameter(symbol(value).type)) {
+        const auto written = "'&" + describe(symbol(value).type) + "'";
+        throw Diagnostic(span, written + " borrows a type parameter, and it is the type of " + what)
+            .with_code("E0428")
+            .label("an instance may borrow a record here")
+            .help("take " + written + " as a parameter");
+    }
+    if (symbol(value).type.kind != TypeKind::Record) return;
     throw Diagnostic(span, "a record is borrowed only by a parameter, and '" + describe(type) + "' is the type of " +
                                what).with_code("E0428")
         .label("a stored record borrow")

@@ -1,0 +1,2 @@
+// '&T' of a type parameter is the type of a parameter or a binding, not of a field.
+const Holder = class<T> (export let r: &T);

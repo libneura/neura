@@ -82,7 +82,7 @@ Aliases use the companion of their resolved type. Built-in members take preceden
 
 ### Primitive references
 
-Prefix a Boolean, integer, float, character, or string type with `&` to declare a non-null alias to mutable storage of that exact type. An ordinary read through the alias yields the stored primitive value. Assigning through the alias changes the stored value and leaves the alias pointing at the same storage. A record is borrowed too, as `&R`, by a parameter only ([Records](#records)). In generic code `&T` takes the type that its instance gives `T`, which must be one of these types or a record.
+Prefix a Boolean, integer, float, character, or string type with `&` to declare a non-null alias to mutable storage of that exact type. An ordinary read through the alias yields the stored primitive value. Assigning through the alias changes the stored value and leaves the alias pointing at the same storage. A record is borrowed too, as `&R`, by a parameter only ([Records](#records)). In generic code `&T` takes the type that its instance gives `T`, which must be one of these types or a record; such a `&T` is the type of a parameter or a binding, not of a field or a result (E0428).
 
 <!-- example: check -->
 ```neura

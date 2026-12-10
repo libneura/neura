@@ -1,0 +1,21 @@
+// E0403: a method of a generic class bound by class reaches native code with the
+// managed pointer its class is instantiated with.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+let native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+let Holder = class<T: class> (
+    export let item: T;
+    export let init = func(item: T) => set;
+    export let send = func { native().invoke(item); };
+);
+
+let reject = func(ptr: Pointer<int>) {
+    new Holder<Pointer<int>>(ptr).send();
+};

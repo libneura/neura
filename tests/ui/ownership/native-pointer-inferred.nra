@@ -1,0 +1,19 @@
+// E0403: a class-bound type parameter inferred from a managed pointer argument
+// is refused at the call.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+let native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+let invoke_generic = func<T: class>(value: T) {
+    native().invoke(value);
+};
+
+let reject = func(ptr: Pointer<int>) {
+    invoke_generic(ptr);
+};

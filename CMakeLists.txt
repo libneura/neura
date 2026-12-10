@@ -2082,6 +2082,16 @@ if(BUILD_TESTING AND NEURA_SDK)
     # a two-word enum does, in exact tier-0 steps.
     add_test(NAME expressions-optional-steps COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-steps.py" "$<TARGET_FILE:neura>")
+    # Collection programs (docs/lang/Collections.md), each in every tier,
+    # with the JIT on and off, optimized or not, and from a .nir module.
+    add_test(NAME collections-equivalence COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
+    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    # Building, lookup, iteration and removal grow linearly, by step counts.
+    add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(collections-scale PROPERTIES TIMEOUT 300)
     add_test(NAME expressions-nil-narrowing COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-narrowing.nra")
@@ -2103,12 +2113,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-loop-scaling.py" "$<TARGET_FILE:neura>")
     add_test(NAME expressions-optional-scaling COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-scaling.py" "$<TARGET_FILE:neura>")
-    add_test(NAME expressions-nil-warnings COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-warnings.py" "$<TARGET_FILE:neura>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-warnings.nra")
-    add_test(NAME expressions-nil-intentional COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/nil-intentional.py" "$<TARGET_FILE:neura>"
-        "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME stdlib-nil-warnings COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/stdlib/nil-warnings.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib")

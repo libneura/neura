@@ -30,13 +30,13 @@ The following public declarations are taken from the module source; each links t
   The `Check` method path. Tagged `.NoDiscard`.
 - **Health** · [`export let watch_path = func -> calls.MethodPath`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L61)
   The `Watch` method path. Tagged `.NoDiscard`.
-- **Health** · [`export let encode_request = func(service: string) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L65)
+- **Health** · [`export let encode_request = func(service: string) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L65)
   A `HealthCheckRequest` (field 1 omitted for the empty name, as proto3 does). Tagged `.NoDiscard`.
-- **Health** · [`export let decode_request = func(bytes: uint8[list]) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L75)
+- **Health** · [`export let decode_request = func(bytes: List<uint8>) -> Result<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L75)
   The service name of a `HealthCheckRequest`; unknown fields are skipped. Tagged `.NoDiscard`.
-- **Health** · [`export let encode_response = func(value: ServingStatus) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L91)
+- **Health** · [`export let encode_response = func(value: ServingStatus) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L91)
   A `HealthCheckResponse` (field 1 omitted for UNKNOWN). Tagged `.NoDiscard`.
-- **Health** · [`export let decode_response = func(bytes: uint8[list]) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L101)
+- **Health** · [`export let decode_response = func(bytes: List<uint8>) -> Result<ServingStatus>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L101)
   The status of a `HealthCheckResponse`; unknown fields are skipped. Tagged `.NoDiscard`.
 - **Health** · [`export const Watcher = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/health.nra#L116)
   A registered watcher of one service name.

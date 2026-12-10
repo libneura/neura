@@ -33,7 +33,7 @@ The following public declarations are taken from the module source; each links t
   The file name without its extension. Tagged `.Pure`.
 - **Path.Path** · [`export const extension = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L86)
   The text after the last `.` of the file name, when that dot is not the name's first character. Tagged `.Pure`.
-- **Path.Path** · [`export const components = func -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L104)
+- **Path.Path** · [`export const components = func -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L104)
   The components in order, starting with the root ("/", or a drive root such as "C:/") for an absolute path. The path `.` has none. Tagged `.Pure`.
 - **Path.Path** · [`export const resolve_lexically = func -> Path`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/path.nra#L117)
   Removes each `..` together with the component before it, without consulting the file system. `..` directly below a root is removed; leading `..` of a relative path are kept. Tagged `.Pure`.
@@ -68,8 +68,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -92,7 +92,7 @@ Needs P2 for every host operation and T1 for `Path`.
 
 | Member | Behavior |
 | --- | --- |
-| `read_bytes(path) → Result<uint8[list]>`, `read_text(path) → Result<string>` | `read_text` fails with `InvalidData` for invalid UTF-8. Both close the file on every path, including a failed read. |
+| `read_bytes(path) → Result<List<uint8>>`, `read_text(path) → Result<string>` | `read_text` fails with `InvalidData` for invalid UTF-8. Both close the file on every path, including a failed read. |
 | `write_bytes(path, bytes)`, `write_text(path, text)`, `append_text(path, text)` `→ Result<Unit>` | Create the file if needed; the `write_` forms truncate. A failed write is reported after the file is closed. |
 | `exists(path) → Result<bool>` | `Ok(false)` for `NotFound`; other failures are errors. |
 | `metadata(path) → Result<FileMetadata>` | `FileMetadata` is a class with the read-only fields `kind` (`FileKind`: `File`, `Directory`, `Other`), `size: int64`, and `modified: Instant`. |

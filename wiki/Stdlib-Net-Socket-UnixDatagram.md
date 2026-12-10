@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   One Unix-domain datagram socket. Tagged `.NoDiscard(reason: "a socket must be closed")`, `.NotThreadSafe`.
 - **UnixDatagram.UnixDatagram** · [`export const local_address = func -> Result<UnixAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L46)
   The bound address. An unbound socket has none: Err with InvalidInput. Tagged `.NoDiscard`.
-- **UnixDatagram.UnixDatagram** · [`export const send_to = func(data: uint8[list], target: UnixAddr) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L57)
+- **UnixDatagram.UnixDatagram** · [`export const send_to = func(data: List<uint8>, target: UnixAddr) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L57)
   Sends `data` as one datagram to `target`; the count the host sent. Tagged `.NoDiscard`.
 - **UnixDatagram.UnixDatagram** · [`export const receive_from = func(max: int) -> Result<Datagram<UnixAddr>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/unix-datagram.nra#L68)
   One datagram of at most `max` bytes, waiting up to the read timeout. A maximum below 1 traps. Tagged `.NoDiscard`.

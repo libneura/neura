@@ -15,7 +15,7 @@ let layered: Box?? = opt.Optional<Box?>.Some(opt.Optional<Box>.None);
 let deeper: Box???? = opt.Optional<Box???>.None;
 let optional_items: string?[] = [opt.Optional<string>.Some("x"), opt.Optional<string>.None];
 let optional_array: string[]? = opt.Optional<string[]>.None;
-let optional_list: string?[list]? = opt.Optional<string?[list]>.None;
+let optional_list: List<string?>? = opt.Optional<List<string?>>.None;
 let pair: (int?, string?)? = opt.Optional<(int?, string?)>.None;
 
 // Parameters, results, function types and type arguments.

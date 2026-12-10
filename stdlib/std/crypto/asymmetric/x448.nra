@@ -46,10 +46,10 @@ export let X448 = module (
     /// @brief An X448 public key: 56 bytes, the u-coordinate little-endian. Equal keys have equal bytes.
     .[Since("0.3.0")]
     export const X448PublicKey = class (
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Copies the 56 bytes; another length traps (use `parse_public_key` for outside input).
-        export const init = func(bytes: uint8[list]) {
+        export const init = func(bytes: List<uint8>) {
             crypto_policy.require(Algorithm.X448);
             if (bytes.length != 56) {
                 trap_with_message("invalid argument: X448 public key must be 56 bytes");
@@ -59,7 +59,7 @@ export let X448 = module (
 
         /// @brief A copy of the 56 bytes.
         .NoDiscard
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> List<uint8> => words.copy(encoded);
 
         export override const equals = func(other: class) -> bool {
             if (other !is that: X448PublicKey) {
@@ -84,10 +84,10 @@ export let X448 = module (
     .[Since("0.3.0")]
     export const X448PrivateKey = class implements PrivateKey<X448> (
         last material: SecretBytes;
-        last public_encoded: uint8[list];
+        last public_encoded: List<uint8>;
 
         /// @brief Copies the 56 bytes and computes the public key; another length traps.
-        export const init = func(bytes: uint8[list]) {
+        export const init = func(bytes: List<uint8>) {
             crypto_policy.require(Algorithm.X448);
             if (bytes.length != 56) {
                 trap_with_message("invalid argument: X448 private key must be 56 bytes");
@@ -96,11 +96,11 @@ export let X448 = module (
             public_encoded = montgomery.x448(bytes, base_point());
         };
 
-        export const expose = func -> uint8[list] => material.expose();
+        export const expose = func -> List<uint8> => material.expose();
         export const wipe = func => material.wipe();
         export const is_wiped = func -> bool => material.is_wiped();
         export const lock = func => material.lock();
-        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const public_key_bytes = func -> List<uint8> => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
@@ -125,7 +125,7 @@ export let X448 = module (
     );
 
     /// @brief The u-coordinate 5 of the base point.
-    let base_point = func -> uint8[list] {
+    let base_point = func -> List<uint8> {
         let u = words.zeros(56);
         u[0] = 5;
         return u;
@@ -154,7 +154,7 @@ export let X448 = module (
 
     /// @brief A public key from outside the program. A wrong length is `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_public_key = func(bytes: uint8[list]) -> Result<X448PublicKey> {
+    export let parse_public_key = func(bytes: List<uint8>) -> Result<X448PublicKey> {
         if (bytes.length != 56) {
             return Result<X448PublicKey>.Err(error.custom("crypto.invalid_key", "X448 public key must be 56 bytes"));
         }
@@ -164,7 +164,7 @@ export let X448 = module (
     /// @brief The X448 function of RFC 7748, section 5, on raw 56-byte strings: the scalar is clamped, the
     /// result is returned even when it is all zero. Other lengths trap.
     .[NoDiscard, Since("0.3.0")]
-    export let x448 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list] {
+    export let x448 = func(scalar: List<uint8>, u: List<uint8>) -> List<uint8> {
         crypto_policy.require(Algorithm.X448);
         return montgomery.x448(scalar, u);
     };

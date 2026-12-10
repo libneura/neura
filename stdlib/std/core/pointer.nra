@@ -13,7 +13,7 @@ export let Pointer = module (
 
     const Source = enum<T> (
         Array(T[]),
-        List(T[list]),
+        List(List<T>),
     );
 
     let bounds_failure = func {
@@ -90,7 +90,7 @@ export let Pointer = module (
             first = start;
             limit = end;
             version = 0;
-        } or func(values: T[list], start: int, end: int) {
+        } or func(values: List<T>, start: int, end: int) {
             super.init();
             check_range(start, end, values.length);
             source = Source<T>.List(values);

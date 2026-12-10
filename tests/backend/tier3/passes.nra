@@ -14,8 +14,8 @@ let Tier3Passes = module:program.Entry (
         console.print_line(label + " " + value.to_string());
     };
 
-    let table = func(size: int32) -> int64[list] {
-        let values: int64[list] = new;
+    let table = func(size: int32) -> List<int64> {
+        let values: List<int64> = new;
         for (let i = 0; i < size; i = i + 1) {
             values.append((i * 3) as int64);
         }
@@ -24,7 +24,7 @@ let Tier3Passes = module:program.Entry (
 
     // The loop variable starts at `start`, which may be negative; the index
     // is 100 more, so a start of -100 or more reads the table.
-    let window = func(data: int64[list], start: int32) -> int64 {
+    let window = func(data: List<int64>, start: int32) -> int64 {
         let total: int64 = 0;
         let n = data.length - 100;
         for (let i = start; i < n; i = i + 1) {

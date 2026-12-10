@@ -8,6 +8,6 @@ let CompanionTests = module (
         test.assert_equal_int32(2, "é".transform<int>(func(value: string) -> int => value.byte_length));
         test.assert("🙂".char_at(1) == 56898);
         test.assert_equal_string("🙂", string.from_char_array(new([55357, 56898])));
-        test.assert_equal<string[list]>(new(["a", "b"]), "a\rb".lines());
+        test.assert_equal<List<string>>(new(["a", "b"]), "a\rb".lines());
     };
 );

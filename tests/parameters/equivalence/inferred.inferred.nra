@@ -6,7 +6,7 @@ import Std.Program as program;
 const identity = func<T>(value: T) -> T => value;
 const pair = func<A, B>(a: A, b: B) -> B => b;
 const same = func<T>(a: T, b: T) -> T => b;
-const empty = func<T>() -> T[list] => new;
+const empty = func<T>() -> List<T> => new;
 const count = func<T>(items: ...T) -> int => items.length;
 const first = func<T>(items: T[]) -> T => items[0];
 
@@ -25,7 +25,7 @@ export let Main = module : program.Entry (
         console.print_line(pair(1, "a"));
         console.print_line(same(1, big).to_string());
         console.print_line(same(1.0, 2.5).to_string());
-        let xs: int[list] = empty();
+        let xs: List<int> = empty();
         console.print_line(xs.length.to_string());
         console.print_line(count(1, 2, 3).to_string());
         console.print_line(first(["x", "y"]));

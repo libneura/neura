@@ -52,8 +52,8 @@ let Expressions = module (
     };
 
     /// @brief The squares of 0 through `upper`, with an inclusive range.
-    export let squares = func(upper: int32) -> int32[list] {
-        let result: int32[list] = new();
+    export let squares = func(upper: int32) -> List<int32> {
+        let result: List<int32> = new();
         for (let value in 0 ..= upper) {
             result.append(value * value);
         }

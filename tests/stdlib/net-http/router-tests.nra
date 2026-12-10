@@ -154,14 +154,14 @@ let RouterTests = module (
     export let test_error_becomes_envelope_without_detail = func {
         // Case 25: a handler returns Err: 500 with the envelope and no message of the error; the error is logged
         // with the request identifier.
-        last logged: string[list] = new;
+        last logged: List<string> = new;
         last router = new http.Router();
         router.on_error(new func(line: string) {
             logged.append(line);
         });
         router.get("/fail", failing);
         last fields = new http.Headers();
-        last request = new http.Request("GET", "/fail", fields, new http.MemoryBody(new uint8[list]()), 100, "10.0.0.1",
+        last request = new http.Request("GET", "/fail", fields, new http.MemoryBody(new List<uint8>()), 100, "10.0.0.1",
             "https", "req-42");
         last answer = router.dispatch(request);
         test.assert_equal<int>(500, answer.status);
@@ -174,7 +174,7 @@ let RouterTests = module (
     };
 
     // Appends its tag before and after the rest of the chain.
-    let tracer = func(trace: string[list], tag: string) -> func(http.Request, http.Next) -> result.Result<http.Response> =>
+    let tracer = func(trace: List<string>, tag: string) -> func(http.Request, http.Next) -> result.Result<http.Response> =>
         new func(request: http.Request, next: http.Next) -> result.Result<http.Response> {
             trace.append(tag);
             last response = next.call(request)?;
@@ -184,7 +184,7 @@ let RouterTests = module (
 
     export let test_middleware_order = func {
         // Case 8: three middlewares added in order: 1, 2, 3, handler, 3, 2, 1; then group and route middleware.
-        last trace: string[list] = new;
+        last trace: List<string> = new;
         last router = new http.Router();
         router.use(tracer(trace, "1"));
         router.use(tracer(trace, "2"));
@@ -252,7 +252,7 @@ let RouterTests = module (
     let with_host = func(method: string, target: string, host: string) -> http.Request {
         last fields = new http.Headers();
         fields.add("Host", host);
-        return http.request_with(method, target, fields, new uint8[list]());
+        return http.request_with(method, target, fields, new List<uint8>());
     };
 
     export let test_router_is_a_service_and_filters_adapt = func {
@@ -262,7 +262,7 @@ let RouterTests = module (
         last answer = test.assert_ok<http.Response>(as_service.call(http.request("GET", "/parts/9")));
         test.assert_equal_string("part 9", body_of(answer));
         // A middleware as a filter in a FilterChain, and back.
-        last trace: string[list] = new;
+        last trace: List<string> = new;
         last chain = filters.chain<http.Request, http.Response>();
         chain.add(http.as_filter(tracer(trace, "a")));
         chain.add(http.as_filter(tracer(trace, "b")));

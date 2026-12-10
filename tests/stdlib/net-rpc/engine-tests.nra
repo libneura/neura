@@ -28,7 +28,7 @@ import Std.Net.Rpc.GrpcWeb as web;
 
 // Codecs, the in-memory gRPC engine (server + channel), deadline propagation, health and reflection.
 let EngineTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
 
@@ -37,12 +37,12 @@ let EngineTests = module (
     let echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
 
     // Upper-cases ASCII text; fails with INVALID_ARGUMENT on empty input.
-    let shout = func(message: uint8[list]) -> result.Result<uint8[list]> {
+    let shout = func(message: List<uint8>) -> result.Result<List<uint8>> {
         if (message.length == 0) {
-            return result.Result<uint8[list]>.Err(statuses.error(statuses.Code.InvalidArgument, "empty"));
+            return result.Result<List<uint8>>.Err(statuses.error(statuses.Code.InvalidArgument, "empty"));
         }
         last text = test.assert_ok<string>(strings.from_bytes(message));
-        return result.Result<uint8[list]>.Ok(strings.to_bytes(strings.to_ascii_upper(text)));
+        return result.Result<List<uint8>>.Ok(strings.to_bytes(strings.to_ascii_upper(text)));
     };
 
     // Sends each request twice and adds a trailer.
@@ -85,8 +85,8 @@ let EngineTests = module (
 
     export let test_codecs = func {
         last raw = new codecs.RawCodec("proto");
-        test.assert_equal_string("application/grpc+proto", codecs.content_type<uint8[list]>(raw));
-        test.assert_equal_string("0102", hex.encode(test.assert_ok<uint8[list]>(raw.decode(raw.encode(bytes_of("0102"))))));
+        test.assert_equal_string("application/grpc+proto", codecs.content_type<List<uint8>>(raw));
+        test.assert_equal_string("0102", hex.encode(test.assert_ok<List<uint8>>(raw.decode(raw.encode(bytes_of("0102"))))));
         last js = new codecs.JsonCodec();
         last value = test.assert_ok<json.JsonValue>(json.parse("{\"a\":[1,true,null]}"));
         test.assert_equal_string("{\"a\":[1,true,null]}", test.assert_ok<string>(strings.from_bytes(js.encode(value))));
@@ -159,26 +159,26 @@ let EngineTests = module (
 
     export let test_unary_call_in_memory = func {
         last channel = channel_to(make_server());
-        last reply = test.assert_ok<uint8[list]>(channel.unary(echo_path(), strings.to_bytes("hi"), meta.empty(),
+        last reply = test.assert_ok<List<uint8>>(channel.unary(echo_path(), strings.to_bytes("hi"), meta.empty(),
             no_timeout()));
         test.assert_equal_string("HI", test.assert_ok<string>(strings.from_bytes(reply)));
         // Handler error: INVALID_ARGUMENT travels Trailers-Only and comes back as the same status.
-        last failure = test.assert_err<uint8[list]>(channel.unary(echo_path(), new, meta.empty(), no_timeout()));
+        last failure = test.assert_err<List<uint8>>(channel.unary(echo_path(), new, meta.empty(), no_timeout()));
         test.assert_equal<int>(3, code_of(failure));
         test.assert_equal_string("empty", statuses.of_error(failure).message);
         // Unknown method: UNIMPLEMENTED.
-        test.assert_equal<int>(12, code_of(test.assert_err<uint8[list]>(channel.unary(
+        test.assert_equal<int>(12, code_of(test.assert_err<List<uint8>>(channel.unary(
             new calls.MethodPath("test.v1.Echo", "Nope"), new, meta.empty(), no_timeout()))));
         // Typed call through codecs.
         last raw = new codecs.RawCodec("proto");
-        last typed = test.assert_ok<uint8[list]>(grpc.call_unary<uint8[list], uint8[list]>(channel, echo_path(),
+        last typed = test.assert_ok<List<uint8>>(grpc.call_unary<List<uint8>, List<uint8>>(channel, echo_path(),
             strings.to_bytes("ok"), raw, raw, meta.empty(), no_timeout()));
         test.assert_equal_string("OK", test.assert_ok<string>(strings.from_bytes(typed)));
     };
 
     export let test_server_wire_rules = func {
         last server = make_server();
-        last plain: (string, string)[list] = new;
+        last plain: List<(string, string)> = new;
         plain.append((":path", "/test.v1.Echo/Say"));
         plain.append(("content-type", "text/plain"));
         test.assert_equal<int>(415, server.handle(new calls.WireRequest(plain, new)).http_status);
@@ -222,10 +222,10 @@ let EngineTests = module (
         test.assert_equal<int>(13, statuses.number(statuses.of_error(
             test.assert_err<calls.RpcRequest>(calls.decode_request(flagged, 100))).code));
         // A client answer in an encoding it does not know: INTERNAL (doc/compression.md).
-        last odd_headers: (string, string)[list] = new;
+        last odd_headers: List<(string, string)> = new;
         odd_headers.append(("content-type", "application/grpc"));
         odd_headers.append(("grpc-encoding", "snappy"));
-        last odd_trailers: (string, string)[list] = new;
+        last odd_trailers: List<(string, string)> = new;
         odd_trailers.append(("grpc-status", "0"));
         test.assert_equal<int>(13, statuses.number(statuses.of_error(test.assert_err<calls.RpcResponse>(
             calls.decode_response(new calls.WireResponse(200, odd_headers, framing.encode_message(new, true),
@@ -235,10 +235,10 @@ let EngineTests = module (
             new calls.WireResponse(503, new, new, new), 100));
         test.assert_equal<int>(14, statuses.number(proxy_error.status.code));
         // A grpc-message with a raw non-ASCII byte is kept, not dropped.
-        last raw_trailers: (string, string)[list] = new;
+        last raw_trailers: List<(string, string)> = new;
         raw_trailers.append(("grpc-status", "13"));
         raw_trailers.append(("grpc-message", "café"));
-        last grpc_headers: (string, string)[list] = new;
+        last grpc_headers: List<(string, string)> = new;
         grpc_headers.append(("content-type", "application/grpc"));
         last kept = test.assert_ok<calls.RpcResponse>(calls.decode_response(new calls.WireResponse(200,
             grpc_headers, new, raw_trailers), 100));
@@ -249,7 +249,7 @@ let EngineTests = module (
             new func(w: calls.WireRequest) -> result.Result<calls.WireResponse> {
                 return result.Result<calls.WireResponse>.Err(errors.custom("test.io", "connection reset"));
             }), 100);
-        test.assert_equal<int>(14, code_of(test.assert_err<uint8[list]>(broken.unary(echo_path(), new, meta.empty(),
+        test.assert_equal<int>(14, code_of(test.assert_err<List<uint8>>(broken.unary(echo_path(), new, meta.empty(),
             no_timeout()))));
         // OK response: status in trailers, message in body.
         last ok_answer = server.handle(calls.encode_request(calls.unary_request(echo_path(), strings.to_bytes("a"),
@@ -265,7 +265,7 @@ let EngineTests = module (
         last stream = channel.open(path, meta.empty());
         stream.send(strings.to_bytes("a"));
         stream.send(strings.to_bytes("b"));
-        test.assert_none<uint8[list]>(stream.receive());
+        test.assert_none<List<uint8>>(stream.receive());
         test.assert_ok<unit.Unit>(stream.close_send());
         let order = "";
         let more = true;
@@ -282,13 +282,13 @@ let EngineTests = module (
         test.assert_equal_string("aabb", order);
         test.assert(test.assert_some<statuses.RpcStatus>(stream.status()).is_ok());
         // The streaming helper and the trailer metadata.
-        last messages: uint8[list][list] = new;
+        last messages: List<List<uint8>> = new;
         messages.append(strings.to_bytes("z"));
         last response = test.assert_ok<calls.RpcResponse>(channel.call(new calls.RpcRequest(path, meta.empty(),
             messages, no_timeout())));
         test.assert_equal<int>(2, response.messages.length);
         test.assert_equal_string("2", test.assert_some<string>(response.trailers.get("x-count")));
-        test.assert_equal<int>(2, test.assert_ok<uint8[list][list]>(channel.stream(path, messages, meta.empty(),
+        test.assert_equal<int>(2, test.assert_ok<List<List<uint8>>>(channel.stream(path, messages, meta.empty(),
             no_timeout())).length);
     };
 
@@ -296,7 +296,7 @@ let EngineTests = module (
         last server = make_server();
         last request = calls.encode_request(calls.unary_request(echo_path(), strings.to_bytes("hi"), meta.empty(),
             no_timeout()), "h", "http", "proto");
-        last headers: (string, string)[list] = new;
+        last headers: List<(string, string)> = new;
         headers.append((":path", "/test.v1.Echo/Say"));
         headers.append(("content-type", "application/grpc-web+proto"));
         last answer = server.handle_web(new calls.WireRequest(headers, request.body));
@@ -305,12 +305,12 @@ let EngineTests = module (
         test.assert_equal_string("4849", hex.encode(body.messages[0].payload));
         test.assert_equal_string("0", test.assert_some<string>(body.trailers.get("grpc-status")));
         // Text variant: base64 in, base64 out.
-        last text_headers: (string, string)[list] = new;
+        last text_headers: List<(string, string)> = new;
         text_headers.append((":path", "/test.v1.Echo/Say"));
         text_headers.append(("content-type", "application/grpc-web-text"));
         last text_answer = server.handle_web(new calls.WireRequest(text_headers,
             strings.to_bytes(web.encode_text(request.body))));
-        last decoded = test.assert_ok<uint8[list]>(web.decode_text(test.assert_ok<string>(
+        last decoded = test.assert_ok<List<uint8>>(web.decode_text(test.assert_ok<string>(
             strings.from_bytes(text_answer.body))));
         test.assert_equal<int>(1, test.assert_ok<web.WebBody>(web.decode_body(decoded, 100)).messages.length);
     };
@@ -319,7 +319,7 @@ let EngineTests = module (
         last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
         last deadline = test.assert_ok<deadlines.Deadline>(deadlines.after(clock, duration.of_millis(500)));
         // A downstream service that records the timeout it was given and takes 100 ms.
-        last seen: string[list] = new;
+        last seen: List<string> = new;
         last downstream = services.of<calls.RpcRequest, calls.RpcResponse>(new func(r: calls.RpcRequest)
             -> result.Result<calls.RpcResponse> {
                 seen.append(match (r.timeout) {
@@ -394,13 +394,13 @@ let EngineTests = module (
 
     // A body within one message's frame limit made of many small gzip frames, each inflating to the whole message
     // limit; `bad_second` makes the second frame invalid gzip, which only decompressing it would notice.
-    let gzip_body = func(limit: int, bad_second: bool) -> uint8[list] {
-        last zeros: uint8[list] = new;
+    let gzip_body = func(limit: int, bad_second: bool) -> List<uint8> {
+        last zeros: List<uint8> = new;
         for (let i = 0; i < limit; i++) {
             zeros.append(0);
         }
-        last packed = test.assert_ok<uint8[list]>(framing.compress(framing.Compression.Gzip, zeros));
-        last body: uint8[list] = new;
+        last packed = test.assert_ok<List<uint8>>(framing.compress(framing.Compression.Gzip, zeros));
+        last body: List<uint8> = new;
         while (body.length + packed.length + 5 <= limit + 5) {
             framing.append_frame(body, framing.CompressedFlag,
                 if (bad_second && body.length > 0) bytes_of("1f8b0800") else packed);
@@ -408,17 +408,17 @@ let EngineTests = module (
         return body;
     };
 
-    let gzip_response = func(body: uint8[list], status: string) -> calls.WireResponse {
-        last headers: (string, string)[list] = new;
+    let gzip_response = func(body: List<uint8>, status: string) -> calls.WireResponse {
+        last headers: List<(string, string)> = new;
         headers.append(("content-type", "application/grpc"));
         headers.append(("grpc-encoding", "gzip"));
-        last trailers: (string, string)[list] = new;
+        last trailers: List<(string, string)> = new;
         trailers.append(("grpc-status", status));
         return new calls.WireResponse(200, headers, body, trailers);
     };
 
-    let gzip_request = func(path: calls.MethodPath, body: uint8[list]) -> calls.WireRequest {
-        last headers: (string, string)[list] = new;
+    let gzip_request = func(path: calls.MethodPath, body: List<uint8>) -> calls.WireRequest {
+        last headers: List<(string, string)> = new;
         headers.append((":path", path.to_string()));
         headers.append(("content-type", "application/grpc"));
         headers.append(("grpc-encoding", "gzip"));
@@ -437,7 +437,7 @@ let EngineTests = module (
         test.assert_equal<int>(1000, roomy.messages[0].length);
         test.assert_equal<int>(8, code_of(test.assert_err<calls.RpcResponse>(calls.decode_response(wire, 1000, 2500))));
         // One message within the total.
-        last one: uint8[list] = new;
+        last one: List<uint8> = new;
         for (let i = 0; i < 5 + (body[4] as int); i++) {
             one.append(body[i]);
         }
@@ -446,13 +446,13 @@ let EngineTests = module (
         // Unary: the second frame is not valid gzip, so a decoder that inflated it would fail with INTERNAL.
         last bad = gzip_body(1000, true);
         last channel = new grpc.GrpcChannel("example.test", "http", "proto", new Fixed(gzip_response(bad, "0")), 1000);
-        test.assert_equal<int>(12, code_of(test.assert_err<uint8[list]>(channel.unary(echo_path(), new, meta.empty(),
+        test.assert_equal<int>(12, code_of(test.assert_err<List<uint8>>(channel.unary(echo_path(), new, meta.empty(),
             no_timeout()))));
-        test.assert_equal<int>(13, code_of(test.assert_err<uint8[list][list]>(channel.stream(echo_path(), new,
+        test.assert_equal<int>(13, code_of(test.assert_err<List<List<uint8>>>(channel.stream(echo_path(), new,
             meta.empty(), no_timeout()))));
         // A failed status with too many messages is that status.
         last failed = new grpc.GrpcChannel("example.test", "http", "proto", new Fixed(gzip_response(bad, "7")), 1000);
-        test.assert_equal<int>(7, code_of(test.assert_err<uint8[list]>(failed.unary(echo_path(), new, meta.empty(),
+        test.assert_equal<int>(7, code_of(test.assert_err<List<uint8>>(failed.unary(echo_path(), new, meta.empty(),
             no_timeout()))));
         // The server side: a stream method's whole body against the total, a unary method's second message.
         last server = make_server();
@@ -511,7 +511,7 @@ let EngineTests = module (
 
     export let test_health_service = func {
         last hs = new health.HealthService();
-        last log: string[list] = new;
+        last log: List<string> = new;
         last id = hs.watch("db", new func(s: health.ServingStatus) {
             log.append(s.to_string());
         });
@@ -548,7 +548,7 @@ let EngineTests = module (
 
     export let test_reflection = func {
         last registry = new reflection.ReflectionRegistry();
-        last methods: reflection.MethodDescriptor[list] = new;
+        last methods: List<reflection.MethodDescriptor> = new;
         methods.append(new reflection.MethodDescriptor("Check", "grpc.health.v1.HealthCheckRequest",
             "grpc.health.v1.HealthCheckResponse", false, false));
         methods.append(new reflection.MethodDescriptor("Watch", "grpc.health.v1.HealthCheckRequest",
@@ -565,7 +565,7 @@ let EngineTests = module (
         last encoded = reflection.encode_list_services_response(names);
         test.assert_equal_string("3229" + "0a17" + "0a15" + hex.encode(strings.to_bytes("grpc.health.v1.Health"))
             + "0a0e" + "0a0c" + hex.encode(strings.to_bytes("test.v1.Echo")), hex.encode(encoded));
-        last decoded = test.assert_ok<string[list]>(reflection.decode_list_services_response(encoded));
+        last decoded = test.assert_ok<List<string>>(reflection.decode_list_services_response(encoded));
         test.assert_equal<int>(2, decoded.length);
         test.assert_equal_string("test.v1.Echo", decoded[1]);
     };

@@ -32,17 +32,17 @@ The following public declarations are taken from the module source; each links t
   The `grpc-encoding` token: `identity`, `gzip` or `deflate`. Tagged `.NoDiscard`.
 - **Framing** · [`export let compression_of = func(token: string) -> Compression?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L51)
   The compression named by a `grpc-encoding` token, or `None` for an unknown one (a server answers UNIMPLEMENTED). Tagged `.NoDiscard`.
-- **Framing** · [`export let compress = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L65)
+- **Framing** · [`export let compress = func(compression: Compression, payload: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L65)
   Compresses one message: a gzip member for `gzip`, a zlib stream for `deflate`; identity returns the bytes unchanged. Tagged `.NoDiscard`.
-- **Framing** · [`export let decompress = func(compression: Compression, payload: uint8[list], max_size: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L75)
+- **Framing** · [`export let decompress = func(compression: Compression, payload: List<uint8>, max_size: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L75)
   Decompresses one message of at most `max_size` bytes; identity returns the bytes unchanged. A larger message fails with RESOURCE_EXHAUSTED and malformed data with INTERNAL. Tagged `.NoDiscard`.
 - **Framing** · [`export const Frame = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L92)
   One length-prefixed frame: its flags byte and its message bytes as sent.
 - **Framing.Frame** · [`export last flags: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L94)
   The flags byte.
-- **Framing.Frame** · [`export last payload: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L96)
+- **Framing.Frame** · [`export last payload: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L96)
   The message bytes (compressed when the compressed flag is set).
-- **Framing.Frame** · [`export const init = func(bits: int, data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L99)
+- **Framing.Frame** · [`export const init = func(bits: int, data: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L99)
   A frame with flags `bits` (0 to 255; otherwise traps with "invalid argument: flags").
 - **Framing.Frame** · [`export const is_compressed = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L109)
   Whether the compressed flag is set. Tagged `.NoDiscard`.
@@ -54,19 +54,19 @@ The following public declarations are taken from the module source; each links t
   Combines the flags and bytes.
 - **Framing.Frame** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L141)
   The flags and size.
-- **Framing** · [`export let append_frame = func(out: uint8[list], flags: int, payload: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L147)
+- **Framing** · [`export let append_frame = func(out: List<uint8>, flags: int, payload: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L147)
   Appends a length-prefixed frame with `flags` to `out`. A payload of 2^32 bytes or more traps with "invalid argument: message too large".
-- **Framing** · [`export let encode_message = func(payload: uint8[list], compressed: bool) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L164)
+- **Framing** · [`export let encode_message = func(payload: List<uint8>, compressed: bool) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L164)
   The length-prefixed encoding of one message. Tagged `.NoDiscard`.
-- **Framing** · [`export let encode_with = func(compression: Compression, payload: uint8[list]) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L172)
+- **Framing** · [`export let encode_with = func(compression: Compression, payload: List<uint8>) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L172)
   Compresses `payload` with `compression` (unless identity) and frames it with the matching flag. Tagged `.NoDiscard`.
-- **Framing** · [`export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L185)
+- **Framing** · [`export let message_of = func(frame: Frame, compression: Compression, max_size: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L185)
   The message bytes of a frame received on a call whose `grpc-encoding` is `compression`, at most `max_size` once decompressed. The compressed flag on an identity call fails with INTERNAL: "lacking a grpc-encoding entry different from identity in its metadata MUST fail with INTERNAL status" (doc/compression.md; PROTOCOL-HTTP2.md "Compressed-Flag"). Tagged `.NoDiscard`.
 - **Framing** · [`export const MessageDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L199)
   Decodes length-prefixed frames from chunks of any size. With `web` false only flags 0 and 1 are valid; with `web` true flags 128 and 129 (trailer frames) are too. Any other flags byte fails. Tagged `.NotThreadSafe`.
 - **Framing.MessageDecoder** · [`export const init = func(max_message_size: int, grpc_web: bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L212)
   A decoder; a maximum below 0 traps with "invalid argument: max_size".
-- **Framing.MessageDecoder** · [`export const push = func(chunk: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L221)
+- **Framing.MessageDecoder** · [`export const push = func(chunk: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L221)
   Adds received bytes.
 - **Framing.MessageDecoder** · [`export const buffered = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L229)
   The number of bytes not yet decoded. Tagged `.NoDiscard`.
@@ -76,17 +76,17 @@ The following public declarations are taken from the module source; each links t
   Checks the stream ended on a frame boundary: leftover bytes fail with INTERNAL. Tagged `.NoDiscard`.
 - **Framing.MessageDecoder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L276)
   The buffered byte count.
-- **Framing** · [`export let decode_all = func(body: uint8[list], max_message_size: int, grpc_web: bool) -> Result<Frame[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L301)
+- **Framing** · [`export let decode_all = func(body: List<uint8>, max_message_size: int, grpc_web: bool) -> Result<List<Frame>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L301)
   Every frame of a complete body; fails on a bad frame or a body that ends inside a frame. Tagged `.NoDiscard`.
-- **Framing** · [`export let encode_delimited = func(payload: uint8[list]) -> uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L323)
+- **Framing** · [`export let encode_delimited = func(payload: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L323)
   The varint-delimited encoding of one message: a base-128 varint length, then the bytes (the protobuf `writeDelimitedTo` form). Tagged `.NoDiscard`.
 - **Framing** · [`export const DelimitedDecoder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L334)
   Decodes varint-delimited messages from chunks of any size. Tagged `.NotThreadSafe`.
 - **Framing.DelimitedDecoder** · [`export const init = func(max_message_size: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L345)
   A decoder; a maximum below 0 traps with "invalid argument: max_size".
-- **Framing.DelimitedDecoder** · [`export const push = func(chunk: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L353)
+- **Framing.DelimitedDecoder** · [`export const push = func(chunk: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L353)
   Adds received bytes.
-- **Framing.DelimitedDecoder** · [`export const next = func -> Result<uint8[list]?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L362)
+- **Framing.DelimitedDecoder** · [`export const next = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L362)
   The next whole message, `None` when more bytes are needed, or a failure: a varint over 10 bytes or 64 bits (INTERNAL) or a length above the maximum (RESOURCE_EXHAUSTED). Tagged `.NoDiscard`.
 - **Framing.DelimitedDecoder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/framing.nra#L410)
   The buffered byte count.

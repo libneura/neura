@@ -16,10 +16,10 @@ export let JweEcdh = module (
 
     export let Parameters = class (
         export last public_key: ecdsa.EcPublicKey;
-        export last apu: uint8[list];
-        export last apv: uint8[list];
+        export last apu: List<uint8>;
+        export last apv: List<uint8>;
 
-        export let init = func(ephemeral: ecdsa.EcPublicKey, producer, recipient: uint8[list]) {
+        export let init = func(ephemeral: ecdsa.EcPublicKey, producer, recipient: List<uint8>) {
             public_key = ephemeral;
             apu = producer;
             apv = recipient;
@@ -56,7 +56,7 @@ export let JweEcdh = module (
 
     // The base JSON parser keeps one value for a repeated name. Count every JSON member separator
     // outside strings and compare the parsed tree to reject duplicates inside the nested epk as well.
-    let unique_members = func(bytes: uint8[list], members: (string, json.JsonValue)[list]) -> bool {
+    let unique_members = func(bytes: List<uint8>, members: List<(string, json.JsonValue)>) -> bool {
         let separators = 0;
         let in_string = false;
         let escaped = false;
@@ -78,14 +78,14 @@ export let JweEcdh = module (
         return separators == count_members(json.JsonValue.Object(members));
     };
 
-    export let check_parties = func(apu, apv: uint8[list], both_present: bool) -> Result<Unit> {
+    export let check_parties = func(apu, apv: List<uint8>, both_present: bool) -> Result<Unit> {
         if (both_present && constant_time.ct_eq(apu, apv)) {
             return jose.fail<Unit>(InvalidJwe, "JWE apu and apv must be distinct");
         }
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let parse_ephemeral = func(members: (string, json.JsonValue)[list], curve: ecdsa.Curve) -> Result<ecdsa.EcPublicKey> {
+    let parse_ephemeral = func(members: List<(string, json.JsonValue)>, curve: ecdsa.Curve) -> Result<ecdsa.EcPublicKey> {
         if ((jose.required_text(members, "kty", InvalidJwe)?) != "EC"
             || (jose.required_text(members, "crv", InvalidJwe)?) != curve_name(curve)
             || jose.has(members, "d")) {
@@ -97,7 +97,7 @@ export let JweEcdh = module (
         if (x.length != size || y.length != size) {
             return jose.fail<ecdsa.EcPublicKey>(InvalidJwe, "JWE epk coordinates have the wrong length");
         }
-        let sec1: uint8[list] = new([4]);
+        let sec1: List<uint8> = new([4]);
         words.append_all(sec1, x);
         words.append_all(sec1, y);
         return match (ecdsa.parse_public_key(curve, sec1)) {
@@ -106,7 +106,7 @@ export let JweEcdh = module (
         };
     };
 
-    export let parse = func(bytes: uint8[list], curve: ecdsa.Curve) -> Result<Parameters> {
+    export let parse = func(bytes: List<uint8>, curve: ecdsa.Curve) -> Result<Parameters> {
         last members = jose.parse_object_bytes(bytes, InvalidJwe)?;
         if (!unique_members(bytes, members)) {
             return jose.fail<Parameters>(InvalidJwe, "repeated member name in the JWE protected header");
@@ -115,7 +115,7 @@ export let JweEcdh = module (
     };
 
     // The JSON opening path has already rejected repeated names at every depth and across headers.
-    export let parse_members = func(members: (string, json.JsonValue)[list], curve: ecdsa.Curve) -> Result<Parameters> {
+    export let parse_members = func(members: List<(string, json.JsonValue)>, curve: ecdsa.Curve) -> Result<Parameters> {
         last ephemeral = match (json.member(members, "epk")) {
             Optional.Some(json.JsonValue.Object(key)) => parse_ephemeral(key, curve),
             _ => jose.fail<ecdsa.EcPublicKey>(InvalidJwe, "JWE epk must be a public JWK object"),
@@ -126,7 +126,7 @@ export let JweEcdh = module (
         return Result<Parameters>.Ok(new Parameters(ephemeral, apu, apv));
     };
 
-    export let header = func(alg, enc: string, ephemeral: ecdsa.EcPrivateKey, apu, apv: uint8[list]) -> uint8[list] {
+    export let header = func(alg, enc: string, ephemeral: ecdsa.EcPrivateKey, apu, apv: List<uint8>) -> List<uint8> {
         last sec1 = ephemeral.public_key_bytes();
         last width = ecdsa.scalar_length(ephemeral.curve);
         last x = jose.encode(words.slice(sec1, 1, 1 + width));
@@ -138,23 +138,23 @@ export let JweEcdh = module (
             + ",\"x\":" + jose.quote(x) + ",\"y\":" + jose.quote(y) + "}}");
     };
 
-    let append_field = func(out, bytes: uint8[list]) {
+    let append_field = func(out, bytes: List<uint8>) {
         words.append32_be(out, bytes.length as uint32);
         words.append_all(out, bytes);
     };
 
     // RFC 7518 section 4.6.2. The largest supported output is 512 bits, or two SHA-256 blocks.
     export let derive = func(private_key: ecdsa.EcPrivateKey, peer: ecdsa.EcPublicKey, algorithm_id: string,
-        apu, apv: uint8[list], length: int) -> Result<uint8[list]> {
+        apu, apv: List<uint8>, length: int) -> Result<List<uint8>> {
         last shared = ecdh.diffie_hellman(private_key, peer)?;
-        let input: uint8[list] = new([0, 0, 0, 0]);
+        let input: List<uint8> = new([0, 0, 0, 0]);
         words.append_all(input, shared.expose());
         shared.wipe();
         append_field(input, words.utf8(algorithm_id));
         append_field(input, apu);
         append_field(input, apv);
         words.append32_be(input, (length * 8) as uint32);
-        let key: uint8[list] = new;
+        let key: List<uint8> = new;
         let round: uint8 = 1;
         while (key.length < length) {
             input[3] = round;
@@ -167,6 +167,6 @@ export let JweEcdh = module (
             round++;
         }
         words.wipe(input);
-        return Result<uint8[list]>.Ok(key);
+        return Result<List<uint8>>.Ok(key);
     };
 );

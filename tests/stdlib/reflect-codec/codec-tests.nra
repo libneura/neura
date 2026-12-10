@@ -22,7 +22,7 @@ const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 
 let Account = class (
     export let owner: string = "";
-    export let notes: string[list] = new;
+    export let notes: List<string> = new;
     export let balance: int64 = 0;
     .Sensitive
     export let pin: string = "0000";
@@ -38,7 +38,7 @@ const Status = enum (Open, Closed);
 
 let Order = class (
     export let id: int64 = 0;
-    export let items: string[list] = new;
+    export let items: List<string> = new;
     export let discount: float64? = Optional<float64>.None;
     .SerialName("ship_to")
     export let address: Address? = nil;
@@ -109,8 +109,58 @@ let Node = class (
     export let init = func { };
 );
 
+// Optionals of every shape, for the walks: the codecs see through an optional (docs/lang/Stdlib.md, Std.Reflect).
+const Holding = enum (Empty, Full(Node?));
+let Optionals = class (
+    export let count: int32? = 3;
+    export let label: string? = nil;
+    export let place: Address? = new Address("P", 1);
+    export let pair: (int32, int32)? = (1, 2);
+    export let absent_layers: Node?? = nil;
+    export let inner_absent: Node?? = Optional<Node?>.Some(nil);
+    export let layers: Node?? = Optional<Node?>.Some(new Node());
+    export let nodes: List<Node?> = new;
+    export let holding: Holding = Holding.Full(new Node());
+    export let init = func { };
+);
+
+// Each value the walk enters, with its type, and `nil:` before an absent one.
+let Trail = class implements walks.ReflectVisitor (
+    export let seen: List<string> = new;
+    export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
+        seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
+        return walks.WalkControl.Continue;
+    };
+    export let leave = func(path: string, value: variants.Variant) { };
+);
+
+const listed = func(items: List<string>, entry: string) -> bool {
+    for (let item in items) {
+        if (item == entry) {
+            return true;
+        }
+    }
+    return false;
+};
+
+// Adds one to `count`, fills an absent `label`, and leaves everything else.
+let Fill = class implements walks.ReflectMutVisitor (
+    export let given: List<string> = new;
+    export let visit_field = func(owner: variants.Variant, field: members.FieldInfo, value: variants.Variant)
+        -> variants.Variant {
+        given.append(field.name + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
+        if (field.name == "count") {
+            return variants.of(value.get<int32>() + 1);
+        }
+        if (field.name == "label" && value.is_nil()) {
+            return variants.of("set");
+        }
+        return value;
+    };
+);
+
 let Names = class implements walks.ReflectVisitor (
-    export let seen: string[list] = new;
+    export let seen: List<string> = new;
     export let cycles: int32 = 0;
     export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
         if (control == walks.WalkControl.Cycle) {
@@ -196,7 +246,7 @@ let CodecTests = module (
         test.assert_equal_int32(1, names.cycles);
         test.assert_equal_string("$", names.seen[0]);
         test.assert_equal_string("$.name", names.seen[1]);
-        test.assert_equal_string("$.next[0].name", names.seen[4]);
+        test.assert_equal_string("$.next.name", names.seen[3]);
     };
 
     export let test_mutable_walk = func() -> void {
@@ -212,6 +262,37 @@ let CodecTests = module (
             trap_with_message("the mutable walk removed the next node");
         }
         test.assert_equal_string("b!", next.name);
+    };
+
+    export let test_walk_sees_through_optionals = func() -> void {
+        last holder = new Optionals();
+        holder.nodes.append(new Node());
+        holder.nodes.append(nil);
+        last trail = new Trail();
+        new walks.WalkEngine().walk(variants.of(holder), trail);
+        last expected = [
+            "$ Optionals", "$.count int32", "$.label nil:string?", "$.place Address", "$.place.city string",
+            "$.place.zip int32", "$.pair (int32, int32)", "$.pair[0] int32", "$.pair[1] int32",
+            "$.absent_layers nil:Node??", "$.inner_absent nil:Node?", "$.layers Node", "$.layers.name string",
+            "$.layers.next nil:Node?", "$.nodes List<Node?>", "$.nodes[0] Node", "$.nodes[0].name string",
+            "$.nodes[0].next nil:Node?", "$.nodes[1] nil:Node?", "$.holding Holding", "$.holding[0] Node",
+            "$.holding[0].name string", "$.holding[0].next nil:Node?"];
+        test.assert_equal_int32(expected.length, trail.seen.length);
+        for (let i in 0 .. expected.length) {
+            test.assert_equal_string(expected[i], trail.seen[i]);
+        }
+    };
+
+    export let test_mutable_walk_stores_through_optionals = func() -> void {
+        last holder = new Optionals();
+        last fill = new Fill();
+        new walks.WalkEngine().walk_mut(variants.of(holder), fill);
+        test.assert_equal_int32(4, holder.count ?? 0);
+        test.assert_equal_string("set", holder.label ?? "absent");
+        for (let entry in ["count int32", "label nil:string?", "absent_layers nil:Node??", "inner_absent nil:Node?",
+                "layers Node", "name string"]) {
+            test.assert(listed(fill.given, entry));
+        }
     };
 
     export let test_schema = func() -> void {

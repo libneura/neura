@@ -1,1 +1,1 @@
-let view = html(items: int32[list]) { @for (let item in items; key: item) { <p>{item}</p> } };
+let view = html(items: List<int32>) { @for (let item in items; key: item) { <p>{item}</p> } };

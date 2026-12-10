@@ -50,17 +50,17 @@ The following public declarations are taken from the module source; each links t
   NAPTR lookups through a resolver. Tagged `.NotThreadSafe`.
 - **NaptrLookup.NaptrLookup** · [`export const init = func(stub: resolvers.StubResolver)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L96)
   A lookup over `stub`.
-- **NaptrLookup.NaptrLookup** · [`export const lookup = func(domain: string) -> Result<NaptrRule[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L102)
+- **NaptrLookup.NaptrLookup** · [`export const lookup = func(domain: string) -> Result<List<NaptrRule>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L102)
   The NAPTR rules of `domain`, sorted. Tagged `.NoDiscard`.
 - **NaptrLookup.NaptrLookup** · [`export const follow = func(domain: string, service: string) -> Result<NaptrRule>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L110)
   Follows rules offering `service` from `domain` to a terminal rule. Err (Custom `dns.naptr`) when no rule matches, only regexp rules match, or after `MaxRewrites` rewrites. Tagged `.NoDiscard`.
 - **NaptrLookup.NaptrLookup** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L146)
   Text "NaptrLookup".
-- **NaptrLookup** · [`export let rules_from = func(records: messages.ResourceRecord[list]) -> NaptrRule[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L151)
+- **NaptrLookup** · [`export let rules_from = func(records: List<messages.ResourceRecord>) -> List<NaptrRule>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L151)
   The NAPTR rules among records, in record order. Tagged `.NoDiscard`.
-- **NaptrLookup** · [`export let sort_rules = func(rules: NaptrRule[list]) -> NaptrRule[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L167)
+- **NaptrLookup** · [`export let sort_rules = func(rules: List<NaptrRule>) -> List<NaptrRule>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L167)
   The rules sorted by order, then preference (stable). Tagged `.NoDiscard`.
-- **NaptrLookup** · [`export let matching_rules = func(rules: NaptrRule[list], service: string) -> NaptrRule[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L186)
+- **NaptrLookup** · [`export let matching_rules = func(rules: List<NaptrRule>, service: string) -> List<NaptrRule>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/naptr-lookup.nra#L186)
   The sorted rules offering `service` within the lowest order that has one. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

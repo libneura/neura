@@ -5,7 +5,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 let Main = module:program.Entry (
-    let rename = func(call: desktop.Call) -> Result<uint8[list]> => Result<uint8[list]>.Ok(call.request());
+    let rename = func(call: desktop.Call) -> Result<List<uint8>> => Result<List<uint8>>.Ok(call.request());
 
     let start = func(context: desktop.Context) -> Result<Unit> {
         match (context.open_window("Counter", 640, 480)) {

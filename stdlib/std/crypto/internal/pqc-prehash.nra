@@ -11,8 +11,8 @@ export let PqcPrehash = module (
     /// @brief OID || PH(M): the DER object identifier of the pre-hash function (FIPS 204, section 5.4; FIPS 205,
     /// section 10.2) followed by the digest of the message; SHAKE128 gives 32 bytes and SHAKE256 64. Another
     /// algorithm traps with `invalid argument`.
-    export let digest_info = func(hash: Algorithm, message: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new([6, 9, 96, 134, 72, 1, 101, 3, 4, 2]);
+    export let digest_info = func(hash: Algorithm, message: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new([6, 9, 96, 134, 72, 1, 101, 3, 4, 2]);
         if (hash == Algorithm.Sha256) {
             out.append(1);
             words.append_all(out, sha2.sha256(message));
@@ -53,8 +53,8 @@ export let PqcPrehash = module (
     };
 
     /// @brief M' = domain || |ctx| || ctx || rest.
-    export let formatted = func(domain: uint8, context: uint8[list], rest: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let formatted = func(domain: uint8, context: List<uint8>, rest: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new;
         out.append(domain);
         out.append(context.length as uint8);
         words.append_all(out, context);

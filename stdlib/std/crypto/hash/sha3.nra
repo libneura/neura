@@ -38,12 +38,12 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha3_224;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 28-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export const finish = func -> List<uint8> {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -55,7 +55,7 @@ export let Sha3 = module (
 
     /// @brief The SHA3-224 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha3_224 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha3_224 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha3_224();
         digest.update(bytes);
         return digest.finish();
@@ -82,12 +82,12 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha3_256;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 32-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export const finish = func -> List<uint8> {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -99,7 +99,7 @@ export let Sha3 = module (
 
     /// @brief The SHA3-256 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha3_256 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha3_256 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha3_256();
         digest.update(bytes);
         return digest.finish();
@@ -126,12 +126,12 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha3_384;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 48-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export const finish = func -> List<uint8> {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -143,7 +143,7 @@ export let Sha3 = module (
 
     /// @brief The SHA3-384 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha3_384 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha3_384 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha3_384();
         digest.update(bytes);
         return digest.finish();
@@ -170,12 +170,12 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Sha3_512;
 
         /// @brief Adds the bytes to the message.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief Ends the digest and returns the 64-byte hash. A second call traps.
-        export const finish = func -> uint8[list] {
+        export const finish = func -> List<uint8> {
             if (sponge.is_squeezing()) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -187,7 +187,7 @@ export let Sha3 = module (
 
     /// @brief The SHA3-512 hash of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let sha3_512 = func(bytes: uint8[list]) -> uint8[list] {
+    export let sha3_512 = func(bytes: List<uint8>) -> List<uint8> {
         let digest = new Sha3_512();
         digest.update(bytes);
         return digest.finish();
@@ -215,22 +215,22 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Shake128;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(32);
+        export const finish = func -> List<uint8> => sponge.squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export const squeeze = func(count: int) -> List<uint8> => sponge.squeeze(count);
 
         export override const to_string = func -> string => "SHAKE128";
     );
 
     /// @brief The first `length` bytes of SHAKE128 of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let shake128 = func(bytes: uint8[list], length: int) -> uint8[list] {
+    export let shake128 = func(bytes: List<uint8>, length: int) -> List<uint8> {
         let xof = new Shake128();
         xof.update(bytes);
         return xof.squeeze(length);
@@ -258,22 +258,22 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.Shake256;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 64 bytes of output (or the next 64, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(64);
+        export const finish = func -> List<uint8> => sponge.squeeze(64);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export const squeeze = func(count: int) -> List<uint8> => sponge.squeeze(count);
 
         export override const to_string = func -> string => "SHAKE256";
     );
 
     /// @brief The first `length` bytes of SHAKE256 of the bytes.
     .[NoDiscard, Since("0.3.0")]
-    export let shake256 = func(bytes: uint8[list], length: int) -> uint8[list] {
+    export let shake256 = func(bytes: List<uint8>, length: int) -> List<uint8> {
         let xof = new Shake256();
         xof.update(bytes);
         return xof.squeeze(length);
@@ -289,7 +289,7 @@ export let Sha3 = module (
         export const init = func {
             crypto_policy.require(Algorithm.CShake128);
             sponge = start(168, new, new);
-        } or func(function_name: uint8[list], customization: uint8[list]) {
+        } or func(function_name: List<uint8>, customization: List<uint8>) {
             crypto_policy.require(Algorithm.CShake128);
             sponge = start(168, function_name, customization);
         };
@@ -304,23 +304,23 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.CShake128;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(32);
+        export const finish = func -> List<uint8> => sponge.squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export const squeeze = func(count: int) -> List<uint8> => sponge.squeeze(count);
 
         export override const to_string = func -> string => "cSHAKE128 (SP 800-185, section 3)";
     );
 
     /// @brief The first `length` bytes of cSHAKE128(bytes, length, function_name, customization).
     .[NoDiscard, Since("0.3.0")]
-    export let cshake128 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list])
-        -> uint8[list] {
+    export let cshake128 = func(bytes: List<uint8>, length: int, function_name: List<uint8>, customization: List<uint8>)
+        -> List<uint8> {
         let xof = new CShake128(function_name, customization);
         xof.update(bytes);
         return xof.squeeze(length);
@@ -336,7 +336,7 @@ export let Sha3 = module (
         export const init = func {
             crypto_policy.require(Algorithm.CShake256);
             sponge = start(136, new, new);
-        } or func(function_name: uint8[list], customization: uint8[list]) {
+        } or func(function_name: List<uint8>, customization: List<uint8>) {
             crypto_policy.require(Algorithm.CShake256);
             sponge = start(136, function_name, customization);
         };
@@ -351,23 +351,23 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.CShake256;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 64 bytes of output (or the next 64, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(64);
+        export const finish = func -> List<uint8> => sponge.squeeze(64);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export const squeeze = func(count: int) -> List<uint8> => sponge.squeeze(count);
 
         export override const to_string = func -> string => "cSHAKE256 (SP 800-185, section 3)";
     );
 
     /// @brief The first `length` bytes of cSHAKE256(bytes, length, function_name, customization).
     .[NoDiscard, Since("0.3.0")]
-    export let cshake256 = func(bytes: uint8[list], length: int, function_name: uint8[list], customization: uint8[list])
-        -> uint8[list] {
+    export let cshake256 = func(bytes: List<uint8>, length: int, function_name: List<uint8>, customization: List<uint8>)
+        -> List<uint8> {
         let xof = new CShake256(function_name, customization);
         xof.update(bytes);
         return xof.squeeze(length);
@@ -376,7 +376,7 @@ export let Sha3 = module (
     /// @brief A cSHAKE sponge of the rate: SHAKE's when N and S are empty, otherwise primed with
     /// bytepad(encode_string(N) || encode_string(S), rate) and padded with 0x04. Also used by TupleHash and KMAC.
     .[Internal, Since("0.3.0")]
-    export let start = func(rate: int, function_name: uint8[list], customization: uint8[list]) -> keccak.Sponge {
+    export let start = func(rate: int, function_name: List<uint8>, customization: List<uint8>) -> keccak.Sponge {
         if (function_name.length == 0 && customization.length == 0) {
             return new keccak.Sponge(rate, 31, 24);
         }
@@ -414,15 +414,15 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.TurboShake128;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 32 bytes of output (or the next 32, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(32);
+        export const finish = func -> List<uint8> => sponge.squeeze(32);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export const squeeze = func(count: int) -> List<uint8> => sponge.squeeze(count);
 
         export override const to_string = func -> string => "TurboSHAKE128 (RFC 9861)";
     );
@@ -455,15 +455,15 @@ export let Sha3 = module (
         export const algorithm = func -> Algorithm => Algorithm.TurboShake256;
 
         /// @brief Adds the bytes to the input. Traps with "invalid state: digest finished" once output was read.
-        export const update = func(bytes: uint8[list]) {
+        export const update = func(bytes: List<uint8>) {
             sponge.absorb(bytes);
         };
 
         /// @brief The first 64 bytes of output (or the next 64, if output was already read).
-        export const finish = func -> uint8[list] => sponge.squeeze(64);
+        export const finish = func -> List<uint8> => sponge.squeeze(64);
 
         /// @brief The next `count` bytes of output.
-        export const squeeze = func(count: int) -> uint8[list] => sponge.squeeze(count);
+        export const squeeze = func(count: int) -> List<uint8> => sponge.squeeze(count);
 
         export override const to_string = func -> string => "TurboSHAKE256 (RFC 9861)";
     );

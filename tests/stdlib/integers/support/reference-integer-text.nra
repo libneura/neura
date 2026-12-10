@@ -40,8 +40,8 @@ export let ReferenceIntegerText = module (
     };
 
     /// @brief The text of digits stored least significant first, with a leading `-` when `negative` is set.
-    export let digits_text = func(reversed: uint8[list], negative: bool) -> string {
-        let bytes: uint8[list] = new;
+    export let digits_text = func(reversed: List<uint8>, negative: bool) -> string {
+        let bytes: List<uint8> = new;
         if (negative) {
             bytes.append(45);
         }

@@ -26,8 +26,8 @@ let Polymorphism = module (
     );
 
     // Subtype polymorphism: the same function accepts different subclasses.
-    export let display = func(item: Renderable?) -> string {
-        return (item as Renderable).framed();
+    export let display = func(item: Renderable) -> string {
+        return item.framed();
     };
 
     // Parametric polymorphism: T is preserved in the result.
@@ -79,8 +79,8 @@ let Polymorphism = module (
         last repeated: string = render_twice<Alert>(same);
         // repeated is "Alert: Attention / Alert: Attention"
 
-        last box: Box<Text?> = new(text); // target-typed new: Box<Text>
-        last unboxed: Text? = box.get();
+        last box: Box<Text> = new(text); // target-typed new: Box<Text>
+        last unboxed: Text = box.get();
         last third: string = display(unboxed); // "[Hello]"
 
         last named: NamedText = new("Note", "Saved");

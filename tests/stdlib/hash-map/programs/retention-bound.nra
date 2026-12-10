@@ -1,6 +1,6 @@
 // run-options: --max-heap-cells 26000
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
+import Std.Collections.Map as hash_map;
 import Std.Program as program;
 
 // A removed value stays reachable only until the next compaction, and a hash
@@ -12,8 +12,8 @@ import Std.Program as program;
 // needs about 24,500 cells. One more retained value would need about 26,600,
 // and waiting for a table-full compaction would retain hundreds.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 2000) {
             values.append(seed + i);
@@ -23,10 +23,10 @@ export let Main = module:program.Entry (
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        let map = hash_map.with_capacity<int, int[list]>(1000);
+        let map = hash_map.with_capacity<int, List<int>>(1000);
         let i = 0;
         while (i < 7) {
-            let small: int[list] = new([i]);
+            let small: List<int> = new([i]);
             map.set(-1 - i, small);
             i = i + 1;
         }

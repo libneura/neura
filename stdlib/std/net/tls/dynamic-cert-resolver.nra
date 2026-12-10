@@ -131,8 +131,8 @@ export let DynamicCertResolver = module (
         let swaps: int64 = 0;
         /// @brief The monotonic reading of the last check.
         let checked_at: int64;
-        let watched_paths: path.Path[list] = new;
-        let watched_files: fs.FileMetadata[list] = new;
+        let watched_paths: List<path.Path> = new;
+        let watched_files: List<fs.FileMetadata> = new;
 
         /// @brief Use `create`, which loads the first bundle.
         export const init = func(first: CertificateBundle, load: func() -> Result<CertificateBundle>,
@@ -196,11 +196,11 @@ export let DynamicCertResolver = module (
 
         /// @brief Sets the file paths watched by `poll` and captures their initial metadata.
         .[Internal, Hidden, NoDiscard, Since("0.3.1")]
-        export const set_watched_paths = func(paths: string[list]) -> Result<Unit> {
+        export const set_watched_paths = func(paths: List<string>) -> Result<Unit> {
             if (paths.length == 0) {
                 return Result<Unit>.Err(errors.custom("tls.watch", "at least one certificate path is required"));
             }
-            last targets: path.Path[list] = new;
+            last targets: List<path.Path> = new;
             for (let text in paths) {
                 if (text.byte_length == 0) {
                     return Result<Unit>.Err(errors.custom("tls.watch", "an empty path cannot be watched"));
@@ -254,23 +254,23 @@ export let DynamicCertResolver = module (
     /// Each check needs the fs capability and compares file size and modification time. A failed check or
     /// reload keeps the active bundle and last successful snapshot.
     .NoDiscard
-    export let watch_paths = func(resolver: DynamicCertResolver, paths: string[list]) -> Result<Unit> =>
+    export let watch_paths = func(resolver: DynamicCertResolver, paths: List<string>) -> Result<Unit> =>
         resolver.set_watched_paths(paths);
 
-    let snapshot = func(paths: path.Path[list]) -> Result<fs.FileMetadata[list]> {
-        last observed: fs.FileMetadata[list] = new;
+    let snapshot = func(paths: List<path.Path>) -> Result<List<fs.FileMetadata>> {
+        last observed: List<fs.FileMetadata> = new;
         for (let entry in paths) {
             last metadata = fs.metadata(entry)?;
             if (metadata.kind != fs.FileKind.File || metadata.modified == nil) {
-                return Result<fs.FileMetadata[list]>.Err(errors.custom("tls.watch",
+                return Result<List<fs.FileMetadata>>.Err(errors.custom("tls.watch",
                     "the watched path must be a regular file with a modification time: " + entry.to_string()));
             }
             observed.append(metadata);
         }
-        return Result<fs.FileMetadata[list]>.Ok(observed);
+        return Result<List<fs.FileMetadata>>.Ok(observed);
     };
 
-    let same_files = func(previous: fs.FileMetadata[list], current: fs.FileMetadata[list]) -> bool {
+    let same_files = func(previous: List<fs.FileMetadata>, current: List<fs.FileMetadata>) -> bool {
         for (let i in 0 .. previous.length) {
             last before = previous[i];
             last after = current[i];
@@ -327,32 +327,32 @@ export let DynamicCertResolver = module (
     };
 
     /// @brief The certificates of PEM text, which holds only CERTIFICATE blocks, at least one and at most `limit`.
-    let parse_certificates = func(text: string, what: string, limit: int) -> Result<certs.Certificate[list]> {
+    let parse_certificates = func(text: string, what: string, limit: int) -> Result<List<certs.Certificate>> {
         if (count_certificates(text) > limit) {
-            return invalid<certs.Certificate[list]>(what + " holds more than " + limit.to_string() + " certificates");
+            return invalid<List<certs.Certificate>>(what + " holds more than " + limit.to_string() + " certificates");
         }
-        last blocks = relabel<pem.PemBlock[list]>(pem.decode_all(text), what + " is not valid PEM")?;
+        last blocks = relabel<List<pem.PemBlock>>(pem.decode_all(text), what + " is not valid PEM")?;
         if (blocks.length > limit) {
-            return invalid<certs.Certificate[list]>(what + " holds more than " + limit.to_string() + " PEM blocks");
+            return invalid<List<certs.Certificate>>(what + " holds more than " + limit.to_string() + " PEM blocks");
         }
-        last found: certs.Certificate[list] = new;
+        last found: List<certs.Certificate> = new;
         for (let block in blocks) {
             if (block.label != "CERTIFICATE") {
-                return invalid<certs.Certificate[list]>(what + " holds a " + block.label
+                return invalid<List<certs.Certificate>>(what + " holds a " + block.label
                     + " block; only CERTIFICATE blocks are allowed");
             }
             found.append(relabel<certs.Certificate>(certs.parse(block.der), what + " holds certificate "
                 + (found.length + 1).to_string() + ", which does not parse as X.509")?);
         }
         if (found.length == 0) {
-            return invalid<certs.Certificate[list]>(what + " holds no PEM certificate");
+            return invalid<List<certs.Certificate>>(what + " holds no PEM certificate");
         }
-        return Result<certs.Certificate[list]>.Ok(found);
+        return Result<List<certs.Certificate>>.Ok(found);
     };
 
     /// @brief Checks that each certificate is issued by the next: the issuer name is the next subject name and
     /// the signature verifies under the next public key.
-    let check_order = func(chain: certs.Certificate[list]) -> Result<Unit> {
+    let check_order = func(chain: List<certs.Certificate>) -> Result<Unit> {
         last verifier = new algorithm_verifier.AlgorithmVerifier();
         for (let i in 0 .. chain.length - 1) {
             last child = chain[i];
@@ -380,7 +380,7 @@ export let DynamicCertResolver = module (
     /// @brief Parses the key and checks that its public half is the leaf's public key. The decoded key bytes are
     /// overwritten before this returns.
     let check_key = func(key_pem: string, leaf_key: public_keys.SubjectPublicKeyInfo) -> Result<Unit> {
-        last blocks = relabel<pem.PemBlock[list]>(pem.decode_all(key_pem), "the key is not valid PEM")?;
+        last blocks = relabel<List<pem.PemBlock>>(pem.decode_all(key_pem), "the key is not valid PEM")?;
         if (blocks.length != 1) {
             for (let block in blocks) {
                 zero(block.der);
@@ -394,7 +394,7 @@ export let DynamicCertResolver = module (
         return outcome;
     };
 
-    let check_key_block = func(label: string, encoded: uint8[list], leaf_key: public_keys.SubjectPublicKeyInfo)
+    let check_key_block = func(label: string, encoded: List<uint8>, leaf_key: public_keys.SubjectPublicKeyInfo)
         -> Result<Unit> {
         if (label == "PRIVATE KEY") {
             last info = relabel<private_keys.PrivateKeyInfo>(private_keys.parse(encoded),
@@ -440,7 +440,7 @@ export let DynamicCertResolver = module (
 
     /// @brief An ECPrivateKey (RFC 5915): the scalar is expanded to the public point, which must be the leaf's.
     /// `curve_oid` is the curve the PKCS #8 wrapper names, or empty for a bare SEC1 key.
-    let check_ec = func(encoded: uint8[list], curve_oid: string, leaf_key: public_keys.SubjectPublicKeyInfo)
+    let check_ec = func(encoded: List<uint8>, curve_oid: string, leaf_key: public_keys.SubjectPublicKeyInfo)
         -> Result<Unit> {
         last top = relabel<der.Element>(der.parse(encoded), "the EC private key does not parse")?;
         if (!top.is_universal(der.TagSequence)) {
@@ -486,13 +486,13 @@ export let DynamicCertResolver = module (
             return invalid<Unit>(MismatchText);
         }
         last length = ecdsa.scalar_length(chosen);
-        last raw = relabel<uint8[list]>(scalar_element.octet_string(), "the EC private key does not parse")?;
+        last raw = relabel<List<uint8>>(scalar_element.octet_string(), "the EC private key does not parse")?;
         if (raw.length > length) {
             zero(raw);
             return invalid<Unit>("the EC private key is longer than the curve's scalar");
         }
         // Some writers drop leading zeros of the scalar; restore them.
-        last scalar: uint8[list] = new;
+        last scalar: List<uint8> = new;
         for (let i in 0 .. length - raw.length) {
             scalar.append(0);
         }
@@ -513,7 +513,7 @@ export let DynamicCertResolver = module (
     };
 
     /// @brief An Ed25519 or Ed448 key (RFC 8410): the seed is expanded to the public key, which must be the leaf's.
-    let check_edwards = func(wrapped: uint8[list], is_448: bool, leaf_key: public_keys.SubjectPublicKeyInfo)
+    let check_edwards = func(wrapped: List<uint8>, is_448: bool, leaf_key: public_keys.SubjectPublicKeyInfo)
         -> Result<Unit> {
         last name = if (is_448) "Ed448" else "Ed25519";
         last seed_length = if (is_448) 57 else 32;
@@ -525,12 +525,12 @@ export let DynamicCertResolver = module (
             return invalid<Unit>(MismatchText);
         }
         last inner = relabel<der.Element>(der.parse(wrapped), "the " + name + " private key does not parse")?;
-        last seed = relabel<uint8[list]>(inner.octet_string(), "the " + name + " private key does not parse")?;
+        last seed = relabel<List<uint8>>(inner.octet_string(), "the " + name + " private key does not parse")?;
         if (seed.length != seed_length) {
             zero(seed);
             return invalid<Unit>("the " + name + " private key must hold a " + seed_length.to_string() + "-byte seed");
         }
-        last derived: uint8[list];
+        last derived: List<uint8>;
         if (is_448) {
             last private_key = new ed448.Ed448PrivateKey(seed);
             derived = private_key.public_key_bytes();
@@ -549,7 +549,7 @@ export let DynamicCertResolver = module (
 
     /// @brief An RSAPrivateKey (PKCS #1): its modulus and public exponent must be the leaf's. The private
     /// exponent and primes are not examined.
-    let check_rsa = func(encoded: uint8[list], leaf_key: public_keys.SubjectPublicKeyInfo) -> Result<Unit> {
+    let check_rsa = func(encoded: List<uint8>, leaf_key: public_keys.SubjectPublicKeyInfo) -> Result<Unit> {
         last top = relabel<der.Element>(der.parse(encoded), "the RSA private key does not parse")?;
         if (!top.is_universal(der.TagSequence)) {
             return invalid<Unit>("the RSA private key is not a SEQUENCE");
@@ -563,10 +563,10 @@ export let DynamicCertResolver = module (
         }
         last modulus_element = relabel<der.Element>(fields.next_universal(der.TagInteger, "modulus"),
             "the RSA private key does not parse")?;
-        last modulus = relabel<uint8[list]>(modulus_element.integer(), "the RSA private key does not parse")?;
+        last modulus = relabel<List<uint8>>(modulus_element.integer(), "the RSA private key does not parse")?;
         last exponent_element = relabel<der.Element>(fields.next_universal(der.TagInteger, "publicExponent"),
             "the RSA private key does not parse")?;
-        last exponent = relabel<uint8[list]>(exponent_element.integer(), "the RSA private key does not parse")?;
+        last exponent = relabel<List<uint8>>(exponent_element.integer(), "the RSA private key does not parse")?;
         if (leaf_key.key_algorithm != public_keys.KeyAlgorithm.Rsa
             || !same_magnitude(modulus, leaf_key.rsa_modulus) || !same_magnitude(exponent, leaf_key.rsa_exponent)) {
             return invalid<Unit>(MismatchText);
@@ -604,7 +604,7 @@ export let DynamicCertResolver = module (
         ecdsa.Curve.Secp256k1 => "secp256k1",
     };
 
-    let same_bytes = func(left: uint8[list], right: uint8[list]) -> bool {
+    let same_bytes = func(left: List<uint8>, right: List<uint8>) -> bool {
         if (left.length != right.length) {
             return false;
         }
@@ -617,7 +617,7 @@ export let DynamicCertResolver = module (
     };
 
     /// @brief Whether two unsigned big-endian numbers are equal, ignoring leading zero bytes.
-    let same_magnitude = func(left: uint8[list], right: uint8[list]) -> bool {
+    let same_magnitude = func(left: List<uint8>, right: List<uint8>) -> bool {
         let skip_left = 0;
         while (skip_left < left.length && left[skip_left] == 0) {
             skip_left++;
@@ -638,7 +638,7 @@ export let DynamicCertResolver = module (
     };
 
     /// @brief Overwrites decoded key material.
-    let zero = func(bytes: uint8[list]) {
+    let zero = func(bytes: List<uint8>) {
         for (let i in 0 .. bytes.length) {
             bytes[i] = 0;
         }

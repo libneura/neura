@@ -13,14 +13,14 @@ export let HashToCurve = module (
     /// An empty domain tag or an output length outside 0 through 16,320 bytes traps.
     /// @see [Std.Crypto.Advanced.HashToCurve](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-HashToCurve)
     .[NoDiscard, Since("0.3.0")]
-    export let expand_message_xmd_sha512 = func(message: uint8[list], dst: uint8[list], length: int) -> uint8[list] =>
+    export let expand_message_xmd_sha512 = func(message: List<uint8>, dst: List<uint8>, length: int) -> List<uint8> =>
         xmd.expand_sha512(message, dst, length);
 
     /// @brief The 32-byte encoding of a point derived with ristretto255_XMD:SHA-512_R255MAP_RO_.
     /// The caller supplies the protocol's nonempty domain separation tag.
     /// @see [Std.Crypto.Advanced.HashToCurve](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-HashToCurve)
     .[NoDiscard, Since("0.3.0")]
-    export let hash_to_ristretto255 = func(message: uint8[list], dst: uint8[list]) -> uint8[list] {
+    export let hash_to_ristretto255 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8> {
         let group: ristretto.Group = new;
         return group.encode(group.hash_to_group(message, dst));
     };
@@ -30,9 +30,9 @@ export let HashToCurve = module (
     /// An empty domain tag traps.
     /// @see [Std.Crypto.Advanced.HashToCurve](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-HashToCurve)
     .[NoDiscard, Since("0.3.0")]
-    export let hash_to_p256 = func(message: uint8[list], dst: uint8[list]) -> uint8[list] =>
+    export let hash_to_p256 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8> =>
         hash_to_p256(message, dst, false)
-        or func(message: uint8[list], dst: uint8[list], compressed: bool) -> uint8[list] =>
+        or func(message: List<uint8>, dst: List<uint8>, compressed: bool) -> List<uint8> =>
             encode_nist(weierstrass.CurveId.P256, message, dst, compressed);
 
     /// @brief The RFC 9380 P384_XMD:SHA-384_SSWU_RO_ suite with the protocol's nonempty domain separation tag.
@@ -40,9 +40,9 @@ export let HashToCurve = module (
     /// An empty domain tag traps.
     /// @see [Std.Crypto.Advanced.HashToCurve](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-HashToCurve)
     .[NoDiscard, Since("0.3.0")]
-    export let hash_to_p384 = func(message: uint8[list], dst: uint8[list]) -> uint8[list] =>
+    export let hash_to_p384 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8> =>
         hash_to_p384(message, dst, false)
-        or func(message: uint8[list], dst: uint8[list], compressed: bool) -> uint8[list] =>
+        or func(message: List<uint8>, dst: List<uint8>, compressed: bool) -> List<uint8> =>
             encode_nist(weierstrass.CurveId.P384, message, dst, compressed);
 
     /// @brief The RFC 9380 P521_XMD:SHA-512_SSWU_RO_ suite with the protocol's nonempty domain separation tag.
@@ -50,12 +50,12 @@ export let HashToCurve = module (
     /// An empty domain tag traps.
     /// @see [Std.Crypto.Advanced.HashToCurve](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-HashToCurve)
     .[NoDiscard, Since("0.3.0")]
-    export let hash_to_p521 = func(message: uint8[list], dst: uint8[list]) -> uint8[list] =>
+    export let hash_to_p521 = func(message: List<uint8>, dst: List<uint8>) -> List<uint8> =>
         hash_to_p521(message, dst, false)
-        or func(message: uint8[list], dst: uint8[list], compressed: bool) -> uint8[list] =>
+        or func(message: List<uint8>, dst: List<uint8>, compressed: bool) -> List<uint8> =>
             encode_nist(weierstrass.CurveId.P521, message, dst, compressed);
 
-    let encode_nist = func(id: weierstrass.CurveId, message, dst: uint8[list], compressed: bool) -> uint8[list] {
+    let encode_nist = func(id: weierstrass.CurveId, message, dst: List<uint8>, compressed: bool) -> List<uint8> {
         last curve = new weierstrass.Curve(id);
         last point = nist.hash_to_point(curve, message, dst);
         if (curve.is_identity(point)) {

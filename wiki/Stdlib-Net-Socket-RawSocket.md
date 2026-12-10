@@ -26,7 +26,7 @@ The following public declarations are taken from the module source; each links t
   The IP protocol number, 0 through 255.
 - **RawSocket.RawSocket** · [`export const local_address = func -> Result<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L47)
   The local address reported by the host. Tagged `.NoDiscard`.
-- **RawSocket.RawSocket** · [`export const send_to = func(data: uint8[list], target: ips.IpAddr) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L59)
+- **RawSocket.RawSocket** · [`export const send_to = func(data: List<uint8>, target: ips.IpAddr) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L59)
   Sends one IP payload to `target`, which must be of the socket's family (else the call traps with "invalid argument: address family"). Tagged `.NoDiscard`.
 - **RawSocket.RawSocket** · [`export const receive_from = func(max: int) -> Result<Datagram<ips.IpAddr>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/socket/raw-socket.nra#L73)
   One payload of at most `max` bytes and its sender, waiting up to the read timeout. Tagged `.NoDiscard`.

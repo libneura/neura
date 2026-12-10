@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Multipart** · [`export const MultipartEvent = enum (  PartStart(http_headers.Headers),  Data(uint8[list]),  PartEnd,  Done )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L25)
+- **Multipart** · [`export const MultipartEvent = enum (  PartStart(http_headers.Headers),  Data(List<uint8>),  PartEnd,  Done )`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L25)
   What the parser found, in order: each part is PartStart, zero or more Data, PartEnd; Done follows the close delimiter.
 - **Multipart** · [`export const MultipartLimits = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L39)
   The limits of a multipart parser. The defaults are 1,000 parts, 16,384 bytes of each part's header section (padding after its delimiter included) and 100 fields per part. Tagged `.Immutable`, `.ThreadSafe`.
@@ -40,9 +40,9 @@ The following public declarations are taken from the module source; each links t
   One complete part: its header fields and body bytes. Tagged `.NotThreadSafe`.
 - **Multipart.Part** · [`export last headers: http_headers.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L97)
   The part's header fields.
-- **Multipart.Part** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L99)
+- **Multipart.Part** · [`export last body: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L99)
   The part's body; the list is shared, not copied.
-- **Multipart.Part** · [`export const init = func(fields: http_headers.Headers, content: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L102)
+- **Multipart.Part** · [`export const init = func(fields: http_headers.Headers, content: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L102)
   A part of the given fields and body.
 - **Multipart.Part** · [`export const disposition = func -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L110)
   The disposition type of Content-Disposition in lowercase ("form-data" in a form, RFC 7578 section 4.2), or None when the field is absent. Tagged `.NoDiscard`.
@@ -62,9 +62,9 @@ The following public declarations are taken from the module source; each links t
   A streaming parser of one multipart body. Feed the body in pieces split anywhere; each `feed` returns the events its bytes completed. After the close delimiter, further bytes are the epilogue and are ignored. Call `finish` at the end of the body. After an error every call returns the same error. Tagged `.NotThreadSafe`.
 - **Multipart.MultipartParser** · [`export const init = func(boundary: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L197)
   A parser for `boundary` with the default limits. Traps with "invalid argument: boundary" unless `is_boundary(boundary)`.
-- **Multipart.MultipartParser** · [`export const feed = func(chunk: uint8[list]) -> Result<MultipartEvent[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L211)
+- **Multipart.MultipartParser** · [`export const feed = func(chunk: List<uint8>) -> Result<List<MultipartEvent>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L211)
   Parses the next bytes of the body; Ok holds the events they completed, possibly none. Tagged `.NoDiscard`.
-- **Multipart.MultipartParser** · [`export const finish = func -> Result<MultipartEvent[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L317)
+- **Multipart.MultipartParser** · [`export const finish = func -> Result<List<MultipartEvent>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L317)
   Ends the body: Ok with no events after the close delimiter, else 400 (the close delimiter is missing). Tagged `.NoDiscard`.
 - **Multipart.MultipartParser** · [`export const is_done = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L326)
   Whether the close delimiter has been read.
@@ -76,7 +76,7 @@ The following public declarations are taken from the module source; each links t
   Whether `text` is a boundary: 1 to 70 bchars (digits, letters, space and '()+_,-./:=?) not ending in a space (RFC 2046 section 5.1.1). Tagged `.Pure`, `.ThreadSafe`.
 - **Multipart** · [`export let parameter = func(value: string, name: string) -> Result<string?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L459)
   The value of parameter `name` (compared without case) of a field value of the form `type *( ";" name "=" value )` (RFC 9110 section 5.6.6), where type is a token or token "/" token, quoted-pairs undone. Ok(None) when absent; 400 when the parameters are malformed. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
-- **Multipart** · [`export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L476)
+- **Multipart** · [`export let parse_all = func(body: List<uint8>, boundary: string, limits: MultipartLimits) -> Result<List<Part>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L476)
   The parts of a complete multipart body with `boundary`. 400 for an invalid boundary or a missing close delimiter; other errors as `MultipartParser.feed`. A part's body is held in memory; use `MultipartParser` for large parts. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

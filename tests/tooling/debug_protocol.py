@@ -191,6 +191,60 @@ let App = module:program.Entry (
         self.assertIn('dap output\n', ''.join(outputs))
         self.assertFalse(self.capabilities['supportsStepBack'])
 
+    def test_lists_show_as_list_t_and_watches_index_them(self):
+        # The built-in list is shown as `List<T>` and an array as `T[]`
+        # (docs/lang/Collections.md); a watch indexes a list, a list of
+        # lists and an array of lists, and an index past the end fails.
+        source = '''import Std.Program as program;
+import Std.Io.Console as console;
+let Node = class (export id: int);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let numbers: List<int32> = new([3, 5, 8]);
+        let nodes: List<Node?> = new([new Node(1), nil]);
+        let rows: List<List<string>> = new([new(["a"]), new(["b", "c"])]);
+        let grid: List<int64>[] = [new([1]), new([2, 4])];
+        console.print_line(numbers.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        path = self.source('lists.nra', source)
+        self.launch(path)
+        line = source.splitlines().index('        console.print_line(numbers.length.to_string());') + 1
+        points = self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': line}]})
+        self.assertTrue(points['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+
+        def evaluate(expression, **options):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression}, **options)
+
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        locals_ = {item['name']: item for item in
+                   self.client.request('variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        self.assertEqual(locals_['numbers']['type'], 'List<int32>')
+        self.assertEqual(locals_['rows']['type'], 'List<List<string>>')
+        self.assertEqual(locals_['grid']['type'], 'List<int64>[]')
+        self.assertEqual(locals_['args']['type'], 'string[]')
+        # A list of optional class references: the image names the element
+        # by its kind only, one word that is nil when absent.
+        self.assertEqual(locals_['nodes']['type'], 'List<object>')
+        nodes = self.client.request('variables', {'variablesReference': locals_['nodes']['variablesReference']})
+        self.assertEqual([child['value'] for child in nodes['variables']][1], 'nil')
+        children = self.client.request('variables', {'variablesReference': locals_['numbers']['variablesReference']})
+        self.assertEqual([child['value'] for child in children['variables']], ['3', '5', '8'])
+        self.assertEqual((evaluate('numbers[2]')['result'], evaluate('numbers[2]')['type']), ('8', 'int32'))
+        self.assertEqual(evaluate('rows[1]')['type'], 'List<string>')
+        self.assertEqual(evaluate('rows[1][1]')['result'], '"c"')
+        self.assertEqual(evaluate('grid[1][1]')['result'], '4')
+        self.assertEqual(evaluate('numbers[1] < numbers[2] && rows.length == 2')['result'], 'true')
+        evaluate('numbers[3]', success=False)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
     def test_crlf_source_breakpoints_and_checksum(self):
         # W08: the compiler reads a CR LF file as LF, and the file is unchanged
         # since compilation while only its line endings differ from that text.
@@ -411,7 +465,7 @@ let App = module:program.Entry (
         let box: Box = new;
         box.item = object;
         global = "line\n\"quoted\"é";
-        let items: any?[list] = new([truth, empty]);
+        let items: List<any?> = new([truth, empty]);
         let checkpoint = counter;
         counter += 1;
         return if (counter == checkpoint + 1) program.ExitCode.Ok else program.ExitCode.Failure;
@@ -485,6 +539,7 @@ let App = module:program.Entry (
         self.assertEqual(children(box['variablesReference'], start=1, count=1)[0]['value'], object_['value'])
         self.assertEqual(evaluate('box.item')['result'], object_['value'])
         self.assertEqual(evaluate('box.item.payload')['result'], '7')
+        self.assertEqual(locals_['items']['type'], 'List<tuple>')
         self.assertEqual(children(locals_['items']['variablesReference'])[0]['type'], 'tuple')
         self.assertEqual(evaluate('items[0]')['type'], 'tuple')
         self.assertEqual(int(evaluate('counter')['result']), before)

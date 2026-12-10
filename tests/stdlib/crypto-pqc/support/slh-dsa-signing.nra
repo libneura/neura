@@ -8,7 +8,7 @@ import Std.Test as test;
 // The signing check of the SLH-DSA signing test files: one entry per small SHAKE parameter set
 // (slh-dsa-sign-shake-128s-tests.nra and the others).
 export let SlhDsaSigning = module (
-    export let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    export let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let set_of = func(name: string) -> slh_dsa.ParameterSet {
         if (name == "SHA2-128s") {
@@ -97,7 +97,7 @@ export let SlhDsaSigning = module (
             last message = decode(rows[i + 4]);
             last context = decode(rows[i + 3]);
             last deterministic = rows[i + 5] == "-";
-            last signature: uint8[list];
+            last signature: List<uint8>;
             last valid: bool;
             if (kind == "pure") {
                 if (deterministic) {
@@ -117,7 +117,7 @@ export let SlhDsaSigning = module (
             } else {
                 if (deterministic) {
                     last pk = decode(rows[i + 7]);
-                    let pk_seed: uint8[list] = new;
+                    let pk_seed: List<uint8> = new;
                     for (let j = 0; j < pk.length / 2; j++) {
                         pk_seed.append(pk[j]);
                     }

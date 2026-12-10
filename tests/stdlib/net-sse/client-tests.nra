@@ -15,20 +15,20 @@ import Std.Core.Unit as unit;
 let ClientTests = module (
     // A response body that hands out its chunks in order.
     let Body = class (
-        last chunks: string[list];
+        last chunks: List<string>;
         let index: int = 0;
 
-        export let init = func(parts: string[list]) {
+        export let init = func(parts: List<string>) {
             chunks = parts;
         };
 
-        export let read = func -> result.Result<uint8[list]?> {
+        export let read = func -> result.Result<List<uint8>?> {
             if (index >= chunks.length) {
-                return result.Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.None);
+                return result.Result<List<uint8>?>.Ok(optional.Optional<List<uint8>>.None);
             }
             last chunk = strings.to_bytes(chunks[index]);
             index = index + 1;
-            return result.Result<uint8[list]?>.Ok(optional.Optional<uint8[list]>.Some(chunk));
+            return result.Result<List<uint8>?>.Ok(optional.Optional<List<uint8>>.Some(chunk));
         };
 
         export override let to_string = func -> string => "Body";
@@ -38,9 +38,9 @@ let ClientTests = module (
     let Step = class (
         export last status: int;
         export last media: string;
-        export last chunks: string[list];
+        export last chunks: List<string>;
 
-        export let init = func(code: int, media_type: string, parts: string[list]) {
+        export let init = func(code: int, media_type: string, parts: List<string>) {
             status = code;
             media = media_type;
             chunks = parts;
@@ -51,8 +51,8 @@ let ClientTests = module (
 
     // Answers the attempts from its script and records the requests.
     let FakeServer = class (
-        last steps: Step[list] = new;
-        export last requests: client.SseRequest[list] = new;
+        last steps: List<Step> = new;
+        export last requests: List<client.SseRequest> = new;
 
         export let add = func(step: Step) {
             steps.append(step);
@@ -74,7 +74,7 @@ let ClientTests = module (
         export override let to_string = func -> string => "FakeServer";
     );
 
-    let ok = func(parts: string[list]) -> Step => new Step(200, "text/event-stream", parts);
+    let ok = func(parts: List<string>) -> Step => new Step(200, "text/event-stream", parts);
 
     let network_error = func -> Step => new Step(0, "", new);
 

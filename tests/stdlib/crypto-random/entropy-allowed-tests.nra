@@ -19,7 +19,7 @@ let EntropyAllowedTests = module (
         test.assert_equal_int32(0, test.assert_ok(entropy.os_bytes(0)).length);
     };
 
-    let assert_hardware_result = func(result: Result<uint8[list]>, count: int) {
+    let assert_hardware_result = func(result: Result<List<uint8>>, count: int) {
         match (result) {
             Result.Ok(bytes) => {
                 test.assert_equal_int32(count, bytes.length);

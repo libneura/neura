@@ -1,0 +1,9 @@
+error[E0485]: a default is a literal, nil, or a variant without payload
+ --> $DIR/header-default-list.nra:3:46
+  |
+3 | const Bag = class (export items: List<int> = new);
+  |                                              ^^^ not a constant
+  |
+  = help: declare it in the class body instead of the header: 'export last items: List<int> = new;'
+
+For more information about this error, try `neura explain E0485`.

@@ -24,7 +24,7 @@ let JwsTests = module (
     let key_text = func(encoded: string) -> string =>
         test.assert_ok(utf8.decode(test.assert_ok(hex.decode(encoded))));
 
-    let payload = func(expected: string, actual: Result<uint8[list]>) {
+    let payload = func(expected: string, actual: Result<List<uint8>>) {
         test.assert_equal_string(expected, hex.encode(test.assert_ok(actual)));
     };
 

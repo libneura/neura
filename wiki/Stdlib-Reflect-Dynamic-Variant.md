@@ -15,6 +15,6 @@ The following public declarations are taken from the module source; each links t
   A value with its type. Since 0.3.0.
 - **Variant** · [`export let of = func<T>(value: T) -> Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/dynamic/variant.nra#L15)
   The value with its type: the dynamic class of a reference, the static type otherwise. Since 0.3.0.
-- **Variant** · [`export let construct = func(type: model.TypeDescriptor, selector: int, arguments: Variant[list]) -> Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/dynamic/variant.nra#L20)
+- **Variant** · [`export let construct = func(type: model.TypeDescriptor, selector: int, arguments: List<Variant>) -> Variant`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/dynamic/variant.nra#L20)
   A new value of `type`: constructor `selector` of a class or record, variant `selector` of an enum, or an array, list or tuple of the arguments (selector 0). Each argument is checked against its parameter. Since 0.3.0.
 <!-- END SOURCE API -->

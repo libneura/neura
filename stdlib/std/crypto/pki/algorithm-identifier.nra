@@ -17,15 +17,15 @@ export let AlgorithmIdentifier = module (
         /// @brief The algorithm.
         export last oid: Oid;
         /// @brief The DER encoding of the parameters; empty when they are absent.
-        export last parameters: uint8[list];
+        export last parameters: List<uint8>;
         /// @brief The DER encoding of the whole AlgorithmIdentifier.
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
         /// @brief An identifier with the OID and the DER of its parameters (empty for none).
-        export const init = func(algorithm: Oid, parameter_der: uint8[list]) {
+        export const init = func(algorithm: Oid, parameter_der: List<uint8>) {
             oid = algorithm;
             parameters = parameter_der;
-            let items: uint8[list][list] = new([writer.oid(algorithm)]);
+            let items: List<List<uint8>> = new([writer.oid(algorithm)]);
             if (parameter_der.length > 0) {
                 items.append(parameter_der);
             }
@@ -107,7 +107,7 @@ export let AlgorithmIdentifier = module (
     let fail = func<T>(offset: int, message: string) -> Result<T> =>
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -127,7 +127,7 @@ export let AlgorithmIdentifier = module (
         }
         let r = e.reader();
         last algorithm = (r.next_universal(der.TagOid, "algorithm")?).oid()?;
-        let parameters: uint8[list] = new;
+        let parameters: List<uint8> = new;
         if (r.has_more()) {
             parameters = (r.next()?).encoded();
         }

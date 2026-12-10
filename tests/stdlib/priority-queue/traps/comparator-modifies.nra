@@ -7,7 +7,7 @@ import Std.Program as program;
 
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let holder: priority_queue.PriorityQueue<int>[list] = new;
+        let holder: List<priority_queue.PriorityQueue<int>> = new;
         let items = priority_queue.create<int>(new func(a: int, b: int) -> ordering.Ordering {
             holder[0].clear();
             return ordering.Ordering.Less;

@@ -12,7 +12,7 @@ import * from Std.Core.Result;
 // DER reader and writer against `openssl asn1parse -genstr` encodings, malformed inputs built per X.690 rule,
 // and the recorded certificates (support/der-vectors.nra, scripts/crypto-vectors/gen-pki.py).
 let DerTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let error_offset = func(e: Error) -> int {
         match (e) {
@@ -47,8 +47,8 @@ let DerTests = module (
     };
 
     /// @brief Content bytes 2a (1.2) then `arcs` more arcs, the last of `last_length` bytes and the others of one.
-    let oid_content = func(arcs: int, last_length: int) -> uint8[list] {
-        let content: uint8[list] = new([42]);
+    let oid_content = func(arcs: int, last_length: int) -> List<uint8> {
+        let content: List<uint8> = new([42]);
         for (let i = 1; i < arcs; i++) {
             content.append(1);
         }
@@ -138,8 +138,8 @@ let DerTests = module (
         test.assert_equal_string("1303612062", hex.encode(writer.printable_string("a b")));
     };
 
-    let utf8_bytes = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let utf8_bytes = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             out.append(text.byte_at(i));
         }
@@ -203,7 +203,7 @@ let DerTests = module (
     };
 
     export let test_writer_lengths_and_tags = func {
-        let long: uint8[list] = new;
+        let long: List<uint8> = new;
         for (let i = 0; i < 300; i++) {
             long.append(7);
         }
@@ -223,11 +223,11 @@ let DerTests = module (
     };
 
     /// @brief Re-encodes an element from its parts, recursing into constructed ones.
-    let rebuild = func(e: der.Element) -> uint8[list] {
+    let rebuild = func(e: der.Element) -> List<uint8> {
         if (!e.constructed) {
             return writer.tlv(e.tag_class, false, e.tag_number, e.content());
         }
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         for (let child in test.assert_ok(e.children())) {
             for (let b in rebuild(child)) {
                 content.append(b);

@@ -11,13 +11,15 @@
 
 namespace neura {
 
-// A suffix written after a type, in order: `[]`, `[list]`, or `?` for the
-// optional of the type before it (docs/lang/Types.md, Optional types).
+// A suffix of a type, in order: `[]`, a list (`List<T>`, or the retired
+// `T[list]`), or `?` for the optional of the type before it
+// (docs/lang/Types.md, Optional types).
 // `T??` is two Optional suffixes, `string?[]` an array of optionals and
 // `string[]?` an optional array.
 enum class TypeSuffix { Array, List, Optional };
 
-// The suffix as it is written.
+// The suffix as it is written after the type; a list is written around
+// it (with_suffixes).
 inline const char* suffix_text(TypeSuffix suffix) {
     switch (suffix) {
     case TypeSuffix::Array: return "[]";
@@ -44,6 +46,18 @@ struct TypeSyntax {
     // `??` name its one token.
     std::vector<Span> suffix_spans{};
 };
+
+// `text`, a type written without its suffixes, written with the suffixes
+// of `type`: `T[]` and `T?` follow the type to their left and `List<T>`
+// wraps it (Collections.md, Lists), so `List<int?>?` is the suffixes `?`,
+// list and `?` of `int`. A reference's `&` stays in front.
+inline std::string with_suffixes(const TypeSyntax& type, std::string text) {
+    const bool reference = type.reference && text.starts_with('&');
+    if (reference) text.erase(0, 1);
+    for (const auto suffix : type.suffixes)
+        text = suffix == TypeSuffix::List ? "List<" + text + ">" : text + suffix_text(suffix);
+    return (reference ? "&" : "") + text;
+}
 
 struct GenericParameter {
     Span span;

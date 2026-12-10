@@ -173,7 +173,7 @@ def for_loops(n):
 
 
 def for_each_loops(n):
-    return entry("let v: int = 0; let xs: int[list] = new; xs.append(1); " +
+    return entry("let v: int = 0; let xs: List<int> = new; xs.append(1); " +
                  "".join(f"for (let x{i} in xs) {{ " for i in range(n)) + "v = 1; " + "} " * n +
                  "console.print_line(v.to_string());")
 

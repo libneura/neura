@@ -747,8 +747,8 @@ export let Ui = module (
         let value: T;
         let equal: func(T, T) -> bool;
         let has_equal: bool = false;
-        let subscribers: Subscriber<T>[list] = new;
-        let pending: T[list] = new;
+        let subscribers: List<Subscriber<T>> = new;
+        let pending: List<T> = new;
         let notifying: bool = false;
 
         /// @brief A state holding `initial` that notifies on every accepted update.
@@ -858,7 +858,7 @@ export let Ui = module (
         .Internal
         export let subscription: Subscription? = nil;
         .Internal
-        export let children: Component[list] = new;
+        export let children: List<Component> = new;
         .Internal
         export let owner: Root? = nil;
         .Internal
@@ -878,10 +878,10 @@ export let Ui = module (
         let render_total: int64 = 0;
         /// Called with the root each time the component is mounted, after it subscribes.
         .Internal
-        export let mount_actions: (func(Root) -> void)[list] = new;
+        export let mount_actions: List<(func(Root) -> void)> = new;
         /// Called each time the component is unmounted, after its children and before its generation rises.
         .Internal
-        export let unmount_actions: (func() -> void)[list] = new;
+        export let unmount_actions: List<(func() -> void)> = new;
 
         .Internal
         export const init = func(render_view: func() -> View, attach: func(Component) -> Subscription) {
@@ -1005,12 +1005,12 @@ export let Ui = module (
     .[NotThreadSafe]
     export const Commit = class (
         export last sequence: uint64;
-        export last rendered: Rendered[list];
+        export last rendered: List<Rendered>;
         /// @brief The component the root was mounted with.
         export last top: Component;
 
         .Internal
-        export const init = func(sequence: uint64, rendered: Rendered[list], top: Component) {
+        export const init = func(sequence: uint64, rendered: List<Rendered>, top: Component) {
             instance.sequence = sequence;
             instance.rendered = rendered;
             instance.top = top;
@@ -1125,11 +1125,11 @@ export let Ui = module (
     /// What one turn's renders changed in the component tree, so that a refused commit can undo it.
     .[NotThreadSafe]
     const Journal = class (
-        export last nodes: Component[list] = new;
-        export last old_children: (Component[list])[list] = new;
-        export last old_views: View?[list] = new;
-        export last attached: Component[list] = new;
-        export last removed: Component[list] = new;
+        export last nodes: List<Component> = new;
+        export last old_children: List<(List<Component>)> = new;
+        export last old_views: List<View?> = new;
+        export last attached: List<Component> = new;
+        export last removed: List<Component> = new;
 
         /// Records `node`'s children and view before it renders.
         export const rendering = func(node: Component) {
@@ -1219,7 +1219,7 @@ export let Ui = module (
         last host: Host;
         last handle: uint64;
         last top: Component;
-        let queue: QueuedEvent[list] = new;
+        let queue: List<QueuedEvent> = new;
         let queue_limit: int = 1024;
         let dropped: uint32 = 0;
         let closed: bool = false;
@@ -1228,7 +1228,7 @@ export let Ui = module (
         let overflow_handler: func(RootEvent) -> void;
         let has_overflow_handler: bool = false;
         let resynchronizing: bool = false;
-        let resynchronized: QueuedEvent[list] = new;
+        let resynchronized: List<QueuedEvent> = new;
         let sequence: uint64 = 0;
         let turn_total: uint64 = 0;
         let render_total: uint64 = 0;
@@ -1236,14 +1236,14 @@ export let Ui = module (
         let dropped_total: uint64 = 0;
         let discarded_total: uint64 = 0;
         // Commands: every ticket in flight, the launches not yet started, and the U-10 limit.
-        let tickets: Ticket[list] = new;
-        let launches: Ticket[list] = new;
+        let tickets: List<Ticket> = new;
+        let launches: List<Ticket> = new;
         let ticket_count: uint64 = 0;
         let command_limit: int = 32;
         let running_commands: bool = false;
         let stale_total: uint64 = 0;
         // Navigations the host reports, and the element to focus after the turn's commit.
-        let navigation: Subscriber<string>[list] = new;
+        let navigation: List<Subscriber<string>> = new;
         let pending_focus: string = "";
         // Set while the root renders, and when a component is invalidated meanwhile (a child's mount action that
         // changes state, such as a router reading the host's location), so that the turn renders again.
@@ -1722,7 +1722,7 @@ export let Ui = module (
         // commit unmounts the new children and restores each rendered component's children and view.
         const commit_renders = func {
             last journal = new Journal();
-            last rendered: Rendered[list] = new;
+            last rendered: List<Rendered> = new;
             invalidated_while_rendering = false;
             rendering = true;
             render_tree(top, rendered, journal);
@@ -1783,13 +1783,13 @@ export let Ui = module (
             }
         };
 
-        const render_tree = func(node: Component, out: Rendered[list], journal: Journal) {
+        const render_tree = func(node: Component, out: List<Rendered>, journal: Journal) {
             if (node.dirty) {
                 journal.rendering(node);
                 last view = node.render_now();
                 render_total += 1;
                 out.append(new Rendered(node, view));
-                last found: Component[list] = new;
+                last found: List<Component> = new;
                 children_of(view, found);
                 for (let i = 0; i < node.children.length; i++) {
                     last old = node.children[i];
@@ -1826,7 +1826,7 @@ export let Ui = module (
         };
     );
 
-    let contains_component = func(items: Component[list], item: Component) -> bool {
+    let contains_component = func(items: List<Component>, item: Component) -> bool {
         for (let i = 0; i < items.length; i++) {
             if (items[i] == item) {
                 return true;
@@ -1836,7 +1836,7 @@ export let Ui = module (
     };
 
     // The components embedded by slots in `view`, in document order.
-    let children_of = func(view: View?, found: Component[list]) {
+    let children_of = func(view: View?, found: List<Component>) {
         if (view == nil) {
             return;
         }

@@ -21,7 +21,7 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let ChaCha20Drbg = module (
     /// @brief The SHA-256 of the label followed by the parts.
-    let derive = func(label: string, a: uint8[list], b: uint8[list]) -> uint8[list] {
+    let derive = func(label: string, a: List<uint8>, b: List<uint8>) -> List<uint8> {
         let digest = new sha2.Sha256();
         digest.update(words.utf8(label));
         digest.update(a);
@@ -35,15 +35,15 @@ export let ChaCha20Drbg = module (
     /// reseed before producing output.
     .[NotThreadSafe, Since("0.3.0")]
     export const ChaCha20Drbg = class (
-        let key: uint8[list];
+        let key: List<uint8>;
         let check_forks: bool = false;
         let generation: uint64 = 0;
-        let zero_nonce: uint8[list] = words.zeros(12);
+        let zero_nonce: List<uint8> = words.zeros(12);
         let wiped: bool = false;
 
         /// @brief A generator seeded with the bytes; a seed shorter than 32 bytes traps with "invalid argument:
         /// seed must be at least 32 bytes".
-        export const init = func(seed: uint8[list]) {
+        export const init = func(seed: List<uint8>) {
             crypto_policy.require(Algorithm.ChaCha20Drbg);
             if (seed.length < 32) {
                 trap_with_message("invalid argument: seed must be at least 32 bytes");
@@ -52,7 +52,7 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief Mixes more material into the key. Traps with "invalid state: generator wiped" after `wipe`.
-        export const reseed = func(material: uint8[list]) {
+        export const reseed = func(material: List<uint8>) {
             require_live();
             last next = derive("Neura ChaCha20-DRBG reseed", key, material);
             words.wipe(key);
@@ -84,7 +84,7 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief `count` random bytes. A negative count traps, and so does every call after `wipe`.
-        export const fill = func(count: int) -> uint8[list] {
+        export const fill = func(count: int) -> List<uint8> {
             require_live();
             if (count < 0) {
                 trap_with_message("invalid argument: negative length");

@@ -23,9 +23,9 @@ The following public declarations are taken from the module source; each links t
   Selects the start, current position, or end as the reference point for seeking.
 - **File** · [`export const File = class implements Closeable`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L44)
   An unbuffered host file with an explicit, idempotent close operation. Made by `open` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "an open file must be closed")`, `.NotThreadSafe`.
-- **File.File** · [`export const read = func(max: int) -> result.Result<uint8[list]>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L59)
+- **File.File** · [`export const read = func(max: int) -> result.Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L59)
   Up to `max` bytes from the current position; an empty list at the end of the file. A maximum below 1 traps. Tagged `.NoDiscard`.
-- **File.File** · [`export const write = func(data: uint8[list]) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L70)
+- **File.File** · [`export const write = func(data: List<uint8>) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L70)
   Writes every byte, repeating partial host writes. Tagged `.NoDiscard`.
 - **File.File** · [`export const seek = func(offset: int64, origin: SeekOrigin) -> result.Result<int64>`](https://github.com/libneura/neura/blob/main/stdlib/std/fs/file.nra#L94)
   Moves the position and returns it, counted from the start. Tagged `.NoDiscard`.
@@ -87,8 +87,8 @@ Console output is unbuffered in the library. Each completed format is sent in pr
 
 | Shape | Type | Contract |
 | --- | --- | --- |
-| `ByteSource` | `(int) → Result<uint8[list]>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
-| `ByteSink` | `(uint8[list]) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
+| `ByteSource` | `(int) → Result<List<uint8>>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
+| `ByteSink` | `(List<uint8>) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
 | `TextSink` | `(string) → Result<Unit>` | Writes the string. |
 
 The three names are this page's shorthand. A type overlay cannot name a function type, so library source spells each type out. Reading the method `read` of a `File` as a value binds the file and gives a `ByteSource`; a closure over anything else gives one too. Closing is not part of a stream: the code that opened a resource closes it.
@@ -96,7 +96,7 @@ The three names are this page's shorthand. A type overlay cannot name a function
 | Class | Behavior | Needs |
 | --- | --- | --- |
 | `ByteBuffer` | An in-memory accumulator over a built-in `uint8` list. `write` (a `ByteSink` when bound), `to_list()`, the read-only field `size`, `clear()`, and `reader()`, a `ByteSource` over a copy. Equality, hashing, and text use the current ordered bytes. A reader's position is independent of its buffer, and mutating a buffer used as a hash key invalidates that key's stored hash. | None |
-| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<uint8[list]>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
+| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<List<uint8>>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
 | `BufferedWriter` | Built from a `ByteSink`. Collects up to 8,192 bytes and passes them on when full and on `flush() → Result<Unit>`; the read-only field `buffered` is the number of bytes waiting. It does not close anything. | None |
 | `Utf8Reader` | Built from a `ByteSource`. `read_scalar() → Result<Optional<uint32>>`, `read_line() → Result<Optional<string>>`, `read_to_end() → Result<string>`. Invalid UTF-8 fails with kind `InvalidData`. | T1 |
 | `Utf8Writer` | Built from a `ByteSink`. `write` is a `TextSink`; `write_line(s)` adds one LF. | T1 |
@@ -120,7 +120,7 @@ Needs P2 for every host operation and T1 for `Path`.
 
 | Member | Behavior |
 | --- | --- |
-| `read_bytes(path) → Result<uint8[list]>`, `read_text(path) → Result<string>` | `read_text` fails with `InvalidData` for invalid UTF-8. Both close the file on every path, including a failed read. |
+| `read_bytes(path) → Result<List<uint8>>`, `read_text(path) → Result<string>` | `read_text` fails with `InvalidData` for invalid UTF-8. Both close the file on every path, including a failed read. |
 | `write_bytes(path, bytes)`, `write_text(path, text)`, `append_text(path, text)` `→ Result<Unit>` | Create the file if needed; the `write_` forms truncate. A failed write is reported after the file is closed. |
 | `exists(path) → Result<bool>` | `Ok(false)` for `NotFound`; other failures are errors. |
 | `metadata(path) → Result<FileMetadata>` | `FileMetadata` is a class with the read-only fields `kind` (`FileKind`: `File`, `Directory`, `Other`), `size: int64`, and `modified: Instant`. |

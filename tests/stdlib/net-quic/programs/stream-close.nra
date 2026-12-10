@@ -26,7 +26,7 @@ const done = func(outcome: result.Result<unit.Unit>) -> string => match (outcome
     result.Result.Err(failure) => errors.message(failure),
 };
 
-const read_text = func(outcome: result.Result<uint8[list]?>) -> string => match (outcome) {
+const read_text = func(outcome: result.Result<List<uint8>?>) -> string => match (outcome) {
     result.Result.Ok(_) => "Ok",
     result.Result.Err(failure) => errors.message(failure),
 };

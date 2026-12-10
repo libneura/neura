@@ -45,8 +45,8 @@ export let Ipv6Addr = module (
 
         /// @brief The eight 16-bit groups, most significant first, as a new list.
         .Pure
-        export const segments = func -> uint16[list] {
-            last groups: uint16[list] = new;
+        export const segments = func -> List<uint16> {
+            last groups: List<uint16> = new;
             for (let i = 0; i < 8; i++) {
                 groups.append(group(i) as uint16);
             }
@@ -55,8 +55,8 @@ export let Ipv6Addr = module (
 
         /// @brief The sixteen bytes in network order, as a new list.
         .Pure
-        export const octets = func -> uint8[list] {
-            last bytes: uint8[list] = new;
+        export const octets = func -> List<uint8> {
+            last bytes: List<uint8> = new;
             for (let i = 0; i < 16; i++) {
                 last word = if (i < 8) high else low;
                 last shift = (56 - (i % 8) * 8) as uint64;
@@ -239,8 +239,8 @@ export let Ipv6Addr = module (
         if (end == 0) {
             return failed(ParseErrorKind.Syntax, 0, "no address before the zone");
         }
-        last head: int[list] = new;
-        last tail: int[list] = new;
+        last head: List<int> = new;
+        last tail: List<int> = new;
         let compressed = false;
         let i = 0;
         if (text.byte_at(0) == 58) {
@@ -308,7 +308,7 @@ export let Ipv6Addr = module (
         if (!compressed && count != 8) {
             return failed(ParseErrorKind.Syntax, end, "an address needs eight groups or '::'");
         }
-        last groups: int[list] = new;
+        last groups: List<int> = new;
         for (let g in head) {
             groups.append(g);
         }
@@ -324,7 +324,7 @@ export let Ipv6Addr = module (
     /// @brief The address held in `bytes[offset]` to `bytes[offset + 15]`, network order, with no zone;
     /// traps when fewer than sixteen bytes follow `offset`.
     .[NoDiscard, Pure, ThreadSafe]
-    export let from_bytes = func(bytes: uint8[list], offset: int) -> Ipv6Addr {
+    export let from_bytes = func(bytes: List<uint8>, offset: int) -> Ipv6Addr {
         if (offset < 0 || offset + 16 > bytes.length) {
             trap_with_message("Ipv6Addr.from_bytes: fewer than 16 bytes at the offset");
         }
@@ -340,11 +340,11 @@ export let Ipv6Addr = module (
     /// @brief The address with the eight given groups, most significant first, and no zone; traps unless the
     /// list holds exactly eight groups.
     .[NoDiscard, Pure, ThreadSafe]
-    export let of_segments = func(segments: uint16[list]) -> Ipv6Addr {
+    export let of_segments = func(segments: List<uint16>) -> Ipv6Addr {
         if (segments.length != 8) {
             trap_with_message("Ipv6Addr.of_segments: exactly 8 groups are needed");
         }
-        last groups: int[list] = new;
+        last groups: List<int> = new;
         for (let s in segments) {
             groups.append(s as int);
         }
@@ -365,7 +365,7 @@ export let Ipv6Addr = module (
     export let unspecified = func -> Ipv6Addr => new Ipv6Addr(0, 0, "");
 
     /// @brief Four groups from `groups[start]` packed into 64 bits.
-    let pack = func(groups: int[list], start: int) -> uint64 {
+    let pack = func(groups: List<int>, start: int) -> uint64 {
         let word: uint64 = 0;
         for (let i = start; i < start + 4; i++) {
             word = (word << 16) | (groups[i] as uint64);

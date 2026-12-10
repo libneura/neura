@@ -10,17 +10,17 @@ import * from Std.Core.Unit;
 
 let Main = module:program.Entry (
     /// @brief The starting parts as CSV with a header row.
-    let export_parts = func(call: desktop.Call) -> Result<uint8[list]> {
-        last rows: string[list][list] = new;
-        last header: string[list] = new;
+    let export_parts = func(call: desktop.Call) -> Result<List<uint8>> {
+        last rows: List<List<string>> = new;
+        last header: List<string> = new;
         header.append("name");
         rows.append(header);
         for (let name: string in parts.starter_names()) {
-            last row: string[list] = new;
+            last row: List<string> = new;
             row.append(name);
             rows.append(row);
         }
-        return Result<uint8[list]>.Ok(strings.to_bytes(csv.write(rows)));
+        return Result<List<uint8>>.Ok(strings.to_bytes(csv.write(rows)));
     };
 
     let start = func(context: desktop.Context) -> Result<Unit> {

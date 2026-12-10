@@ -8,7 +8,7 @@ let Resource = class implements closeable.Closeable (
 );
 const open = func() -> Resource => new Resource();
 let Callbacks = class (
-    let handlers: (func() -> void)[list] = new();
+    let handlers: List<(func() -> void)> = new();
     export let subscribe = func(handler: func() -> void) -> void {
         handlers.append(handler);
     };

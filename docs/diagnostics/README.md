@@ -119,6 +119,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0294](E0294.md) | retired modifier tag |
 | [E0295](E0295.md) | removed class hook clause |
 | [E0296](E0296.md) | retired constructor shorthand |
+| [E0297](E0297.md) | retired list suffix |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |
@@ -301,6 +302,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 | [E0582](E0582.md) | let on a declaration that is closed |
 | [E0583](E0583.md) | const on an interface |
+| [E0589](E0589.md) | declaration takes a built-in type name |
 
 ## E06xx: Concurrency
 

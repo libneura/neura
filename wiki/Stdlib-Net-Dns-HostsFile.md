@@ -24,9 +24,9 @@ The following public declarations are taken from the module source; each links t
   One accepted line: an address and its names, the canonical name first.
 - **HostsFile.HostsEntry** · [`export last address: ips.IpAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L34)
   The address of the line.
-- **HostsFile.HostsEntry** · [`export last names: string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L36)
+- **HostsFile.HostsEntry** · [`export last names: List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L36)
   The canonical name followed by the aliases, as written (trailing dot dropped).
-- **HostsFile.HostsEntry** · [`export const init = func(ip: ips.IpAddr, host_names: string[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L39)
+- **HostsFile.HostsEntry** · [`export const init = func(ip: ips.IpAddr, host_names: List<string>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L39)
   An entry for `ip` with `host_names` (at least one).
 - **HostsFile.HostsEntry** · [`export const canonical_name = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L46)
   The first name on the line. Tagged `.NoDiscard`.
@@ -56,23 +56,23 @@ The following public declarations are taken from the module source; each links t
   Text such as "line 3: invalid address".
 - **HostsFile** · [`export const HostsFile = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L123)
   A parsed host table: its entries in file order and the lines it skipped.
-- **HostsFile.HostsFile** · [`export const init = func(accepted: HostsEntry[list], rejected: HostsProblem[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L130)
+- **HostsFile.HostsFile** · [`export const init = func(accepted: List<HostsEntry>, rejected: List<HostsProblem>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L130)
   A table of `accepted` entries and `rejected` lines.
-- **HostsFile.HostsFile** · [`export const entries = func -> HostsEntry[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L137)
+- **HostsFile.HostsFile** · [`export const entries = func -> List<HostsEntry>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L137)
   The accepted entries in file order. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export const problems = func -> HostsProblem[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L141)
+- **HostsFile.HostsFile** · [`export const problems = func -> List<HostsProblem>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L141)
   The skipped lines in file order. Tagged `.NoDiscard`.
 - **HostsFile.HostsFile** · [`export const size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L145)
   The number of accepted entries. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export const lookup = func(name: string) -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L149)
+- **HostsFile.HostsFile** · [`export const lookup = func(name: string) -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L149)
   Every address listed for `name`, in file order, both families; empty when none. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export const lookup_family = func(name: string, wanted: AddressFamily) -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L161)
+- **HostsFile.HostsFile** · [`export const lookup_family = func(name: string, wanted: AddressFamily) -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L161)
   The addresses of `name` of one family (`AddressFamily.Ipv4` or `Ipv6`), in file order. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export const lookup_v4 = func(name: string) -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L173)
+- **HostsFile.HostsFile** · [`export const lookup_v4 = func(name: string) -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L173)
   The IPv4 addresses of `name`. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export const lookup_v6 = func(name: string) -> ips.IpAddr[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L177)
+- **HostsFile.HostsFile** · [`export const lookup_v6 = func(name: string) -> List<ips.IpAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L177)
   The IPv6 addresses of `name`. Tagged `.NoDiscard`.
-- **HostsFile.HostsFile** · [`export const reverse = func(ip: ips.IpAddr) -> string[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L182)
+- **HostsFile.HostsFile** · [`export const reverse = func(ip: ips.IpAddr) -> List<string>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L182)
   Every name listed for `ip` (equal addresses, zone included), in file order, canonical names first within each line; empty when none. Tagged `.NoDiscard`.
 - **HostsFile.HostsFile** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/hosts-file.nra#L195)
   Equal when the entries and the problems are equal, in order.

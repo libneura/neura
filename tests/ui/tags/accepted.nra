@@ -41,7 +41,7 @@ let Geometry = module (
     );
 
     .[Todo("cache the result"), Fixme("overflows for large sides"), Cold, NoInline]
-    export let total = func(shapes: Shape[list]) -> int32 {
+    export let total = func(shapes: List<Shape>) -> int32 {
         .Todo("use a fold")
         let sum: int32 = 0;
         for (let shape: Shape in shapes) {
@@ -51,7 +51,7 @@ let Geometry = module (
     };
 
     .[PreviewFeature("bulk"), Experimental("bulk"), Removed(version: "1.0.0", reason: "folded into total")]
-    export let bulk_total = func(shapes: Shape[list]) -> int32 {
+    export let bulk_total = func(shapes: List<Shape>) -> int32 {
         return total(shapes);
     };
 );

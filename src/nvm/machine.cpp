@@ -4630,7 +4630,7 @@ private:
         case nvr::TypeKind::Bytes: return "bytes";
         case nvr::TypeKind::Object: return "a tuple";
         case nvr::TypeKind::Array: return host_type_name(t.reference) + "[]";
-        case nvr::TypeKind::List: return host_type_name(t.reference) + "[list]";
+        case nvr::TypeKind::List: return "List<" + host_type_name(t.reference) + ">";
         default: return "type " + std::to_string(type_index);
         }
     }

@@ -79,11 +79,11 @@ export let MlDsa = module (
     export const MlDsaPublicKey = class (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Copies the encoded key; a wrong length traps with `invalid argument` (use
         /// `MlDsa.parse_public_key` for keys from outside the program).
-        export const init = func(set: ParameterSet, bytes: uint8[list]) {
+        export const init = func(set: ParameterSet, bytes: List<uint8>) {
             crypto_policy.require(algorithm_of(set));
             if (bytes.length != public_key_length(set)) {
                 trap_with_message("invalid argument: " + name(set) + " public key must be "
@@ -95,7 +95,7 @@ export let MlDsa = module (
 
         /// @brief A copy of the encoded key.
         .NoDiscard
-        export const to_bytes = func -> uint8[list] => words.copy(encoded);
+        export const to_bytes = func -> List<uint8> => words.copy(encoded);
 
         export override const equals = func(other: class) -> bool {
             if (other !is key: MlDsaPublicKey) {
@@ -132,12 +132,12 @@ export let MlDsa = module (
         /// @brief The parameter set.
         export last parameter_set: ParameterSet;
         last material: SecretBytes;
-        last public_encoded: uint8[list];
+        last public_encoded: List<uint8>;
 
         /// @brief Copies the encoded private key and recomputes its public key. A wrong length, or a key whose
         /// s1, s2, tr or t0 is inconsistent, traps with `invalid argument`; use `MlDsa.parse_private_key` for
         /// keys from outside the program. The second form takes the public key too and checks only both lengths.
-        export const init = func(set: ParameterSet, bytes: uint8[list]) {
+        export const init = func(set: ParameterSet, bytes: List<uint8>) {
             crypto_policy.require(algorithm_of(set));
             if (bytes.length != private_key_length(set)) {
                 trap_with_message("invalid argument: " + name(set) + " private key must be "
@@ -150,7 +150,7 @@ export let MlDsa = module (
             parameter_set = set;
             material = new(bytes);
             public_encoded = pk;
-        } or func(set: ParameterSet, bytes: uint8[list], public_bytes: uint8[list]) {
+        } or func(set: ParameterSet, bytes: List<uint8>, public_bytes: List<uint8>) {
             // From key generation or a parse, which computed the public key. The lengths are still checked.
             crypto_policy.require(algorithm_of(set));
             if (bytes.length != private_key_length(set) || public_bytes.length != public_key_length(set)) {
@@ -162,11 +162,11 @@ export let MlDsa = module (
             public_encoded = words.copy(public_bytes);
         };
 
-        export const expose = func -> uint8[list] => material.expose();
+        export const expose = func -> List<uint8> => material.expose();
         export const wipe = func => material.wipe();
         export const is_wiped = func -> bool => material.is_wiped();
         export const lock = func => material.lock();
-        export const public_key_bytes = func -> uint8[list] => words.copy(public_encoded);
+        export const public_key_bytes = func -> List<uint8> => words.copy(public_encoded);
 
         /// @brief The matching public key.
         .NoDiscard
@@ -178,7 +178,7 @@ export let MlDsa = module (
 
     /// @brief ML-DSA.KeyGen_internal (FIPS 204, Algorithm 6) from the 32-byte seed xi; another length traps.
     .[NoDiscard, Since("0.3.0")]
-    export let key_pair_from_seed = func(set: ParameterSet, xi: uint8[list]) -> MlDsaPrivateKey {
+    export let key_pair_from_seed = func(set: ParameterSet, xi: List<uint8>) -> MlDsaPrivateKey {
         crypto_policy.require(algorithm_of(set));
         if (xi.length != 32) {
             trap_with_message("invalid argument: ML-DSA seed xi must be 32 bytes");
@@ -212,7 +212,7 @@ export let MlDsa = module (
 
     /// @brief A public key from outside the program. A wrong length is `Custom` code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_public_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<MlDsaPublicKey> {
+    export let parse_public_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<MlDsaPublicKey> {
         if (bytes.length != public_key_length(set)) {
             return invalid_key<MlDsaPublicKey>(name(set) + " public key must be " + public_key_length(set).to_string() + " bytes");
         }
@@ -222,7 +222,7 @@ export let MlDsa = module (
     /// @brief A private key from outside the program, checked as the constructor does. A failure is `Custom`
     /// code `crypto.invalid_key`.
     .[NoDiscard, Since("0.3.0")]
-    export let parse_private_key = func(set: ParameterSet, bytes: uint8[list]) -> Result<MlDsaPrivateKey> {
+    export let parse_private_key = func(set: ParameterSet, bytes: List<uint8>) -> Result<MlDsaPrivateKey> {
         crypto_policy.require(algorithm_of(set));
         if (bytes.length != private_key_length(set)) {
             return invalid_key<MlDsaPrivateKey>(name(set) + " private key must be " + private_key_length(set).to_string() + " bytes");
@@ -236,7 +236,7 @@ export let MlDsa = module (
 
     /// @brief Signs with an ML-DSA private key. `sign` is hedged pure ML-DSA with an empty context.
     .[Since("0.3.0")]
-    export const MlDsaSigner = class implements Signer<MlDsaPrivateKey, uint8[list]> (
+    export const MlDsaSigner = class implements Signer<MlDsaPrivateKey, List<uint8>> (
         last key: MlDsaPrivateKey;
         last engine: core.Engine;
         let generator: drbg.ChaCha20Drbg?;
@@ -258,14 +258,14 @@ export let MlDsa = module (
         /// @brief `MlDsa44`, `MlDsa65` or `MlDsa87`.
         export const algorithm = func -> Algorithm => algorithm_of(key.parameter_set);
 
-        const random_rnd = func -> Result<uint8[list]> {
+        const random_rnd = func -> Result<List<uint8>> {
             if (has_generator) {
-                return Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(32));
+                return Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(32));
             }
             return entropy.os_bytes(32);
         };
 
-        const check = func(context: uint8[list], rnd: uint8[list]) {
+        const check = func(context: List<uint8>, rnd: List<uint8>) {
             if (context.length > 255) {
                 trap_with_message("invalid argument: an ML-DSA context string is at most 255 bytes");
             }
@@ -277,7 +277,7 @@ export let MlDsa = module (
         /// @brief ML-DSA.Sign_internal (FIPS 204, Algorithm 7) over a formatted message M' with the given
         /// 32-byte rnd.
         .NoDiscard
-        export const sign_internal = func(message_prime: uint8[list], rnd: uint8[list]) -> uint8[list] {
+        export const sign_internal = func(message_prime: List<uint8>, rnd: List<uint8>) -> List<uint8> {
             check(new, rnd);
             last sk = key.expose();
             return engine.sign_mu(sk, engine.message_representative(engine.private_tr(sk), message_prime), rnd);
@@ -286,7 +286,7 @@ export let MlDsa = module (
         /// @brief ML-DSA.Sign_internal with the 64-byte message representative mu computed elsewhere (the
         /// "external mu" form) and the given 32-byte rnd.
         .NoDiscard
-        export const sign_mu = func(mu: uint8[list], rnd: uint8[list]) -> uint8[list] {
+        export const sign_mu = func(mu: List<uint8>, rnd: List<uint8>) -> List<uint8> {
             check(new, rnd);
             if (mu.length != 64) {
                 trap_with_message("invalid argument: ML-DSA mu must be 64 bytes");
@@ -297,54 +297,54 @@ export let MlDsa = module (
         /// @brief ML-DSA.Sign (FIPS 204, Algorithm 2) with the context string and the given 32-byte rnd;
         /// 32 zero bytes give the deterministic variant.
         .NoDiscard
-        export const sign_with = func(message: uint8[list], context: uint8[list], rnd: uint8[list]) -> uint8[list] {
+        export const sign_with = func(message: List<uint8>, context: List<uint8>, rnd: List<uint8>) -> List<uint8> {
             check(context, rnd);
             return sign_internal(prehash.formatted(0, context, message), rnd);
         };
 
         /// @brief The deterministic variant of ML-DSA.Sign: rnd is 32 zero bytes.
         .NoDiscard
-        export const sign_deterministic = func(message: uint8[list], context: uint8[list]) -> uint8[list] =>
+        export const sign_deterministic = func(message: List<uint8>, context: List<uint8>) -> List<uint8> =>
             sign_with(message, context, words.zeros(32));
 
         /// @brief HashML-DSA.Sign (FIPS 204, Algorithm 4) with the pre-hash function `hash` (one of the SHA-2,
         /// SHA-3 and SHAKE algorithms of Std.Crypto.Hash) and the given 32-byte rnd.
         .NoDiscard
-        export const sign_prehash_with = func(message: uint8[list], context: uint8[list], hash: Algorithm,
-            rnd: uint8[list]) -> uint8[list] {
+        export const sign_prehash_with = func(message: List<uint8>, context: List<uint8>, hash: Algorithm,
+            rnd: List<uint8>) -> List<uint8> {
             check(context, rnd);
             return sign_internal(prehash.formatted(1, context, prehash.digest_info(hash, message)), rnd);
         };
 
         /// @brief Hedged ML-DSA.Sign with the context string. Fails when the entropy source fails.
         .NoDiscard
-        export const try_sign = func(message: uint8[list], context: uint8[list]) -> Result<uint8[list]> {
+        export const try_sign = func(message: List<uint8>, context: List<uint8>) -> Result<List<uint8>> {
             match (random_rnd()) {
                 Result.Ok(rnd) => {
-                    return Result<uint8[list]>.Ok(sign_with(message, context, rnd));
+                    return Result<List<uint8>>.Ok(sign_with(message, context, rnd));
                 },
                 Result.Err(e) => {
-                    return Result<uint8[list]>.Err(e);
+                    return Result<List<uint8>>.Err(e);
                 },
             }
         };
 
         /// @brief Hedged HashML-DSA.Sign. Fails when the entropy source fails.
         .NoDiscard
-        export const try_sign_prehash = func(message: uint8[list], context: uint8[list], hash: Algorithm) -> Result<uint8[list]> {
+        export const try_sign_prehash = func(message: List<uint8>, context: List<uint8>, hash: Algorithm) -> Result<List<uint8>> {
             match (random_rnd()) {
                 Result.Ok(rnd) => {
-                    return Result<uint8[list]>.Ok(sign_prehash_with(message, context, hash, rnd));
+                    return Result<List<uint8>>.Ok(sign_prehash_with(message, context, hash, rnd));
                 },
                 Result.Err(e) => {
-                    return Result<uint8[list]>.Err(e);
+                    return Result<List<uint8>>.Err(e);
                 },
             }
         };
 
         /// @brief Hedged pure ML-DSA with an empty context. Traps with `unavailable: ...` when the entropy
         /// source fails; `try_sign` returns that failure instead.
-        export const sign = func(message: uint8[list]) -> uint8[list] {
+        export const sign = func(message: List<uint8>) -> List<uint8> {
             match (try_sign(message, new)) {
                 Result.Ok(signature) => {
                     return signature;
@@ -362,10 +362,10 @@ export let MlDsa = module (
     /// A signature of the wrong length, a malformed hint, a context longer than 255 bytes, or any failed check
     /// of FIPS 204, Algorithm 8, gives false.
     .[Since("0.3.0")]
-    export const MlDsaVerifier = class implements Verifier<MlDsaPublicKey, uint8[list]> (
+    export const MlDsaVerifier = class implements Verifier<MlDsaPublicKey, List<uint8>> (
         last key: MlDsaPublicKey;
         last engine: core.Engine;
-        last tr: uint8[list];
+        last tr: List<uint8>;
 
         /// @brief A verifier for the public key.
         export const init = func(public_key: MlDsaPublicKey) {
@@ -382,7 +382,7 @@ export let MlDsa = module (
 
         /// @brief ML-DSA.Verify_internal (FIPS 204, Algorithm 8) with the 64-byte message representative mu.
         .NoDiscard
-        export const verify_mu = func(mu: uint8[list], signature: uint8[list]) -> bool {
+        export const verify_mu = func(mu: List<uint8>, signature: List<uint8>) -> bool {
             if (mu.length != 64) {
                 trap_with_message("invalid argument: ML-DSA mu must be 64 bytes");
             }
@@ -394,12 +394,12 @@ export let MlDsa = module (
 
         /// @brief ML-DSA.Verify_internal over a formatted message M'.
         .NoDiscard
-        export const verify_internal = func(message_prime: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify_internal = func(message_prime: List<uint8>, signature: List<uint8>) -> bool =>
             verify_mu(engine.message_representative(tr, message_prime), signature);
 
         /// @brief ML-DSA.Verify (FIPS 204, Algorithm 3) with the context string.
         .NoDiscard
-        export const verify_with_context = func(message: uint8[list], signature: uint8[list], context: uint8[list]) -> bool {
+        export const verify_with_context = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>) -> bool {
             if (context.length > 255) {
                 return false;
             }
@@ -408,7 +408,7 @@ export let MlDsa = module (
 
         /// @brief HashML-DSA.Verify (FIPS 204, Algorithm 5) with the pre-hash function `hash`.
         .NoDiscard
-        export const verify_prehash = func(message: uint8[list], signature: uint8[list], context: uint8[list],
+        export const verify_prehash = func(message: List<uint8>, signature: List<uint8>, context: List<uint8>,
             hash: Algorithm) -> bool {
             if (context.length > 255) {
                 return false;
@@ -416,7 +416,7 @@ export let MlDsa = module (
             return verify_internal(prehash.formatted(1, context, prehash.digest_info(hash, message)), signature);
         };
 
-        export const verify = func(message: uint8[list], signature: uint8[list]) -> bool =>
+        export const verify = func(message: List<uint8>, signature: List<uint8>) -> bool =>
             verify_with_context(message, signature, new);
 
         export override const to_string = func -> string => "MlDsaVerifier(" + name(key.parameter_set) + ")";

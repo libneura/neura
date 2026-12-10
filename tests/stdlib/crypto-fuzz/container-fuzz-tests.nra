@@ -17,37 +17,37 @@ import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
 // byte and a seeded pass of random edits (bytes changed, items dropped, repeated, swapped or cut) must give a
 // Result, never a trap, within the file's step limit, and only the unchanged input may open.
 let ContainerFuzzTests = module (
-    let pattern = func(length: int, start: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let pattern = func(length: int, start: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < length; i++) {
             out.append(((start + 7 * i) % 256) as uint8);
         }
         return out;
     };
 
-    let copy = func(bytes: uint8[list], end: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let copy = func(bytes: List<uint8>, end: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < end; i++) {
             out.append(bytes[i]);
         }
         return out;
     };
 
-    let copy_items = func(items: uint8[list][list]) -> uint8[list][list] {
-        let out: uint8[list][list] = new;
+    let copy_items = func(items: List<List<uint8>>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
         for (let item in items) {
             out.append(copy(item, item.length));
         }
         return out;
     };
 
-    let flipped = func(bytes: uint8[list], at: int, mask: uint8) -> uint8[list] {
+    let flipped = func(bytes: List<uint8>, at: int, mask: uint8) -> List<uint8> {
         let out = copy(bytes, bytes.length);
         out[at] = out[at] ^ mask;
         return out;
     };
 
-    let sealed_message = func<K>(cipher: AeadCipher<K, uint8[list], uint8[list]>) {
+    let sealed_message = func<K>(cipher: AeadCipher<K, List<uint8>, List<uint8>>) {
         last nonce = pattern(cipher.nonce_length(), 3);
         last data = pattern(5, 9);
         last message = pattern(21, 1);
@@ -75,16 +75,16 @@ let ContainerFuzzTests = module (
             pattern(32, 15)));
     };
 
-    let make = func(k: uint8[list]) -> AeadCipher<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>, uint8[list],
-        uint8[list]> => new chacha20_poly1305.ChaCha20Poly1305(k);
+    let make = func(k: List<uint8>) -> AeadCipher<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>, List<uint8>,
+        List<uint8>> => new chacha20_poly1305.ChaCha20Poly1305(k);
 
-    let opens = func(key: uint8[list], data: uint8[list], items: uint8[list][list]) -> bool => match (
+    let opens = func(key: List<uint8>, data: List<uint8>, items: List<List<uint8>>) -> bool => match (
         online.open_segments_keyed<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(key, make, data, items)) {
         Result.Ok(_) => true,
         Result.Err(_) => false,
     };
 
-    let stream = func -> uint8[list][list] => online.seal_segments_keyed<SymmetricKey<
+    let stream = func -> List<List<uint8>> => online.seal_segments_keyed<SymmetricKey<
         chacha20_poly1305.ChaCha20Poly1305>>(pattern(32, 21), make, pattern(3, 5), pattern(40, 2), 16,
         new drbg.ChaCha20Drbg(pattern(32, 40)));
 
@@ -109,7 +109,7 @@ let ContainerFuzzTests = module (
             }
         }
         for (let count = 0; count < items.length; count++) {
-            let prefix: uint8[list][list] = new;
+            let prefix: List<List<uint8>> = new;
             for (let i = 0; i < count; i++) {
                 prefix.append(items[i]);
             }

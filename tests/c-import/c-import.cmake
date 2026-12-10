@@ -189,7 +189,8 @@ endif()
 expect_ok(reserved c-bindings reserved-names.h)
 foreach(line IN ITEMS "export let last_: int32 = 0;" "segment.set_int32(4, last_);"
         "export let select_ = func(last_: int32, with_: c_segment.MemorySegment?) -> int32 {"
-        "find_or_trap(\"select\")")
+        "find_or_trap(\"select\")" "export let List_ = class ("
+        "export let count_of = func(items: c_segment.MemorySegment?, name: c_segment.MemorySegment?) -> int32 {")
     string(FIND "${reserved_stdout}" "${line}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "c-bindings reserved-names.h lacks '${line}':\n${reserved_stdout}")
@@ -228,7 +229,8 @@ endforeach()
 
 file(WRITE "${TEST_DIR}/reserved.nra"
      "import c(\"reserved-names.h\") as r;\nimport Std.DynamicForeign.MemorySegment as m;\n"
-     "const first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n")
+     "const first = func(s: r.span, at: m.MemorySegment) -> int32 => r.select_(s.last_, at);\n"
+     "const empty = func -> r.List_ => r.List_.of(0);\n")
 neura(reserved_check check reserved.nra)
 if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL "")
     message(FATAL_ERROR "a program importing reserved-names.h should check:\n${reserved_check_stderr}")

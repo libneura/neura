@@ -69,7 +69,7 @@ let Generics = module:program.Entry (
         return total;
     };
 
-    let count = func<T>(items: T[list]) -> int {
+    let count = func<T>(items: List<T>) -> int {
         let result: int = 0;
         for (let item in items) {
             result = result + 1;
@@ -106,9 +106,9 @@ let Generics = module:program.Entry (
         report(total_sides<Square>(squares) == 8, "a bound permits sides()");
         console.print_line("dispatch through an instance: " + identity<Square>(squares[0]).name());
 
-        let letters: string[list] = new(["a", "b", "c"]);
+        let letters: List<string> = new(["a", "b", "c"]);
         report(count<string>(letters) == 3, "count<string>");
-        let flags: bool[list] = new;
+        let flags: List<bool> = new;
         report(count<bool>(flags) == 0, "count<bool> of an empty list");
         return program.ExitCode.Ok;
     };

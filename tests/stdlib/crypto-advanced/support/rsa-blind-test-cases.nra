@@ -5,7 +5,7 @@ import Std.Test as test;
 import RsaBlindVectors as vectors;
 
 export let RsaBlindTestCases = module (
-    export let bytes = func(value: string) -> uint8[list] => test.assert_ok(hex.decode(value));
+    export let bytes = func(value: string) -> List<uint8> => test.assert_ok(hex.decode(value));
 
     export let public_key = func -> rsa.RsaPublicKey =>
         test.assert_ok(rsa.parse_public_key(bytes(vectors.key[0]), bytes(vectors.key[1])));

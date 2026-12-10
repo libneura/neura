@@ -46,7 +46,7 @@ let App = module:program.Entry (
         console.print_line("traceparent " + parents.start(source, true).to_header());
         console.print_line("traceparent " + parents.start(source, true).to_header());
         last server = new transports.MemoryTransport("upstream", false);
-        last servers: resolvers.Upstream[list] = new;
+        last servers: List<resolvers.Upstream> = new;
         servers.append(new resolvers.Upstream(server));
         last resolver = new resolvers.StubResolver(resolv_confs.defaults(), hosts_files.empty(),
             new caches.DnsCache(fixed_clock.of(instant.of_epoch_seconds(1700000000, 0))), servers, source);

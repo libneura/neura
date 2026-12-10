@@ -24,7 +24,7 @@ The following public declarations are taken from the module source; each links t
   An authoritative in-memory server over a list of records, for tests. For a question it answers the records whose owner and type match; otherwise a CNAME at the owner (without following it, so the resolver's chasing is exercised); otherwise NODATA when the owner has other records and NXDOMAIN when it has none, each with the zone SOA (if set) in the authority section. Every response passes through `Message.encode` and `decode`. As a datagram transport it truncates (TC set, sections emptied) a response longer than 512 bytes, or the query's EDNS payload size. It can be told to fail the next exchanges with TimedOut, to answer with a wrong ID, or to answer with a fixed RCODE. Tagged `.NotThreadSafe`.
 - **DnsTransport.MemoryTransport** · [`export last label: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L46)
   The name used in `to_string`.
-- **DnsTransport.MemoryTransport** · [`export last received: messages.Message[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L50)
+- **DnsTransport.MemoryTransport** · [`export last received: List<messages.Message> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L50)
   The queries received, in order.
 - **DnsTransport.MemoryTransport** · [`export let fail_next: int = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/dns-transport.nra#L52)
   Exchanges still to fail with TimedOut.

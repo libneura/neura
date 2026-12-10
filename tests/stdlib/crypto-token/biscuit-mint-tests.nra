@@ -7,7 +7,7 @@ import BiscuitMintVectors as samples;
 import * from Std.Core.Error;
 
 let BiscuitMintTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let authority = func -> string =>
         "right(\"file1\", \"read\"); right(\"file2\", \"read\"); right(\"file1\", \"write\");";
@@ -73,7 +73,7 @@ let BiscuitMintTests = module (
         last mint_error = test.assert_err(biscuit.mint(authority(), secret));
         secret.wipe();
         last append_error = test.assert_err(biscuit.append(decode(samples.chain[3]), root, "check if resource(\"file1\");"));
-        for (let error in new Error[list]([mint_error, append_error])) {
+        for (let error in new List<Error>([mint_error, append_error])) {
             match (error) {
                 Error.Io { kind, message: _, path: _ } => {
                     test.assert(kind == IoErrorKind.CapabilityDenied);

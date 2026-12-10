@@ -12,7 +12,7 @@ import Std.Collections.TreeSet as tree_set;
 export let Main = module:program.Entry (
     let Blob = class (
         export let rank: int;
-        export let data: int[list] = new;
+        export let data: List<int> = new;
         export let init = func(order: int, size: int) -> void {
             rank = order;
             let i = 0;

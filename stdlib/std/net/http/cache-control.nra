@@ -62,7 +62,7 @@ export let CacheControl = module (
     .[NotThreadSafe]
     export const CacheControl = class (
         /// @brief The directives in order.
-        last directives: Directive[list] = new;
+        last directives: List<Directive> = new;
         /// @brief Whether a parsed element did not fit the grammar.
         let malformed: bool = false;
 
@@ -151,7 +151,7 @@ export let CacheControl = module (
         /// @brief The field names of a qualified `no-cache` (section 5.2.2.4); empty when unqualified or
         /// absent.
         .NoDiscard
-        export const no_cache_fields = func -> string[list] => field_names("no-cache");
+        export const no_cache_fields = func -> List<string> => field_names("no-cache");
 
         /// @brief `no-store` (sections 5.2.1.5, 5.2.2.5).
         export const no_store = func -> bool => has("no-store");
@@ -179,12 +179,12 @@ export let CacheControl = module (
 
         /// @brief The field names of a qualified `private` (section 5.2.2.7); empty when unqualified or absent.
         .NoDiscard
-        export const private_fields = func -> string[list] => field_names("private");
+        export const private_fields = func -> List<string> => field_names("private");
 
         /// @brief The directives that RFC 9111 section 5.2 does not define, in order.
         .NoDiscard
-        export const extensions = func -> Directive[list] {
-            last found: Directive[list] = new;
+        export const extensions = func -> List<Directive> {
+            last found: List<Directive> = new;
             for (let d in directives) {
                 if (!is_known(d.name)) {
                     found.append(d);
@@ -196,7 +196,7 @@ export let CacheControl = module (
         /// @brief The directives as a field value: joined with ", ", arguments as tokens where possible and as
         /// quoted-strings otherwise (always quoted for the field lists of `no-cache` and `private`).
         export override const to_string = func -> string {
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             for (let d in directives) {
                 parts.append(d.to_string());
             }
@@ -275,8 +275,8 @@ export let CacheControl = module (
         };
 
         /// @brief The comma-separated field names in the argument of `key`, trimmed.
-        const field_names = func(key: string) -> string[list] {
-            last names: string[list] = new;
+        const field_names = func(key: string) -> List<string> {
+            last names: List<string> = new;
             match (argument(key)) {
                 Optional.Some(text) => {
                     for (let part in headers.split_list(text)) {

@@ -19,15 +19,15 @@ let PendingTests = module (
         };
     };
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i: int = 0; i < text.byte_length; i++) {
             out.append(text.byte_at(i));
         }
         return out;
     };
 
-    let text_of = func(data: uint8[list]) -> string {
+    let text_of = func(data: List<uint8>) -> string {
         let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
@@ -43,9 +43,9 @@ let PendingTests = module (
         let server = test.assert_ok<tcp_stream.TcpStream>(accepting.wait());
         last reading = tcp_pending.start_read(server, 64);
         test.assert_ok<unit.Unit>(tcp_pending.start_write(client, bytes_of("ping")).wait());
-        test.assert_equal_string("ping", text_of(test.assert_ok<uint8[list]>(reading.wait())));
+        test.assert_equal_string("ping", text_of(test.assert_ok<List<uint8>>(reading.wait())));
         // The result is kept: a second wait returns it again.
-        test.assert_equal_string("ping", text_of(test.assert_ok<uint8[list]>(reading.wait())));
+        test.assert_equal_string("ping", text_of(test.assert_ok<List<uint8>>(reading.wait())));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(server.close());
         test.assert_ok<unit.Unit>(listener.close());
@@ -72,7 +72,7 @@ let PendingTests = module (
         while (!ended) {
             select {
                 let outcome = reading.wait() => {
-                    let chunk = test.assert_ok<uint8[list]>(outcome);
+                    let chunk = test.assert_ok<List<uint8>>(outcome);
                     if (chunk.length == 0) {
                         ended = true;
                     } else {
@@ -97,7 +97,7 @@ let PendingTests = module (
         let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
         last reading = tcp_pending.start_read(server, 64);
         reading.cancel();
-        let failure = test.assert_err<uint8[list]>(reading.wait());
+        let failure = test.assert_err<List<uint8>>(reading.wait());
         test.assert_with(kind_of(failure) == error.IoErrorKind.Cancelled, error.message(failure));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(server.close());
@@ -125,7 +125,7 @@ let PendingTests = module (
         let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
         last reading = tcp_pending.start_read(server, 64);
         test.assert_ok<unit.Unit>(server.close());
-        test.assert_with(kind_of(test.assert_err<uint8[list]>(reading.wait())) == error.IoErrorKind.Closed,
+        test.assert_with(kind_of(test.assert_err<List<uint8>>(reading.wait())) == error.IoErrorKind.Closed,
             "the pending read");
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(listener.close());
@@ -142,7 +142,7 @@ let PendingTests = module (
         let _ = tcp_pending.start_read(server, 64);
         test.assert_ok<unit.Unit>(client.write(bytes_of("lost")));
         server.read_timeout = duration.of_millis(200);
-        test.assert_with(kind_of(test.assert_err<uint8[list]>(server.read(64))) == error.IoErrorKind.TimedOut,
+        test.assert_with(kind_of(test.assert_err<List<uint8>>(server.read(64))) == error.IoErrorKind.TimedOut,
             "the dropped read took the data");
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(server.close());
@@ -155,7 +155,7 @@ let PendingTests = module (
         let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port,
             duration.of_seconds(5)));
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_with(kind_of(test.assert_err<uint8[list]>(tcp_pending.start_read(client, 8).wait()))
+        test.assert_with(kind_of(test.assert_err<List<uint8>>(tcp_pending.start_read(client, 8).wait()))
             == error.IoErrorKind.Closed, "read");
         test.assert_with(kind_of(test.assert_err<unit.Unit>(tcp_pending.start_write(client, bytes_of("x")).wait()))
             == error.IoErrorKind.Closed, "write");

@@ -13,21 +13,21 @@ import Std.Text.Strings as strings;
 /// @see [Std.Encoding.Utf8](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Utf8)
 export let ReferenceUtf8 = module (
     /// @brief A copy of the string's bytes.
-    export let encode = func(s: string) -> uint8[list] => strings.to_bytes(s);
+    export let encode = func(s: string) -> List<uint8> => strings.to_bytes(s);
 
     /// @brief The text, or an Encoding error at the offset `validate` returns. The message is "invalid start
     /// byte", "invalid continuation byte", or "unexpected end of data".
-    export let decode = func(bytes: uint8[list]) -> Result<string> => strings.from_bytes(bytes);
+    export let decode = func(bytes: List<uint8>) -> Result<string> => strings.from_bytes(bytes);
 
     /// @brief The text with each maximal ill-formed subsequence (Unicode's maximal subpart practice) replaced
     /// by one U+FFFD.
-    export let decode_lossy = func(bytes: uint8[list]) -> string => strings.from_bytes_lossy(bytes);
+    export let decode_lossy = func(bytes: List<uint8>) -> string => strings.from_bytes_lossy(bytes);
 
     /// @brief -1 when the bytes are valid UTF-8; otherwise the offset of the first byte that cannot begin or
     /// continue a valid sequence's prefix, which is the length of the longest valid prefix.
     ///
     /// Valid input costs one string.from_utf8 call; invalid input is rescanned here.
-    export let validate = func(bytes: uint8[list]) -> int {
+    export let validate = func(bytes: List<uint8>) -> int {
         let (valid, _) = string.from_utf8(bytes);
         if (valid) {
             return -1;

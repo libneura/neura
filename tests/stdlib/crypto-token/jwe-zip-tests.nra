@@ -9,7 +9,7 @@ import Std.Test as test;
 // tag check. The independent tokens come from Node 24 (zlib.deflateRawSync and OpenSSL AES-256-GCM through
 // node:crypto); the script is recorded in lanes/net-b/RETURN-04.md.
 let JweZipTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),

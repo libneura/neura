@@ -67,8 +67,8 @@ export let RsaOaep = module (
         /// @brief The ciphertext (k bytes) with the given hLen-byte seed. A message too long or a seed of
         /// another length traps.
         .NoDiscard
-        export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list],
-            seed: uint8[list]) -> uint8[list] {
+        export const encrypt_with_seed = func(key: rsa.RsaPublicKey, message: List<uint8>, label: List<uint8>,
+            seed: List<uint8>) -> List<uint8> {
             last core = key.core;
             last em = rsa_core.oaep_encode(hash, core.k, message, label, seed);
             return rsa_core.i2osp(core, core.apply(rsa_core.os2ip_below(core, em)));
@@ -76,16 +76,16 @@ export let RsaOaep = module (
 
         /// @brief The ciphertext with a fresh seed. A message too long traps; an entropy failure is returned.
         .NoDiscard
-        export const encrypt = func(key: rsa.RsaPublicKey, message: uint8[list], label: uint8[list]) -> Result<uint8[list]> {
+        export const encrypt = func(key: rsa.RsaPublicKey, message: List<uint8>, label: List<uint8>) -> Result<List<uint8>> {
             last h_len = asym_hash.output_length(hash);
-            last seed: Result<uint8[list]> = if (has_generator) Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(h_len))
+            last seed: Result<List<uint8>> = if (has_generator) Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(h_len))
                 else entropy.os_bytes(h_len);
             match (seed) {
                 Result.Ok(bytes) => {
-                    return Result<uint8[list]>.Ok(encrypt_with_seed(key, message, label, bytes));
+                    return Result<List<uint8>>.Ok(encrypt_with_seed(key, message, label, bytes));
                 },
                 Result.Err(e) => {
-                    return Result<uint8[list]>.Err(e);
+                    return Result<List<uint8>>.Err(e);
                 },
             }
         };
@@ -93,14 +93,14 @@ export let RsaOaep = module (
         /// @brief The message, or `Custom` code `crypto.decryption` for any decryption failure, or the entropy
         /// source's error when no blinding factor could be drawn. A wiped key traps.
         .NoDiscard
-        export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: uint8[list], label: uint8[list])
-            -> Result<uint8[list]> {
+        export const decrypt = func(key: rsa.RsaPrivateKey, ciphertext: List<uint8>, label: List<uint8>)
+            -> Result<List<uint8>> {
             last core = key.core;
             core.require_live();
             last public_core = core.public_core;
             // The blinding factor is drawn first, so an entropy failure does not depend on the ciphertext.
             let factor = blinding.sample_factor(public_core, random_bytes)?;
-            last failure = Result<uint8[list]>.Err(error.custom("crypto.decryption", "decryption failed"));
+            last failure = Result<List<uint8>>.Err(error.custom("crypto.decryption", "decryption failed"));
             if (ciphertext.length != public_core.k || public_core.k < 2 * asym_hash.output_length(hash) + 2) {
                 blinding.wipe_limbs(factor);
                 return failure;
@@ -121,12 +121,12 @@ export let RsaOaep = module (
             if (decoded.length == 0) {
                 return failure;
             }
-            return Result<uint8[list]>.Ok(decoded[0]);
+            return Result<List<uint8>>.Ok(decoded[0]);
         };
 
         /// @brief Bytes from the object's generator, or else from `Entropy.os_bytes`.
-        const random_bytes = func(count: int) -> Result<uint8[list]> =>
-            if (has_generator) Result<uint8[list]>.Ok((generator as drbg.ChaCha20Drbg).fill(count)) else entropy.os_bytes(count);
+        const random_bytes = func(count: int) -> Result<List<uint8>> =>
+            if (has_generator) Result<List<uint8>>.Ok((generator as drbg.ChaCha20Drbg).fill(count)) else entropy.os_bytes(count);
 
         export override const to_string = func -> string => "RsaOaep(<redacted>)";
     );

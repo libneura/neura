@@ -1,4 +1,4 @@
 // A bare literal returned where a list is the declared result.
-const make = func() -> int[list] {
+const make = func() -> List<int> {
     return [1, 2, 3];
 };

@@ -21,29 +21,29 @@ let H2FuzzTests = module (
     let served: int = 0;
     // A transport that gives the client's bytes in pieces, then the end, and keeps what the server sends.
     .[NotThreadSafe]
-    const Scripted = class implements Transport<uint8[list], uint8[list]> (
-        let chunks: uint8[list][list] = new;
+    const Scripted = class implements Transport<List<uint8>, List<uint8>> (
+        let chunks: List<List<uint8>> = new;
         let next: int = 0;
 
-        export const init = func(parts: uint8[list][list]) {
+        export const init = func(parts: List<List<uint8>>) {
             chunks = parts;
         };
 
-        export const receive = func -> Result<uint8[list]?> {
+        export const receive = func -> Result<List<uint8>?> {
             if (next < chunks.length) {
                 next++;
-                return Result<uint8[list]?>.Ok(Optional<uint8[list]>.Some(chunks[next - 1]));
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunks[next - 1]));
             }
-            return Result<uint8[list]?>.Ok(Optional<uint8[list]>.None);
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
         };
 
-        export const send = func(data: uint8[list]) -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+        export const send = func(data: List<uint8>) -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 
         export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
     );
 
-    let frame = func(out: uint8[list], kind: int, flags: int, stream: int, payload_hex: string) {
-        last payload = test.assert_ok<uint8[list]>(hex.decode(payload_hex));
+    let frame = func(out: List<uint8>, kind: int, flags: int, stream: int, payload_hex: string) {
+        last payload = test.assert_ok<List<uint8>>(hex.decode(payload_hex));
         last length = payload.length;
         for (let b in [(length >> 16) & 255, (length >> 8) & 255, length & 255, kind, flags, (stream >> 24) & 127,
             (stream >> 16) & 255, (stream >> 8) & 255, stream & 255]) {
@@ -54,7 +54,7 @@ let H2FuzzTests = module (
         }
     };
 
-    let client = func -> uint8[list] {
+    let client = func -> List<uint8> {
         last out = strings.to_bytes(h2.Preface);
         // SETTINGS: header table 4096, max concurrent 100, initial window 65535, max frame 16384.
         frame(out, 4, 0, 0, "000100001000000300000064000400" + "00ffff000500004000");
@@ -74,13 +74,13 @@ let H2FuzzTests = module (
         return out;
     };
 
-    let handler = func(request: messages.HttpRequest<uint8[list]>) -> Result<messages.HttpResponse<uint8[list]>> {
+    let handler = func(request: messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>> {
         served++;
-        return Result<messages.HttpResponse<uint8[list]>>.Ok(new messages.HttpResponse<uint8[list]>(200, new headers.Headers(),
+        return Result<messages.HttpResponse<List<uint8>>>.Ok(new messages.HttpResponse<List<uint8>>(200, new headers.Headers(),
             strings.to_bytes("ok"), messages.Version.Http2));
     };
 
-    let serve = func(bytes: uint8[list]) -> bool {
+    let serve = func(bytes: List<uint8>) -> bool {
         last random = new mutator.Random(bytes.length as int64);
         last peer = new Scripted(mutator.pieces(bytes, random));
         return match (h2.serve_connection(peer, handler, new h2.H2Settings())) {
@@ -89,23 +89,23 @@ let H2FuzzTests = module (
         };
     };
 
-    let settings = func(bytes: uint8[list]) -> bool => match (h2.decode_settings(bytes)) {
+    let settings = func(bytes: List<uint8>) -> bool => match (h2.decode_settings(bytes)) {
         Result.Ok(_) => true,
         Result.Err(_) => false,
     };
 
-    let frame_header = func(bytes: uint8[list]) -> bool => match (h2.decode_frame_header(bytes, 0)) {
+    let frame_header = func(bytes: List<uint8>) -> bool => match (h2.decode_frame_header(bytes, 0)) {
         Result.Ok(_) => true,
         Result.Err(_) => false,
     };
 
     // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
     // runs alone under its own step budget (tests/fuzz/README.md).
-    export let campaigns = func -> mutator.Campaign[list] => new([
-        new mutator.Campaign("server-connections", new func -> uint8[list] => client(), 2, 1200, 21, serve, 171),
-        new mutator.Campaign("settings", new func -> uint8[list] => test.assert_ok<uint8[list]>(
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("server-connections", new func -> List<uint8> => client(), 2, 1200, 21, serve, 171),
+        new mutator.Campaign("settings", new func -> List<uint8> => test.assert_ok<List<uint8>>(
             hex.decode("000100001000000300000064000400" + "00ffff000500004000")), 1, 500, 22, settings, 12),
-        new mutator.Campaign("frame-headers", new func -> uint8[list] => test.assert_ok<uint8[list]>(
+        new mutator.Campaign("frame-headers", new func -> List<uint8> => test.assert_ok<List<uint8>>(
             hex.decode("00000c010500000001")), 1, 300, 23, frame_header, 3)
     ]);
 

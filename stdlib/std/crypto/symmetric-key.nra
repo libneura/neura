@@ -7,7 +7,7 @@ export let SymmetricKey = module (
     /// @brief Key bytes in secret memory. `Alg` is the class of the primitive that takes the key, such as
     /// `Std.Crypto.Symmetric.AesGcm.AesGcm`, so a key made for one algorithm does not type-check as another's.
     .Since("0.3.0")
-    export let SymmetricKey = interface<Alg>:SecretMemory<uint8[list]> (
+    export let SymmetricKey = interface<Alg>:SecretMemory<List<uint8>> (
         /// @brief The key length in bytes.
         let key_length = func -> int;
     );

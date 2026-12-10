@@ -29,7 +29,7 @@ export let MethodHandle = module (
         /// @brief The index of the first variadic argument, or -1 for a function with fixed arguments.
         last first_variadic: int;
         /// @brief The encoded signature for the provider.
-        last encoded: uint8[list];
+        last encoded: List<uint8>;
 
         /// @brief Use Linker.downcall_handle.
         export const init = func(symbol: MemorySegment?, descriptor: FunctionDescriptor, variadic_index: int) {
@@ -63,14 +63,14 @@ export let MethodHandle = module (
         /// arguments, then the variadic ones. Each variadic argument takes the layout C's default argument
         /// promotions give it: an int when an integer fits one and a long long (or unsigned long long) otherwise,
         /// a double for a float, an int for a bool, and an address for a string, a MemorySegment, or nil.
-        export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: Argument[list])
+        export static const call_variadic = func(symbol: MemorySegment, fixed: FunctionDescriptor, args: List<Argument>)
             -> ForeignValue {
             last layouts = fixed.argument_layouts();
             last named = layouts.length;
             if (args.length < named) {
                 trap_with_message("invalid argument: expected at least " + named.to_string() + " arguments");
             }
-            last promoted: Argument[list] = new;
+            last promoted: List<Argument> = new;
             for (let i = 0; i < args.length; i++) {
                 if (i < named) {
                     promoted.append(args[i]);
@@ -108,14 +108,14 @@ export let MethodHandle = module (
         };
 
         /// @brief Converts packed arguments and calls the function.
-        const invoke_arguments = func(allocator: Arena, args: Argument[list]) -> ForeignValue {
+        const invoke_arguments = func(allocator: Arena, args: List<Argument>) -> ForeignValue {
             last layouts = signature.argument_layouts();
             if (args.length != layouts.length) {
                 trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
                     args.length.to_string());
             }
             let temporary: Arena? = nil;
-            last values: ForeignValue[list] = new;
+            last values: List<ForeignValue> = new;
             for (let i = 0; i < args.length; i++) {
                 match (args[i]) {
                     Argument.Text(text) => {
@@ -140,18 +140,18 @@ export let MethodHandle = module (
         };
 
         /// @brief Calls the function with values already tagged by carrier; each must match its layout exactly.
-        export const invoke_values = func(values: ForeignValue[list]) -> ForeignValue =>
+        export const invoke_values = func(values: List<ForeignValue>) -> ForeignValue =>
             invoke_values_with(global(), values);
 
         /// @brief invoke_values, copying a struct result into `allocator`.
-        export const invoke_values_with = func(allocator: Arena, values: ForeignValue[list]) -> ForeignValue {
+        export const invoke_values_with = func(allocator: Arena, values: List<ForeignValue>) -> ForeignValue {
             (target as MemorySegment).scope().check_alive();
             last layouts = signature.argument_layouts();
             if (values.length != layouts.length) {
                 trap_with_message("invalid argument: expected " + layouts.length.to_string() + " arguments, got " +
                     values.length.to_string());
             }
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             for (let i = 0; i < values.length; i++) {
                 codec.encode_value(bytes, values[i], layouts[i]);
             }
@@ -168,8 +168,8 @@ export let MethodHandle = module (
     );
 
     /// @brief The arguments of an array as a list.
-    let listed = func(args: Argument[]) -> Argument[list] {
-        last list: Argument[list] = new;
+    let listed = func(args: Argument[]) -> List<Argument> {
+        last list: List<Argument> = new;
         for (let arg in args) {
             list.append(arg);
         }

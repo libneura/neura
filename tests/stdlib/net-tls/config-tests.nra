@@ -34,7 +34,7 @@ let ConfigTests = module (
 
     export let test_client_with_alpn_sni_and_mutual_tls = func {
         last builder = config.builder();
-        last protocols: string[list] = new(["h2", "http/1.1"]);
+        last protocols: List<string> = new(["h2", "http/1.1"]);
         builder.set_alpn(protocols);
         builder.set_server_name("api.example.com");
         builder.set_ca_file("/etc/ca.pem");
@@ -112,7 +112,7 @@ let ConfigTests = module (
         test.assert_equal_string("an ALPN protocol name must be 1 through 255 bytes",
             problem_of(test.assert_err<unit.Unit>(config.check_alpn(new([strings.repeat("a", 256)])))));
         // 257 names of 254 bytes take 257 * 255 = 65,535 bytes; one more byte is too many.
-        let names: string[list] = new;
+        let names: List<string> = new;
         let i = 0;
         while (i < 257) {
             names.append(strings.repeat("p", 254));

@@ -9,7 +9,7 @@ import BulletproofsVectors as vectors;
 import * from Std.Core.Error;
 
 let BulletproofsTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_rust_8_bit_proofs = func {
         last rows = vectors.range_cases;
@@ -49,7 +49,7 @@ let BulletproofsTests = module (
         valid_proof.append(0);
         test.assert(!bulletproofs.verify(transcript, 8, public_commitment, valid_proof));
         let _ = test.assert_err(bulletproofs.prove_with(transcript, 8, 256, decode(row[2]), decode(row[4])));
-        let zeros: uint8[list] = new;
+        let zeros: List<uint8> = new;
         for (let i = 0; i < 1280; i++) {
             zeros.append(0);
         }

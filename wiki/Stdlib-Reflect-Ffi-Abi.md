@@ -37,7 +37,7 @@ The following public declarations are taken from the module source; each links t
 - **Abi** · [`export let CStruct = class`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L71)
   A C struct: its members in declaration order. Since 0.3.0.
 - **Abi.CStruct** · [`export last name: string`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L72)
-- **Abi.CStruct** · [`export last members: CMember[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L73)
+- **Abi.CStruct** · [`export last members: List<CMember>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L73)
 - **Abi.CStruct** · [`export let init = func(label: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L75)
 - **Abi.CStruct** · [`export let scalar = func(label: string, type: CType) -> CStruct`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L81)
   Adds a scalar member and returns this struct.
@@ -51,8 +51,8 @@ The following public declarations are taken from the module source; each links t
 - **Abi.AbiLayout** · [`export last target: Target`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L113)
 - **Abi.AbiLayout** · [`export last size: int`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L114)
 - **Abi.AbiLayout** · [`export last alignment: int`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L115)
-- **Abi.AbiLayout** · [`export last offsets: (string, int)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L116)
-- **Abi.AbiLayout** · [`export let init = func(on: Target, bytes: int, align: int, at: (string, int)[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L118)
+- **Abi.AbiLayout** · [`export last offsets: List<(string, int)>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L116)
+- **Abi.AbiLayout** · [`export let init = func(on: Target, bytes: int, align: int, at: List<(string, int)>)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L118)
 - **Abi.AbiLayout** · [`export let offset = func(name: string) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L126)
   The byte offset of the member named `name`; an unknown name traps.
 - **Abi.AbiLayout** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L136)
@@ -70,6 +70,6 @@ The following public declarations are taken from the module source; each links t
   Whether a scalar is a floating-point type. Since 0.3.0.
 - **Abi** · [`export let layout = func(shape: CStruct, on: Target) -> AbiLayout`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L223)
   The layout of `shape` on `on`, with C's rules: each member at the next multiple of its alignment, the struct aligned to its strictest member and padded to a multiple of that alignment. An empty struct traps (C has none). Since 0.3.0.
-- **Abi** · [`export let classify = func(shape: CStruct, on: Target) -> ArgumentClass[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L244)
+- **Abi** · [`export let classify = func(shape: CStruct, on: Target) -> List<ArgumentClass>`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/ffi/abi.nra#L244)
   How `shape` is passed as an argument on `on`: one class per eightbyte on System V x86-64, and one class for the whole value on the other targets. Since 0.3.0.
 <!-- END SOURCE API -->

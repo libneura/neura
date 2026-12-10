@@ -1,0 +1,10 @@
+error[E0403]: expected ListView<int32>, got List<int32>
+  --> $DIR/list-type-not-a-view.nra:11:55
+   |
+ 7 | const count = func(items: list_view.ListView<int>) -> int => items.size();
+   |                    ----- parameter 'items' is declared here
+...
+11 | const direct = func(items: List<int>) -> int => count(items);
+   |                                                       ^^^^^ expected ListView<int32>, found List<int32>
+
+For more information about this error, try `neura explain E0403`.

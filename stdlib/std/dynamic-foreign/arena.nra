@@ -54,7 +54,7 @@ export let Arena = module (
         };
 
         /// @brief A copy of `bytes` in native memory.
-        export const allocate_bytes = func(bytes: uint8[list]) -> MemorySegment {
+        export const allocate_bytes = func(bytes: List<uint8>) -> MemorySegment {
             let segment = allocate(bytes.length as int64, 1);
             segment.copy_from_bytes(0, bytes);
             return segment;

@@ -27,3 +27,14 @@ struct words {
     int sealed;
     int synchronized;
 };
+
+/* C names that are Neura's built-in type names get the same '_': a struct
+   named List becomes the class List_, since no Neura class may be named
+   List (E0589). The importer takes the names from the lexer's list. */
+struct List {
+    int count;
+};
+
+typedef char *string;
+
+int count_of(struct List *items, string name);

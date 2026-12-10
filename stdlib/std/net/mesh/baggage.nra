@@ -75,11 +75,11 @@ export let Baggage = module (
         /// @brief The decoded value.
         export last value: string;
         /// @brief The properties in order.
-        last props: Property[list];
+        last props: List<Property>;
 
         /// @brief An entry (the property list is copied). A key that is not a token traps with "invalid argument:
         /// key".
-        export const init = func(name: string, decoded: string, properties: Property[list]) {
+        export const init = func(name: string, decoded: string, properties: List<Property>) {
             if (!headers.is_token(name)) {
                 trap_with_message("invalid argument: key");
             }
@@ -127,10 +127,10 @@ export let Baggage = module (
     /// @brief The list-members of one baggage, in order; duplicate keys are kept as received.
     export const Baggage = class (
         /// @brief The members.
-        last members: Entry[list];
+        last members: List<Entry>;
 
         /// @brief A baggage over `entries` (copied).
-        export const init = func(entries: Entry[list]) {
+        export const init = func(entries: List<Entry>) {
             members = new;
             for (let e in entries) {
                 members.append(e);
@@ -166,7 +166,7 @@ export let Baggage = module (
         .NoDiscard
         export const set = func(key: string, value: string) -> Baggage {
             last entry = new Entry(key, value, new);
-            last out: Entry[list] = new;
+            last out: List<Entry> = new;
             let placed = false;
             for (let e in members) {
                 if (e.key != key) {
@@ -185,7 +185,7 @@ export let Baggage = module (
         /// @brief A baggage without the members named `key`.
         .NoDiscard
         export const remove = func(key: string) -> Baggage {
-            last out: Entry[list] = new;
+            last out: List<Entry> = new;
             for (let e in members) {
                 if (e.key != key) {
                     out.append(e);
@@ -246,7 +246,7 @@ export let Baggage = module (
     /// @brief Parses a combined `baggage` value by the rules described for the module.
     .NoDiscard
     export let parse = func(text: string) -> Result<Baggage> {
-        last entries: Entry[list] = new;
+        last entries: List<Entry> = new;
         let start = 0;
         while (start <= text.byte_length) {
             let end = start;
@@ -275,7 +275,7 @@ export let Baggage = module (
                         return fail(start, "the value of '" + key + "' is not baggage-octets or percent-encoding");
                     },
                 }
-                last props: Property[list] = new;
+                last props: List<Property> = new;
                 for (let i = 1; i < parts.length; i++) {
                     last prop = parts[i];
                     last peq = strings.index_of(prop, "=");
@@ -310,7 +310,7 @@ export let Baggage = module (
     /// @brief `value` with every byte of its UTF-8 form outside `baggage-octet`, and `%`, percent-encoded.
     .NoDiscard
     export let encode = func(value: string) -> string {
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         for (let b in utf8.encode(value)) {
             if (is_baggage_octet(b) && b != 37) {
                 out.append(b);

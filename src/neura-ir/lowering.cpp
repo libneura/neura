@@ -36,6 +36,7 @@
 #include "visibility.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
+#include "lexer/builtin_types.hpp"
 #include "lexer/lexer.hpp"
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
@@ -158,7 +159,11 @@ const IrType uint64_type{TypeKind::Integer, "uint64", no_symbol, {}};
 const IrType uint32_type{TypeKind::Integer, "uint32", no_symbol, {}};
 const IrType float64_type{TypeKind::Float, "float64", no_symbol, {}};
 
+// The built-in type that a built-in type name other than `List` names. The
+// names come from lexer/builtin_types.hpp, the one list of them, so that a
+// type this function knows is also a name no declaration takes (E0589).
 std::optional<IrType> primitive(std::string_view name) {
+    if (!builtin_type_name(name) || name == "List") return {};
     if (name == "void") return void_type;
     if (name == "bool") return bool_type;
     if (name == "string") return string_type;
@@ -170,12 +175,9 @@ std::optional<IrType> primitive(std::string_view name) {
     if (name == "int") return int32_type;
     if (name == "byte") return IrType{TypeKind::Integer, "uint8", no_symbol, {}};
     if (name == "float") return IrType{TypeKind::Float, "float32", no_symbol, {}};
-    constexpr std::array integers{"int8", "int16", "int32", "int64",
-                                  "uint8", "uint16", "uint32", "uint64"};
-    constexpr std::array floats{"float16", "float32", "float64", "bfloat16"};
-    if (std::ranges::find(integers, name) != integers.end())
+    if (std::ranges::find(builtin_integer_types, name) != builtin_integer_types.end())
         return IrType{TypeKind::Integer, std::string(name), no_symbol, {}};
-    if (std::ranges::find(floats, name) != floats.end())
+    if (std::ranges::find(builtin_float_types, name) != builtin_float_types.end())
         return IrType{TypeKind::Float, std::string(name), no_symbol, {}};
     return {};
 }
@@ -199,7 +201,8 @@ IrType collection_type(TypeKind kind, const IrType& element) {
 // Tuples): `(A, B)`, or `(A,)` for one element.
 std::string describe(const IrType& type) {
     if (collection(type))
-        return describe(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+                                            : "List<" + describe(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
         std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + describe(type.arguments[i]);
@@ -766,7 +769,8 @@ private:
     void reject_owner_erasure(const IrType& actual, const IrType& target, const Span& span) const;
     void reject_owner_test(const IrType& subject, const Span& span) const;
     void reject_owner_target(const IrType& actual, const IrType& target, const Span& span) const;
-    void reserve_any(const std::string& name, const Span& span, std::string_view what) const;
+    void reserve_type_name(const std::string& name, const Span& span, std::string_view what,
+                           bool names_type = true) const;
     IrNode pack_any(IrNode inner, const Span& span);
     std::optional<IrNode> optional_variadic(IrNode& input, SymbolId object, const Span& span, Context& context);
     IrNode pack_expression(const Expr& expr, Context& context, bool call_argument);
@@ -1378,7 +1382,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     }
     if (decl.kind == DeclKind::Class || decl.kind == DeclKind::Interface || decl.kind == DeclKind::Enum ||
         decl.kind == DeclKind::Module || (decl.initializer && decl.initializer->kind == ExprKind::Import))
-        reserve_any(decl.name, decl.name_span.value_or(decl.span), "type, module or alias");
+        reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type, module or alias",
+                          decl.kind == DeclKind::Class || decl.kind == DeclKind::Interface ||
+                              decl.kind == DeclKind::Enum);
     if (decl.cast_target) {
         if (symbol(owner).kind != SymbolKind::Class || decl.static_member || decl.override_member ||
             !decl.has_body || !decl.generics.empty() || !decl.parameters.empty()) {
@@ -1651,8 +1657,18 @@ void Lowering::check_import_items(const Declaration& decl, SymbolId owner) {
             if (entries_[module].resolution == Resolution::Pending && entries_[module].declaration &&
                 entries_[module].declaration->base)
                 resolve(module);
-            exported = exported || member(module, item.name, true) != no_symbol;
+            const auto found_member = member(module, item.name, true);
+            exported = exported || found_member != no_symbol;
             hidden = hidden || own_member(module, item.name) != no_symbol;
+            // An item that binds a type takes no built-in type name (E0589);
+            // one that binds a module, a function or a value may.
+            if (found_member == no_symbol || item.alias == item.name) continue;
+            if (entries_[found_member].resolution == Resolution::Pending && entries_[found_member].declaration &&
+                entries_[found_member].declaration->kind == DeclKind::Binding)
+                resolve(found_member);
+            const auto kind = symbol(found_member).kind;
+            if (class_or_interface(kind) || kind == SymbolKind::Enum || kind == SymbolKind::Alias)
+                reserve_type_name(item.alias, item.alias_span, "import of a type");
         }
         if (exported) continue;
         // The exports a suggestion may name, read only for the error.
@@ -1907,6 +1923,15 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         if (!syntax.arguments.empty()) throw Diagnostic(syntax.span, "builtin type takes no arguments")
             .with_code("E0417");
         result = *builtin;
+    } else if (syntax.name == "List") {
+        // The parser makes `List<T>` the element type with a list suffix;
+        // what reaches here is `List` with another number of arguments or
+        // with a reference argument (Collections.md).
+        if (syntax.arguments.size() != 1)
+            throw Diagnostic(syntax.span, "List takes one type argument, its element type").with_code("E0417")
+                .help("write 'List<T>', such as 'List<int>'");
+        throw Diagnostic(syntax.arguments.front().span, "a primitive reference cannot be a type argument")
+            .with_code("E0428");
     } else {
         auto id = qualified(syntax.name, syntax.span, context, true);
         auto kind = symbol(id).kind;
@@ -2413,7 +2438,7 @@ std::optional<IrNode> Lowering::static_qualifier(IrNode& callee) {
 
 void Lowering::resolve_generics(SymbolId id, const Declaration& decl, Context& context) {
     for (const auto& parameter : decl.generics) {
-        reserve_any(parameter.name, parameter.span, "type parameter");
+        reserve_type_name(parameter.name, parameter.span, "type parameter");
         auto generic = add(SymbolKind::TypeParameter, parameter.name, parameter.span, id);
         if (!entries_[id].names.emplace(parameter.name, generic).second)
             throw Diagnostic(parameter.span, "duplicate type parameter '" + parameter.name + "'").with_code("E0303");
@@ -2453,6 +2478,11 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     if (decl.initializer && decl.initializer->kind == ExprKind::Import) {
         if (decl.type) throw Diagnostic(decl.span, "import aliases cannot have a type annotation").with_code("E0704");
         auto target = resolve_import(*decl.initializer);
+        // An import alias of a type is a type name (E0589); one of a module
+        // is not.
+        if (const auto kind = symbol(target).kind;
+            class_or_interface(kind) || kind == SymbolKind::Enum || kind == SymbolKind::Alias)
+            reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "import of a type");
         symbol(id).kind = SymbolKind::Import;
         symbol(id).type = symbol(target).type;
         return;
@@ -2461,6 +2491,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         const auto& init = *decl.initializer;
         if (init.kind == ExprKind::Name && primitive(init.text)) {
             auto builtin = *primitive(init.text);
+            reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type alias");
             symbol(id).kind = SymbolKind::Alias;
             symbol(id).type = std::move(builtin);
             return;
@@ -2478,6 +2509,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
             if (kind == SymbolKind::Alias || class_or_interface(kind) || kind == SymbolKind::Enum) {
                 if (!symbol(initializer.symbol).generics.empty() && init.kind != ExprKind::TypeApplication)
                     throw Diagnostic(init.span, "generic type overlays are not supported").with_code("E0421");
+                reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type alias");
                 symbol(id).kind = SymbolKind::Alias;
                 symbol(id).type = initializer.type;
                 return;
@@ -8273,7 +8305,7 @@ void Lowering::check_constructed(SymbolId cls, const Span& span, const Context& 
     throw error;
 }
 
-// `new([1, 2, 3])`, `new(0 .. count)`, `new int[list](...)`, and `new` alone:
+// `new([1, 2, 3])`, `new(0 .. count)`, `new List<int>(...)`, and `new` alone:
 // the list that the literal or range lowers to, built in place. The payload is
 // lowered exactly as the bare literal was before `new` was required, so the
 // emitted code is the same.

@@ -11,7 +11,7 @@ const Point = record (x: int32, y: int32);
 export let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
-        last arguments: variants.Variant[list] = new;
+        last arguments: List<variants.Variant> = new;
         arguments.append(variants.of(1 as int32));
         variants.construct(types.of<Point>(), 0, arguments);
         console.print_line("after");

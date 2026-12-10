@@ -8,7 +8,7 @@ let BitSetTests = module (
     export let test_members_across_words = func() -> void {
         let items = bit_set.create();
         test.assert(items.is_empty());
-        let values: int[list] = new([0, 31, 32, 63, 64, 1000, 5]);
+        let values: List<int> = new([0, 31, 32, 63, 64, 1000, 5]);
         for (let value in values) {
             test.assert(items.add(value));
         }
@@ -92,7 +92,7 @@ let BitSetTests = module (
         test.assert_equal_int32(70, walk.next());
         test.assert_equal_int32(700, walk.next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }
@@ -115,7 +115,7 @@ let BitSetTests = module (
 
     export let test_callbacks = func() -> void {
         let items = bit_set.of(new([1, 2, 3, 4, 5, 6]));
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         test.assert_equal_int32(3, items.remove_if(func(value: int) -> bool {
             seen.append(value);
             return value % 2 == 0;

@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **BigInteger** · [`export const BigInteger = class implements Comparable<BigInteger>`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L30)
   An immutable signed integer with a normalized little-endian magnitude. Tagged `.NoDiscard`.
-- **BigInteger.BigInteger** · [`export const init = func(sign: int, limbs: uint32[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L41)
+- **BigInteger.BigInteger** · [`export const init = func(sign: int, limbs: List<uint32>)`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L41)
   The value sign * limbs, limbs least significant first. Zero limbs at the top are dropped, and a zero magnitude has sign 0 whatever `sign` says; otherwise only the sign of `sign` matters. The new value owns `limbs`: the caller must not change the list afterwards.
 - **BigInteger.BigInteger** · [`export const sign = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/math/big-integer.nra#L61)
   Returns minus one, zero, or one according to the sign. Tagged `.Pure`.
@@ -106,8 +106,8 @@ These are the intended source-module contracts. Compiler support for the operati
 | `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |

@@ -23,9 +23,9 @@ export let IntMap = module (
         /// @brief Never replaced, so iterators can read its modification count.
         last core: hash_core.HashCore;
         /// @brief The keys indexed by dense entry number, including entries pending compaction.
-        let stored_keys: int[list] = new;
+        let stored_keys: List<int> = new;
         /// @brief The values indexed by the same dense entry numbers as their keys.
-        let stored_values: V[list] = new;
+        let stored_values: List<V> = new;
         /// @brief Whether this instance's text conversion is running.
         let printing: bool = false;
 
@@ -122,8 +122,8 @@ export let IntMap = module (
         };
 
         /// @brief Copies the keys to a new built-in list in insertion order.
-        export let keys = func -> int[list] {
-            last result: int[list] = new;
+        export let keys = func -> List<int> {
+            last result: List<int> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -137,8 +137,8 @@ export let IntMap = module (
         };
 
         /// @brief Copies the values to a new built-in list in insertion order.
-        export let values = func -> V[list] {
-            last result: V[list] = new;
+        export let values = func -> List<V> {
+            last result: List<V> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -152,8 +152,8 @@ export let IntMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in insertion order.
-        export let entries = func -> (int, V)[list] {
-            last result: (int, V)[list] = new;
+        export let entries = func -> List<(int, V)> {
+            last result: List<(int, V)> = new;
             last live = core.live;
             last length = live.length;
             let entry = 0;
@@ -204,7 +204,7 @@ export let IntMap = module (
         /// @return The number of removed entries.
         export let remove_if = func(drop: func(int, V) -> bool) -> int {
             last expected = core.modifications;
-            last chosen: int[list] = new;
+            last chosen: List<int> = new;
             last length = core.live.length;
             let entry = 0;
             while (entry < length) {
@@ -383,7 +383,7 @@ export let IntMap = module (
                 return "(this collection)";
             }
             printing = true;
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             last live = core.live;
             let entry = 0;
             while (entry < live.length) {
@@ -469,16 +469,16 @@ export let IntMap = module (
         /// @brief The live table metadata, including its modification count.
         last core: hash_core.HashCore;
         /// @brief The key storage captured when the iterator was created.
-        last source_keys: int[list];
+        last source_keys: List<int>;
         /// @brief The value storage captured when the iterator was created.
-        last source_values: V[list];
+        last source_values: List<V>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
         /// @brief The dense entry position from which the next live entry search starts.
         let position: int = 0;
 
         /// @brief Captures the current entry storage and table version.
-        export let init = func(table: hash_core.HashCore, keys: int[list], values: V[list]) {
+        export let init = func(table: hash_core.HashCore, keys: List<int>, values: List<V>) {
             core = table;
             source_keys = keys;
             source_values = values;
@@ -523,8 +523,8 @@ export let IntMap = module (
     let spread = func(hash: uint32) -> uint32 => hash ^ (hash >> 16);
 
     /// @brief Copies entries from `old` at the indices in `order`.
-    let reordered = func<T>(old: T[list], order: int[list]) -> T[list] {
-        last result: T[list] = new;
+    let reordered = func<T>(old: List<T>, order: List<int>) -> List<T> {
+        last result: List<T> = new;
         last count = order.length;
         let i = 0;
         while (i < count) {
@@ -535,7 +535,7 @@ export let IntMap = module (
     };
 
     /// @brief `[a, b]` text of the parts with braces in place of the brackets.
-    let braced = func(parts: string[list]) -> string {
+    let braced = func(parts: List<string>) -> string {
         last text = parts.to_string();
         return "{" + text.slice(1, text.byte_length - 1) + "}";
     };

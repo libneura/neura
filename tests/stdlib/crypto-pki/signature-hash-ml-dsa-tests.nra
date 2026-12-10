@@ -8,7 +8,7 @@ import Std.Test as test;
 import PqcSignatureVectors as vectors;
 
 let SignatureHashMlDsaTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_hash_ml_dsa_sha512 = func {
         let verifier: algorithm_verifier.AlgorithmVerifier = new;

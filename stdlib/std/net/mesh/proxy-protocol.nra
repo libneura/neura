@@ -94,11 +94,11 @@ export let ProxyProtocol = module (
         /// @brief The type, 0 to 255.
         export last type_code: int;
         /// @brief The value bytes, at most 65535.
-        export last value: uint8[list];
+        export last value: List<uint8>;
 
         /// @brief A TLV. Traps with "invalid argument: type_code" outside 0 to 255 and "invalid argument: value"
         /// above 65535 bytes.
-        export const init = func(code: int, bytes: uint8[list]) {
+        export const init = func(code: int, bytes: List<uint8>) {
             if (code < 0 || code > 255) {
                 trap_with_message("invalid argument: type_code");
             }
@@ -132,16 +132,16 @@ export let ProxyProtocol = module (
         /// @brief Zero when the client certificate was presented and verified.
         export last verify: uint32;
         /// @brief The sub-TLVs in wire order.
-        export last subs: Tlv[list];
+        export last subs: List<Tlv>;
 
         /// @brief An SSL record. Traps with "invalid argument: client" outside 0 to 255.
-        export const init = func(client_bits: int, verify_result: uint32, sub_tlvs: Tlv[list]) {
+        export const init = func(client_bits: int, verify_result: uint32, sub_tlvs: List<Tlv>) {
             if (client_bits < 0 || client_bits > 255) {
                 trap_with_message("invalid argument: client");
             }
             client = client_bits;
             verify = verify_result;
-            last kept: Tlv[list] = new;
+            last kept: List<Tlv> = new;
             for (let t in sub_tlvs) {
                 kept.append(t);
             }
@@ -194,7 +194,7 @@ export let ProxyProtocol = module (
         /// @brief The TLV this record encodes to.
         .NoDiscard
         export const to_tlv = func -> Tlv {
-            last bytes: uint8[list] = new;
+            last bytes: List<uint8> = new;
             bytes.append(client as uint8);
             put_u32(bytes, verify);
             for (let t in subs) {
@@ -231,11 +231,11 @@ export let ProxyProtocol = module (
         /// @brief The original endpoints.
         export last addresses: Addresses;
         /// @brief The version 2 TLVs in wire order (empty for version 1).
-        export last tlvs: Tlv[list];
+        export last tlvs: List<Tlv>;
 
         /// @brief A header. Traps with "invalid argument: version" unless the version is 1 or 2.
         export const init = func(protocol_version: int, cmd: Command, proto: Transport, endpoints: Addresses,
-            extensions: Tlv[list]) {
+            extensions: List<Tlv>) {
             if (protocol_version != 1 && protocol_version != 2) {
                 trap_with_message("invalid argument: version");
             }
@@ -243,7 +243,7 @@ export let ProxyProtocol = module (
             command = cmd;
             transport = proto;
             addresses = endpoints;
-            last kept: Tlv[list] = new;
+            last kept: List<Tlv> = new;
             for (let t in extensions) {
                 kept.append(t);
             }
@@ -271,18 +271,18 @@ export let ProxyProtocol = module (
 
         /// @brief The value of the first TLV of type `code`.
         .NoDiscard
-        export const tlv = func(code: int) -> uint8[list]? {
+        export const tlv = func(code: int) -> List<uint8>? {
             for (let t in tlvs) {
                 if (t.type_code == code) {
-                    return Optional<uint8[list]>.Some(copy_bytes(t.value));
+                    return Optional<List<uint8>>.Some(copy_bytes(t.value));
                 }
             }
-            return Optional<uint8[list]>.None;
+            return Optional<List<uint8>>.None;
         };
 
         /// @brief The ALPN protocol bytes (`PP2_TYPE_ALPN`).
         .NoDiscard
-        export const alpn = func -> uint8[list]? => tlv(TypeAlpn);
+        export const alpn = func -> List<uint8>? => tlv(TypeAlpn);
 
         /// @brief The authority (`PP2_TYPE_AUTHORITY`), when present and UTF-8.
         .NoDiscard
@@ -290,7 +290,7 @@ export let ProxyProtocol = module (
 
         /// @brief The unique connection id (`PP2_TYPE_UNIQUE_ID`).
         .NoDiscard
-        export const unique_id = func -> uint8[list]? => tlv(TypeUniqueId);
+        export const unique_id = func -> List<uint8>? => tlv(TypeUniqueId);
 
         /// @brief The network namespace (`PP2_TYPE_NETNS`), when present and UTF-8.
         .NoDiscard
@@ -355,12 +355,12 @@ export let ProxyProtocol = module (
 
     /// @brief A version 2 PROXY header with every part given.
     .NoDiscard
-    export let v2 = func(transport: Transport, addresses: Addresses, tlvs: Tlv[list]) -> ProxyHeader =>
+    export let v2 = func(transport: Transport, addresses: Addresses, tlvs: List<Tlv>) -> ProxyHeader =>
         new ProxyHeader(2, Command.Proxy, transport, addresses, tlvs);
 
     /// @brief A version 2 LOCAL header (a health check), with no addresses.
     .NoDiscard
-    export let local = func(tlvs: Tlv[list]) -> ProxyHeader =>
+    export let local = func(tlvs: List<Tlv>) -> ProxyHeader =>
         new ProxyHeader(2, Command.Local, Transport.Unspec, Addresses.Unspecified, tlvs);
 
     /// @brief A version 1 `PROXY UNKNOWN` header.
@@ -374,8 +374,8 @@ export let ProxyProtocol = module (
 
     /// @brief The header in its own version's form; version 2 adds a CRC32C TLV when `with_crc` is true.
     .NoDiscard
-    export let encode = func(header: ProxyHeader, with_crc: bool) -> Result<uint8[list]> {
-        return if (header.version == 1) Result<uint8[list]>.Ok(strings.to_bytes(encode_v1(header)?))
+    export let encode = func(header: ProxyHeader, with_crc: bool) -> Result<List<uint8>> {
+        return if (header.version == 1) Result<List<uint8>>.Ok(strings.to_bytes(encode_v1(header)?))
             else encode_v2(header, with_crc);
     };
 
@@ -398,24 +398,24 @@ export let ProxyProtocol = module (
     /// Fails for mixed IP families, for addresses with an UNSPEC transport, and above 65535 bytes after the fixed
     /// part.
     .NoDiscard
-    export let encode_v2 = func(header: ProxyHeader, with_crc: bool) -> Result<uint8[list]> {
+    export let encode_v2 = func(header: ProxyHeader, with_crc: bool) -> Result<List<uint8>> {
         last out = signature();
         out.append((if (header.command == Command.Local) 32 else 33) as uint8);
         last proto = transport_code(header.transport);
-        last body: uint8[list] = new;
+        last body: List<uint8> = new;
         let family = 0;
         match (header.addresses) {
             Addresses.Unspecified => {
             },
             Addresses.Inet { source, destination } => {
                 if (proto == 0) {
-                    return Result<uint8[list]>.Err(custom("mesh.proxy_unencodable",
+                    return Result<List<uint8>>.Err(custom("mesh.proxy_unencodable",
                         "addresses need a STREAM or DGRAM transport"));
                 }
                 last a = ips.octets(source.ip);
                 last b = ips.octets(destination.ip);
                 if (a.length != b.length) {
-                    return Result<uint8[list]>.Err(custom("mesh.proxy_unencodable",
+                    return Result<List<uint8>>.Err(custom("mesh.proxy_unencodable",
                         "source and destination families differ"));
                 }
                 family = if (a.length == 4) 1 else 2;
@@ -426,7 +426,7 @@ export let ProxyProtocol = module (
             },
             Addresses.Unix { source, destination } => {
                 if (proto == 0) {
-                    return Result<uint8[list]>.Err(custom("mesh.proxy_unencodable",
+                    return Result<List<uint8>>.Err(custom("mesh.proxy_unencodable",
                         "addresses need a STREAM or DGRAM transport"));
                 }
                 family = 3;
@@ -446,7 +446,7 @@ export let ProxyProtocol = module (
             put_u32(body, 0);
         }
         if (body.length > 65535) {
-            return Result<uint8[list]>.Err(custom("mesh.proxy_unencodable", "header longer than 65535 bytes"));
+            return Result<List<uint8>>.Err(custom("mesh.proxy_unencodable", "header longer than 65535 bytes"));
         }
         put_u16(out, body.length);
         append_all(out, body);
@@ -458,17 +458,17 @@ export let ProxyProtocol = module (
             out[at + 2] = ((sum >> 8) & 255) as uint8;
             out[at + 3] = (sum & 255) as uint8;
         }
-        return Result<uint8[list]>.Ok(out);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief What `bytes` start with (section 2.2 "Identifying the protocol version"), decided as soon as the
     /// prefix cannot match either signature.
     .NoDiscard
-    export let detect = func(bytes: uint8[list]) -> Detection => detect_at(bytes, 0);
+    export let detect = func(bytes: List<uint8>) -> Detection => detect_at(bytes, 0);
 
     /// @brief The header at the start of `bytes`, which must be complete; bytes after it are ignored.
     .NoDiscard
-    export let parse = func(bytes: uint8[list]) -> Result<ProxyHeader> {
+    export let parse = func(bytes: List<uint8>) -> Result<ProxyHeader> {
         last step = decode_at(bytes, 0)?;
         return match (step) {
             Optional.Some(found) => Result<ProxyHeader>.Ok(found.header),
@@ -485,20 +485,20 @@ export let ProxyProtocol = module (
     .[NotThreadSafe]
     export const ProxyDecoder = class (
         /// @brief Bytes received so far.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief The header length once decoded, else -1.
         let consumed: int = -1;
         /// @brief The decoded header, once there is one.
-        let found: ProxyHeader[list] = new;
+        let found: List<ProxyHeader> = new;
         /// @brief The failure, once there is one.
-        let failure: Error[list] = new;
+        let failure: List<Error> = new;
 
         /// @brief An empty decoder.
         export const init = func {
         };
 
         /// @brief Adds received bytes.
-        export const push = func(chunk: uint8[list]) {
+        export const push = func(chunk: List<uint8>) {
             append_all(buffer, chunk);
         };
 
@@ -562,8 +562,8 @@ export let ProxyProtocol = module (
 
         /// @brief The bytes received after the header (empty before the header is decoded).
         .NoDiscard
-        export const remaining = func -> uint8[list] {
-            last rest: uint8[list] = new;
+        export const remaining = func -> List<uint8> {
+            last rest: List<uint8> = new;
             if (consumed < 0) {
                 return rest;
             }
@@ -596,8 +596,8 @@ export let ProxyProtocol = module (
     );
 
     /// @brief The 12-byte version 2 signature `\r\n\r\n\0\r\nQUIT\n`.
-    let signature = func -> uint8[list] {
-        last sig: uint8[list] = new;
+    let signature = func -> List<uint8> {
+        last sig: List<uint8> = new;
         for (let b in strings.to_bytes("\r\n\r\n")) {
             sig.append(b);
         }
@@ -609,7 +609,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief The detection of the bytes from `start` on.
-    let detect_at = func(bytes: uint8[list], start: int) -> Detection {
+    let detect_at = func(bytes: List<uint8>, start: int) -> Detection {
         last n = bytes.length - start;
         if (n <= 0) {
             return Detection.NeedMore;
@@ -634,7 +634,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief The header starting at `start`, None when more bytes are needed, or the failure.
-    let decode_at = func(bytes: uint8[list], start: int) -> Result<Decoded?> => match (detect_at(bytes, start)) {
+    let decode_at = func(bytes: List<uint8>, start: int) -> Result<Decoded?> => match (detect_at(bytes, start)) {
         Detection.NeedMore => Result<Decoded?>.Ok(Optional<Decoded>.None),
         Detection.NotProxy => Result<Decoded?>.Err(parse_failure(ParseErrorKind.Syntax, 0,
             "not a PROXY protocol header")),
@@ -643,7 +643,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A version 1 line from `start`.
-    let decode_v1 = func(bytes: uint8[list], start: int) -> Result<Decoded?> {
+    let decode_v1 = func(bytes: List<uint8>, start: int) -> Result<Decoded?> {
         last n = bytes.length - start;
         let end = -1;
         for (let i = 0; i < n && i < MaxV1Length; i++) {
@@ -672,7 +672,7 @@ export let ProxyProtocol = module (
             return if (n >= MaxV1Length) v1_failure(MaxV1Length, "no CRLF in the first 107 bytes")
                 else Result<Decoded?>.Ok(Optional<Decoded>.None);
         }
-        last line_bytes: uint8[list] = new;
+        last line_bytes: List<uint8> = new;
         for (let i = 0; i < end; i++) {
             line_bytes.append(bytes[start + i]);
         }
@@ -712,7 +712,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A version 2 header from `start`.
-    let decode_v2 = func(bytes: uint8[list], start: int) -> Result<Decoded?> {
+    let decode_v2 = func(bytes: List<uint8>, start: int) -> Result<Decoded?> {
         last n = bytes.length - start;
         if (n < V2FixedLength) {
             return Result<Decoded?>.Ok(Optional<Decoded>.None);
@@ -768,35 +768,35 @@ export let ProxyProtocol = module (
     };
 
     /// @brief The TLVs in `[from, to)`; at the top level each registered type is checked.
-    let read_tlvs = func(bytes: uint8[list], start: int, from: int, to: int, top: bool) -> Result<Tlv[list]> {
-        last list: Tlv[list] = new;
+    let read_tlvs = func(bytes: List<uint8>, start: int, from: int, to: int, top: bool) -> Result<List<Tlv>> {
+        last list: List<Tlv> = new;
         let p = from;
         while (p < to) {
             if (to - p < 3) {
-                return Result<Tlv[list]>.Err(parse_failure(ParseErrorKind.UnexpectedEnd, p - start,
+                return Result<List<Tlv>>.Err(parse_failure(ParseErrorKind.UnexpectedEnd, p - start,
                     "truncated TLV header"));
             }
             last code = bytes[p] as int;
             last size = get_u16(bytes, p + 1);
             if (p + 3 + size > to) {
-                return Result<Tlv[list]>.Err(parse_failure(ParseErrorKind.UnexpectedEnd, p - start,
+                return Result<List<Tlv>>.Err(parse_failure(ParseErrorKind.UnexpectedEnd, p - start,
                     "TLV value runs past the header"));
             }
-            last value: uint8[list] = new;
+            last value: List<uint8> = new;
             for (let i = 0; i < size; i++) {
                 value.append(bytes[p + 3 + i]);
             }
             if (top) {
                 if (code == TypeUniqueId && size > MaxUniqueIdLength) {
-                    return Result<Tlv[list]>.Err(parse_failure(ParseErrorKind.OutOfRange, p - start,
+                    return Result<List<Tlv>>.Err(parse_failure(ParseErrorKind.OutOfRange, p - start,
                         "unique id longer than 128 bytes"));
                 }
                 if (code == TypeCrc32c) {
                     if (size != 4) {
-                        return Result<Tlv[list]>.Err(parse_failure(ParseErrorKind.Syntax, p - start,
+                        return Result<List<Tlv>>.Err(parse_failure(ParseErrorKind.Syntax, p - start,
                             "CRC32C TLV must hold 4 bytes"));
                     }
-                    last copy: uint8[list] = new;
+                    last copy: List<uint8> = new;
                     for (let i = start; i < to; i++) {
                         copy.append(bytes[i]);
                     }
@@ -805,7 +805,7 @@ export let ProxyProtocol = module (
                         copy[at + i] = 0;
                     }
                     if (crcs.of(copy) != get_u32(value, 0)) {
-                        return Result<Tlv[list]>.Err(parse_failure(ParseErrorKind.Syntax, p - start,
+                        return Result<List<Tlv>>.Err(parse_failure(ParseErrorKind.Syntax, p - start,
                             "CRC32C mismatch"));
                     }
                 }
@@ -816,11 +816,11 @@ export let ProxyProtocol = module (
             list.append(new Tlv(code, value));
             p += 3 + size;
         }
-        return Result<Tlv[list]>.Ok(list);
+        return Result<List<Tlv>>.Ok(list);
     };
 
     /// @brief The SSL record in `value`; `base` is its offset in the header, for errors.
-    let decode_ssl = func(value: uint8[list], base: int) -> Result<SslInfo> {
+    let decode_ssl = func(value: List<uint8>, base: int) -> Result<SslInfo> {
         if (value.length < 5) {
             return Result<SslInfo>.Err(parse_failure(ParseErrorKind.UnexpectedEnd, base, "SSL TLV shorter than 5 bytes"));
         }
@@ -829,10 +829,10 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A 108-byte Unix address at `at`: None for an unnamed socket, or the reason it is invalid.
-    let read_unix = func(bytes: uint8[list], at: int, offset: int) -> Result<unixes.UnixAddr?> {
+    let read_unix = func(bytes: List<uint8>, at: int, offset: int) -> Result<unixes.UnixAddr?> {
         last abstract_namespace = bytes[at] == 0;
         last first = if (abstract_namespace) at + 1 else at;
-        last name: uint8[list] = new;
+        last name: List<uint8> = new;
         let terminated = false;
         for (let i = first; i < at + 108; i++) {
             if (bytes[i] == 0) {
@@ -857,7 +857,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief Writes a 108-byte Unix address; an unnamed socket is all zeros.
-    let put_unix = func(out: uint8[list], address: unixes.UnixAddr?) {
+    let put_unix = func(out: List<uint8>, address: unixes.UnixAddr?) {
         let written = 0;
         match (address) {
             Optional.Some(a) => {
@@ -1087,26 +1087,26 @@ export let ProxyProtocol = module (
     };
 
     /// @brief UTF-8 text of `bytes`, or None.
-    let text_of = func(bytes: uint8[list]) -> string? => match (strings.from_bytes(bytes)) {
+    let text_of = func(bytes: List<uint8>) -> string? => match (strings.from_bytes(bytes)) {
         Result.Ok(text) => Optional<string>.Some(text),
         Result.Err(e) => Optional<string>.None,
     };
 
     /// @brief Appends a TLV.
-    let put_tlv = func(out: uint8[list], t: Tlv) {
+    let put_tlv = func(out: List<uint8>, t: Tlv) {
         out.append(t.type_code as uint8);
         put_u16(out, t.value.length);
         append_all(out, t.value);
     };
 
     /// @brief Appends a 16-bit big-endian value.
-    let put_u16 = func(out: uint8[list], value: int) {
+    let put_u16 = func(out: List<uint8>, value: int) {
         out.append(((value / 256) % 256) as uint8);
         out.append((value % 256) as uint8);
     };
 
     /// @brief Appends a 32-bit big-endian value.
-    let put_u32 = func(out: uint8[list], value: uint32) {
+    let put_u32 = func(out: List<uint8>, value: uint32) {
         out.append(((value >> 24) & 255) as uint8);
         out.append(((value >> 16) & 255) as uint8);
         out.append(((value >> 8) & 255) as uint8);
@@ -1114,28 +1114,28 @@ export let ProxyProtocol = module (
     };
 
     /// @brief The 16-bit big-endian value at `at`.
-    let get_u16 = func(bytes: uint8[list], at: int) -> int => (bytes[at] as int) * 256 + (bytes[at + 1] as int);
+    let get_u16 = func(bytes: List<uint8>, at: int) -> int => (bytes[at] as int) * 256 + (bytes[at + 1] as int);
 
     /// @brief The 32-bit big-endian value at `at`.
-    let get_u32 = func(bytes: uint8[list], at: int) -> uint32 => ((bytes[at] as uint32) << 24)
+    let get_u32 = func(bytes: List<uint8>, at: int) -> uint32 => ((bytes[at] as uint32) << 24)
         | ((bytes[at + 1] as uint32) << 16) | ((bytes[at + 2] as uint32) << 8) | (bytes[at + 3] as uint32);
 
     /// @brief Appends every byte of `bytes` to `out`.
-    let append_all = func(out: uint8[list], bytes: uint8[list]) {
+    let append_all = func(out: List<uint8>, bytes: List<uint8>) {
         for (let b in bytes) {
             out.append(b);
         }
     };
 
     /// @brief A copy of `bytes`.
-    let copy_bytes = func(bytes: uint8[list]) -> uint8[list] {
-        last copy: uint8[list] = new;
+    let copy_bytes = func(bytes: List<uint8>) -> List<uint8> {
+        last copy: List<uint8> = new;
         append_all(copy, bytes);
         return copy;
     };
 
     /// @brief Whether two byte lists are equal.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -1148,7 +1148,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief Whether two TLV lists are equal.
-    let same_tlvs = func(a: Tlv[list], b: Tlv[list]) -> bool {
+    let same_tlvs = func(a: List<Tlv>, b: List<Tlv>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -1159,7 +1159,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A hash of a byte list.
-    let hash_bytes = func(bytes: uint8[list]) -> uint32 {
+    let hash_bytes = func(bytes: List<uint8>) -> uint32 {
         let hash: uint32 = 17;
         for (let b in bytes) {
             hash = hashing.combine(hash, b as uint32);
@@ -1168,7 +1168,7 @@ export let ProxyProtocol = module (
     };
 
     /// @brief A hash of a TLV list.
-    let hash_tlvs = func(list: Tlv[list]) -> uint32 {
+    let hash_tlvs = func(list: List<Tlv>) -> uint32 {
         let hash: uint32 = 31;
         for (let t in list) {
             hash = hashing.combine(hash, t.hash_code());

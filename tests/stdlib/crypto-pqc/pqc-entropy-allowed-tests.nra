@@ -23,7 +23,7 @@ let PqcEntropyAllowedTests = module (
         last key = test.assert_ok(ml_dsa.generate_key_pair(ml_dsa.ParameterSet.MlDsa65));
         last signer = new ml_dsa.MlDsaSigner(key);
         last verifier = new ml_dsa.MlDsaVerifier(key.public_key());
-        last message: uint8[list] = new([1, 2, 3]);
+        last message: List<uint8> = new([1, 2, 3]);
         test.assert(verifier.verify(message, signer.sign(message)));
         last hashed = test.assert_ok(signer.try_sign_prehash(message, new([9]), Algorithm.Sha3_256));
         test.assert(verifier.verify_prehash(message, hashed, new([9]), Algorithm.Sha3_256));
@@ -31,7 +31,7 @@ let PqcEntropyAllowedTests = module (
 
     export let test_slh_dsa = func {
         last key = test.assert_ok(slh_dsa.generate_key_pair(slh_dsa.ParameterSet.Sha2_128f));
-        last message: uint8[list] = new([4, 5]);
+        last message: List<uint8> = new([4, 5]);
         last signature = new slh_dsa.SlhDsaSigner(key).sign(message);
         test.assert(new slh_dsa.SlhDsaVerifier(key.public_key()).verify(message, signature));
     };

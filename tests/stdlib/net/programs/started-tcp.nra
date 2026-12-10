@@ -17,7 +17,7 @@ import Std.Net.TcpPending as tcp_pending;
 import Std.Net.TcpStream as tcp_stream;
 import * from Std.Core.Unit;
 
-const text_of = func(data: uint8[list]) -> string {
+const text_of = func(data: List<uint8>) -> string {
     let (valid, text) = string.from_utf8(data);
     return if (valid) text else "<invalid>";
 };
@@ -46,7 +46,7 @@ export let Main = module:program.Entry (
         while (got == "") {
             select {
                 let outcome = reading.wait() => {
-                    got = text_of(result.expect<uint8[list]>(outcome, "read"));
+                    got = text_of(result.expect<List<uint8>>(outcome, "read"));
                 },
                 let notice = noticed.receive() => {
                     notes = notes + 1;

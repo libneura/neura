@@ -1,7 +1,7 @@
 error[E0420]: 'new' for a list takes a list literal or a range
  --> $DIR/bad-payload.nra:3:27
   |
-3 | let copy: int[list] = new(source);
+3 | let copy: List<int> = new(source);
   |                           ^^^^^^ this is neither
   |
   = help: write 'new([a, b, c])' or 'new(0 .. count)'

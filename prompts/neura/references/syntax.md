@@ -91,7 +91,7 @@ const describe = func(value: int32) -> string {
 | `uint8` `uint16` `uint32` `uint64` | Unsigned. `byte` is `uint8`. |
 | `float16` `bfloat16` `float32` `float64` | IEEE 754 (bfloat16 is binary32's exponent with a 7-bit fraction). `float` is `float32`. |
 | `string` | Immutable UTF-8 text. |
-| `T[]`, `T[list]` | Fixed-length array, growable list. Nest suffixes: `int[][list]` is a list of int arrays. |
+| `T[]`, `List<T>` | Fixed-length array, growable list. They nest: `List<int[]>` is a list of int arrays, `List<int>[]` an array of lists. |
 | `(T1, T2)`, `(T,)` | Tuple; `[...]` is an array. |
 | `func(A, B) -> R` | Function type. Parenthesize before a suffix: `(func(int) -> int)[]`. |
 | `class` | Umbrella type for any class instance. |
@@ -189,7 +189,7 @@ let handlers: (func(int) -> int)[] = [add_two, func(x: int) -> int => x - 1];
 ```neura
 import Std.Io.Console as console;
 
-const walk = func(limit: int32, names: string[list]) -> int32 {
+const walk = func(limit: int32, names: List<string>) -> int32 {
     let total: int32 = 0;
     let current: int32 = 0;
 
@@ -337,7 +337,7 @@ The comparison chain `x == 0 or 1 or 2` is retired (E0292); `neura check --fix` 
 <!-- example: check -->
 ```neura
 let numbers = {0 .. 5};                 // int[]: 0, 1, 2, 3, 4
-let evens: int[list] = new(0 .. 8 : 2);      // list: 0, 2, 4, 6
+let evens: List<int> = new(0 .. 8 : 2);      // list: 0, 2, 4, 6
 let descending = 5 .. 0 : -2;           // 5, 3, 1
 let wide: int64[] = 0 .. 3;             // the expected type picks the element type
 const total = func -> int {
@@ -356,8 +356,8 @@ const total = func -> int {
 <!-- example: check -->
 ```neura
 let names: string[] = ["Ada", "Lin"];          // array: fixed length
-let queue: string[list] = new(["first", "second"]); // list: grows and shrinks
-let empty: string[list] = new;                  // empty literal needs a type
+let queue: List<string> = new(["first", "second"]); // list: grows and shrinks
+let empty: List<string> = new;                  // empty literal needs a type
 let rows: string[][] = [["a", "b"], ["c"]];    // jagged
 
 const edit = func {
@@ -370,7 +370,7 @@ const edit = func {
 ```
 
 - Indexing is zero-based and always bounds-checked; a bad index ends the run (status 139).
-- Arrays never change length. Lists support only `append`, `remove_at`, `length`, `version`, indexing, and for-each as built-ins. `remove_at` returns nothing: read the element first if you need it. Insertions, sorting, searching, and copies are in `Std.Collections.Lists`, `Std.Collections.Sorting`, and the collection classes (`ArrayList`, `HashMap`, ...); see [stdlib.md](stdlib.md).
+- Arrays never change length. Lists support only `append`, `remove_at`, `length`, `version`, indexing, and for-each as built-ins. `remove_at` returns nothing: read the element first if you need it. Insertions, sorting, searching, and copies are in `Std.Collections.Lists`, `Std.Collections.Sorting`, and the collection classes (`ArrayList`, `Map`, ...); see [stdlib.md](stdlib.md).
 - `Std.Collections.Lists.from_array<T>(array)` converts an array to a list; `Lists.filled<T>(count, value)` makes a list of a runtime length.
 - Collections are reference values: assigning one to another binding aliases it.
 
@@ -383,7 +383,7 @@ let bytes = text.byte_length;          // 13: UTF-8 bytes
 let first = text.byte_at(0);           // uint8
 let hello = text.slice(0, 6);          // byte offsets on character boundaries
 let rest = text.substring(8);          // companion function, see below
-let parts = text.split(", ");          // string[list]
+let parts = text.split(", ");          // List<string>
 let shout = text.to_upper_case();
 let has = text.contains("world");
 let trimmed = "  x ".trim();
@@ -692,7 +692,7 @@ let Shape = interface (
     let area = func -> float64;
 );
 
-const largest = func<T: Shape>(items: T[list]) -> float64 {   // bound
+const largest = func<T: Shape>(items: List<T>) -> float64 {   // bound
     let best = 0.0;
     for (let item in items) {
         if (item.area() > best) {

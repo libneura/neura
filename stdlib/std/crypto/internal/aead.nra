@@ -6,11 +6,11 @@ import Std.Crypto.Internal.Words as words;
 .Since("0.3.0")
 export let Aead = module (
     /// @brief The error every failed `open` returns: no plaintext, no detail about what differed.
-    export let failure = func -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(error.custom("crypto.authentication", "authentication failed"));
+    export let failure = func -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(error.custom("crypto.authentication", "authentication failed"));
 
     /// @brief Traps with "invalid argument: <name> nonce must be <length> bytes" unless the nonce has the length.
-    export let check_nonce = func(nonce: uint8[list], length: int, name: string) {
+    export let check_nonce = func(nonce: List<uint8>, length: int, name: string) {
         if (nonce.length != length) {
             trap_with_message("invalid argument: " + name + " nonce must be " + length.to_string() + " bytes");
         }
@@ -24,7 +24,7 @@ export let Aead = module (
     };
 
     /// @brief The 16-byte block with its last four bytes, a big-endian counter, increased by one modulo 2^32.
-    export let increment32_be = func(block: uint8[list]) -> uint8[list] {
+    export let increment32_be = func(block: List<uint8>) -> List<uint8> {
         let out = words.copy(block);
         last value = ((words.load32_be(block, 12) as uint64) + 1) & 4294967295;
         out[12] = ((value >> 24) & 255) as uint8;

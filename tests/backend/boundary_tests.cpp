@@ -572,9 +572,9 @@ export let Boundary = module (
         export let take_back = func(t: Tagged) -> int32 => t.n;
     );
 
-    export let global_core: hidden.Core[list] = new;
+    export let global_core: List<hidden.Core> = new;
     export let maybe = func -> Secret? => nil;
-    export let many = func -> Tagged[list] => new;
+    export let many = func -> List<Tagged> => new;
     export let maker = func -> func() -> Secret => new func() -> Secret => new Secret();
     export let probe = func -> Probe => new Probed();
     export let take = func(core: hidden.Core) -> int32 => core.n;
@@ -587,7 +587,7 @@ export let Boundary = module (
     export let tagged_member = func -> Secret => new Secret();
 
     export let Holder = class (
-        export static let shared: Secret[list] = new;
+        export static let shared: List<Secret> = new;
         export last on_secret: func(Secret) -> void;
         export let held: Tagged? = nil;
             | get: held;
@@ -718,17 +718,17 @@ export let Plumbing = module (
     export let by_flow = func(stream: int64) -> int => 0;
     export let by_loan = func(lease: int64) -> int => 0;
     export let by_number = func(descriptor: int32) -> int => 0;
-    export let plural = func(handles: int64[list]) -> int => 0;
+    export let plural = func(handles: List<int64>) -> int => 0;
     export let variadic = func(ids: ...int64) -> int => 0;
     export let camel = func(socketId: int64) -> int => 0;
     export let narrow = func(handle: int32) -> int => 0;
     export let word = func(handle: int) -> int => 0;
     export let short = func(handle: uint16) -> int => 0;
     export let maybe = func(handle: int64?) -> int => 0;
-    export let listed = func(handle: int64[list]) -> int => 0;
+    export let listed = func(handle: List<int64>) -> int => 0;
     export let array = func(handle: int64[]) -> int => 0;
     export let fd_result = func -> int64? => nil;
-    export let out_bytes = func(request: uint8[list]) -> int => 0;
+    export let out_bytes = func(request: List<uint8>) -> int => 0;
     export let out_root = func(root: uint64) -> int => 0;
     export let stream_pair = func -> (int64, string) => (0, "");
     export let callback: func(int64) -> int = func(handle: int64) -> int => 0;
@@ -743,7 +743,7 @@ export let Plumbing = module (
 
     export let Holder = class (
         export last handle: uint32;
-        export last handles: int64[list];
+        export last handles: List<int64>;
         export last out_number: int64;
         export let init = func(opened: int64) {
             handle = 0;

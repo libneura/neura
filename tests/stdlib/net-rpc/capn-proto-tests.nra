@@ -9,7 +9,7 @@ import Std.Test as test;
 // defaults stored XORed, schema evolution, a damaged message that never traps, and named malformed messages built
 // word by word from doc/encoding.md.
 let CapnProtoTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let kind_of = func(error: errors.Error) -> errors.ParseErrorKind => match (error) {
         errors.Error.Parse { kind, offset, message } => kind,
@@ -20,7 +20,7 @@ let CapnProtoTests = module (
         test.assert_some<string>(test.assert_ok<string?>(s.text_at(index)));
 
     // A small message: one struct of two data words and three pointers, with a child struct and a struct list.
-    let sample = func -> uint8[list] {
+    let sample = func -> List<uint8> {
         last b = new capnp.CapnpBuilder();
         last root = b.init_root(2, 3);
         root.set_int32(0, 7, 0);
@@ -36,7 +36,7 @@ let CapnProtoTests = module (
     };
 
     // Reads everything the sample has, ignoring the outcome: the reader must not trap.
-    let walk = func(bytes: uint8[list]) {
+    let walk = func(bytes: List<uint8>) {
         match (capnp.read(bytes)) {
             result.Result.Ok(root) => {
                 let _ = root.int32_at(0, 0);
@@ -105,16 +105,16 @@ let CapnProtoTests = module (
     export let test_damaged_messages_never_trap = func {
         last message = sample();
         for (let length = 0; length < message.length; length++) {
-            last cut: uint8[list] = new;
+            last cut: List<uint8> = new;
             for (let i = 0; i < length; i++) {
                 cut.append(message[i]);
             }
             walk(cut);
         }
-        last changes: uint8[list] = new([0, 1, 3, 7, 127, 128, 255]);
+        last changes: List<uint8> = new([0, 1, 3, 7, 127, 128, 255]);
         for (let at = 0; at < message.length; at++) {
             for (let change in changes) {
-                last damaged: uint8[list] = new;
+                last damaged: List<uint8> = new;
                 for (let i = 0; i < message.length; i++) {
                     damaged.append(if (i == at) change else message[i]);
                 }

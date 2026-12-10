@@ -67,7 +67,7 @@ export let Commands = module (
         export last state: ui.State<CommandState<O>>;
         let owner: ui.Component? = nil;
         let generation_count: uint64 = 0;
-        let in_flight: uint64[list] = new;
+        let in_flight: List<uint64> = new;
         let running_root: ui.Root? = nil;
 
         /// @brief A command that runs `work`; `work` is retained. Bind it to a component before running it.

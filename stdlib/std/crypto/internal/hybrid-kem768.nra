@@ -24,7 +24,7 @@ export let HybridKem768 = module (
 
     let new_kem = func -> ml_kem.MlKem => new(ml_kem.ParameterSet.MlKem768);
 
-    let base = func -> uint8[list] {
+    let base = func -> List<uint8> {
         let u = words.zeros(ScalarLength);
         u[0] = 9;
         return u;
@@ -32,14 +32,14 @@ export let HybridKem768 = module (
 
     let invalid = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
 
-    export let expand = func(seed: uint8[list], x_wing: bool) -> uint8[list] {
+    export let expand = func(seed: List<uint8>, x_wing: bool) -> List<uint8> {
         if (seed.length != (if (x_wing) ScalarLength else ExpandedSeedLength)) {
             trap_with_message("invalid argument: wrong hybrid KEM seed length");
         }
         return if (x_wing) sha3.shake256(seed, ExpandedSeedLength) else words.copy(seed);
     };
 
-    let ml_private = func(kem: ml_kem.MlKem, expanded: uint8[list]) -> ml_kem.MlKemPrivateKey {
+    let ml_private = func(kem: ml_kem.MlKem, expanded: List<uint8>) -> ml_kem.MlKemPrivateKey {
         let d = words.slice(expanded, 0, 32);
         let z = words.slice(expanded, 32, 64);
         last key = kem.key_pair_from_seed(d, z);
@@ -48,7 +48,7 @@ export let HybridKem768 = module (
         return key;
     };
 
-    export let validate_public_key = func(bytes: uint8[list], x_wing: bool) -> Result<Unit> {
+    export let validate_public_key = func(bytes: List<uint8>, x_wing: bool) -> Result<Unit> {
         crypto_policy.require(Algorithm.X25519);
         if (bytes.length != PublicKeyLength) {
             return invalid<Unit>("crypto.invalid_key", "hybrid public key must be 1216 bytes");
@@ -65,7 +65,7 @@ export let HybridKem768 = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    export let derive_public_key = func(expanded: uint8[list]) -> uint8[list] {
+    export let derive_public_key = func(expanded: List<uint8>) -> List<uint8> {
         let private_x = words.slice(expanded, 64, ExpandedSeedLength);
         last public_x = x25519.x25519(private_x, base());
         words.wipe(private_x);
@@ -75,7 +75,7 @@ export let HybridKem768 = module (
         return words.concat(public_ml, public_x);
     };
 
-    let combine = func(shared_ml: SecretBytes, shared_x: uint8[list], ciphertext_x: uint8[list], public_x: uint8[list],
+    let combine = func(shared_ml: SecretBytes, shared_x: List<uint8>, ciphertext_x: List<uint8>, public_x: List<uint8>,
         x_wing: bool) -> SecretBytes {
         let combined = words.copy(shared_ml.expose());
         words.append_all(combined, shared_x);
@@ -87,7 +87,7 @@ export let HybridKem768 = module (
         }
         words.append_all(combined, ciphertext_x);
         words.append_all(combined, public_x);
-        let label: uint8[list] = new([92, 46, 47, 47, 94, 92]);
+        let label: List<uint8> = new([92, 46, 47, 47, 94, 92]);
         words.append_all(combined, label);
         let digest = sha3.sha3_256(combined);
         words.wipe(combined);
@@ -96,8 +96,8 @@ export let HybridKem768 = module (
         return secret;
     };
 
-    export let encapsulate = func(public_key: uint8[list], seed: uint8[list], x_wing: bool)
-        -> Encapsulation<SecretBytes, uint8[list]> {
+    export let encapsulate = func(public_key: List<uint8>, seed: List<uint8>, x_wing: bool)
+        -> Encapsulation<SecretBytes, List<uint8>> {
         if (seed.length != EncapsulationSeedLength) {
             trap_with_message("invalid argument: hybrid KEM encapsulation seed must be 64 bytes");
         }
@@ -117,7 +117,7 @@ export let HybridKem768 = module (
         return new(secret, words.concat(encapsulated.ciphertext, ciphertext_x));
     };
 
-    export let decapsulate = func(expanded: uint8[list], ciphertext: uint8[list], public_key: uint8[list], x_wing: bool)
+    export let decapsulate = func(expanded: List<uint8>, ciphertext: List<uint8>, public_key: List<uint8>, x_wing: bool)
         -> Result<SecretBytes> {
         last ciphertext_x = words.slice(ciphertext, MlCiphertextLength, CiphertextLength);
         let private_x = words.slice(expanded, 64, ExpandedSeedLength);

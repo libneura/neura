@@ -1,5 +1,5 @@
-import Std.Collections.HashMap as maps;
-import Std.Collections.HashSet as sets;
+import Std.Collections.Map as maps;
+import Std.Collections.Set as sets;
 import Std.Core.Hash as hashing;
 import Std.Core.Optional as optionals;
 import Std.Io.Console as console;

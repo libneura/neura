@@ -14,12 +14,12 @@ export let DatagramSocket = module (
     /// @brief One received datagram and the address of its sender, when it has one.
     export const Datagram = class<Addr> (
         /// @brief The payload, truncated to the maximum of the receive call.
-        export last data: uint8[list];
+        export last data: List<uint8>;
         /// @brief The sender's address; `None` for an unnamed Unix-domain sender.
         export last sender: Addr?;
 
         /// @brief Pairs a payload with its sender.
-        export const init = func(payload: uint8[list], from: Addr?) {
+        export const init = func(payload: List<uint8>, from: Addr?) {
             data = payload;
             sender = from;
         };
@@ -38,7 +38,7 @@ export let DatagramSocket = module (
         /// @brief The address the socket is bound to.
         let local_address = func -> Result<Addr>;
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
-        let send_to = func(data: uint8[list], target: Addr) -> Result<int>;
+        let send_to = func(data: List<uint8>, target: Addr) -> Result<int>;
         /// @brief Waits for one datagram of at most `max` bytes, up to the read timeout. A maximum below 1 traps.
         let receive_from = func(max: int) -> Result<Datagram<Addr>>;
         /// @brief The longest a receive waits; zero waits without limit.

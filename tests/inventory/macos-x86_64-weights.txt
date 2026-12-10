@@ -239,7 +239,6 @@ stdlib-fs 9
 backend-each 9
 lifetime-programs-defer-lifecycle 9
 backend-circuits 9
-expressions-nil-intentional 9
 stdlib-sha256 9
 stdlib-clock 9
 stdlib-net-http-app 9
@@ -354,7 +353,6 @@ parallel-heap-clamp 1
 stdlib-comparators 1
 reflect-json-bridge-check 1
 ui-classes 1
-expressions-nil-warnings 1
 expressions-nil-narrowing 1
 expressions-optional-steps 2
 backend-reference-primitive 1

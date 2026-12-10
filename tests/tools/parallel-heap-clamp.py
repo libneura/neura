@@ -31,7 +31,7 @@ PROGRAM = """import Std.Program as program;
 import Std.Concurrent.Parallel as parallel;
 
 const build = func(count: int) -> int {
-    let values: int[list] = new;
+    let values: List<int> = new;
     for (let i = 0; i < count; i++) {
         values.append(i);
     }

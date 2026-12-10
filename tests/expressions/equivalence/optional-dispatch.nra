@@ -1,0 +1,44 @@
+// Virtual and interface calls whose result is an optional (`Entry?`): an override or an implementation may
+// return it absent or present, so the caller tests it, and a final class or method is called directly.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Entry = class ( export last ready = true; );
+
+let Provider = interface (
+    let get = func() -> Entry? => new Entry();
+);
+let NilProvider = class implements Provider (
+    export let get = func() -> Entry? => nil;
+);
+let EntryProvider = class implements Provider ( );
+
+let Base = class (
+    export let make = func() -> Entry? => new Entry();
+    export const final_method = func() -> Entry? => nil;
+);
+const Derived = class:Base (
+    export override const make = func() -> Entry? => nil;
+);
+
+const describe = func(entry: Entry?) -> string => if (entry != nil) $"present {entry.ready}" else "absent";
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let providers: List<Provider> = new;
+        providers.append(new NilProvider());
+        providers.append(new EntryProvider());
+        for (let provider in providers) {
+            console.print_line("interface " + describe(provider.get()));
+        }
+        let bases: List<Base> = new;
+        bases.append(new Base());
+        bases.append(new Derived());
+        for (let base in bases) {
+            console.print_line("virtual " + describe(base.make()) + ", final method " + describe(base.final_method()));
+        }
+        let derived = new Derived();
+        console.print_line("final class " + describe(derived.make()));
+        return program.ExitCode.Ok;
+    };
+);

@@ -27,7 +27,7 @@ export let CopiedLocals = module:program.Entry (
         return 7;
     };
 
-    let print_all = func(label: string, actions: (func() -> int)[list]) -> void {
+    let print_all = func(label: string, actions: List<(func() -> int)>) -> void {
         let text = label + ":";
         for (let action in actions) {
             text = text + " " + action().to_string();
@@ -44,7 +44,7 @@ export let CopiedLocals = module:program.Entry (
 
     export override let main = func(args: string[]) -> program.ExitCode {
         // The reported case: a while loop whose body copies, then advances.
-        let actions: (func() -> int)[list] = new;
+        let actions: List<(func() -> int)> = new;
         let current = 0;
         while (current < 2) {
             let value = current;
@@ -54,7 +54,7 @@ export let CopiedLocals = module:program.Entry (
         print_all("while", actions);
 
         // A for loop over a range.
-        let ranged: (func() -> int)[list] = new;
+        let ranged: List<(func() -> int)> = new;
         let total = 0;
         for (let step in 1 ..= 3) {
             let before = total;
@@ -65,7 +65,7 @@ export let CopiedLocals = module:program.Entry (
 
         // Nested blocks: the copy is made in the loop body, the store and the
         // capture in blocks nested inside it.
-        let nested: (func() -> int)[list] = new;
+        let nested: List<(func() -> int)> = new;
         let level = 0;
         while (level < 2) {
             let outer = level;
@@ -80,7 +80,7 @@ export let CopiedLocals = module:program.Entry (
 
         // The same under an `if`, whose condition ends the block that made
         // the copy before the store.
-        let guarded: (func() -> int)[list] = new;
+        let guarded: List<(func() -> int)> = new;
         let depth = 5;
         if (depth > 0) {
             let held = depth;
@@ -92,7 +92,7 @@ export let CopiedLocals = module:program.Entry (
         print_all("guarded", guarded);
 
         // A copy of a copy.
-        let chained: (func() -> int)[list] = new;
+        let chained: List<(func() -> int)> = new;
         let origin = 0;
         while (origin < 2) {
             let first = origin;
@@ -103,12 +103,12 @@ export let CopiedLocals = module:program.Entry (
         print_all("chain", chained);
 
         // A copy of a parameter.
-        let from_start: (func() -> int)[list] = new;
+        let from_start: List<(func() -> int)> = new;
         from_start.append(from_parameter(3));
         print_all("parameter", from_start);
 
         // A copy of a field.
-        let fielded: (func() -> int)[list] = new;
+        let fielded: List<(func() -> int)> = new;
         let box = new Box();
         box.count = 4;
         let counted = box.count;
@@ -117,7 +117,7 @@ export let CopiedLocals = module:program.Entry (
         print_all("field", fielded);
 
         // A copy of a tuple, one word per slot.
-        let tupled: (func() -> int)[list] = new;
+        let tupled: List<(func() -> int)> = new;
         let index = 0;
         while (index < 2) {
             let pair: (int, int) = (index, index + 10);
@@ -129,7 +129,7 @@ export let CopiedLocals = module:program.Entry (
         print_all("tuple", tupled);
 
         // The source is reassigned in one branch or the other.
-        let branched: (func() -> int)[list] = new;
+        let branched: List<(func() -> int)> = new;
         let choice = 0;
         while (choice < 2) {
             let kept = choice;
@@ -143,7 +143,7 @@ export let CopiedLocals = module:program.Entry (
         print_all("branch", branched);
 
         // No store after the copy: the capture sees the same value.
-        let unchanged: (func() -> int)[list] = new;
+        let unchanged: List<(func() -> int)> = new;
         let fixed = 9;
         let same = fixed;
         unchanged.append(new func() -> int => same);

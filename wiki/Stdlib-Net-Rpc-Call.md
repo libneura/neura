@@ -42,43 +42,43 @@ The following public declarations are taken from the module source; each links t
   The method.
 - **Call.RpcRequest** · [`export last metadata: meta.Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L78)
   Custom metadata.
-- **Call.RpcRequest** · [`export last messages: uint8[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L80)
+- **Call.RpcRequest** · [`export last messages: List<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L80)
   The request messages (one for a unary or server-streaming call).
 - **Call.RpcRequest** · [`export last timeout: Duration?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L82)
   The time the client allows, sent as `grpc-timeout`.
-- **Call.RpcRequest** · [`export const init = func(method_path: MethodPath, request_metadata: meta.Metadata, request_messages: uint8[list][list], budget: Duration?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L85)
+- **Call.RpcRequest** · [`export const init = func(method_path: MethodPath, request_metadata: meta.Metadata, request_messages: List<List<uint8>>, budget: Duration?)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L85)
   A request with every part given.
 - **Call.RpcRequest** · [`export const with_timeout = func(budget: Duration?) -> RpcRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L95)
   The same request with another timeout. Tagged `.NoDiscard`.
 - **Call.RpcRequest** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L99)
   The path, message count and timeout.
-- **Call** · [`export let unary_request = func(method_path: MethodPath, message: uint8[list], request_metadata: meta.Metadata, budget: Duration?) -> RpcRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L109)
+- **Call** · [`export let unary_request = func(method_path: MethodPath, message: List<uint8>, request_metadata: meta.Metadata, budget: Duration?) -> RpcRequest`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L109)
   A unary request with one message. Tagged `.NoDiscard`.
 - **Call** · [`export const RpcResponse = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L117)
   One call's response: header metadata, messages, final status and trailing metadata.
 - **Call.RpcResponse** · [`export last headers: meta.Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L119)
   Custom metadata from the response headers.
-- **Call.RpcResponse** · [`export last messages: uint8[list][list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L121)
+- **Call.RpcResponse** · [`export last messages: List<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L121)
   The response messages.
 - **Call.RpcResponse** · [`export last status: statuses.RpcStatus`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L123)
   The final statuses.
 - **Call.RpcResponse** · [`export last trailers: meta.Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L125)
   Custom trailing metadata (without the `grpc-status`, `grpc-message`, details entries).
-- **Call.RpcResponse** · [`export const init = func(header_metadata: meta.Metadata, response_messages: uint8[list][list], final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L128)
+- **Call.RpcResponse** · [`export const init = func(header_metadata: meta.Metadata, response_messages: List<List<uint8>>, final_status: statuses.RpcStatus, trailer_metadata: meta.Metadata)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L128)
   A response with every part given.
 - **Call.RpcResponse** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L137)
   The status and message count.
-- **Call** · [`export let unary_response = func(message: uint8[list]) -> RpcResponse`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L143)
+- **Call** · [`export let unary_response = func(message: List<uint8>) -> RpcResponse`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L143)
   An OK response with one message and no metadata. Tagged `.NoDiscard`.
 - **Call** · [`export let status_response = func(final_status: statuses.RpcStatus) -> RpcResponse`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L151)
   A response with no messages and a status (sent Trailers-Only when the status is not OK). Tagged `.NoDiscard`.
 - **Call** · [`export const WireRequest = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L155)
   An HTTP request as gRPC sends it: header pairs in order and the whole body.
-- **Call.WireRequest** · [`export last headers: (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L157)
+- **Call.WireRequest** · [`export last headers: List<(string, string)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L157)
   Header pairs, pseudo-headers first.
-- **Call.WireRequest** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L159)
+- **Call.WireRequest** · [`export last body: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L159)
   The length-prefixed body.
-- **Call.WireRequest** · [`export const init = func(header_pairs: (string, string)[list], data: uint8[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L162)
+- **Call.WireRequest** · [`export const init = func(header_pairs: List<(string, string)>, data: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L162)
   A request with both parts.
 - **Call.WireRequest** · [`export const header = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L169)
   The first value of header `name` (case-insensitive). Tagged `.NoDiscard`.
@@ -88,13 +88,13 @@ The following public declarations are taken from the module source; each links t
   An HTTP response as gRPC receives it: status, header pairs, whole body, trailer pairs.
 - **Call.WireResponse** · [`export last http_status: int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L179)
   The HTTP statuses.
-- **Call.WireResponse** · [`export last headers: (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L181)
+- **Call.WireResponse** · [`export last headers: List<(string, string)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L181)
   Header pairs (without `:status`).
-- **Call.WireResponse** · [`export last body: uint8[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L183)
+- **Call.WireResponse** · [`export last body: List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L183)
   The length-prefixed body.
-- **Call.WireResponse** · [`export last trailers: (string, string)[list]`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L185)
+- **Call.WireResponse** · [`export last trailers: List<(string, string)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L185)
   Trailer pairs (empty for Trailers-Only).
-- **Call.WireResponse** · [`export const init = func(code: int, header_pairs: (string, string)[list], data: uint8[list], trailer_pairs: (string, string)[list])`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L188)
+- **Call.WireResponse** · [`export const init = func(code: int, header_pairs: List<(string, string)>, data: List<uint8>, trailer_pairs: List<(string, string)>)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L188)
   A response with every part.
 - **Call.WireResponse** · [`export const header = func(name: string) -> string?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L198)
   The first value of header `name` (case-insensitive). Tagged `.NoDiscard`.
@@ -112,7 +112,7 @@ The following public declarations are taken from the module source; each links t
   The server's HTTP response: `:status 200` with `content-type`; Trailers-Only (status in the header block) when there are no messages and the status is not OK; otherwise headers, the framed messages, and trailers with the status first and then the custom trailing metadata. The header block carries `grpc-accept-encoding`, and `grpc-encoding` when the messages are compressed with `compression` (identity in the form without it). Tagged `.NoDiscard`.
 - **Call** · [`export let decode_response = func(wire: WireResponse, max_message_size: int) -> Result<RpcResponse>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L402)
   The client's reading of an HTTP response. A non-200 status or a non-gRPC content type gives a status synthesized from the HTTP status (http-grpc-status-mapping.md); a Trailers-Only response takes its status from the header block. Messages are decompressed by the response's `grpc-encoding`. Fails on framing errors of the body (INTERNAL or RESOURCE_EXHAUSTED), on an unsupported `grpc-encoding` (INTERNAL, as doc/compression.md requires of a client), and on undecodable compressed messages. The limits are those of `decode_request`: each message decompresses to at most `max_message_size` bytes and all of them to at most `max_total` (by default `max_message_size` + 5), past which the call fails with RESOURCE_EXHAUSTED. With `max_messages` above 0, a body of more messages decompresses none of them: with an OK status the call fails with UNIMPLEMENTED, and with another status the response carries that status and no messages. Tagged `.NoDiscard`.
-- **Call** · [`export let custom_metadata = func(pairs: (string, string)[list]) -> meta.Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L498)
+- **Call** · [`export let custom_metadata = func(pairs: List<(string, string)>) -> meta.Metadata`](https://github.com/libneura/neura/blob/main/stdlib/std/net/rpc/call.nra#L498)
   Custom metadata of header pairs: pseudo-headers, the call-definition headers and reserved `grpc-` names removed. Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

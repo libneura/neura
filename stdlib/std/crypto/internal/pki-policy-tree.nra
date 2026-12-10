@@ -1,7 +1,7 @@
 import * from Std.Crypto.Pki.Extensions;
 import Std.Crypto.Pki.Oids as oids;
-import * from Std.Collections.HashSet;
-import Std.Collections.HashSet as hash_sets;
+import * from Std.Collections.Set;
+import Std.Collections.Set as hash_sets;
 
 /// @brief The valid_policy_tree of RFC 5280, section 6.1, with the operations of sections 6.1.3 (d) to (f),
 /// 6.1.4 (a) and (b), and 6.1.5 (g). Internal: only library source may import it.
@@ -22,13 +22,13 @@ export let PkiPolicyTree = module (
     /// @brief One node: valid_policy, qualifier_set and expected_policy_set.
     export const PolicyNode = class (
         export last valid_policy: string;
-        export last qualifiers: PolicyQualifier[list];
-        export let expected: string[list];
+        export last qualifiers: List<PolicyQualifier>;
+        export let expected: List<string>;
         export last depth: int;
         export last parent: int;
         export let deleted: bool = false;
 
-        export const init = func(policy: string, qualifier_set: PolicyQualifier[list], expected_set: string[list],
+        export const init = func(policy: string, qualifier_set: List<PolicyQualifier>, expected_set: List<string>,
             level: int, parent_index: int) {
             valid_policy = policy;
             qualifiers = qualifier_set;
@@ -42,14 +42,14 @@ export let PkiPolicyTree = module (
 
     /// @brief A valid_policy_tree; `is_null` once it became NULL.
     export const PolicyTree = class (
-        export let nodes: PolicyNode[list] = new;
+        export let nodes: List<PolicyNode> = new;
         export let is_null: bool = false;
         /// @brief Whether the tree reached `MaxNodes` or `MaxWork`.
         export let overflowed: bool = false;
         /// @brief The units of work done so far.
         export let work: int = 0;
         /// @brief "parent policy" for every live child added by the current `process_certificate`.
-        let children: HashSet<string> = hash_sets.create<string>();
+        let children: Set<string> = hash_sets.create<string>();
 
         /// @brief The initial tree: one anyPolicy node of depth 0.
         export const init = func {
@@ -66,7 +66,7 @@ export let PkiPolicyTree = module (
         };
 
         /// @brief Whether `items` holds `value`, counting one unit per item compared.
-        const holds = func(items: string[list], value: string) -> bool {
+        const holds = func(items: List<string>, value: string) -> bool {
             for (let item in items) {
                 if (spend(1)) {
                     return false;
@@ -78,7 +78,7 @@ export let PkiPolicyTree = module (
             return false;
         };
 
-        const add = func(policy: string, qualifier_set: PolicyQualifier[list], expected_set: string[list], level: int,
+        const add = func(policy: string, qualifier_set: List<PolicyQualifier>, expected_set: List<string>, level: int,
             parent_index: int) {
             if (nodes.length >= MaxNodes || spend(1 + expected_set.length)) {
                 overflowed = true;
@@ -108,7 +108,7 @@ export let PkiPolicyTree = module (
             if (overflowed) {
                 return;
             }
-            let live_children: int[list] = new;
+            let live_children: List<int> = new;
             for (let n in nodes) {
                 live_children.append(0);
             }
@@ -136,13 +136,13 @@ export let PkiPolicyTree = module (
 
         /// @brief Section 6.1.3 (d) for certificate `i` (1-based) with its policies; `any_allowed` says whether
         /// its anyPolicy is processed (inhibit_anyPolicy > 0, or i < n and the certificate is self-issued).
-        export const process_certificate = func(i: int, policies: PolicyInformation[list], any_allowed: bool) {
+        export const process_certificate = func(i: int, policies: List<PolicyInformation>, any_allowed: bool) {
             if (overflowed) {
                 return;
             }
             children = hash_sets.create<string>();
             last count = nodes.length;
-            let any_qualifiers: PolicyQualifier[list] = new;
+            let any_qualifiers: List<PolicyQualifier> = new;
             let has_any = false;
             for (let info in policies) {
                 last p = info.policy.dotted;
@@ -206,11 +206,11 @@ export let PkiPolicyTree = module (
 
         /// @brief Section 6.1.4 (b) for certificate `i`: with `mapping_allowed`, nodes of depth i take the mapped
         /// expected sets; otherwise mapped policies are deleted.
-        export const apply_mappings = func(i: int, mappings: PolicyMapping[list], mapping_allowed: bool) {
+        export const apply_mappings = func(i: int, mappings: List<PolicyMapping>, mapping_allowed: bool) {
             if (overflowed) {
                 return;
             }
-            let issuers: string[list] = new;
+            let issuers: List<string> = new;
             for (let m in mappings) {
                 if (!holds(issuers, m.issuer_domain.dotted) && !overflowed) {
                     issuers.append(m.issuer_domain.dotted);
@@ -221,7 +221,7 @@ export let PkiPolicyTree = module (
             }
             for (let id in issuers) {
                 if (mapping_allowed) {
-                    let mapped: string[list] = new;
+                    let mapped: List<string> = new;
                     for (let m in mappings) {
                         if (spend(1)) {
                             return;
@@ -276,7 +276,7 @@ export let PkiPolicyTree = module (
         };
 
         /// @brief Section 6.1.5 (g): the intersection with the user-initial-policy-set at depth n.
-        export const intersect = func(n: int, user_set: string[list]) {
+        export const intersect = func(n: int, user_set: List<string>) {
             if (overflowed || is_null || contains(user_set, oids.AnyPolicy)) {
                 return;
             }
@@ -284,13 +284,13 @@ export let PkiPolicyTree = module (
                 return;
             }
             // valid_policy_node_set: nodes whose parent is an anyPolicy node.
-            let in_set: int[list] = new;
+            let in_set: List<int> = new;
             for (let k = 1; k < nodes.length; k++) {
                 if (!nodes[k].deleted && nodes[nodes[k].parent].valid_policy == oids.AnyPolicy) {
                     in_set.append(k);
                 }
             }
-            let set_policies: string[list] = new;
+            let set_policies: List<string> = new;
             for (let k in in_set) {
                 set_policies.append(nodes[k].valid_policy);
             }
@@ -325,8 +325,8 @@ export let PkiPolicyTree = module (
         };
 
         /// @brief The valid_policy of every node at depth n (the authorities' or the user's constrained set).
-        export const policies_at = func(n: int) -> string[list] {
-            let out: string[list] = new;
+        export const policies_at = func(n: int) -> List<string> {
+            let out: List<string> = new;
             if (is_null) {
                 return out;
             }
@@ -344,7 +344,7 @@ export let PkiPolicyTree = module (
         export override const to_string = func -> string => if (is_null) "PolicyTree(NULL)" else $"PolicyTree({nodes.length} nodes)";
     );
 
-    let contains = func(items: string[list], value: string) -> bool {
+    let contains = func(items: List<string>, value: string) -> bool {
         for (let item in items) {
             if (item == value) {
                 return true;
@@ -353,8 +353,8 @@ export let PkiPolicyTree = module (
         return false;
     };
 
-    let copy = func(items: string[list]) -> string[list] {
-        let out: string[list] = new;
+    let copy = func(items: List<string>) -> List<string> {
+        let out: List<string> = new;
         for (let item in items) {
             out.append(item);
         }

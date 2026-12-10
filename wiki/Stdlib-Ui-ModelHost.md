@@ -22,7 +22,7 @@ The following public declarations are taken from the module source; each links t
   A host whose document is memory and whose events are scripted. Tagged `.NotThreadSafe`.
 - **ModelHost.Host** · [`export let focused: string = ""`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/model-host.nra#L84)
   The `id` of the element last focused through `focus`, or empty.
-- **ModelHost.Host** · [`export last log: string[list] = new`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/model-host.nra#L86)
+- **ModelHost.Host** · [`export last log: List<string> = new`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/model-host.nra#L86)
   One line per host request, in order.
 - **ModelHost.Host** · [`export let refused: int = 0`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/model-host.nra#L90)
   How many events `post` refused.

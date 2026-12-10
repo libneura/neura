@@ -64,7 +64,7 @@ export let Spiffe = module (
 
         /// @brief The path segments; empty for an ID without a path.
         .NoDiscard
-        export const segments = func -> string[list] {
+        export const segments = func -> List<string> {
             return if (path.byte_length == 0) new
                 else strings.split(path.slice(1, path.byte_length), "/");
         };
@@ -188,7 +188,7 @@ export let Spiffe = module (
             return jose.fail<SpiffeId>("spiffe.certificate", "an SVID leaf must contain exactly one URI SAN");
         }
         last id = workload(uri, trust_domain)?;
-        last intermediates: certificates.Certificate[list] = new;
+        last intermediates: List<certificates.Certificate> = new;
         for (let i in 1 .. chain.length) {
             intermediates.append(chain[i]);
         }
@@ -252,7 +252,7 @@ export let Spiffe = module (
         return Result<SpiffeId>.Ok(id);
     };
 
-    let has_audience = func(claims: (string, json.JsonValue)[list], audience: string) -> bool {
+    let has_audience = func(claims: List<(string, json.JsonValue)>, audience: string) -> bool {
         match (json.member(claims, "aud")) {
             Optional.Some(value) => {
                 match (value) {
@@ -281,9 +281,9 @@ export let Spiffe = module (
         return false;
     };
 
-    let select_keys = func(bundle: string, kid: string) -> Result<string[list]> {
+    let select_keys = func(bundle: string, kid: string) -> Result<List<string>> {
         last members = jose.parse_object(bundle, "spiffe.bundle", true)?;
-        last matching: string[list] = new;
+        last matching: List<string> = new;
         match (json.member(members, "keys")) {
             Optional.Some(value) => {
                 match (value) {
@@ -300,12 +300,12 @@ export let Spiffe = module (
                                         continue;
                                     }
                                     if (kid.byte_length > 0 && matching.length != 0) {
-                                        return jose.fail<string[list]>("spiffe.bundle", "duplicate JWT-SVID key ID");
+                                        return jose.fail<List<string>>("spiffe.bundle", "duplicate JWT-SVID key ID");
                                     }
                                     if (matching.length >= 16) {
-                                        return jose.fail<string[list]>("spiffe.bundle", "a key ID is required for this bundle");
+                                        return jose.fail<List<string>>("spiffe.bundle", "a key ID is required for this bundle");
                                     }
-                                    last translated: (string, json.JsonValue)[list] = new;
+                                    last translated: List<(string, json.JsonValue)> = new;
                                     for (let field in fields) {
                                         // Convert the SPIFFE usage after selection for the RFC 7517 verifier.
                                         translated.append(if (field[0] == "use") ("use", json.JsonValue.Text("sig")) else field);
@@ -322,27 +322,27 @@ export let Spiffe = module (
             Optional.None => {},
         }
         if (matching.length == 0) {
-            return jose.fail<string[list]>("spiffe.bundle", "no JWT-SVID key with the requested ID");
+            return jose.fail<List<string>>("spiffe.bundle", "no JWT-SVID key with the requested ID");
         }
-        return Result<string[list]>.Ok(matching);
+        return Result<List<string>>.Ok(matching);
     };
 
-    let authenticate = func(token: string, algorithm: string, keys: string[list]) -> Result<uint8[list]> {
+    let authenticate = func(token: string, algorithm: string, keys: List<string>) -> Result<List<uint8>> {
         let last_problem = custom("spiffe.bundle", "the bundle has no verification keys");
         for (let key in keys) {
             match (verify_signature(token, algorithm, key)) {
                 Result.Ok(payload) => {
-                    return Result<uint8[list]>.Ok(payload);
+                    return Result<List<uint8>>.Ok(payload);
                 },
                 Result.Err(problem) => {
                     last_problem = problem;
                 },
             }
         }
-        return Result<uint8[list]>.Err(last_problem);
+        return Result<List<uint8>>.Err(last_problem);
     };
 
-    let verify_signature = func(token: string, algorithm: string, key: string) -> Result<uint8[list]> {
+    let verify_signature = func(token: string, algorithm: string, key: string) -> Result<List<uint8>> {
         if (algorithm == "ES256" || algorithm == "ES384" || algorithm == "ES512") {
             last curve = if (algorithm == "ES256") ecdsa.Curve.P256 else if (algorithm == "ES384") ecdsa.Curve.P384 else ecdsa.Curve.P521;
             return jws.verify<jwk.EcKey>(token, jwk.parse_ec(key, curve)?);
@@ -356,25 +356,25 @@ export let Spiffe = module (
                 return jws.verify<jwk.RsaKey>(token, jwk.parse_rsa(key, variant)?);
             }
         }
-        return jose.fail<uint8[list]>("spiffe.token", "the token must use a supported asymmetric signing algorithm");
+        return jose.fail<List<uint8>>("spiffe.token", "the token must use a supported asymmetric signing algorithm");
     };
 
-    let verify_akp = func(token: string, algorithm: string, key: string) -> Result<uint8[list]> {
+    let verify_akp = func(token: string, algorithm: string, key: string) -> Result<List<uint8>> {
         last fields = jose.parse_object(key, "spiffe.bundle")?;
         if ((jose.required_text(fields, "kty", "spiffe.bundle")?) != "AKP"
             || (jose.required_text(fields, "alg", "spiffe.bundle")?) != algorithm || jose.has(fields, "priv")) {
-            return jose.fail<uint8[list]>("spiffe.bundle", "an ML-DSA key must be a matching public AKP JWK");
+            return jose.fail<List<uint8>>("spiffe.bundle", "an ML-DSA key must be a matching public AKP JWK");
         }
         match (json.member(fields, "key_ops")) {
             Optional.Some(ops) => {
                 match (ops) {
                     json.JsonValue.Array(values) => {
                         if (values.length != 1 || !json.equals(values[0], json.JsonValue.Text("verify"))) {
-                            return jose.fail<uint8[list]>("spiffe.bundle", "the ML-DSA key must authorize verification");
+                            return jose.fail<List<uint8>>("spiffe.bundle", "the ML-DSA key must authorize verification");
                         }
                     },
                     _ => {
-                        return jose.fail<uint8[list]>("spiffe.bundle", "key_ops must be an array");
+                        return jose.fail<List<uint8>>("spiffe.bundle", "key_ops must be an array");
                     },
                 }
             },
@@ -385,13 +385,13 @@ export let Spiffe = module (
         last policy_algorithm = if (algorithm == "ML-DSA-44") algorithms.Algorithm.MlDsa44
             else if (algorithm == "ML-DSA-65") algorithms.Algorithm.MlDsa65 else algorithms.Algorithm.MlDsa87;
         if (!policy.allows(policy_algorithm)) {
-            return jose.fail<uint8[list]>("spiffe.bundle", "the crypto policy denies this algorithm");
+            return jose.fail<List<uint8>>("spiffe.bundle", "the crypto policy denies this algorithm");
         }
         last public_key = mldsa.parse_public_key(variant, jose.required_bytes(fields, "pub", "spiffe.bundle")?)?;
         last parts = jose.split_dots(token);
         last signature = jose.decode(parts[2], "spiffe.token", "invalid JWS signature encoding")?;
         if (!new mldsa.MlDsaVerifier(public_key).verify(strings.to_bytes(parts[0] + "." + parts[1]), signature)) {
-            return jose.fail<uint8[list]>("jws.signature", "signature verification failed");
+            return jose.fail<List<uint8>>("jws.signature", "signature verification failed");
         }
         return jose.decode(parts[1], "spiffe.token", "invalid JWS payload encoding");
     };

@@ -81,7 +81,7 @@ let AcmeTests = module (
         last ka = test.assert_ok<string>(acme.key_authorization(Token, RsaThumbprint));
         test.assert_equal_string("_acme-challenge.www.example.org", test.assert_ok<string>(acme.dns01_record_name("www.example.org")));
         test.assert_equal_string("ZTRx1Ckl1-tM05o5zaizTTA0yUy5AGereMgSNWC6Ll8", acme.dns01_txt_value(ka));
-        last expected: uint8[list] = new([4, 32, 101, 52, 113, 212, 41, 37, 215, 235, 76, 211, 154, 57, 205, 168, 179,
+        last expected: List<uint8> = new([4, 32, 101, 52, 113, 212, 41, 37, 215, 235, 76, 211, 154, 57, 205, 168, 179,
             77, 48, 52, 201, 76, 185, 0, 103, 171, 120, 200, 18, 53, 96, 186, 46, 95]);
         last value = acme.tls_alpn01_extension_value(ka);
         test.assert_equal<int>(34, value.length);
@@ -137,7 +137,7 @@ let AcmeTests = module (
     const Y521: string = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC";
 
     let signing_key = func -> ecdsa.EcPrivateKey {
-        last scalar: uint8[list] = new;
+        last scalar: List<uint8> = new;
         for (let i in 0 .. 31) {
             scalar.append(0);
         }
@@ -145,14 +145,14 @@ let AcmeTests = module (
         return test.assert_ok<ecdsa.EcPrivateKey>(ecdsa.parse_private_key(ecdsa.Curve.P256, scalar));
     };
 
-    let signing = func(input: uint8[list]) -> result.Result<uint8[list]> {
+    let signing = func(input: List<uint8>) -> result.Result<List<uint8>> {
         last signer = new ecdsa.EcdsaSigner(signing_key(), algorithm.Algorithm.Sha256);
-        return result.Result<uint8[list]>.Ok(signer.sign_raw(input));
+        return result.Result<List<uint8>>.Ok(signer.sign_raw(input));
     };
 
     let account_thumbprint = func -> string => test.assert_ok<string>(acme.ec_thumbprint("P-256", X, Y));
 
-    let member = func(object: (string, json.JsonValue)[list], name: string) -> string {
+    let member = func(object: List<(string, json.JsonValue)>, name: string) -> string {
         match (json.member(object, name)) {
             optional.Optional.Some(value) => {
                 match (value) {
@@ -168,7 +168,7 @@ let AcmeTests = module (
         return "";
     };
 
-    let fields = func(text: string) -> (string, json.JsonValue)[list] {
+    let fields = func(text: string) -> List<(string, json.JsonValue)> {
         match (test.assert_ok<json.JsonValue>(json.parse(text))) {
             json.JsonValue.Object(members) => {
                 return members;
@@ -181,7 +181,7 @@ let AcmeTests = module (
     };
 
     let decode_text = func(encoded: string) -> string {
-        return test.assert_ok<string>(strings.from_bytes(test.assert_ok<uint8[list]>(base64.decode_url_unpadded(encoded))));
+        return test.assert_ok<string>(strings.from_bytes(test.assert_ok<List<uint8>>(base64.decode_url_unpadded(encoded))));
     };
 
     let response = func(status: int, path: string, nonce: string, body: string) -> result.Result<http.Response> {
@@ -198,7 +198,7 @@ let AcmeTests = module (
     let directory = func -> result.Result<http.Response> => response(200, "", "", "{\"newNonce\":\"" + Origin
         + "/nonce\",\"newAccount\":\"" + Origin + "/account\",\"newOrder\":\"" + Origin + "/order\"}");
 
-    let identifiers_json = func(names: string[list]) -> string {
+    let identifiers_json = func(names: List<string>) -> string {
         let text = "[";
         for (let i in 0 .. names.length) {
             text += (if (i == 0) "" else ",") + "{\"type\":\"dns\",\"value\":\"" + names[i] + "\"}";
@@ -206,7 +206,7 @@ let AcmeTests = module (
         return text + "]";
     };
 
-    let order_json = func(status: string, names: string[list], authorizations: string[list]) -> string {
+    let order_json = func(status: string, names: List<string>, authorizations: List<string>) -> string {
         let urls = "[";
         for (let i in 0 .. authorizations.length) {
             urls += (if (i == 0) "" else ",") + "\"" + Origin + authorizations[i] + "\"";
@@ -250,7 +250,7 @@ let AcmeTests = module (
             test.assert_equal_string("ES256", member(header, "alg"));
             test.assert_equal_string(nonce, member(header, "nonce"));
             last verifier = test.assert_ok<jwk.EcKey>(jwk.parse_ec(AccountJwk, ecdsa.Curve.P256));
-            last signed_body = test.assert_ok<uint8[list]>(jws.verify<jwk.EcKey>(protected + "." + payload + "." + signature, verifier));
+            last signed_body = test.assert_ok<List<uint8>>(jws.verify<jwk.EcKey>(protected + "." + payload + "." + signature, verifier));
             last body = test.assert_ok<string>(strings.from_bytes(signed_body));
             nonce = base64.encode_url_unpadded(strings.to_bytes(calls.to_string()));
             if (request.url == (Origin + "/account")) {
@@ -303,7 +303,7 @@ let AcmeTests = module (
         test.assert_equal_string(test.assert_ok<string>(acme.key_authorization(Token, account_thumbprint())),
             test.assert_ok<string>(client.key_authorization_for(Token)));
         test.assert_equal_string("{\"status\":\"processing\"}", test.assert_ok<string>(client.respond_to_challenge(Origin + "/challenge/1")));
-        last csr = test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr));
+        last csr = test.assert_ok<List<uint8>>(base64.decode_url_unpadded(vectors.Csr));
         test.assert_equal_string("{\"status\":\"valid\"}", test.assert_ok<string>(client.finalize(order, csr)));
         test.assert_equal_string(SingleNameLeaf + Intermediate, test.assert_ok<string>(client.download_certificate(order)));
         assert_code("acme.order", client.new_order(new));
@@ -320,7 +320,7 @@ let AcmeTests = module (
         export last status: int;
         export last location: string;
         export last body: string;
-        export let raw: uint8[list] = new;
+        export let raw: List<uint8> = new;
 
         export let init = func(path: string, code: int, where: string, text: string) {
             url = Origin + path;
@@ -331,11 +331,11 @@ let AcmeTests = module (
     );
 
     let ScriptedAuthority = class implements http.Transport (
-        let routes: Route[list] = new;
-        export let seen: string[list] = new;
+        let routes: List<Route> = new;
+        export let seen: List<string> = new;
 
         export let route = func(path: string, status: int, location: string, body: string) {
-            last kept: Route[list] = new;
+            last kept: List<Route> = new;
             for (let known in routes) {
                 if (known.url != Origin + path) {
                     kept.append(known);
@@ -345,7 +345,7 @@ let AcmeTests = module (
             routes = kept;
         };
 
-        export let route_bytes = func(path: string, status: int, location: string, bytes: uint8[list]) {
+        export let route_bytes = func(path: string, status: int, location: string, bytes: List<uint8>) {
             route(path, status, location, "");
             routes[routes.length - 1].raw = bytes;
         };
@@ -397,9 +397,9 @@ let AcmeTests = module (
             response(200, "", "bm9uY2U", text);
     );
 
-    let two_names = func -> string[list] => new(["example.test", "www.example.test"]);
+    let two_names = func -> List<string> => new(["example.test", "www.example.test"]);
 
-    let two_authorizations = func -> string[list] => new(["/authz/1", "/authz/2"]);
+    let two_authorizations = func -> List<string> => new(["/authz/1", "/authz/2"]);
 
     // An order for example.test and www.example.test, pending until the test says otherwise.
     let ordered_authority = func -> ScriptedAuthority {
@@ -416,24 +416,24 @@ let AcmeTests = module (
     };
 
     let fixed_signer = func(alg: string, key: string, length: int) -> acme.AccountSigner {
-        return new acme.AccountSigner(alg, key, new func(input: uint8[list]) -> result.Result<uint8[list]> {
-            last out: uint8[list] = new;
+        return new acme.AccountSigner(alg, key, new func(input: List<uint8>) -> result.Result<List<uint8>> {
+            last out: List<uint8> = new;
             for (let i in 0 .. length) {
                 out.append(1);
             }
-            return result.Result<uint8[list]>.Ok(out);
+            return result.Result<List<uint8>>.Ok(out);
         });
     };
 
     let stub_client = func(ca: ScriptedAuthority) -> acme.AcmeClient => new acme.AcmeClient(Origin + "/directory",
         account_thumbprint(), ca, fixed_signer("ES256", AccountJwk, 64), Origin + "/account/1");
 
-    let csr_bytes = func -> uint8[list] => test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr));
+    let csr_bytes = func -> List<uint8> => test.assert_ok<List<uint8>>(base64.decode_url_unpadded(vectors.Csr));
 
     // the order the server creates must hold exactly the requested identifiers; a requested name
     // must be a host name.
     export let test_new_order_compares_identifiers = func {
-        last wrong: string[list][list] = new([new(["other.example"]), new(["example.test"]), new(["example.test",
+        last wrong: List<List<string>> = new([new(["other.example"]), new(["example.test"]), new(["example.test",
             "www.example.test", "evil.test"]), new(["example.test", "example.test"]), new(["example.test", "*.www.example.test"])]);
         for (let names in wrong) {
             last ca = ordered_authority();
@@ -464,7 +464,7 @@ let AcmeTests = module (
         last fresh = ordered_authority();
         last client = stub_client(fresh);
         last long_label = strings.repeat("a", 300);
-        last refused: string[list][list] = new([new([long_label + ".example.test"]), new([""]), new(["example.test."]),
+        last refused: List<List<string>> = new([new([long_label + ".example.test"]), new([""]), new(["example.test."]),
             new(["a\"b.test"]), new(["example.test", "EXAMPLE.test"])]);
         for (let bad in refused) {
             assert_code("acme.order", client.new_order(bad));
@@ -580,7 +580,7 @@ let AcmeTests = module (
         // Bodies that are not UTF-8: bytes 0xff and a bare DER certificate.
         ca.route_bytes("/cert/1", 200, "", new([255, 254, 10, 255]));
         assert_code("acme.response", client.download_certificate(order));
-        ca.route_bytes("/cert/1", 200, "", test.assert_ok<uint8[list]>(base64.decode_url_unpadded(vectors.Csr)));
+        ca.route_bytes("/cert/1", 200, "", test.assert_ok<List<uint8>>(base64.decode_url_unpadded(vectors.Csr)));
         assert_code("acme.response", client.download_certificate(order));
         for (let chain in [OtherKeyLeaf + Intermediate, ExtraNameLeaf + Intermediate, MissingNameLeaf + Intermediate,
             CaLeaf + Intermediate, IpNameLeaf + Intermediate, vectors.Leaf,
@@ -599,13 +599,13 @@ let AcmeTests = module (
         last ca = ordered_authority();
         last client = finalized(ca);
         last order = Origin + "/order/1";
-        last nested: uint8[list] = new;
+        last nested: List<uint8> = new;
         for (let i in 0 .. 100000) {
             nested.append(48);
             nested.append(128);
         }
-        last long_length: uint8[list] = new([48, 132, 127, 255, 255, 255, 2, 1, 0]);
-        last filler: uint8[list] = new;
+        last long_length: List<uint8> = new([48, 132, 127, 255, 255, 255, 2, 1, 0]);
+        last filler: List<uint8> = new;
         for (let i in 0 .. 700000) {
             filler.append(65);
         }
@@ -640,7 +640,7 @@ let AcmeTests = module (
     // and the leaf names "*.example.test".
     export let test_wildcard_order = func {
         last ca = new ScriptedAuthority();
-        last names: string[list] = new(["*.example.test"]);
+        last names: List<string> = new(["*.example.test"]);
         ca.route("/order", 201, "/order/1", order_json("pending", names, new(["/authz/1"])));
         ca.route("/authz/1", 200, "", authorization_json("example.test", true, "/chall/1", "tok1"));
         ca.route("/order/1", 200, "", order_json("ready", names, new(["/authz/1"])));
@@ -661,8 +661,8 @@ let AcmeTests = module (
     let rsa_jwk_thumbprint = func(n: string) -> string =>
         base64.encode_url_unpadded(sha256.of(strings.to_bytes("{\"e\":\"AQAB\",\"kty\":\"RSA\",\"n\":\"" + n + "\"}")));
 
-    let rsa_modulus = func(leading_zero: bool) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let rsa_modulus = func(leading_zero: bool) -> List<uint8> {
+        last bytes: List<uint8> = new;
         if (leading_zero) {
             bytes.append(0);
         }
@@ -680,7 +680,7 @@ let AcmeTests = module (
     export let test_signature_lengths_and_minimal_rsa_members = func {
         last p384 = "{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + X384 + "\",\"y\":\"" + Y384 + "\"}";
         last p521 = "{\"kty\":\"EC\",\"crv\":\"P-521\",\"x\":\"" + X521 + "\",\"y\":\"" + Y521 + "\"}";
-        last cases: (string, string, int, bool)[list] = new([
+        last cases: List<(string, string, int, bool)> = new([
             ("ES256", AccountJwk, 64, true), ("ES256", AccountJwk, 63, false), ("ES256", AccountJwk, 70, false),
             ("ES256", AccountJwk, 0, false), ("ES384", p384, 96, true), ("ES384", p384, 64, false),
             ("ES512", p521, 132, true), ("ES512", p521, 131, false)

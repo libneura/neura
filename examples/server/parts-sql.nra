@@ -62,7 +62,7 @@ let PartsSql = module:program.Entry (
 
         /// @brief The part as a JSON object.
         export const to_json = func -> json.JsonValue {
-            last members: (string, json.JsonValue)[list] = new;
+            last members: List<(string, json.JsonValue)> = new;
             members.append(("id", json.number_of_int64(id)));
             members.append(("code", json.JsonValue.Text(code)));
             members.append(("quantity", json.number_of_int64(quantity)));
@@ -88,24 +88,24 @@ let PartsSql = module:program.Entry (
         };
 
         /// @brief At most 100 parts in identifier order.
-        export const list = func -> Result<Part[list]> {
+        export const list = func -> Result<List<Part>> {
             match (pool.query_page("SELECT id, code, quantity, note FROM parts ORDER BY id", 100)) {
                 Result.Err(problem) => {
-                    return Result<Part[list]>.Err(problem);
+                    return Result<List<Part>>.Err(problem);
                 },
                 Result.Ok(rows) => {
-                    last parts: Part[list] = new;
+                    last parts: List<Part> = new;
                     for (let i = 0; i < rows.size(); i += 1) {
                         match (part_of(rows.get(i))) {
                             Result.Ok(part) => {
                                 parts.append(part);
                             },
                             Result.Err(problem) => {
-                                return Result<Part[list]>.Err(problem);
+                                return Result<List<Part>>.Err(problem);
                             },
                         }
                     }
-                    return Result<Part[list]>.Ok(parts);
+                    return Result<List<Part>>.Ok(parts);
                 },
             }
         };
@@ -253,7 +253,7 @@ let PartsSql = module:program.Entry (
                 return Result<app.Response>.Err(problem);
             },
             Result.Ok(parts) => {
-                last items: json.JsonValue[list] = new;
+                last items: List<json.JsonValue> = new;
                 for (let part in parts) {
                     items.append(part.to_json());
                 }
@@ -279,7 +279,7 @@ let PartsSql = module:program.Entry (
 
     /// @brief The fields of a JSON object: a "code" text, a non-negative integer "quantity", and an optional
     /// "note" text.
-    let fields_of = func(members: (string, json.JsonValue)[list]) -> (string, int64, string?)? {
+    let fields_of = func(members: List<(string, json.JsonValue)>) -> (string, int64, string?)? {
         last code = text_member(members, "code");
         last note = text_member(members, "note");
         last quantity = match (json.member(members, "quantity")) {
@@ -297,7 +297,7 @@ let PartsSql = module:program.Entry (
     };
 
     /// @brief The text of a member, or None when it is absent or not text.
-    let text_member = func(members: (string, json.JsonValue)[list], name: string) -> string? {
+    let text_member = func(members: List<(string, json.JsonValue)>, name: string) -> string? {
         return match (json.member(members, name)) {
             Optional.Some(value) => match (value) {
                 json.JsonValue.Text(text) => Optional<string>.Some(text),

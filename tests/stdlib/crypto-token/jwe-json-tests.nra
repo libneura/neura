@@ -19,10 +19,10 @@ let JweJsonTests = module (
     const InvalidJwe = "crypto.invalid_jwe";
     const AuthenticationFailed = "crypto.authentication_failed";
 
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(data: string) -> string => test.assert_ok(utf8.decode(bytes(data)));
 
-    let require_error = func(expected: string, result: Result<uint8[list]>) {
+    let require_error = func(expected: string, result: Result<List<uint8>>) {
         last cause = test.assert_err(result);
         last actual = match (cause) {
             error.Error.Custom(detail) => detail.code(),

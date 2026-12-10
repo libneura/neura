@@ -58,7 +58,7 @@ export let Event = module (
     /// it started and copies nothing.
     .[NotThreadSafe]
     export const Event = class<T> (
-        let registrations: Registration<T>[list] = new;
+        let registrations: List<Registration<T>> = new;
 
         /// @brief Registers `handler` until its subscription is removed, and returns the subscription. The
         /// event keeps the handler alive; collection is not unsubscription. The same handler subscribed twice
@@ -67,7 +67,7 @@ export let Event = module (
             last subscription = new Subscription(new func(token: Subscription) {
                 remove(token);
             });
-            last next: Registration<T>[list] = new;
+            last next: List<Registration<T>> = new;
             for (let registration: Registration<T> in registrations) {
                 next.append(registration);
             }
@@ -93,7 +93,7 @@ export let Event = module (
         export const subscriber_count = func -> int => registrations.length;
 
         const remove = func(token: Subscription) {
-            last next: Registration<T>[list] = new;
+            last next: List<Registration<T>> = new;
             for (let registration: Registration<T> in registrations) {
                 if (registration.token_of() != token) {
                     next.append(registration);

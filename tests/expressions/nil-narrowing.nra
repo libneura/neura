@@ -178,7 +178,7 @@ const external_reads = func(holder: Holder) -> bool {
 const captured = func(entry: Entry?) -> bool {
     let check = func() -> bool {
         if (entry) {
-            return (entry as Entry).ready;  // maybe-nil entry
+            return entry.ready;  // non-nil entry
         }
         return false;
     };
@@ -201,7 +201,7 @@ const selected = func(entry: Entry?, skip_nil: bool) -> bool {
 
 const exhaustive = func(entry: Entry?) -> bool => match.is (entry) {
     nil => false,
-    _ => entry.ready,  // non-nil entry
+    _ => (entry as Entry).ready,  // maybe-nil entry
 };
 
 const rejects_nil_pattern = func(entry: Entry) -> bool => match.is (entry) {

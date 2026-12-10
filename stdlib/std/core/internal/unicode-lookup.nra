@@ -81,7 +81,7 @@ export let UnicodeLookup = module (
     /// removed.
     .Pure
     let loose = func(text: string) -> string {
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let i in 0 .. text.byte_length) {
             last byte = text.byte_at(i);
             if (byte == 32 || byte == 9 || byte == 10 || byte == 13 || byte == 95 || byte == 45) {

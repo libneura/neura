@@ -15,12 +15,12 @@ export let ReferenceCrc32 = module (
     const AllOnes: uint32 = 4294967295;
 
     /// @brief The 256-entry byte table, computed by the first checksum that needs it.
-    let table: uint32[list] = new;
+    let table: List<uint32> = new;
 
     /// @brief Builds the reflected CRC lookup table on first use and returns it.
-    let ready_table = func -> uint32[list] {
+    let ready_table = func -> List<uint32> {
         if (table.length == 0) {
-            let entries: uint32[list] = new;
+            let entries: List<uint32> = new;
             for (let n: uint32 = 0; n < 256; n++) {
                 let c = n;
                 for (let k = 0; k < 8; k++) {
@@ -38,7 +38,7 @@ export let ReferenceCrc32 = module (
     };
 
     /// @brief Advances the running register (kept without the final exclusive-or) over the bytes.
-    let advance = func(register: uint32, bytes: uint8[list]) -> uint32 {
+    let advance = func(register: uint32, bytes: List<uint8>) -> uint32 {
         let entries = ready_table();
         let c = register;
         let count = bytes.length;
@@ -67,7 +67,7 @@ export let ReferenceCrc32 = module (
         };
 
         /// @brief Adds the bytes to the checksum.
-        export let update = func(bytes: uint8[list]) {
+        export let update = func(bytes: List<uint8>) {
             register = advance(register, bytes);
         };
 
@@ -85,5 +85,5 @@ export let ReferenceCrc32 = module (
     export let create = func -> Crc32 => new Crc32();
 
     /// @brief The checksum of the bytes.
-    export let of = func(bytes: uint8[list]) -> uint32 => advance(AllOnes, bytes) ^ AllOnes;
+    export let of = func(bytes: List<uint8>) -> uint32 => advance(AllOnes, bytes) ^ AllOnes;
 );

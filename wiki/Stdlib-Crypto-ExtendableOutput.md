@@ -18,7 +18,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **ExtendableOutput** · [`export let ExtendableOutput = interface<D>:StreamingDigest<D>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/extendable-output.nra#L13)
-  A digest whose output is a stream. `finish` returns the first `output_length` bytes; `squeeze` continues the stream. `read` has the reader shape of Std.Io (`func(int) -> Result<uint8[list]>`), so `reader()` can feed Std.Io.BufferedReader. Since 0.3.0.
+  A digest whose output is a stream. `finish` returns the first `output_length` bytes; `squeeze` continues the stream. `read` has the reader shape of Std.Io (`func(int) -> Result<List<uint8>>`), so `reader()` can feed Std.Io.BufferedReader. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

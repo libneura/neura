@@ -302,8 +302,8 @@ def main():
     lines.append("export let MathVectors = module (")
     for name, arity, flat, worst in sections:
         lines.append(f"    // [{'x, y' if arity == 2 else 'x'}, fdlibm, libm] per case.")
-        lines.append(f"    export let {name}_cases = func() -> uint64[list] {{")
-        lines.append("        let cases: uint64[list] = new([")
+        lines.append(f"    export let {name}_cases = func() -> List<uint64> {{")
+        lines.append("        let cases: List<uint64> = new([")
         width = 3 + arity - 1
         for i in range(0, len(flat), width):
             row = ", ".join(str(v) for v in flat[i:i + width])

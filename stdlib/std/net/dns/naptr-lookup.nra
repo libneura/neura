@@ -99,9 +99,9 @@ export let NaptrLookup = module (
 
         /// @brief The NAPTR rules of `domain`, sorted.
         .NoDiscard
-        export const lookup = func(domain: string) -> Result<NaptrRule[list]> {
+        export const lookup = func(domain: string) -> Result<List<NaptrRule>> {
             last answer = resolver.lookup(domain, messages.TypeNaptr)?;
-            return Result<NaptrRule[list]>.Ok(sort_rules(rules_from(answer.records)));
+            return Result<List<NaptrRule>>.Ok(sort_rules(rules_from(answer.records)));
         };
 
         /// @brief Follows rules offering `service` from `domain` to a terminal rule. Err (Custom `dns.naptr`)
@@ -148,8 +148,8 @@ export let NaptrLookup = module (
 
     /// @brief The NAPTR rules among records, in record order.
     .NoDiscard
-    export let rules_from = func(records: messages.ResourceRecord[list]) -> NaptrRule[list] {
-        last out: NaptrRule[list] = new;
+    export let rules_from = func(records: List<messages.ResourceRecord>) -> List<NaptrRule> {
+        last out: List<NaptrRule> = new;
         for (let resource_record in records) {
             match (resource_record.data) {
                 messages.RecordData.Naptr { order, preference, flags, services, regexp, replacement } => {
@@ -164,8 +164,8 @@ export let NaptrLookup = module (
 
     /// @brief The rules sorted by order, then preference (stable).
     .NoDiscard
-    export let sort_rules = func(rules: NaptrRule[list]) -> NaptrRule[list] {
-        last out: NaptrRule[list] = new;
+    export let sort_rules = func(rules: List<NaptrRule>) -> List<NaptrRule> {
+        last out: List<NaptrRule> = new;
         for (let rule in rules) {
             out.append(rule);
         }
@@ -183,9 +183,9 @@ export let NaptrLookup = module (
 
     /// @brief The sorted rules offering `service` within the lowest order that has one.
     .NoDiscard
-    export let matching_rules = func(rules: NaptrRule[list], service: string) -> NaptrRule[list] {
+    export let matching_rules = func(rules: List<NaptrRule>, service: string) -> List<NaptrRule> {
         last sorted = sort_rules(rules);
-        last out: NaptrRule[list] = new;
+        last out: List<NaptrRule> = new;
         let order = -1;
         for (let rule in sorted) {
             if (!rule.offers(service)) {

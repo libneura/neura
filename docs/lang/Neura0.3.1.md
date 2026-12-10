@@ -255,6 +255,12 @@ A copy of a record is written `with(source) { field: value, ... }` ([Copy constr
 
 A loop that repeats until a `break`, a `return` or a trap is written `loop { ... }` ([Loops](CoreLanguage.md#loops)), and a `while` after its block begins a statement of its own. `do` begins only the post-test loop `do { ... } while (c);`: a `do` block that no `while` follows is retired, as [E0281](../diagnostics/E0281.md); `neura check --fix` writes `loop` for the word, and a program builds the same image with either spelling. `loop` was reserved before it had a form.
 
+## `List<T>` and the collection names
+
+The built-in growable list is written `List<T>` ([Arrays and lists](Collections.md)): `List<string>`, `List<List<int>>`, `List<int>[]`, and `new List<int>([1, 2])`. `List` is a [built-in type name](Types.md#built-in-type-names), as `string` is, and no class, record, interface, tagged union, type alias, type parameter or import of a type may take a built-in type name ([E0589](../diagnostics/E0589.md)); 0.3.0 accepted a program's own `List`. The 0.3.0 suffix `T[list]` is retired, as [E0297](../diagnostics/E0297.md), so 0.3.1 rejects a program that still writes it; `neura check --fix` writes `List<T>`, and the program it gives builds the image that 0.3.0 built from the suffix spelling. Messages, `typeof`, reflection and the debugger print `List<T>`.
+
+The library's hash collections take the short names: `HashMap` is now `Map` and `HashSet` is `Set`, and the interfaces that were `List`, `Map` and `Set` are `ListView`, `MapView` and `SetView` ([Map and Set](Collections.md#map-and-set)). The rename changes no behavior. A program that hashes keys a peer chooses uses `TreeMap` or `TreeSet`.
+
 ## Laws
 
 0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.
@@ -1268,7 +1274,7 @@ let Point = class (
 let Node = class (
     export let value: int64 = 0;
     export let parent: WeakPointer<Node>? = nil;
-    export let children: SharedPointer<Node>[list] = new;
+    export let children: List<SharedPointer<Node>> = new;
 
     export let init = func(initial: int64) {
         value = initial;

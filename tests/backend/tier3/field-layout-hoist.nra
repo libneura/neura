@@ -10,7 +10,7 @@ let Special = class:Cell (
     export let extra: int = 7;
 );
 
-const walk = func(values: int[list], c: Cell, sink: Cell, n: int) -> int {
+const walk = func(values: List<int>, c: Cell, sink: Cell, n: int) -> int {
     let total = 0;
     for (let i = 0; i < n; i = i + 1) {
         total = total + c.value;
@@ -25,7 +25,7 @@ const walk = func(values: int[list], c: Cell, sink: Cell, n: int) -> int {
 
 let P = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let values: int[list] = new;
+        let values: List<int> = new;
         for (let i = 0; i < 200; i = i + 1) {
             values.append(i);
         }

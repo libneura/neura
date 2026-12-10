@@ -9,7 +9,7 @@ import * from Std.Core.Error;
 import * from Std.Core.Result;
 
 let BiscuitTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let key = func -> ed25519.Ed25519PublicKey => test.assert_ok(ed25519.parse_public_key(decode(vectors.root[0])));
 

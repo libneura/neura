@@ -1,4 +1,4 @@
 // A list field initialized with a bare literal.
 let Bag = class (
-    export let items: int[list] = new([1, 2, 3]); // keep
+    export let items: List<int> = new([1, 2, 3]); // keep
 );

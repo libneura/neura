@@ -198,7 +198,7 @@ const h=func(x:bool)->bool=>!(x)&&!![x][0];"""
 
     def test_tuple_in_a_class_head(self):
         # The '(' of a tuple type inside a class head's angle brackets is not
-        # the class body's (stdlib/std/collections/hash-map.nra).
+        # the class body's (stdlib/std/collections/map.nra).
         source = ("let It=class<K,V> implements Iterator<(K,V)>(\n"
                   "export let next=func->(K,V)=>(key,value);\n);\n")
         expected = ("let It = class<K, V> implements Iterator<(K, V)> (\n"
@@ -270,7 +270,7 @@ const kind = func(v: class) -> int => match.is (v) {
         # its call, joined when split; `using (const name = value) {` with one
         # space before `(`, while a call `using(x)` keeps none; `iterator(`
         # and `iterator<T>(` with none; `yield` and one space.
-        source = """const squares=iterator<T>(items:T[list])->T{
+        source = """const squares=iterator<T>(items:List<T>)->T{
 for(let item:T in items){
 yield(item);
 }
@@ -284,7 +284,7 @@ using(source);
 return Result<int>.Ok(0);
 };
 """
-        expected = """const squares = iterator<T>(items: T[list]) -> T {
+        expected = """const squares = iterator<T>(items: List<T>) -> T {
     for (let item: T in items) {
         yield (item);
     }
@@ -788,7 +788,7 @@ let after = derive < 2;
         # spaced like any operand (docs/style/CodingStyle.md, section 3).
         source = '''const f=func(a:int,b:int)->bool=>a==(b+1)&&(a<<2)>(b)||!(a>b);
 const g=func(v:int)->int{return (v>>1)|(v<<(3-v));};
-const h=func(x:int[list],y:int)->int=>x[0]+[1,2][y]-(-y);
+const h=func(x:List<int>,y:int)->int=>x[0]+[1,2][y]-(-y);
 let grid=[["a","b"],["c"]];
 let t=f<int>(1)(2)[0];
 let s=new(0);
@@ -797,7 +797,7 @@ let s=new(0);
 const g = func(v: int) -> int {
     return (v >> 1) | (v << (3 - v));
 };
-const h = func(x: int[list], y: int) -> int => x[0] + [1, 2][y] - (-y);
+const h = func(x: List<int>, y: int) -> int => x[0] + [1, 2][y] - (-y);
 let grid = [["a", "b"], ["c"]];
 let t = f<int>(1)(2)[0];
 let s = new(0);
@@ -927,7 +927,7 @@ let C = class (
     export let.as int16 = func -> int16 => value as int16
         or as int64 = func -> int64 => value;
 );
-const h = func(values: int[list]) -> int {
+const h = func(values: List<int>) -> int {
     return values.length
         + 1;
 };
@@ -949,7 +949,7 @@ let C = class (
     export let.as int16 = func -> int16 => value as int16
         or as int64 = func -> int64 => value;
 );
-const h = func(values: int[list]) -> int {
+const h = func(values: List<int>) -> int {
     return values.length
         + 1;
 };

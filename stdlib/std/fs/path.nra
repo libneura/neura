@@ -101,10 +101,10 @@ export let Path = module (
         /// @brief The components in order, starting with the root ("/", or a drive root such as "C:/") for an
         /// absolute path. The path `.` has none.
         .Pure
-        export const components = func -> string[list] {
+        export const components = func -> List<string> {
             last parts = split(text);
             return unless (is_absolute) parts;
-            last all: string[list] = new([root_of(text)]);
+            last all: List<string> = new([root_of(text)]);
             for (let part in parts) {
                 all.append(part);
             }
@@ -115,7 +115,7 @@ export let Path = module (
         /// `..` directly below a root is removed; leading `..` of a relative path are kept.
         .Pure
         export const resolve_lexically = func -> Path {
-            last kept: string[list] = new;
+            last kept: List<string> = new;
             for (let part in split(text)) {
                 if (part == "..") {
                     if (kept.length > 0 && kept[kept.length - 1] != "..") {
@@ -168,7 +168,7 @@ export let Path = module (
             while (common < mine.length && common < theirs.length && mine[common] == theirs[common]) {
                 common++;
             }
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             let i = common;
             while (i < theirs.length) {
                 if (theirs[i] == "..") {
@@ -236,8 +236,8 @@ export let Path = module (
     };
 
     /// @brief The components of `text` after its root, other than empty ones and `.`.
-    let split = func(text: string) -> string[list] {
-        last parts: string[list] = new;
+    let split = func(text: string) -> List<string> {
+        last parts: List<string> = new;
         let start = root_of(text).byte_length;
         let i = start;
         last count = text.byte_length;
@@ -259,7 +259,7 @@ export let Path = module (
     /// @brief Joins components with single separators after `root` ("" for a relative path) and represents an
     /// empty path as its root or dot. A relative path whose first component is a letter and a colon and that has
     /// more components starts with `./`, so that its text does not begin with a drive root.
-    let assemble = func(root: string, parts: string[list]) -> string {
+    let assemble = func(root: string, parts: List<string>) -> string {
         if (parts.length == 0) {
             return if (root == "") "." else root;
         }

@@ -2,7 +2,7 @@ error[E0494]: optional access on a receiver that is never absent
   --> $DIR/optional-never-absent.nra:12:34
    |
 12 | let size = func(count: int32) => count?.abs();
-   |                                  ^^^^^ int32 is not a reference or an Optional of one
+   |                                  ^^^^^ int32 is not an optional type
    |
    = help: use '.' to read the member
 

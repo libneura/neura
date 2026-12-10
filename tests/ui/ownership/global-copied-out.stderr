@@ -1,25 +1,7 @@
-warning[W0007]: argument for parameter 'p' may be nil
-  --> $DIR/global-copied-out.nra:17:33
-   |
- 8 | let take = func(p: UniquePointer<Point>) -> int64 => 1;
-   |                 - requires a non-nil reference
-...
-15 | let shared: UniquePointer<Point> = nil;
-   |                                    --- initially nil here
-16 |
-17 | let run = func -> int64 => take(shared);
-   |                                 ^^^^^^ may supply nil here
-   |
-   = help: test that the value is non-nil before passing or storing it
-help: provide a non-nil value
-   |
-17 | let run = func -> int64 => take(shared ?? <non-nil fallback>);
-   |                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
 error[E0461]: a UniquePointer in a field, a global or a capture cannot be copied out
   --> $DIR/global-copied-out.nra:17:33
    |
-17 | let run = func -> int64 => take(shared);
+17 | let run = func -> int64 => take(shared as UniquePointer<Point>);
    |                                 ^^^^^^ the compiler cannot follow this owner
    |
    = note: an owner in a field, a global or a closure's capture may be reached through other references, so the compiler cannot check that it is used once

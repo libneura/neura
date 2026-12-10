@@ -1,2 +1,2 @@
-// nil is not a record (edge case 50).
+// nil is not a record (edge case 50): it has no type there, so it is E0425.
 let copy = with(nil) { };

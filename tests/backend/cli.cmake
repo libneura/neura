@@ -720,13 +720,28 @@ foreach(name IN ITEMS operators closures aggregates class-nil generic-closures g
                       stdlib-primitives control-and-updates ranges-and-variadics overloads primitive-references
                       last-bindings target-typed-new anonymous-classes inline-tuples inline-tuples-tasks inline-enums
                       inline-enums-tasks array-regions library-base-constructors any-tests-in-generators
-                      optional-literal-defaults)
+                      optional-literal-defaults optional-static-starts-absent)
     neura(emit "${TEST_DIR}" emit-ir "${tests}/programs/${name}.nra" -o "${TEST_DIR}/${name}.nir")
     if(NOT emit_status STREQUAL "0")
         message(FATAL_ERROR "${name}: emitting NIR failed with status ${emit_status}\n${emit_stderr}")
     endif()
     build_image("${TEST_DIR}/${name}-from-nir.nvr" "${TEST_DIR}/${name}.nir")
     same_bytes("${name} from NIR" "${TEST_DIR}/${name}.nvr" "${TEST_DIR}/${name}-from-nir.nvr")
+endforeach()
+
+# The image holds the absent value of an optional static without an
+# initializer from load (Types.md, Static initialization): unoptimized and
+# through NeuraIR as well, at every tier and with native code on and off.
+build_image("${TEST_DIR}/optional-static-starts-absent-unoptimized-from-nir.nvr" --no-optimize
+            "${TEST_DIR}/optional-static-starts-absent.nir")
+same_bytes("optional-static-starts-absent unoptimized from NIR"
+           "${TEST_DIR}/optional-static-starts-absent-unoptimized.nvr"
+           "${TEST_DIR}/optional-static-starts-absent-unoptimized-from-nir.nvr")
+file(READ "${tests}/programs/optional-static-starts-absent.out" expected)
+foreach(mode IN LISTS optional_modes)
+    string(REPLACE "," ";" mode_args "${mode}")
+    expect_run("optional-static-starts-absent unoptimized ${mode}"
+               "${TEST_DIR}/optional-static-starts-absent-unoptimized.nvr" "${expected}" 0 "" ${mode_args})
 endforeach()
 
 neura(ranges_text "${TEST_DIR}" disassemble "${TEST_DIR}/ranges-and-variadics.nvr"

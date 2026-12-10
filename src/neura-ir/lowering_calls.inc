@@ -277,30 +277,6 @@ bool default_shape(const Expr& expr) {
     }
 }
 
-// The shortest decimal that reads back as `value`. Every float16, bfloat16
-// and float32 value is a double, and the decimal nearest a double is nearer
-// to it than to any other value of the narrower format.
-std::string float_text(double value) {
-    std::array<char, 64> buffer{};
-    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    std::string text(buffer.data(), error == std::errc{} ? end : buffer.data());
-    if (text.find_first_of(".e") == std::string::npos) text += ".0";
-    return text;
-}
-
-double float_value(std::uint64_t bits, const FloatFormat& format) {
-    const auto fraction = bits & ((std::uint64_t{1} << format.fraction_bits) - 1);
-    const auto exponent = (bits >> format.fraction_bits) & ((std::uint64_t{1} << format.exponent_bits) - 1);
-    const bool negative = ((bits >> (format.width() - 1)) & 1) != 0;
-    const auto bias = static_cast<int>(format.bias());
-    const auto fraction_bits = static_cast<int>(format.fraction_bits);
-    const double magnitude = exponent == 0
-        ? std::ldexp(static_cast<double>(fraction), 1 - bias - fraction_bits)
-        : std::ldexp(static_cast<double>(fraction | (std::uint64_t{1} << format.fraction_bits)),
-                     static_cast<int>(exponent) - bias - fraction_bits);
-    return negative ? -magnitude : magnitude;
-}
-
 } // namespace
 
 void Lowering::record_defaults(SymbolId function, const Declaration& decl, Context& context) {
@@ -492,7 +468,7 @@ IrNode Lowering::literal_default(const IrAttributeValue& recorded, const IrType&
     }
     case 3: {
         auto result = node(IrOp::Float, span, type);
-        result.text = float_text(float_value(literal.integer, *float_format(type)));
+        result.text = float_literal_text(literal.integer, *float_format(type));
         return result;
     }
     default: {

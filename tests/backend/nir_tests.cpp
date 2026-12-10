@@ -1573,6 +1573,7 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
          "[t p]"},
         {AttributeId::GeneratorResume, 23, "generator.resume", on_function, false, "s"},
         {AttributeId::UiFactory, 32, "ui.factory", on_function, false, "s"},
+        {AttributeId::FieldDefault, 33, "field.default", on_field, false, "b"},
     };
     check_equal(attribute_registry().size(), rows.size(), "registered attributes");
     for (const auto& row : rows) {

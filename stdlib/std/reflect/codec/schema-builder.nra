@@ -304,17 +304,17 @@ export let SchemaBuilder = module (
                 continue;
             }
             last wire = attributes.serial_name(field);
+            // The members JsonBridge requires: those of fields that are not optional and have no default.
+            if (attributes.required(field)) {
+                required.append(JsonValue.Text(wire));
+            }
             if (field.type_ordinal < 0) {
                 // An any field takes any JSON value.
                 properties.append((wire, JsonValue.Object(new)));
-                required.append(JsonValue.Text(wire));
                 continue;
             }
             last field_type = model.descriptor_of(field.type_ordinal);
             properties.append((wire, if (attributes.sensitive(field)) simple("string") else schema_of(field_type, definitions)));
-            if (!model.is_standard_optional(field_type)) {
-                required.append(JsonValue.Text(wire));
-            }
         }
         last members: List<(string, JsonValue)> = new;
         members.append(("type", JsonValue.Text("object")));

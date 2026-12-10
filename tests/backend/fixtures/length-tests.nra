@@ -6,56 +6,56 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Tests = module (
-    export const is_two = func(values: int[list]) -> bool {
+    export const is_two = func(values: List<int>) -> bool {
         if (values.length == 2) {
             return true;
         }
         return false;
     };
 
-    export const is_zero = func(values: int[list]) -> bool {
+    export const is_zero = func(values: List<int>) -> bool {
         if (values.length == 0) {
             return true;
         }
         return false;
     };
 
-    export const is_one = func(values: int[list]) -> bool {
+    export const is_one = func(values: List<int>) -> bool {
         if (values.length == 1) {
             return true;
         }
         return false;
     };
 
-    export const is_large = func(values: int[list]) -> bool {
+    export const is_large = func(values: List<int>) -> bool {
         if (values.length == 1000003) {
             return true;
         }
         return false;
     };
 
-    export const is_not_three = func(values: int[list]) -> bool {
+    export const is_not_three = func(values: List<int>) -> bool {
         if (values.length != 3) {
             return true;
         }
         return false;
     };
 
-    export const is_below_five = func(values: int[list]) -> bool {
+    export const is_below_five = func(values: List<int>) -> bool {
         if (values.length < 5) {
             return true;
         }
         return false;
     };
 
-    export const is_not_empty = func(values: int[list]) -> bool {
+    export const is_not_empty = func(values: List<int>) -> bool {
         if (values.length > 0) {
             return true;
         }
         return false;
     };
 
-    export const is_at_most_large = func(values: int[list]) -> bool {
+    export const is_at_most_large = func(values: List<int>) -> bool {
         if (values.length <= 70000) {
             return true;
         }
@@ -65,7 +65,7 @@ let Tests = module (
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let values: int[list] = new(0 .. args.length);
+        let values: List<int> = new(0 .. args.length);
         let hits = 0;
         if (Tests.is_two(values)) {
             hits += 1;

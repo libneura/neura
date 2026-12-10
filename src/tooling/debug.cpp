@@ -700,14 +700,27 @@ InspectedValue Adapter::inspect_optional(DebugWords words, WordNames names, std:
     if (one_word) {
         inner = inspect(payload_words, payload_names, 0);
         // An optional of a class or interface reference is the reference
-        // itself, so a live object word under `Some` is one `C?` layer of its
-        // own; the classes the compiler makes (`$closure`, ...) are not. A
-        // nil word names no class, so it cannot tell `C??` from an optional
-        // of a function value: it adds no layer, and a layer is never doubled.
-        if (payload_words[0].initialized && payload_words[0].bits != 0 && payload_words[0].type < image_->types.size() &&
-            image_->types[payload_words[0].type].kind == nvr::TypeKind::Object && inner.type.empty() &&
-            !type_name(inner.raw).starts_with('$'))
-            inner.type = type_name(inner.raw) + "?";
+        // itself, so an object word under `Some` is one `C?` layer of its
+        // own. A function value or another class the compiler makes
+        // (layout name `$...`) is not: the word's type names the layout it
+        // refers to, which tells them apart even for a nil word.
+        const auto& word = payload_words[0];
+        if (word.initialized && word.type < image_->types.size() &&
+            image_->types[word.type].kind == nvr::TypeKind::Object && inner.type.empty()) {
+            const auto& declared = image_->types[word.type];
+            const bool nil = word.bits == 0;
+            std::string layout_name;
+            if (!nil) layout_name = type_name(inner.raw);
+            else if (declared.reference != nvr::absent && names_ && declared.reference < names_->layouts.size())
+                layout_name = names_->layouts[declared.reference];
+            if (layout_name.starts_with('$')) {
+                if (nil) inner.type = "func";
+            } else {
+                inner.type = type_name(inner.raw) + "?";
+                // Present, holding an absent `C?`: not the same as absent.
+                if (nil && words[0].bits != 0) inner.raw.text = "Some(nil)";
+            }
+        }
     } else if (nested == payload_words.size() && nested != 0 &&
                (payload_names[0] == prefix + std::string(any_marker) ||
                 payload_names[0] == prefix + std::string(optional_marker))) {

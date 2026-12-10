@@ -664,7 +664,7 @@ let App = module:program.Entry (
         self.assertEqual(shown(locals_, 'holder/opt_none'), ('int32?', 'nil'))
         self.assertEqual(shown(locals_, 'holder/opt_item'), ('object?', 'nil'))
         self.assertEqual(shown(locals_, 'holder/opt_any'), ('any?', 'nil'))
-        self.assertEqual(shown(locals_, 'holder/item_twice'), ('object?', 'nil'))
+        self.assertEqual(shown(locals_, 'holder/item_twice'), ('object??', 'nil'))
         self.assertEqual(shown(locals_, 'holder/int_twice'), ('int32??', '4'))
         self.assertEqual(locals_['holder/plain']['type'], 'Item')
         self.assertEqual([v['name'] for v in self.variables(locals_['holder']['variablesReference'])],
@@ -726,6 +726,40 @@ let App = module:program.Entry (
         self.assertEqual(self.client.event('exited')['exitCode'], 0)
         self.client.event('terminated')
 
+    def test_some_nil_is_not_none_for_a_doubly_optional_class(self):
+        source = r'''import Std.Program as program;
+let Item = class (
+    export let n: int = 1;
+);
+let Holder = class (
+    export let held: Item?? = (nil as Item?);
+    export let absent: Item?? = nil;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let some_nil: Item?? = (nil as Item?);
+        let none: Item?? = nil;
+        let some_item: Item?? = (new Item() as Item?);
+        let holder: Holder = new Holder();
+        let checkpoint = 1;
+        return program.ExitCode.Ok;
+    };
+);
+'''
+        _, scopes = self.stop_at('somenil.nra', source, '        let checkpoint = 1;')
+        found = self.walk(scopes[0]['variablesReference'])
+        # Present and holding an absent `C?`: shown as present, never as `nil`.
+        self.assertEqual((found['some_nil']['type'], found['some_nil']['value']), ('object??', 'Some(nil)'))
+        self.assertEqual((found['holder/held']['type'], found['holder/held']['value']), ('object??', 'Some(nil)'))
+        # Absent: `nil`, with the type of the reference word the image records.
+        self.assertEqual((found['none']['type'], found['none']['value']), ('object??', 'nil'))
+        self.assertEqual((found['holder/absent']['type'], found['holder/absent']['value']), ('object??', 'nil'))
+        self.assertEqual(found['some_item']['type'], 'Item??')
+        self.assertEqual(found['some_item/n']['value'], '1')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
     def test_a_nil_optional_function_shows_one_layer(self):
         source = r'''import Std.Program as program;
 let App = module:program.Entry (
@@ -739,7 +773,7 @@ let App = module:program.Entry (
 '''
         _, scopes = self.stop_at('callback.nra', source, '        let checkpoint = 1;')
         locals_ = {v['name']: v for v in self.variables(scopes[0]['variablesReference'])}
-        self.assertEqual((locals_['callback']['type'], locals_['callback']['value']), ('object?', 'nil'))
+        self.assertEqual((locals_['callback']['type'], locals_['callback']['value']), ('func?', 'nil'))
         self.assertTrue(locals_['doubled']['type'].endswith('?'))
         self.assertFalse(locals_['doubled']['type'].endswith('??'))
         self.client.request('continue')

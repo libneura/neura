@@ -5,7 +5,7 @@ error[E0592]: a member read or call through an optional
   |                ^^^^^^^^^^^
   |                -------- this has type Node?, which may be absent
   |
-  = help: or bind it to a local and test that: a test does not narrow nodes[0], since a call can change it ('const value = nodes[0];')
+  = help: bind it to a local and test that: a test does not narrow an element, which another reference to the collection can change ('const value = nodes[0];')
 help: unwrap it, which traps when it is absent
   |
 9 |         return (nodes[0] as Node).id;

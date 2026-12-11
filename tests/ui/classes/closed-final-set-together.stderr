@@ -1,12 +1,3 @@
-error[E0296]: the constructor shorthand '=> set' is retired
-  --> $DIR/closed-final-set-together.nra:11:42
-   |
-11 |     export let init = func(x, y: int) => set;
-   |                                          ^^^ retired shorthand
-   |
-   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
-help: declare the fields and the constructor in a class header
-
 error[E0234]: the tag '.Final' is retired; declare the class 'const'
  --> $DIR/closed-final-set-together.nra:6:2
   |
@@ -15,6 +6,15 @@ error[E0234]: the tag '.Final' is retired; declare the class 'const'
   |
   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
 help: remove the tag and write 'const' for 'let'
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/closed-final-set-together.nra:11:42
+   |
+11 |     export let init = func(x, y: int) => set;
+   |                                          ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: declare the fields and the constructor in a class header
 
 Some errors have detailed explanations: E0234, E0296.
 For more information about an error, try `neura explain E0234`.

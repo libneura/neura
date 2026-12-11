@@ -1,13 +1,4 @@
 warning[W0001]: the constructor of 'Dial' is deprecated since 0.3.1: use Meter
-  --> $DIR/acme/gauges.nra:21:32
-   |
- 5 |         .Deprecated(as_of: "0.3.1", reason: "use Meter")
-   |         ------------------------------------------------ 'init' is marked deprecated here
-...
-21 |     export let Pointer = class:Dial ();
-   |                                ^^^^
-
-warning[W0001]: the constructor of 'Dial' is deprecated since 0.3.1: use Meter
  --> $DIR/constructor-warnings.nra:7:12
   |
 7 | let dial = new gauges.Dial();
@@ -28,3 +19,12 @@ warning[W0002]: the constructor of 'Meter' is experimental: it belongs to the pr
    |         -------------------------------- 'init' is marked experimental here
    |
    = note: an experimental declaration may change or disappear without a deprecation period
+
+warning[W0001]: the constructor of 'Dial' is deprecated since 0.3.1: use Meter
+  --> $DIR/acme/gauges.nra:21:32
+   |
+ 5 |         .Deprecated(as_of: "0.3.1", reason: "use Meter")
+   |         ------------------------------------------------ 'init' is marked deprecated here
+...
+21 |     export let Pointer = class:Dial ();
+   |                                ^^^^

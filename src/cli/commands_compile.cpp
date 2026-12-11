@@ -610,8 +610,51 @@ void record_conflicts(const std::vector<fix::Candidate>& conflicting, std::size_
     }
 }
 
+// The edits of one round, written for the bytes of a file as they are on the
+// disk. Spans count the text the lexer reads, with each CR LF as one LF
+// (W08), so an offset is mapped back to the file's own, and a replacement
+// that holds a line break takes the ending of the line it goes after: the
+// line that holds the edit's first byte, or the line before it when the edit
+// starts a line (the last line break of the file when that line has none, LF
+// when the file has none). Every other byte of the file is kept, so a file with CR LF, LF
+// or mixed endings keeps each line's own.
+std::vector<neura::DiagnosticEdit> in_file_bytes(const std::string& bytes, std::vector<neura::DiagnosticEdit> edits) {
+    // The position, in the normalized text, of the LF of each CR LF pair.
+    std::vector<std::size_t> pairs;
+    for (std::size_t at = 0, dropped = 0; at + 1 < bytes.size(); ++at)
+        if (bytes[at] == '\r' && bytes[at + 1] == '\n') pairs.push_back(at - dropped++);
+    if (pairs.empty()) return edits;
+    const auto raw = [&](std::size_t offset) {
+        return offset + static_cast<std::size_t>(std::ranges::lower_bound(pairs, offset) - pairs.begin());
+    };
+    for (auto& edit : edits) {
+        const auto begin = raw(edit.span.offset);
+        const auto end = raw(edit.span.offset + edit.span.length);
+        if (edit.replacement.find('\n') != std::string::npos) {
+            // The line the text goes after: the one that holds the edit's
+            // first byte, or the one before it when the edit starts a line.
+            auto line_end = begin > 0 && bytes[begin - 1] == '\n' ? begin - 1 : bytes.find('\n', begin);
+            if (line_end == std::string::npos) line_end = bytes.rfind('\n');
+            const bool crlf = line_end != std::string::npos && line_end > 0 && bytes[line_end - 1] == '\r';
+            if (crlf) {
+                std::string text;
+                for (std::size_t i = 0; i < edit.replacement.size(); ++i) {
+                    if (edit.replacement[i] == '\n' && (i == 0 || edit.replacement[i - 1] != '\r')) text += '\r';
+                    text += edit.replacement[i];
+                }
+                edit.replacement = std::move(text);
+            }
+        }
+        edit.span.offset = begin;
+        edit.span.length = end - begin;
+    }
+    return edits;
+}
+
+// `texts` is the normalized text of each file, `bytes` the file's own.
 void apply_round(const std::vector<fix::Candidate>& chosen, std::size_t round,
-                 std::map<std::string, std::string, std::less<>>& texts, std::vector<fix::Record>& records) {
+                 std::map<std::string, std::string, std::less<>>& texts,
+                 std::map<std::string, std::string, std::less<>>& bytes, std::vector<fix::Record>& records) {
     std::map<std::string, std::vector<neura::DiagnosticEdit>> edits;
     for (const auto& candidate : chosen) {
         for (const auto& edit : candidate.suggestion.edits) {
@@ -620,7 +663,10 @@ void apply_round(const std::vector<fix::Candidate>& chosen, std::size_t round,
                                edit.span.offset, edit.span.length, edit.replacement, round});
         }
     }
-    for (auto& [name, list] : edits) neura::cli::apply_edits(texts.at(name), std::move(list));
+    for (auto& [name, list] : edits) {
+        neura::cli::apply_edits(bytes.at(name), in_file_bytes(bytes.at(name), list));
+        neura::cli::apply_edits(texts.at(name), std::move(list));
+    }
 }
 
 // check --fix --syntax-only --stdin-filepath NAME: a fragment of source,
@@ -628,9 +674,10 @@ void apply_round(const std::vector<fix::Candidate>& chosen, std::size_t round,
 // suggestions only.
 int fix_fragment(const Options& options) {
     const auto& name = *options.stdin_filepath;
-    std::map<std::string, std::string, std::less<>> texts{
-        {name, neura::util::normalize_crlf(std::string(std::istreambuf_iterator<char>(std::cin), {}))}};
-    const auto original = texts.at(name);
+    const std::string original(std::istreambuf_iterator<char>(std::cin), {});
+    std::map<std::string, std::string, std::less<>> texts{{name, neura::util::normalize_crlf(original)}};
+    // The fixed text keeps the line endings it was read with.
+    std::map<std::string, std::string, std::less<>> bytes{{name, original}};
     auto& sources = neura::SourceMap::global();
     std::vector<fix::Record> records;
     std::vector<neura::Diagnostic> found;
@@ -670,7 +717,7 @@ int fix_fragment(const Options& options) {
             unfinished = true;
             break;
         }
-        apply_round(choice.chosen, ++rounds, texts, records);
+        apply_round(choice.chosen, ++rounds, texts, bytes, records);
     }
     record_conflicts(conflicting, rounds, records);
     std::size_t left = conflicting.size() + (unfinished ? 1 : 0);
@@ -691,7 +738,7 @@ int fix_fragment(const Options& options) {
         std::cout << fix::report(std::move(records), rounds, fs::current_path());
     } else {
         // A fragment whose suggestions loop is printed as it was read.
-        std::cout << (unfinished ? original : texts.at(name));
+        std::cout << (unfinished ? original : bytes.at(name));
         for (const auto& record : records) {
             if (record.kind != fix::Record::Kind::Edit)
                 std::cerr << "neura: " << name << ':' << record.line << ':' << record.column << ": "
@@ -721,6 +768,9 @@ int check_fix(const Options& options) {
     constexpr std::size_t bound = 200;
     // The text of each edited file, given to the loader instead of the file.
     std::map<std::string, std::string, std::less<>> texts;
+    // The bytes of each edited file, which the edits are also applied to: they
+    // keep the file's line endings, which `texts` does not (W08).
+    std::map<std::string, std::string, std::less<>> bytes;
     // The text of each file as first loaded, to detect a change on disk.
     std::map<std::string, std::string> originals;
     std::map<std::string, std::string> refused;
@@ -776,9 +826,16 @@ int check_fix(const Options& options) {
             break;
         }
         for (const auto& candidate : choice.chosen)
-            for (const auto& edit : candidate.suggestion.edits)
-                texts.try_emplace(edit.span.file, sources.find(edit.span.file)->text());
-        apply_round(choice.chosen, ++rounds, texts, records);
+            for (const auto& edit : candidate.suggestion.edits) {
+                const auto& text = texts.try_emplace(edit.span.file, sources.find(edit.span.file)->text()).first->second;
+                if (bytes.contains(edit.span.file)) continue;
+                // A file that changed on disk is not written (below), so its
+                // bytes matter only when they are the text that was read.
+                const auto on_disk = read_file(edit.span.file);
+                std::string own(on_disk.begin(), on_disk.end());
+                bytes.emplace(edit.span.file, neura::util::normalize_crlf(own) == text ? std::move(own) : text);
+            }
+        apply_round(choice.chosen, ++rounds, texts, bytes, records);
     }
     // Conflicts are those of the last round, placed in the final text.
     record_conflicts(conflicting, rounds, records);
@@ -830,7 +887,13 @@ int check_fix(const Options& options) {
         if (neura::util::normalize_crlf(std::string(bytes.begin(), bytes.end())) != originals.at(name)) changed.push_back(name);
     }
     if (changed.empty()) {
-        for (const auto& [name, text] : texts) write_file(name, std::vector<std::uint8_t>(text.begin(), text.end()));
+        for (const auto& [name, text] : texts) {
+            // A file is written only when its bytes change.
+            const auto& result = bytes.at(name);
+            const auto on_disk = read_file(name);
+            if (std::string(on_disk.begin(), on_disk.end()) == result) continue;
+            write_file(name, std::vector<std::uint8_t>(result.begin(), result.end()));
+        }
     } else {
         applied = 0;
         texts.clear();

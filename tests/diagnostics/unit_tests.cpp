@@ -106,11 +106,12 @@ int sink_suite() {
     CHECK(sink.entries().at(0).severity() == Severity::Warning);
     CHECK(sink.entries().at(0).name() == "unused");
 
-    // The printer sorts warnings by file and offset, filters -Wno-<name>, and
-    // hides library warnings unless asked.
+    // The printer sorts warnings by file, in the order the files were added to
+    // the map, and by position in the file, filters -Wno-<name>, and hides
+    // library warnings unless asked.
     SourceMap sources;
-    sources.add("lib.nra", "let a = 1;\n", SourceKind::Library);
     sources.add("b.nra", "let b = 1;\n", SourceKind::User);
+    sources.add("lib.nra", "let a = 1;\n", SourceKind::Library);
     std::vector<Diagnostic> warnings{
         Diagnostic::warning(at("b.nra", 1, 5, 4, 1), "style", "second"),
         Diagnostic::warning(at("b.nra", 1, 1, 0, 3), "style", "first"),
@@ -131,6 +132,25 @@ int sink_suite() {
     cli::DiagnosticPrinter strict(config, {}, sources);
     CHECK(strict.warnings(all, warnings) == 3);
     check_text(all.str(), "b.nra:1:1: error: first\nb.nra:1:5: error: second\nlib.nra:1:1: error: library\n", __LINE__);
+
+    // An error and the errors after it print in source order: the file added
+    // first, then line and column, and what is at the same place in the order
+    // it was reported. A file the map does not know comes last.
+    {
+        auto error = Diagnostic(at("lib.nra", 1, 1, 0, 3), "error in library").with_code("E0201");
+        error.also(Diagnostic(at("b.nra", 1, 5, 4, 1), "error later"));
+        error.also(Diagnostic(at("b.nra", 1, 1, 0, 3), "error first"));
+        error.also(Diagnostic(at("b.nra", 1, 1, 0, 3), "error tied"));
+        error.also(Diagnostic(at("gone.nra", 1, 1, 0, 1), "error unknown"));
+        cli::DiagnosticConfig quick;
+        quick.format = cli::ErrorFormat::Short;
+        std::ostringstream ordered;
+        cli::DiagnosticPrinter lines(quick, {}, sources);
+        lines.errors(ordered, error);
+        check_text(ordered.str(), "b.nra:1:1: error: error first\nb.nra:1:1: error: error tied\n"
+                                  "b.nra:1:5: error: error later\nlib.nra:1:1: error[E0201]: error in library\n"
+                                  "gone.nra:1:1: error: error unknown\n", __LINE__);
+    }
 
     // After coded errors, the human form ends with one line that points to
     // neura explain; the short form has none.

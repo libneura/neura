@@ -80,19 +80,6 @@ help: write parentheses
    |          ~     ~~
 
 error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
-  --> $DIR/retired-tuple-types.nra:19:25
-   |
-19 | let nested = id<[int32, [bool,
-   |                         ^^^^^^... a tuple is written in parentheses
-   |
-help: write parentheses
-   |
-19 | let nested = id<[int32, (bool,
-   |                         ~
-21 |                          string)]>((1, (true, "x")));
-   |                                ~
-
-error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
   --> $DIR/retired-tuple-types.nra:19:17
    |
 19 | let nested = id<[int32, [bool,
@@ -104,5 +91,18 @@ help: write parentheses
    |                 ~
 21 |                          string])>((1, (true, "x")));
    |                                 ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-types.nra:19:25
+   |
+19 | let nested = id<[int32, [bool,
+   |                         ^^^^^^... a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+19 | let nested = id<[int32, (bool,
+   |                         ~
+21 |                          string)]>((1, (true, "x")));
+   |                                ~
 
 For more information about this error, try `neura explain E0276`.

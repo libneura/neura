@@ -58,10 +58,14 @@ class DiagnosticPrinter {
 public:
     DiagnosticPrinter(DiagnosticConfig config, RenderOptions options, const SourceMap& sources);
 
-    // Prints the warnings that the configuration enables, sorted by file and
-    // offset, and returns how many were printed. Under -Werror they print as
+    // Prints the warnings that the configuration enables, in source order
+    // (sort_by_source_order), and returns how many were printed. Under -Werror they print as
     // errors.
     std::size_t warnings(std::ostream& out, const std::vector<Diagnostic>& warnings);
+    // Prints an error and the errors that follow it in the order of their
+    // primary spans (sort_by_source_order), whatever order the compiler found
+    // them in.
+    void errors(std::ostream& out, const Diagnostic& error);
     void print(std::ostream& out, const Diagnostic& diagnostic);
     // Ends the human format's output: after errors with codes, the line that
     // points to `neura explain`, once per run as rustc prints it. Prints

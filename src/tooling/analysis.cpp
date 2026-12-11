@@ -1769,9 +1769,15 @@ Json AnalysisSession::location(const Span &span) const {
 }
 Json AnalysisSession::diagnostics_for(const EditorDocument &doc) const {
     Json::Array result;
-    for (const auto &d : diagnostics) {
-        if (d.span.file != doc.path)
-            continue;
+    // The file's diagnostics in the order of their spans, as `neura check`
+    // prints them; the session keeps the order the compiler found them in.
+    std::vector<const Diagnostic *> ordered;
+    for (const auto &d : diagnostics)
+        if (d.span.file == doc.path)
+            ordered.push_back(&d);
+    std::ranges::stable_sort(ordered, [](const Diagnostic *a, const Diagnostic *b) { return a->span.offset < b->span.offset; });
+    for (const auto *shown : ordered) {
+        const auto &d = *shown;
         Json::Array related;
         for (const auto &label : d.labels()) {
             if (label.primary)

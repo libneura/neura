@@ -1,6 +1,8 @@
 #include "source_map.hpp"
 
 #include <algorithm>
+#include <limits>
+#include <tuple>
 
 namespace neura {
 namespace { thread_local SourceMap* active_source_map = nullptr; }
@@ -38,7 +40,28 @@ SourceMap& SourceMap::global() {
 void SourceMap::add(std::string name, std::string text, SourceKind kind, std::string origin) {
     auto file = std::make_shared<const SourceFile>(name, std::move(text), kind, std::move(origin));
     const std::lock_guard lock(mutex_);
+    order_.try_emplace(name, order_.size());
     files_.insert_or_assign(std::move(name), std::move(file));
+}
+
+std::size_t SourceMap::order(std::string_view name) const {
+    const std::lock_guard lock(mutex_);
+    const auto found = order_.find(name);
+    return found == order_.end() ? std::numeric_limits<std::size_t>::max() : found->second;
+}
+
+void sort_by_source_order(std::vector<Diagnostic>& diagnostics, const SourceMap& sources) {
+    // Each file's place is looked up once, not for each comparison.
+    std::map<std::string, std::size_t, std::less<>> places;
+    for (const auto& diagnostic : diagnostics) places.try_emplace(diagnostic.span.file, sources.order(diagnostic.span.file));
+    std::ranges::stable_sort(diagnostics, [&](const Diagnostic& a, const Diagnostic& b) {
+        const auto place_a = places.find(a.span.file)->second;
+        const auto place_b = places.find(b.span.file)->second;
+        if (place_a != place_b) return place_a < place_b;
+        // A diagnostic with no known file has no position to compare.
+        if (place_a == std::numeric_limits<std::size_t>::max()) return false;
+        return std::tie(a.span.line, a.span.column, a.span.offset) < std::tie(b.span.line, b.span.column, b.span.offset);
+    });
 }
 
 std::shared_ptr<const SourceFile> SourceMap::find(std::string_view name) const {
@@ -57,6 +80,7 @@ std::vector<std::shared_ptr<const SourceFile>> SourceMap::files() const {
 void SourceMap::clear() {
     const std::lock_guard lock(mutex_);
     files_.clear();
+    order_.clear();
 }
 
 std::optional<Span> source_span(std::string_view file, std::size_t offset, std::size_t length) {

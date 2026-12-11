@@ -96,13 +96,13 @@ class DotTagTests(unittest.TestCase):
         self.source.write_bytes(source.encode("utf-8"))
         short = self.neura("check", "program.nra", "--error-format=short")
         self.assertNotEqual(short.returncode, 0)
-        self.assertIn(
-            f"program.nra:{line}:{column}: error[{code}]:".encode("utf-8"),
-            short.stderr.splitlines()[0],
-        )
+        # Errors print in source order, so a retired form written before the
+        # error under test can print first: find the error by its code.
+        expected = f"program.nra:{line}:{column}: error[{code}]:".encode("utf-8")
+        self.assertTrue(any(expected in entry for entry in short.stderr.splitlines()), short.stderr)
         # Short form identifies the primary span's start. Verify the width too.
         details = self.neura("check", "program.nra", "--error-format=json")
-        error = json.loads(details.stderr.splitlines()[0])
+        error = next(entry for entry in map(json.loads, details.stderr.splitlines()) if entry["code"] == code)
         self.assertEqual(error["code"], code)
         primary = next(span for span in error["spans"] if span["primary"])
         self.assertEqual((primary["line"], primary["column"], primary["length"]),

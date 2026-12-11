@@ -378,7 +378,9 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
         if (place.operands.size() != 2) return std::nullopt;
         auto container = borrowed_place(place.operands.front());
         if (!container) return std::nullopt;
-        return *container + "[]";
+        // An array or a list is a reference: its elements are not inline in
+        // what holds it ("->", place_contains).
+        return *container + "->[]";
     }
     case IrOp::Load:
         // A static or a global is one storage whatever qualifies it: a
@@ -393,7 +395,10 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
             return borrowed_place(holder);
         auto root = borrowed_place(holder);
         if (!root) return std::nullopt;
-        return *root + "." + std::to_string(place.symbol);
+        // A field of a class or interface reference lies behind it, not
+        // inline in what holds the reference.
+        const bool inline_holder = holder.type.kind == TypeKind::Record || holder.type.kind == TypeKind::Tuple;
+        return *root + (inline_holder ? "." : "->") + std::to_string(place.symbol);
     }
     default:
         return std::nullopt;
@@ -446,11 +451,17 @@ std::vector<Lowering::CallBorrow> Lowering::call_borrows(const IrNode& call) con
 
 namespace {
 
-// Whether the path `inner` is `outer` or lies inside it: a field or
-// component below it, or an element of it.
+// Whether the path `inner` is `outer` or lies inside it: a component below
+// it through inline storage only. A place does not contain what lies behind
+// a class, interface, array or list reference ("->") below it (Types.md,
+// Exclusivity: a reference is not the storage), though two places behind
+// one reference are compared.
 bool place_contains(const std::string& outer, const std::string& inner) {
-    return inner == outer ||
-           (inner.size() > outer.size() && inner.starts_with(outer) && (inner[outer.size()] == '.' || inner[outer.size()] == '['));
+    if (inner == outer) return true;
+    if (inner.size() <= outer.size() || !inner.starts_with(outer)) return false;
+    const auto rest = std::string_view(inner).substr(outer.size());
+    if (rest.front() != '.' && rest.front() != '-') return false;
+    return rest.find("->") == std::string_view::npos;
 }
 
 // Whether two paths reach elements of one array or list, whatever follows
@@ -522,8 +533,8 @@ void Lowering::check_exclusive_borrows(const IrNode& call) const {
                 const auto container_text = container ? borrowed_text(*container) : std::string("one array or list");
                 error.label(first.place->span, role + "'" + first_text + "' is borrowed here")
                     .label("'" + second_text + "' is borrowed here")
-                    .note("both are in elements of '" + container_text + "', and two elements of one array or "
-                          "list are taken to overlap, because their indices cannot be shown distinct");
+                    .note("both are under elements of '" + container_text + "', and places under elements of one "
+                          "array or list always conflict in this revision, whatever their indices");
             } else {
                 const bool outer_first = place_contains(first.path, second.path);
                 error.label(first.place->span, role + "'" + first_text + "' is borrowed here")
@@ -628,4 +639,27 @@ IrNode Lowering::bind_record_view(IrNode place, const IrType& type, const Contex
     auto result = node(IrOp::ReferencePlace, place.span, type);
     result.operands.push_back(std::move(place));
     return result;
+}
+
+// A '&T' binding, a returned borrow or another value that is not a call's
+// argument takes a record's component only under a place that is not an
+// array's or a list's element (Types.md, Primitive references): such an
+// element is borrowed by a call's argument alone (E0428).
+void Lowering::refuse_element_binding(const IrNode& bound) const {
+    if (bound.op != IrOp::ReferencePlace || bound.symbol != no_symbol || bound.operands.size() != 1) return;
+    const auto* at = &bound.operands.front();
+    while (at->op == IrOp::ScopedValue && !at->body.empty()) at = &at->body.back();
+    if (!record_component_place(*at) || borrowed_type(bound.type).kind == TypeKind::Record) return;
+    const auto* root = at;
+    while (record_component_place(*root)) {
+        root = &root->operands.front();
+        while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+    }
+    if (root->op != IrOp::Index) return;
+    const auto written = source_text(at->span).value_or("xs[i].x");
+    throw Diagnostic(at->span, "a '&T' binding does not take a component under an array or list element")
+        .with_code("E0428")
+        .label("a component of an element")
+        .help("pass '&" + written + "' as a call's argument, which borrows it for the call, or copy it into a "
+              "'let' binding and assign it back");
 }

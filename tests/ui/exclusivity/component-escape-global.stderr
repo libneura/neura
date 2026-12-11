@@ -6,6 +6,6 @@ error[E0452]: a borrow of a record's component lasts only as long as the functio
   |                        --- borrow starts here
   |
   = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
-  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+  = help: pass the class instance or the global that holds the record and reach the component through it, or give the callee a parameter that is not '&'
 
 For more information about this error, try `neura explain E0452`.

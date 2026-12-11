@@ -5,7 +5,7 @@ error[E0599]: two borrows of one call overlap
   |                ^^^^^^^^^^^ 'xs[1].inner' is borrowed here
   |        ----- 'xs[0]' is borrowed here
   |
-  = note: both are in elements of 'xs', and two elements of one array or list are taken to overlap, because their indices cannot be shown distinct
+  = note: both are under elements of 'xs', and places under elements of one array or list always conflict in this revision, whatever their indices
   = help: copy one of them into a 'let' binding, pass that, and assign it back
 
 For more information about this error, try `neura explain E0599`.

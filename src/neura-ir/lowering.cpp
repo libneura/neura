@@ -588,6 +588,7 @@ private:
     IrNode read_reference(IrNode handle);
     bool can_bind_reference(const IrNode& place, const IrType& type) const;
     IrNode bind_reference(IrNode place, const IrType& type, const Context* context = nullptr);
+    void refuse_element_binding(const IrNode& bound) const;
     IrNode bind_written_reference(const Expr& source, IrNode place, const IrType& type,
                                   const Context* context = nullptr);
     IrType callable_type(std::vector<IrType> signature, const Span& span);
@@ -6488,14 +6489,17 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     if (expr.reference_mark && expected && is_primitive_reference(*expected)) {
         // A '&T' expected of a computed value reaches its operands, which
         // are not what the '&' marks (E0293).
+        IrNode bound;
         try {
             auto result = expression(expr, context, expected, call_argument, use);
-            return bind_written_reference(expr, std::move(result), *expected, &context);
+            bound = bind_written_reference(expr, std::move(result), *expected, &context);
         } catch (const Diagnostic& error) {
             if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
             note_reference_mark(expr, true);
             throw reference_mark_not_place(expr).note(error.what());
         }
+        if (!call_argument) refuse_element_binding(bound);
+        return bound;
     }
     // Where `T?` is expected, a literal, a collection literal, a lambda or a
     // target-typed `new` takes its type from `T`, and is then lifted.
@@ -6508,8 +6512,11 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
          expr.kind == ExprKind::Unary);
     const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
     auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
-    if (expected && is_primitive_reference(*expected))
-        return bind_written_reference(expr, std::move(result), *expected, &context);
+    if (expected && is_primitive_reference(*expected)) {
+        auto bound = bind_written_reference(expr, std::move(result), *expected, &context);
+        if (!call_argument) refuse_element_binding(bound);
+        return bound;
+    }
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Variant) {
         const auto& variant = symbol(result.symbol);
@@ -9302,15 +9309,16 @@ std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_
         if (left) continue;
         auto error = Diagnostic(span, "a place bound as a reference is written with '&'").with_code("E0286")
                          .label("bound as a reference here");
-        const bool escapes_storage = escaping(span);
-        if (escapes_storage)
-            error.note("with '&' the borrow would outlive the place's storage, which is E0452, so 'neura check "
-                       "--fix' does not write it");
-        if (const auto at = source_span(span.file, span.offset, 0))
-            error.suggest("write '&' before it", {{*at, "&"}},
-                          escapes_storage ? Applicability::MaybeIncorrect : Applicability::MachineApplicable);
-        else
+        if (escaping(span)) {
+            // Writing '&' would make the call E0452: no fix is offered.
+            error.note("with '&' the call would keep a borrow that outlives the place's storage, which is E0452");
+            error.help("give the callee a parameter that is not '&', or pass a place that outlives the call, a "
+                       "global or a class instance's field, whole and with '&'");
+        } else if (const auto at = source_span(span.file, span.offset, 0)) {
+            error.suggest("write '&' before it", {{*at, "&"}}, Applicability::MachineApplicable);
+        } else {
             error.help("write '&' before it");
+        }
         result.push_back(std::move(error));
     }
     return result;

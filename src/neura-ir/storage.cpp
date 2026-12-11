@@ -868,9 +868,9 @@ private:
         }
         escape.target = target;
         escape.value_type = value.type;
-        const auto* place = &value;
-        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
-        escape.view = place->op == IrOp::ReferencePlace && !known(place->symbol) && origin.kind == Origin::Kind::Local;
+        // Only an element's or a component's borrow gives a frame origin a
+        // span (origins, ReferencePlace).
+        escape.view = origin.kind == Origin::Kind::Local && !origin.span.file.empty();
         out_.escapes.push_back(std::move(escape));
     }
 
@@ -1751,9 +1751,14 @@ void check_storage(const IrProgram& program, StorageStage stage) {
             if (escape.kind == EscapeKind::ReferenceInBoxedPayload)
                 diagnostic.label("this payload holds its own enum, so it is kept on the heap");
             if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "borrow starts here");
-            if (escape.view)
+            if (escape.view) {
                 diagnostic.note("a borrow of a component or an element is held by the function that writes it, "
                                 "whatever holds the place, so it ends when that function returns");
+                if (escape.kind == EscapeKind::ReferenceReturned)
+                    throw diagnostic.help("return the component's value, or the record, rather than a borrow of it");
+                throw diagnostic.help("pass the class instance or the global that holds the record and reach the "
+                                      "component through it, or give the callee a parameter that is not '&'");
+            }
             throw diagnostic.help("keep the borrow within the binding's lifetime or use a field of a long-lived owner");
         }
         case EscapeKind::ClosureNeedsOwnership:

@@ -224,6 +224,7 @@ optional-member-help
 nir-link
 nir-library-identity
 nvr-nullability
+released-format-versions
 nir-core-roundtrip
 migration-listings
 nir-corpus-subset

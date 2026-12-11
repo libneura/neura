@@ -1982,6 +1982,15 @@ if(BUILD_TESTING AND NEURA_SDK)
     # printed by the decompiler, ignored by the runtime, stripped and tampered.
     add_test(NAME nvr-nullability COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nvr-nullability.py" "$<TARGET_FILE:neura>")
+    # Only released versions of NeuraIR and NVR are written, and every reader
+    # refuses a version that only a development build wrote.
+    set(released_versions_host "")
+    if(TARGET neura-server-host)
+        set(released_versions_host "$<TARGET_FILE:neura-server-host>")
+    endif()
+    add_test(NAME released-format-versions COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/released-versions.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}" ${released_versions_host})
     # How scripts/check-equality-swap.py carries an operator's place between
     # two trees: code operators only, commit by commit.
     add_test(NAME equality-swap-check-self-test COMMAND "${Python3_EXECUTABLE}"

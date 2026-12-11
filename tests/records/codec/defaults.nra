@@ -19,6 +19,18 @@ const Inner = record (n: int = 4, tag: string = "t");
 const Row = record (size: int, label: string = "none", count: int? = 5, inner: Inner, more: Inner? = nil);
 let RowJson = derive json.Codec<Row>;
 
+let Gauge = class (
+    export let size: int = 0;
+    export let level: int? = 7;
+    export let limit: int? = 3;
+    export let note: string? = nil;
+    export let init = func(size: int, level: int? = 4) {
+        instance.size = size;
+        instance.level = level;
+        instance.limit = nil;
+    };
+);
+
 const decoded = func(text: string) -> string => match (RowJson.decode(text)) {
     Result.Ok(row) => row.to_string(),
     Result.Err(error) => "error " + error.to_string(),
@@ -47,20 +59,26 @@ let App = module:program.Entry (
         both("{\"size\":5}");
         both("{\"size\":6,\"inner\":{},\"more\":{\"n\":1}}");
         both("{\"size\":7,\"inner\":{},\"more\":null}");
-        // A round trip. Encoding leaves out an absent optional component
-        // and ignores defaults, so an absent `count`, whose default is 5,
-        // reads back as 5 through the codec and through the bridge alike.
+        // A round trip. An absent optional component whose default is not
+        // nil is written as null, so it reads back as nil; one whose default
+        // is nil is left out. The bridge writes the same text.
         for (let row in [Row(8, "eight", 3, Inner(2, "two"), Inner()), Row(9, "nine", nil, Inner(), nil)]) {
             match (RowJson.encode(row)) {
                 Result.Ok(text) => {
                     console.print_line(text + " " + (decoded(text) == row.to_string()).to_string());
-                    console.print_line(decoded(text));
                     console.print_line("bridge " + (if (bridge.encode(variants.of(row)) == text) "writes the same"
-                                                    else "writes " + bridge.encode(variants.of(row))));
+                                                    else "writes " + bridge.encode(variants.of(row))) + ", reads " +
+                                       (if (bridge.decode_as<Row>(text) == row) "it back" else "another row"));
                 },
                 Result.Err(error) => { console.print_line("error " + error.to_string()); },
             }
         }
+        // A class through the bridge: a constructor parameter and a field
+        // initializer with a default that is not nil, and one that is nil.
+        const plain = new Gauge(1, nil);
+        const text = bridge.encode(variants.of(plain));
+        const back = bridge.decode_as<Gauge>(text);
+        console.print_line(text + " " + (back.level == nil && back.limit == nil && back.note == nil).to_string());
         return program.ExitCode.Ok;
     };
 );

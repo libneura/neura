@@ -1476,6 +1476,13 @@ Diagnostic Lowering::misplaced_import(const Declaration& decl, std::string_view 
               "or module");
 }
 
+// A declared value spelled as absence: `nil` or a `None` variant. The bool of
+// field.default is false for it, and the JSON codecs leave out an absent
+// optional field with such a value (Types.md, Deriving a JSON codec).
+static bool absent_spelling(const Expr& value) {
+    return value.kind == ExprKind::Nil || (value.kind == ExprKind::Member && value.text == "None");
+}
+
 SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind kind) {
     if (decl.import_form != Declaration::ImportForm::None && symbol(owner).kind != SymbolKind::Module &&
         symbol(owner).kind != SymbolKind::File)
@@ -1566,9 +1573,11 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     symbol(id).exported = decl.exported || symbol(lexical).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
     if (decl.last && decl.kind == DeclKind::Binding) mark_last_member(id, decl, kind);
-    // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default).
+    // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default);
+    // the attribute's bool is false when that value is `nil` (FieldInfo.default_not_nil).
     if (kind == SymbolKind::Field && decl.kind == DeclKind::Binding && decl.initializer)
-        set_attribute(symbol(id), AttributeId::FieldDefault, attribute_bool(true));
+        set_attribute(symbol(id), AttributeId::FieldDefault,
+                      attribute_bool(!absent_spelling(*decl.initializer)));
     if (!decl.overloads.empty()) {
         const auto valid_branch = [](const Declaration& branch) {
             return branch.has_body && !branch.host_binding && branch.generics.empty() &&

@@ -1,7 +1,7 @@
 error[E1301]: this type cannot be held dynamically
-   --> $ROOT/stdlib/std/reflect/internal/model.nra:601:89
+   --> $ROOT/stdlib/std/reflect/internal/model.nra:605:89
     |
-601 | ...<T>(value: T) -> Variant => new Variant(intrinsics.pack(value), intrinsics.ordinal(value));
+605 | ...<T>(value: T) -> Variant => new Variant(intrinsics.pack(value), intrinsics.ordinal(value));
     |                                                            ^^^^^
    ::: $DIR/instantiated-hidden-list.nra:19:28
     |

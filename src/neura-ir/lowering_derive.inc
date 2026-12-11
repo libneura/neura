@@ -52,7 +52,23 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
             if (symbol(id).owner != input.symbol || symbol(id).kind != SymbolKind::Field) continue;
             resolve(id);
             shape.slots.push_back(slot(id, std::string(symbol(id).name), substitute(symbol(id).type, arguments), true));
-            shape.slots.back().defaulted = has_attribute(symbol(id), AttributeId::FieldDefault);
+            auto& added = shape.slots.back();
+            added.defaulted = has_attribute(symbol(id), AttributeId::FieldDefault);
+            // The constructor's parameter for the component carries its
+            // default: a variant (nil is the optional's None) or a constant.
+            if (added.defaulted && added.optional && !added.twice)
+                if (const auto* record = find_attribute(symbol(input.symbol), AttributeId::ClassRecord)) {
+                    const auto constructor = record->value.symbol;
+                    resolve(constructor);
+                    for (const auto parameter : symbol(constructor).parameters) {
+                        if (symbol(parameter).name != symbol(id).name) continue;
+                        if (has_attribute(symbol(parameter), AttributeId::ParameterDefault))
+                            added.null_when_absent = true;
+                        else if (const auto* variant =
+                                     find_attribute(symbol(parameter), AttributeId::ParameterDefaultVariant))
+                            added.null_when_absent = symbol(variant->value.symbol).name != "None";
+                    }
+                }
         }
         break;
     }

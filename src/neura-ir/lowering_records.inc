@@ -520,7 +520,8 @@ void Lowering::declare_header_constructor(SymbolId id, const Declaration& decl) 
         if (parameter.default_value)
             if (const auto field = own_member(id, parameter.name);
                 field != no_symbol && symbol(field).kind == SymbolKind::Field)
-                set_attribute(symbol(field), AttributeId::FieldDefault, attribute_bool(true));
+                set_attribute(symbol(field), AttributeId::FieldDefault,
+                              attribute_bool(!absent_spelling(*parameter.default_value)));
     header_constructors_.emplace(id, declare(constructor, id, SymbolKind::Field));
 }
 

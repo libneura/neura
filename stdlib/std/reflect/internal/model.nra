@@ -108,6 +108,9 @@ export let Model = module (
         /// @brief Whether the field has a value at its declaration: a field initializer, or a header component's
         /// default. The JSON codec does not require the member of such a field.
         export last has_default: bool;
+        /// @brief Whether that value at the declaration may be other than nil: false for a field without one and
+        /// for one declared `= nil`. JSON writes an absent optional field whose default is not nil as `null`.
+        export last default_not_nil: bool;
         export last attributes: List<Attribute>;
 
         export let init = func(owner_ordinal: int, position: int, label: string, ordinal: int, flags: string,
@@ -123,6 +126,7 @@ export let Model = module (
             has_setter = has_flag(flags, "s");
             dynamic = has_flag(flags, "d");
             has_default = has_flag(flags, "i");
+            default_not_nil = has_flag(flags, "n");
             attributes = tags;
         };
 

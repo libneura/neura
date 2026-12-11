@@ -1,7 +1,7 @@
 {"mark":"m","code":"c","hint":"h","unit":{"degrees":21}}
-{"mark":"é","code":"\n","note":"😀","unit":{"degrees":21}}
+{"mark":"é","code":"\n","hint":null,"note":"😀","unit":{"degrees":21}}
 ok {"mark":"m","code":"c","hint":"h","unit":{"degrees":3}}
-ok {"mark":"m","code":"c","unit":{"degrees":0}}
+ok {"mark":"m","code":"c","hint":null,"unit":{"degrees":0}}
 Custom(reflect.json.missing: $.code: missing)
 Custom(reflect.json.type: $.code: null is not a char)
 Custom(reflect.json.type: $.mark: null is not a char)

@@ -211,6 +211,10 @@ NEURA_TEST(lift, nil_tests_of_references_lift) {
     check(text.find("if (s1 == nil) then goto") != std::string::npos ||
               text.find("if (s1 != nil) then goto") != std::string::npos,
           "the branch on a nil test is lifted:\n" + text);
+    // Two references compared as words are compared by identity, `===` and
+    // `!==` in the language; a nil test stays `==` and `!=`.
+    check(text.find("return (s0 === s1)") != std::string::npos, "the identity comparison is lifted as ===:\n" + text);
+    check(text.find("return (s0 !== s1)") != std::string::npos, "the identity comparison is lifted as !==:\n" + text);
 }
 
 NEURA_TEST(lift, selects_on_nil_tests_lift) {

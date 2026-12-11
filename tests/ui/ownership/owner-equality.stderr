@@ -1,10 +1,15 @@
 error[E0466]: a value of type UniquePointer<Point> cannot be converted to class
-  --> $DIR/owner-equality.nra:11:14
+  --> $DIR/owner-equality.nra:12:14
    |
-11 |     first == second;
+12 |     first == second;
    |              ^^^^^^ this owner would be copied where the compiler cannot follow it
    |
    = note: a UniquePointer has one owner at a time, so it is never held as a class, an interface or any
+   = note: '==' calls 'equals', which would take a copy of the owner as its argument; '===' compares the two references as themselves, as '==' did before 0.3.1
    = help: pass the UniquePointer itself, or the value its with_read callback returns
+help: compare identity with '==='
+   |
+12 |     first === second;
+   |           ~~~
 
 For more information about this error, try `neura explain E0466`.

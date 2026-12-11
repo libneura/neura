@@ -238,3 +238,39 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
     }
     throw error;
 }
+
+// E0466 at `a == b` (`a != b`) where an operand is an owner, which `equals`
+// would take a copy of: `===` (`!==`) compares the two references as
+// themselves, which is what `==` meant before 0.3.1 (Types.md, Equality).
+// Offered only when the error is the operand's own conversion and both
+// operands are class or interface references, owners included, after their
+// optional layers, so that the fixed comparison checks.
+void Lowering::owner_identity_fix(const Expr& expr, Context& context, Diagnostic& error) {
+    if (!expr.operator_span || (error.data() && !error.data()->suggestions.empty())) return;
+    const auto same = [](const Span& a, const Span& b) {
+        return a.file == b.file && a.offset == b.offset && a.length == b.length;
+    };
+    if (!same(error.span, expr.operands[0].span) && !same(error.span, expr.operands[1].span)) return;
+    bool owner = false;
+    for (const auto& operand : expr.operands) {
+        if (operand.kind == ExprKind::Nil) return;
+        std::optional<IrNode> lowered;
+        try {
+            lowered = value(operand, context);
+        } catch (const Diagnostic&) {
+            return;
+        }
+        const auto* type = &lowered->type;
+        while (const auto* payload = optional_payload(*type)) type = payload;
+        if (type->kind == TypeKind::TypeParameter || !class_reference(*type)) return;
+        owner = owner || unique_owner(*type);
+    }
+    if (!owner) return;
+    const bool negated = expr.text == "!=";
+    const std::string identity = negated ? "!==" : "===";
+    error.note("'" + expr.text + "' calls 'equals', which would take a copy of the owner as its argument; '" +
+               identity + "' compares the two references as themselves, as '" + expr.text +
+               "' did before 0.3.1")
+        .suggest("compare identity with '" + identity + "'", *expr.operator_span, identity,
+                 Applicability::MachineApplicable);
+}

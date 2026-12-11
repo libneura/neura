@@ -667,6 +667,10 @@ private:
     // The `===` or `!==` that became `== nil` (`!= nil`), whose operand is
     // checked for identity once it is lowered (E0597).
     const Expr* identity_against_nil_ = nullptr;
+    // The `==` or `!=` whose E0466 is offered the identity fix
+    // (owner_identity_fix).
+    const Expr* owner_equality_ = nullptr;
+    void owner_identity_fix(const Expr& expr, Context& context, Diagnostic& error);
     IrNode comparison_chain(const Expr& expr, Context& context);
     void note_chain_fix(const Expr& expr, const IrNode& subject, const std::vector<IrNode>& alternatives,
                         const Context& context) const;
@@ -5247,6 +5251,22 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     // (equality_sites.hpp): class `==` compares identity and `===` calls
     // `equals` on any operand.
     const bool before_031 = (op == "==" || op == "!=" || op == "===") && equality_as_030(expr.span.file);
+    // An owner compared with `==` is E0466; the fix is `===`.
+    if ((op == "==" || op == "!=") && expr.operator_span && owner_equality_ != &expr && !before_031) {
+        const auto outer = std::exchange(owner_equality_, &expr);
+        try {
+            auto result = binary(expr, context, expected);
+            owner_equality_ = outer;
+            return result;
+        } catch (Diagnostic& error) {
+            owner_equality_ = outer;
+            if (error.code() == "E0466") owner_identity_fix(expr, context, error);
+            throw;
+        } catch (...) {
+            owner_equality_ = outer;
+            throw;
+        }
+    }
     // `a !== b` arrives here as `!(a === b)`.
     if (op == "===" && (expr.operands[0].kind == ExprKind::Nil || expr.operands[1].kind == ExprKind::Nil)) {
         // `x === nil` is a presence test, as `x == nil` is: no `equals` call.

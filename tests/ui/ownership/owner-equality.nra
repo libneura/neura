@@ -1,6 +1,7 @@
 // E0466: '==' on an owner calls 'equals', which would take a copy of the
-// owner as 'other'; an owner is compared by identity with '==='
-// (Types.md, Equality; Neura0.3.1.md, Equality).
+// owner as 'other'; an owner is compared by identity with '===' (Types.md,
+// Equality; Neura0.3.1.md, Equality). The fix writes '===', which is what
+// '==' meant before 0.3.1.
 import * from Std.Core.Pointer;
 
 let Point = class (

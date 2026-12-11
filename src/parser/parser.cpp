@@ -1520,13 +1520,13 @@ private:
     // single declaration would make a definition is E0204, whatever the
     // declaring word. A type form (class, enum, interface, module,
     // singleton, record, derive, law, stylesheet) is one anywhere, and is no
-    // expression; a function literal is one at file level for a name without
+    // expression, except `record { x: 1 }`, an anonymous record's value; a function literal is one at file level for a name without
     // a written type, as `const f = func ...;` declares a function there. In
     // a block, and with a written function type, a function literal is a
     // value, as for one name; so is a call that returns functions.
     void multiple_declaration_value(const Statement& result, std::size_t index) {
         const bool type_form = at("class") || at("enum") || at("interface") || at("module") ||
-                               at("singleton") || at_contextual("record") ||
+                               at("singleton") || (at_contextual("record") && !next_is(1, "{")) ||
                                (next_is_word(0, "derive") && kind_at(1, TokenKind::Identifier)) ||
                                at_law_initializer();
         const bool typed = index < result.binding_types.size() && result.binding_types[index];

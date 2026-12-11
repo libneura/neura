@@ -610,6 +610,28 @@ def test_out_of_descriptors(args, image):
                 port = int(line.strip().rsplit(":", 1)[1])
         while not process.stdout.readline().strip().endswith("ready"):
             pass
+
+        # Serve one request and wait until its connection thread has ended,
+        # so that serving and closing a connection have run once while
+        # descriptors are free. A host built with UndefinedBehaviorSanitizer
+        # checks an object's dynamic type the first time it meets the type,
+        # and the check opens a pipe: out of descriptors, the pipe fails and
+        # the sanitizer reports a valid object as an error and stops the host.
+        # The thread count is read from /proc, which only Linux has, and only
+        # Linux has a sanitizer build of the host.
+        def threads():
+            try:
+                status = Path(f"/proc/{process.pid}/status").read_text()
+            except OSError:
+                return None
+            return int(status.split("Threads:", 1)[1].split()[0])
+
+        idle = threads()
+        status, _, _ = request(port, "GET", "/hello")
+        check(status == 200, f"before the descriptors ran out: {status}")
+        deadline = time.monotonic() + 10
+        while idle is not None and threads() > idle and time.monotonic() < deadline:
+            time.sleep(0.05)
         held = []
         for _ in range(120):
             try:

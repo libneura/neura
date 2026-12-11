@@ -355,7 +355,7 @@ let CodecTests = module (
         // An any field is written but not read back: the constructor's value stays.
         last loose: Loose = bridge.decode_as<Loose>("{\"label\":\"x\",\"extra\":\"y\"}");
         test.assert_equal_string("x", loose.label);
-        test.assert(match.is (loose.extra) {
+        test.assert(match (loose.extra) {
             v: int32 => v == 2,
             _ => false,
         });

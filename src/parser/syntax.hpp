@@ -331,8 +331,6 @@ struct Statement {
     std::string assignment_operator{};
     // Documentation shared by all bindings in a destructuring declaration.
     std::shared_ptr<const DocComment> documentation{};
-    // `match.is (subject) { arms }` (docs/design/Matching030.md).
-    bool match_is{};
     // An `if` whose condition narrows (docs/design/Expressions030.md,
     // Narrowing): `bindings` holds the names it binds, in written order, and
     // `constant_bindings` is set. They are visible in `body`; for a negated
@@ -362,13 +360,14 @@ struct Statement {
     bool in_block{};
 };
 
-// The pattern of a match arm (docs/design/Matching030.md). In a `match`,
-// a whole pattern is `_`, a variant pattern or a tuple pattern, and a
-// payload or element position holds a sub-pattern: `_`, a binding, a
-// variant pattern or a tuple pattern. In a `match.is`, a pattern is `_`,
-// `nil`, a type, or a binding with a type.
+// The pattern of a match arm (docs/lang/CoreLanguage.md, Match). A whole
+// pattern is `_`, `nil`, a literal, a tuple pattern, `name: Type` or
+// `_: Type`, a type, or a variant pattern; a payload or element position
+// holds a sub-pattern: the same forms, where a single unqualified name is a
+// binding. A name written without a payload is kept as a Variant and
+// resolved by lowering: a variant of the matched enum, or a type.
 struct PatternSyntax {
-    enum class Kind { Wildcard, Binding, Variant, Tuple, Type, Nil };
+    enum class Kind { Wildcard, Binding, Variant, Tuple, Type, Nil, Literal };
 
     Kind kind = Kind::Wildcard;
     Span span;
@@ -384,8 +383,12 @@ struct PatternSyntax {
     bool named{};
     std::vector<std::string> fields{};
     std::vector<Span> field_spans{};
-    // The type of a Type pattern, or of a binding `name: Type` in a `match.is`.
+    // The type of a Type pattern (`Type` or `_: Type`), or of a binding
+    // `name: Type`.
     std::optional<TypeSyntax> type{};
+    // A Literal pattern's value: an integer, string or Boolean literal,
+    // possibly negated.
+    std::shared_ptr<const Expr> literal{};
     // A binding written `{ label }` in a braced payload, which names the
     // field and binds it to that name.
     bool shorthand{};

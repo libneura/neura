@@ -17,7 +17,7 @@ let Meter = class implements Convertible<int64> (
     export let count: int64 = 0;
     export let convert = func -> int64 => count;
 );
-const classify = func(value: Meter) -> int => match.is (value) {
+const classify = func(value: Meter) -> int => match (value) {
     int64 => 1,
     _ => 2,
 };

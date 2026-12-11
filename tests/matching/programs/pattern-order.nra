@@ -1,0 +1,42 @@
+// The order of a unified match (docs/lang/Types.md, Match): the subject is
+// evaluated once, the arms are tried in written order, an arm's tests and
+// bindings run in written order, and its guard runs after its pattern has
+// matched and bound; a false guard goes on to the next arm with the guard's
+// effects kept.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Counter = class (
+    export let count: int = 0;
+);
+
+const subject = func(counter: Counter, value: int) -> (int, string) {
+    counter.count = counter.count + 1;
+    console.println("subject");
+    return (value, "s" + value.to_string());
+};
+
+const guard = func(name: string, result: bool) -> bool {
+    console.println("guard " + name);
+    return result;
+};
+
+const pick = func(counter: Counter, value: int) -> string => match (subject(counter, value)) {
+    (1, text) if guard("one " + text, false) => "first",
+    (n: int, "s1") if guard("text " + n.to_string(), true) => "second",
+    (2, _) => "third",
+    (_, text) if guard("rest " + text, value > 5) => "fourth",
+    _ => "last",
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let counter = new Counter();
+        console.println(pick(counter, 1));
+        console.println(pick(counter, 2));
+        console.println(pick(counter, 9));
+        console.println(pick(counter, 3));
+        console.println("subjects {}", counter.count);
+        return program.ExitCode.Ok;
+    };
+);

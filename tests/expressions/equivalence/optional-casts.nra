@@ -17,14 +17,14 @@ const outer = func(o: Shape??) -> Shape? => o as Shape?;
 const number = func(o: int?) -> int => o as int;
 const converted = func(n: int) -> int64? => n as int64?;
 const generic = func<T>(o: T?) -> T => o as T;
-const describe = func(s: Shape?) -> string => match.is (s) {
+const describe = func(s: Shape?) -> string => match (s) {
     c: Circle => "circle " + c.radius.to_string(),
     nil => "nothing",
     _ => "shape",
 };
 const radius = func(s: Shape?) -> int {
     if (s is c: Circle?) {
-        return if (c == nil) 0 else c?.radius ?? -2;
+        return if (c == nil) 0 else c.radius;
     }
     return -1;
 };

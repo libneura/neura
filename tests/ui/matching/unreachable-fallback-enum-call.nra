@@ -1,0 +1,9 @@
+// A `_` after arms for every variant whose result is a call is unreachable
+// (E0491) and has no fix: the programmer removes it.
+const Light = enum (Red, Green);
+const level = func(light: Light) -> int => 1;
+const named = func(light: Light) -> int => match (light) {
+    Light.Red => 1,
+    Light.Green => 2,
+    _ => level(light),
+};

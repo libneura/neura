@@ -3840,46 +3840,55 @@ private:
     Statement parse_match(bool produces_value, std::size_t start) {
         Statement result{};
         result.kind = Statement::Kind::Match;
-        // `match.is (subject)` (docs/design/Matching030.md): `match`
-        // directly followed by `.` and `is`.
-        if (at(".") && next_is_keyword(1, "is")) {
-            advance();
-            advance();
-            result.match_is = true;
-            if (!at("("))
-                throw Diagnostic(current().span, "malformed match.is: expected '(' before the subject")
-                    .with_code("E0230").label(current().kind == TokenKind::End ? std::string("expected '('")
-                                                                               : "expected '(', " + found_text(current()))
-                    .help("write the subject in parentheses, as in 'match.is (value) { ... }'");
-        }
-        if (result.match_is) {
-            result.expressions.push_back(condition());
-        } else {
-            // `match (a, b) { ... }`: a comma directly inside the subject's
-            // parentheses makes the subject a tuple (Types.md, Tuples).
-            const auto open = cursor_;
-            expect("(");
-            if (at(")")) throw empty_parentheses(open, "a value");
-            try {
-                auto subject = expression();
-                if (match(",")) {
-                    subject = tuple_expression(open, std::move(subject));
-                } else {
-                    expect(")");
-                }
-                result.expressions.push_back(std::move(subject));
-            } catch (const Diagnostic&) {
-                misplaced_narrowing({});
+        // The retired `match.is (subject)` (E0299): `match` directly
+        // followed by `.` and `is`, read as `match (subject)`, whose arms
+        // take every pattern `match.is` took, with the same meaning.
+        if (at(".") && next_is_keyword(1, "is")) retired_match_is(start);
+        // `match (a, b) { ... }`: a comma directly inside the subject's
+        // parentheses makes the subject a tuple (Types.md, Tuples).
+        const auto open = cursor_;
+        expect("(");
+        if (at(")")) throw empty_parentheses(open, "a value");
+        try {
+            auto subject = expression();
+            if (match(",")) {
+                subject = tuple_expression(open, std::move(subject));
+            } else {
+                expect(")");
             }
+            result.expressions.push_back(std::move(subject));
+        } catch (const Diagnostic&) {
+            misplaced_narrowing({});
         }
         expect("{");
         while (!at("}")) {
-            result.arms.push_back(result.match_is ? is_arm(produces_value) : match_arm(produces_value));
+            result.arms.push_back(match_arm(produces_value));
             if (!match(",")) break;
         }
         expect("}");
         result.span = span_from(start);
         return result;
+    }
+
+    // `match.is` after the `match` at token `start`, with the parser at its
+    // `.` (E0299): reported, and both tokens skipped. The fix removes them.
+    void retired_match_is(std::size_t start) {
+        const auto keyword = tokens_[start].span;
+        auto removed = current().span;
+        if (removed.line == keyword.line && removed.offset >= keyword.offset + keyword.length) {
+            removed.column = keyword.column + keyword.length;
+            removed.offset = keyword.offset + keyword.length;
+        }
+        advance();
+        const auto is = advance().span;
+        removed.length = is.offset + is.length - removed.offset;
+        auto error = Diagnostic(Span{keyword.file, keyword.line, keyword.column, keyword.offset,
+                                     is.offset + is.length - keyword.offset},
+                                "'match.is' is retired; write 'match'").with_code("E0299")
+            .label("'match' takes type patterns, 'nil' and guards")
+            .help("every arm of a 'match.is' keeps its meaning in a 'match'");
+        error.suggest("write 'match'", removed, "", Applicability::MachineApplicable);
+        record(error);
     }
 
     MatchArm match_arm(bool produces_value) {
@@ -3899,110 +3908,182 @@ private:
         return result;
     }
 
-    // An arm of a `match.is`: `_`, `nil`, `name: Type` or a type, with an
-    // optional guard. An identifier directly followed by ':' is a binding;
-    // anything else is read by the type parser.
-    MatchArm is_arm(bool produces_value) {
-        const auto start = cursor_;
-        MatchArm result{};
-        auto pattern = std::make_shared<PatternSyntax>();
-        if (current().kind == TokenKind::Identifier && current().text == "_") {
-            pattern->span = advance().span;
-        } else if (at("nil")) {
-            pattern->kind = PatternSyntax::Kind::Nil;
-            pattern->span = advance().span;
-        } else {
-            if (current().kind == TokenKind::Identifier && next_is(1, ":")) {
-                const auto& name = declared_name();
-                advance();
-                pattern->kind = PatternSyntax::Kind::Binding;
-                pattern->name = name.text;
-                pattern->name_span = name.span;
-                result.bindings.push_back(name);
-            } else {
-                pattern->kind = PatternSyntax::Kind::Type;
-                if (current().kind != TokenKind::Identifier && !at("(") && !at("[") && !at("&") && !at("func") &&
-                    !at("class"))
-                    throw Diagnostic(current().span, "malformed match.is pattern").with_code("E0230")
-                        .label("expected a type, 'name: Type', 'nil' or '_'")
-                        .help("a 'match.is' arm tests the type of the subject's value");
-            }
-            pattern->type = type();
-            pattern->span = span_from(start);
-            if (at("(") || at("{"))
-                throw Diagnostic(current().span, "a variant pattern is not a 'match.is' pattern").with_code("E0230")
-                    .label("'match.is' arms test types")
-                    .help("use 'match' for an enum");
-        }
-        if (match("if")) result.guard = expression();
-        result.general = true;
-        result.variant = pattern->kind == PatternSyntax::Kind::Wildcard ? "_" : "";
-        result.pattern = std::move(pattern);
-        expect("=>");
-        if (produces_value) {
-            result.value = expression();
-        } else {
-            result.body = block();
-        }
-        result.span = span_from(start);
-        return result;
-    }
-
     bool next_is_keyword(std::size_t offset, std::string_view word) const {
         if (cursor_ + offset >= tokens_.size()) return false;
         const auto& token = tokens_[cursor_ + offset];
         return token.kind == TokenKind::Keyword && token.text == word;
     }
 
-    // The whole pattern of a `match` arm (docs/design/Matching030.md): `_`,
-    // a tuple pattern, or a name read as a variant, with or without a
-    // payload. A single name stays a variant here, as in 0.2.
+    // The whole pattern of a `match` arm (docs/lang/CoreLanguage.md, Match):
+    // `_`, `nil`, a literal, a tuple pattern, `name: Type`, `_: Type`, a
+    // type, or a name read as a variant, with or without a payload. A single
+    // name stays a variant here, as in 0.2; lowering reads it as a type when
+    // it names no variant of the matched enum.
     PatternSyntax whole_pattern(bool proof = false) {
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
         if (at("(")) return parenthesized_pattern(proof, true);
+        if (!proof) {
+            if (at("nil")) return nil_pattern();
+            if (literal_start()) return literal_pattern();
+            if (type_start()) return type_pattern();
+            if (current().kind == TokenKind::Identifier && next_is(1, ":")) return typed_binding();
+        }
         if (current().kind == TokenKind::Identifier && current().text == "_") {
             PatternSyntax result{};
             result.span = advance().span;
             return result;
         }
-        if (!proof && at("nil")) return nil_pattern();
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
+        if (!proof && named_type_start()) return type_pattern();
         return variant_pattern(proof);
     }
 
-    // A payload or element position: `_`, a binding, a variant pattern
-    // (a dotted name), or a tuple pattern.
+    // A payload or element position: `_`, a binding, `name: Type`,
+    // `_: Type`, `nil`, a literal, a variant or record pattern (a dotted
+    // name, or a name with a payload), a type that cannot be a name, or a
+    // tuple pattern. A single unqualified name is a binding; lowering
+    // rejects one that names a type (E0499).
     PatternSyntax sub_pattern(bool positional, bool proof) {
         const nesting::Level level(current().span);
         if (proof && (at("true") || at("false"))) return proof_boolean_pattern();
         if (at("[")) return tuple_pattern(proof);
         if (at("(")) return parenthesized_pattern(proof, false);
-        if (!proof && at("nil")) return nil_pattern();
+        if (!proof) {
+            if (at("nil")) return nil_pattern();
+            if (literal_start()) return literal_pattern();
+            if (type_start()) return type_pattern();
+            if (current().kind == TokenKind::Identifier && next_is(1, ":")) return typed_binding();
+        } else if (positional && current().kind == TokenKind::Identifier && next_is(1, ":")) {
+            const auto start = cursor_;
+            advance();
+            advance();
+            type();
+            throw Diagnostic(span_from(start), "a type pattern is not a proof pattern").with_code("E0231")
+                .label("a proof's match names variants and bindings");
+        }
         if (current().kind != TokenKind::Identifier) unsupported_pattern();
         if (current().text == "_") {
             PatternSyntax result{};
             result.span = advance().span;
             return result;
         }
-        if (next_is(1, ".") || (proof && (next_is(1, "(") || next_is(1, "{"))))
-            return variant_pattern(proof);
-        if (positional && next_is(1, ":")) {
-            // `name: Type` is a type pattern, which only a `match.is` arm has.
-            const auto start = cursor_;
-            advance();
-            advance();
-            type();
-            throw Diagnostic(span_from(start), "a type pattern is not supported inside a match pattern")
-                .with_code("E0231").label("type patterns are whole patterns of a 'match.is' arm")
-                .help("bind the value and test it in a guard");
-        }
+        if (!proof && named_type_start()) return type_pattern();
+        if (next_is(1, ".") || next_is(1, "(") || next_is(1, "{")) return variant_pattern(proof);
         PatternSyntax result{};
         result.kind = PatternSyntax::Kind::Binding;
         const auto& name = declared_name();
         result.span = name.span;
         result.name_span = name.span;
         result.name = name.text;
+        return result;
+    }
+
+    // The first token of a literal pattern: a number, a string, `true`,
+    // `false`, or `-` before a number. A new literal kind (a character) is
+    // a line here and one in literal_pattern.
+    bool literal_start() const {
+        const auto& token = current();
+        if (token.kind == TokenKind::Integer || token.kind == TokenKind::Float || token.kind == TokenKind::String)
+            return true;
+        if (at("true") || at("false")) return true;
+        if (!at("-") || cursor_ + 1 >= tokens_.size()) return false;
+        const auto kind = tokens_[cursor_ + 1].kind;
+        return kind == TokenKind::Integer || kind == TokenKind::Float;
+    }
+
+    // A type that no pattern name can begin: `class`, `func`, `&`.
+    bool type_start() const {
+        return at("class") || at("func") || at("&");
+    }
+
+    // A name that continues as a type and not as a pattern: `Box<int>`,
+    // `int[]`, `Shape?`, or a dotted name followed by one of those.
+    bool named_type_start() const {
+        auto index = cursor_ + 1;
+        while (index + 1 < tokens_.size() && tokens_[index].kind == TokenKind::Symbol && tokens_[index].text == "." &&
+               tokens_[index + 1].kind == TokenKind::Identifier)
+            index += 2;
+        if (index >= tokens_.size() || tokens_[index].kind != TokenKind::Symbol) return false;
+        const auto& text = tokens_[index].text;
+        if (text == "<" || text == "?") return true;
+        return text == "[" && index + 1 < tokens_.size() && tokens_[index + 1].kind == TokenKind::Symbol &&
+               tokens_[index + 1].text == "]";
+    }
+
+    // A type written as a pattern: it matches a value of that type.
+    PatternSyntax type_pattern() {
+        const auto start = cursor_;
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Type;
+        result.type = type();
+        result.span = span_from(start);
+        variant_after_type();
+        return result;
+    }
+
+    // `name: Type` binds the value as a `Type` where it has that type;
+    // `_: Type` tests the type and binds nothing.
+    PatternSyntax typed_binding() {
+        const auto start = cursor_;
+        PatternSyntax result{};
+        const auto name = declared_name();
+        advance();
+        if (name.text == "_") {
+            result.kind = PatternSyntax::Kind::Type;
+        } else {
+            result.kind = PatternSyntax::Kind::Binding;
+            result.name = name.text;
+            result.name_span = name.span;
+        }
+        result.type = type();
+        result.span = span_from(start);
+        variant_after_type();
+        return result;
+    }
+
+    // A payload after a type pattern: a variant pattern is not a type.
+    void variant_after_type() const {
+        if (at("(") || at("{"))
+            throw Diagnostic(current().span, "a type pattern takes no payload").with_code("E0412")
+                .label("a type pattern tests the type of the value")
+                .help("write a variant with its enum, as in 'Shape.Circle(r)'");
+    }
+
+    // A literal: an integer, a character, a string or a Boolean, or an
+    // integer negated with `-`. A floating-point literal and a range are E0231.
+    PatternSyntax literal_pattern() {
+        const auto start = cursor_;
+        auto value = unary({});
+        if (at("..") || at("..=")) {
+            advance();
+            if (!at("=>") && !at("if") && !at(",") && !at(")")) unary({});
+            throw Diagnostic(span_from(start), "a range pattern is not supported").with_code("E0231")
+                .label("range patterns are not part of 0.3.1")
+                .help("bind the value and test it in a guard");
+        }
+        const auto* number = &value;
+        if (value.kind == Expr::Kind::Unary && value.text == "-" && value.operands.size() == 1)
+            number = &value.operands.front();
+        const bool negated = number != &value;
+        if (number->kind == Expr::Kind::Float)
+            throw Diagnostic(value.span, "a floating-point literal pattern is not supported").with_code("E0231")
+                .label("a pattern does not compare floating-point values")
+                .help("bind the value and test it in a guard");
+        // A character literal is a `char` (Types.md, Characters), never
+        // negated.
+        const bool literal = !number->grouped &&
+            ((number->kind == Expr::Kind::Integer && !(negated && number->character)) ||
+             (!negated && (number->kind == Expr::Kind::String || number->kind == Expr::Kind::Boolean)));
+        if (!literal)
+            throw Diagnostic(value.span, "a literal pattern is an integer, a character, a string or a Boolean")
+                .with_code("E0231")
+                .label("not a literal pattern")
+                .help("bind the value and test it in a guard");
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Literal;
+        result.span = span_from(start);
+        result.literal = std::make_shared<const Expr>(std::move(value));
         return result;
     }
 
@@ -4131,27 +4212,18 @@ private:
         return result;
     }
 
-    // A literal, a range, a rest element or another form that is not a
-    // pattern of 0.3.0 (E0231). The form is read as an expression, or as
-    // `...name`, so that the error covers all of it.
+    // A rest element or another form that is not a pattern (E0231 for a
+    // rest element). The form `...name` is read so that the error covers
+    // all of it.
     [[noreturn]] void unsupported_pattern() {
         const auto start = cursor_;
-        const auto& token = current();
-        const bool literal = token.kind == TokenKind::Integer || token.kind == TokenKind::Float ||
-                             token.kind == TokenKind::String || at("true") || at("false") || at("nil") ||
-                             at("-");
         if (match("...")) {
             if (current().kind == TokenKind::Identifier) advance();
             throw Diagnostic(span_from(start), "a rest pattern is not supported").with_code("E0231")
-                .label("rest and list patterns are not part of 0.3.0")
+                .label("rest and list patterns are not part of 0.3.1")
                 .help("match a tuple with one sub-pattern per element");
         }
-        if (!literal) expected("a pattern");
-        const auto form = expression();
-        const bool range = form.kind == Expr::Kind::Range;
-        throw Diagnostic(form.span, range ? "a range pattern is not supported" : "a literal pattern is not supported")
-            .with_code("E0231").label(range ? "range patterns are not part of 0.3.0" : "literal patterns are not part of 0.3.0")
-            .help("bind the value and test it in a guard");
+        expected("a pattern");
     }
 
     // Keeps an arm in the form of 0.2 in that form as well (syntax.hpp,
@@ -4159,9 +4231,9 @@ private:
     static void flatten_arm(MatchArm& arm, const PatternSyntax& pattern) {
         using Kind = PatternSyntax::Kind;
         const auto simple_element = [](const PatternSyntax& element) {
-            return element.kind == Kind::Wildcard || element.kind == Kind::Binding;
+            return element.kind == Kind::Wildcard || (element.kind == Kind::Binding && !element.type);
         };
-        arm.general = arm.guard.has_value() || pattern.kind == Kind::Tuple || pattern.kind == Kind::Nil ||
+        arm.general = arm.guard.has_value() || (pattern.kind != Kind::Variant && pattern.kind != Kind::Wildcard) ||
                       !std::ranges::all_of(pattern.elements, simple_element);
         arm.variant = pattern.kind == Kind::Variant ? pattern.name : pattern.kind == Kind::Wildcard ? "_" : "";
         if (!arm.general) {

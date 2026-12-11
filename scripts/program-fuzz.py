@@ -1128,7 +1128,7 @@ def section_any(p, k):
     number = p.between(1, 200)
     half = p.between(31745, 32767)
     brain = p.between(32641, 32767)
-    p.declarations.append(fill("""const s${k}_read = func(value: any) -> int64 => match.is (value) {
+    p.declarations.append(fill("""const s${k}_read = func(value: any) -> int64 => match (value) {
     small: int32 => small as int64,
     wide: int64 => wide,
     half: float16 => half.to_bits() as int64,

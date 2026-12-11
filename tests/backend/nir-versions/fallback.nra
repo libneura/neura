@@ -1,0 +1,12 @@
+// A payload enum and a match with a `_` arm, which need NeuraIR 1.2: the
+// default arm leaves no value unmatched, so the match needs no trap.
+export let Fallback = module (
+    export const Shape = enum (Point, Circle(int32));
+
+    export let area = func(shape: Shape) -> (int32, bool) {
+        return match (shape) {
+            Shape.Circle(radius) => (3 * radius * radius, true),
+            _ => (0, false),
+        };
+    };
+);

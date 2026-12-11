@@ -185,7 +185,7 @@ IrNode Lowering::any_type_test(IrNode source, const IrType& target, const Span& 
 // member access, comparison, `as`, value member or formatting.
 Diagnostic Lowering::any_operation(const Span& span, const std::string& what) const {
     return Diagnostic(span, "operation is not defined for any").with_code("E0493")
-        .label(what + " is not defined for any").help("match the value first, with 'match.is'");
+        .label(what + " is not defined for any").help("match the value first, with 'match'");
 }
 
 bool Lowering::lowers_to_any(const Expr& expr, Context& context) {

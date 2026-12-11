@@ -130,6 +130,7 @@ kernels-text
 laws-class-existentials
 laws-ordered-quantifiers
 laws-proof-core
+laws-forged-match
 laws-qualification
 lexer-islands
 lifecycle-archives
@@ -188,6 +189,9 @@ lift-floats
 lift-overflow
 lift-portable
 lift-proof
+matching-coverage
+matching-forged
+matching-hostile
 matching-nir
 matching-programs
 native-pe-container

@@ -1,0 +1,12 @@
+// A narrowing binding that hides a name is a new, untested constant: the
+// earlier conjunct's nil test was of the outer `inner`, so the bound
+// `inner: Box?` may be absent in the true branch. E0592.
+let Box = class (
+    export let size: int = 0;
+);
+const size = func(inner: Box?, layers: Box??) -> int {
+    if (inner != nil && layers is inner: Box?) {
+        return inner.size;
+    }
+    return 0;
+};

@@ -1,0 +1,15 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/nil-arm-narrowing-unstable.nra:12:10
+   |
+12 |     _ => holder.entry.ready,
+   |          ^^^^^^^^^^^^^^^^^^
+   |          ------------ this has type Entry?, which may be absent
+   |
+   = help: bind it to a local and test that: a test does not narrow a 'let' field, which any call can change ('const value = holder.entry;')
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+12 |     _ => (holder.entry as Entry).ready,
+   |          +            ++++++++++
+
+For more information about this error, try `neura explain E0592`.

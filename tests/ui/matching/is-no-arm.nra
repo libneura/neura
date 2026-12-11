@@ -1,4 +1,4 @@
-// Edge case 13: a match.is without an arm.
+// Edge case 13: a match without an arm.
 let Named = interface (
     let name = func -> string;
 );
@@ -12,5 +12,5 @@ let Other = class (
     export let value: int = 0;
 );
 const classify = func(value: Shape) {
-    match.is (value) { }
+    match (value) { }
 };

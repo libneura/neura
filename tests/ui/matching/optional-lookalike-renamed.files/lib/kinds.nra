@@ -1,0 +1,3 @@
+let Kinds = module (
+    export const Optional = enum (Some(int), None);
+);

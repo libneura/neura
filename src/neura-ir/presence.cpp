@@ -68,19 +68,17 @@ bool nil_comparison(const Expr& expr) {
            (is_nil(expr.operands[0]) || is_nil(expr.operands[1]));
 }
 
-bool optional_type(const TypeSyntax& type) {
-    return std::ranges::find(type.suffixes, TypeSuffix::Optional) != type.suffixes.end();
-}
-
 class Analysis {
 public:
+    explicit Analysis(const PresenceResolver& resolver) : resolver_(resolver) {}
+
     PresentReads run(std::span<const Parameter> parameters, std::span<const Statement> body) {
         for (const auto& stmt : body) borrowed_in(stmt);
         scopes_.emplace_back();
         Flow flow;
         for (const auto& parameter : parameters) {
             if (parameter.type.reference || borrowed_.contains(parameter.name)) hide(parameter.name);
-            else declare(parameter.name, flow);
+            else declare(parameter.name, flow, &parameter.type);
         }
         check_body(body, flow);
         return {std::move(present_reads_), std::move(present_paths_)};
@@ -91,14 +89,18 @@ public:
     PresentReads run(std::span<const Parameter> parameters, const Expr& expr) {
         scopes_.emplace_back();
         Flow flow;
-        for (const auto& parameter : parameters) declare(parameter.name, flow);
+        for (const auto& parameter : parameters) declare(parameter.name, flow, &parameter.type);
         read(expr, flow.present);
         return {std::move(present_reads_), std::move(present_paths_)};
     }
 
 private:
+    const PresenceResolver& resolver_;
+    std::map<const PatternSyntax*, ArmPresence> arm_facts_;
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
     std::vector<std::string> names_;
+    // The declared type of each binding of the body, by its number, or null.
+    std::vector<const TypeSyntax*> declared_types_;
     // Names passed anywhere in the body as a `&` argument.
     std::set<std::string, std::less<>> borrowed_;
     std::set<const Expr*> present_reads_;
@@ -131,13 +133,15 @@ private:
 
     void hide(std::string_view name) { scopes_.back().insert_or_assign(std::string(name), std::nullopt); }
 
-    void declare(const std::string& name, Flow& flow) {
+    void declare(const std::string& name, Flow& flow, const TypeSyntax* type = nullptr) {
         if (borrowed_.contains(name)) {
             hide(name);
             return;
         }
         const auto index = names_.size();
         names_.push_back(name);
+        declared_types_.resize(names_.size(), nullptr);
+        declared_types_[index] = type;
         scopes_.back().insert_or_assign(name, index);
         if (flow.present.size() <= index) flow.present.resize(index + 1, false);
         flow.present[index] = false;
@@ -193,6 +197,7 @@ private:
         if (steps_[*step].place || !allocate) return steps_[*step].place;
         const auto index = names_.size();
         names_.push_back(steps_[*step].text);
+        declared_types_.resize(names_.size(), nullptr);
         steps_[*step].place = index;
         auto at = *step;
         for (; steps_[at].parent != no_step; at = steps_[at].parent) by_member_[steps_[at].text].push_back(index);
@@ -362,9 +367,15 @@ private:
                 const auto index = place(operand, true);
                 if (!index) read(operand, in);
                 else read_receiver(operand, in);
-                // `x is T` with a non-optional T is false for an absent x.
-                if (expr.type && !optional_type(*expr.type)) return {with(in, index), in};
-                return {in, in};
+                // `x is T` with a T that cannot be absent is false for an
+                // absent x; lowering resolves T, aliases included.
+                Outcome outcome{in, in};
+                if (expr.type && !resolver_.can_be_absent(*expr.type)) outcome.when_true = with(in, index);
+                if (expr.narrowing) {
+                    Flow bound;
+                    declare(expr.binding, bound);
+                }
+                return outcome;
             }
             break;
         default:
@@ -414,9 +425,11 @@ private:
         for (const auto& operand : expr.operands) read(operand, in);
         if (expr.match) {
             read(expr.match->expressions.front(), in);
+            bool absent_matched = false;
             for (const auto& arm : expr.match->arms) {
-                auto facts = arm_facts(expr.match->expressions.front(), arm, in);
-                begin_arm(arm);
+                auto facts = arm_facts(expr.match->expressions.front(), arm, in, absent_matched);
+                absent_matched = absent_matched || absent_arm(arm, expr.match->expressions.front(), in);
+                begin_arm(arm, facts);
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
                 scopes_.pop_back();
@@ -426,25 +439,47 @@ private:
 
     // ---- statements ----
 
-    void begin_arm(const MatchArm& arm) {
+    // An arm's bindings are constants bound once, before its guard: each is
+    // a binding of the body, untested, which a test in the guard or the
+    // arm narrows as it narrows a `const`.
+    void begin_arm(const MatchArm& arm, Present& present) {
         scopes_.emplace_back();
-        for (const auto& binding : arm.bindings) hide(binding.text);
+        for (const auto& binding : arm.bindings) {
+            if (binding.text == "_") continue;
+            Flow flow;
+            flow.present = std::move(present);
+            declare(binding.text, flow);
+            present = std::move(flow.present);
+        }
+    }
+
+    // The facts of an arm's pattern on `subject`, as lowering resolves it,
+    // asked once, with the facts before the match. A subject that is a
+    // binding of the body declared with a type, and not already proved
+    // present (which reads it as its payload), gives lowering that type.
+    const ArmPresence& facts_of(const PatternSyntax& pattern, const Expr& subject, const Present& in) {
+        const auto found = arm_facts_.find(&pattern);
+        if (found != arm_facts_.end()) return found->second;
+        const TypeSyntax* type = nullptr;
+        if (const auto index = tracked(subject); index && *index < declared_types_.size() && !holds(in, *index))
+            type = declared_types_[*index];
+        return arm_facts_.emplace(&pattern, resolver_.arm(pattern, type)).first->second;
+    }
+
+    // Whether an arm matches every absent value of the subject: its pattern
+    // matches the absent value and it has no guard. The arms after it run
+    // only for a present subject.
+    bool absent_arm(const MatchArm& arm, const Expr& subject, const Present& in) {
+        return arm.pattern && !arm.guard && facts_of(*arm.pattern, subject, in).matches_absent;
     }
 
     // The facts in an arm whose pattern proves an optional subject present
-    // (Types.md, Narrowing): a type pattern of `match.is` whose type is not
-    // optional, and `Optional.Some(...)` of `match`. Its guard and result
-    // read the subject's place as present.
-    Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in) {
+    // (Types.md, Narrowing), and in any arm after an unguarded arm that
+    // matches the absent value. Its guard and result read the subject's
+    // place as present.
+    Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in, bool absent_matched) {
         if (!arm.pattern) return in;
-        using Kind = PatternSyntax::Kind;
-        const auto& pattern = *arm.pattern;
-        bool proves = false;
-        if ((pattern.kind == Kind::Type || pattern.kind == Kind::Binding) && pattern.type)
-            proves = !optional_type(*pattern.type);
-        else if (pattern.kind == Kind::Variant)
-            proves = pattern.name == "Some" || pattern.name.ends_with("Optional.Some");
-        if (!proves) return in;
+        if (!absent_matched && !facts_of(*arm.pattern, subject, in).proves_present) return in;
         return with(in, place(subject, true));
     }
 
@@ -467,7 +502,10 @@ private:
             check_statement(stmt.initializer.front(), flow);
         }
         // A name the condition binds (`x is y: T`) is visible in its later
-        // conjuncts and in an arm: none of its reads there is narrowed.
+        // conjuncts and in an arm: a constant bound once, untested, which a
+        // test there narrows as it narrows a `const`. It is declared where
+        // its test is reached (test, TypeTest): an earlier conjunct's test
+        // of a name it hides is a test of that other name.
         scopes_.emplace_back();
         for (const auto& binding : stmt.bindings) hide(binding.text);
         const auto condition = test(stmt.expressions.front(), flow.present);
@@ -478,7 +516,7 @@ private:
         scopes_.pop_back();
         if (!stmt.initializer.empty()) scopes_.pop_back();
         if (stmt.negated_narrowing && !yes.reachable)
-            for (const auto& binding : stmt.bindings) hide(binding.text);
+            for (const auto& binding : stmt.bindings) declare(binding.text, flow);
         const bool reachable = flow.reachable;
         flow.reachable = false;
         merge(flow, yes);
@@ -554,9 +592,11 @@ private:
     void match(const Statement& stmt, Flow& flow) {
         read(stmt.expressions.front(), flow.present);
         const auto before = flow;
+        bool absent_matched = false;
         for (const auto& arm : stmt.arms) {
-            auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present));
-            begin_arm(arm);
+            auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present, absent_matched));
+            absent_matched = absent_matched || absent_arm(arm, stmt.expressions.front(), before.present);
+            begin_arm(arm, selected.present);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);
             scopes_.pop_back();
@@ -633,7 +673,7 @@ private:
         case StmtKind::Binding: {
             const auto& declaration = *stmt.declaration;
             if (declaration.initializer) read(*declaration.initializer, flow.present);
-            if (declaration.name != "_") declare(declaration.name, flow);
+            if (declaration.name != "_") declare(declaration.name, flow, declaration.type ? &*declaration.type : nullptr);
             break;
         }
         case StmtKind::Destructure:
@@ -676,12 +716,14 @@ private:
 
 } // namespace
 
-PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body) {
-    return Analysis().run(parameters, body);
+PresentReads proved_present_reads(std::span<const Parameter> parameters, std::span<const Statement> body,
+                                  const PresenceResolver& resolver) {
+    return Analysis(resolver).run(parameters, body);
 }
 
-PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr) {
-    return Analysis().run(parameters, expr);
+PresentReads proved_present_reads(std::span<const Parameter> parameters, const Expr& expr,
+                                  const PresenceResolver& resolver) {
+    return Analysis(resolver).run(parameters, expr);
 }
 
 } // namespace neura

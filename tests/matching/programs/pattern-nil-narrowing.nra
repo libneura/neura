@@ -1,0 +1,96 @@
+// An arm after an unguarded `nil` arm runs only for a present subject: a
+// subject that is a stable name reads as present there (docs/lang/
+// Types.md, Narrowing and Match), for a class `C?`, a value `V?` and an
+// `any?`. A guarded `nil` arm narrows nothing after it. Optional's `None`
+// is resolved, not spelled: it narrows through an overlay of the optional
+// type, and a program's own enum named Optional is an ordinary enum. A type
+// pattern of the subject's own optional type matches every value.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Item = class (
+    export last ready = true;
+);
+
+const entry = func(e: Item?) -> string => match (e) {
+    nil => "none",
+    _ => e.ready.to_string(),
+};
+
+const number = func(n: int?, limit: int) -> int {
+    match (n) {
+        nil => {
+            return -1;
+        },
+        0 => {
+            return 0;
+        },
+        _ if n > limit => {
+            return limit;
+        },
+        _ => {
+            return n + 1;
+        },
+    }
+};
+
+const held = func(value: any) -> string => match (value) {
+    n: int => "int " + n.to_string(),
+    _ => "other",
+};
+
+const anything = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    _ => held(v),
+};
+
+const guarded = func(e: Item?, skip: bool) -> string => match (e) {
+    nil if skip => "skipped",
+    nil => "none",
+    _ => e.ready.to_string(),
+};
+
+const constant = func(e: Item?) -> string {
+    const kept = e;
+    return match (kept) {
+        Optional.None => "none",
+        _ => kept.ready.to_string(),
+    };
+};
+
+const MaybeItem = Optional<Item>;
+const overlay = func(e: Item?) -> string => match (e) {
+    MaybeItem.None => "none",
+    _ => e.ready.to_string(),
+};
+
+let Kinds = module (
+    export const Optional = enum (Some(int), None);
+);
+const Lookalike = Kinds.Optional;
+const lookalike = func(o: Lookalike) -> int => match (o) {
+    Lookalike.None => -1,
+    Lookalike.Some(n) => n,
+};
+
+const own = func(n: int?, a: any?, d: Item??) -> string {
+    const first = match (n) { m: int? => if (m == nil) "nil" else "int", };
+    const second = match (a) { b: any? => if (b == nil) "nil" else "any", };
+    const third = match (d) { e: Item?? => if (e == nil) "nil" else "item", };
+    return first + " " + second + " " + third;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{} {}", entry(nil), entry(new Item()));
+        console.println("{} {} {} {}", number(nil, 5), number(0, 5), number(9, 5), number(3, 5));
+        console.println("{} {} {}", anything(nil), anything(4 as any), anything("s" as any));
+        console.println("{} {} {}", guarded(nil, true), guarded(nil, false), guarded(new Item(), true));
+        console.println("{} {}", constant(nil), constant(new Item()));
+        console.println("{} {}", overlay(nil), overlay(new Item()));
+        console.println("{} {}", lookalike(Lookalike.Some(3)), lookalike(Lookalike.None));
+        console.println("{}, {}", own(nil, nil, nil), own(2, 3 as any, new Item() as Item?));
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,5 +1,5 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): a narrowing followed by two conjuncts, which form the guard.
-// Built against narrowing-guard.expanded.nra, the same program written with match.is.
+// Built against narrowing-guard.expanded.nra, the same program written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 

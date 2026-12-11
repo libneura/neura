@@ -516,7 +516,7 @@ export let Model = module (
         };
 
         /// @brief The text of a scalar or string, `nil`, or the type and members of any other value.
-        export override let to_string = func -> string => match.is (raw) {
+        export override let to_string = func -> string => match (raw) {
             v: bool => v.to_string(),
             v: int8 => v.to_string(),
             v: int16 => v.to_string(),
@@ -695,12 +695,12 @@ export let Model = module (
         return result;
     };
 
-    let same_reference = func(a: any?, b: any?) -> bool => match.is (a) {
-        nil => match.is (b) {
+    let same_reference = func(a: any?, b: any?) -> bool => match (a) {
+        nil => match (b) {
             nil => true,
             _ => false,
         },
-        x: class => match.is (b) {
+        x: class => match (b) {
             y: class => x == y,
             _ => false,
         },

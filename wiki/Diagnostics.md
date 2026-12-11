@@ -81,7 +81,7 @@ Errors about declarations, scopes, and name resolution.
 
 | Code | Error |
 | --- | --- |
-| [E0230](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0230.md) | malformed match.is |
+| [E0230](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0230.md) | malformed match.is (retired) |
 | [E0231](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0231.md) | pattern form that is not supported |
 | [E0232](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0232.md) | postfix ? that needs parentheses |
 | [E0233](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0233.md) | malformed optional access |
@@ -124,6 +124,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0295](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0295.md) | removed class hook clause |
 | [E0296](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0296.md) | retired constructor shorthand |
 | [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md) | retired list suffix |
+| [E0299](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0299.md) | retired match.is |
 | [E0301](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0301.md) | duplicate local binding |
 | [E0302](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0302.md) | duplicate declaration |
 | [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md) | duplicate parameter or field name |
@@ -240,6 +241,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md) | ? on a value that is not a Result or an optional |
 | [E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md) | ? outside a function that returns a Result or an optional |
 | [E0498](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0498.md) | any at a boundary that would box it |
+| [E0499](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0499.md) | a name in a pattern that names a type |
 | [E0501](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0501.md) | invalid static member |
 | [E0502](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0502.md) | invalid override |
 | [E0503](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0503.md) | invalid inheritance |

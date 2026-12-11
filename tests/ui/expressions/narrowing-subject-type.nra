@@ -1,4 +1,4 @@
-// docs/design/Expressions030.md, Narrowing: a subject match.is cannot test is E0411.
+// docs/design/Expressions030.md, Narrowing: a subject that a type test cannot test is E0411.
 let Shape = class (
     export let sides: int = 0;
 );

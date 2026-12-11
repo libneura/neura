@@ -30,7 +30,7 @@ let Probes = module:program.Entry (
         }
         if (value is int) {
             let held: any = value;
-            text = text + " " + (match.is (held) {
+            text = text + " " + (match (held) {
                 number: int => "int " + number.to_string(),
                 _ => "other",
             });

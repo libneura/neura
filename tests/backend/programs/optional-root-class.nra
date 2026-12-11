@@ -26,9 +26,9 @@ let OptionalRootClass = module:program.Entry (
         say((no_shape?.area() ?? -1) == -1, "interface ?. absent");
         if (shape != nil) { say(shape.area() == 4, "interface narrowed"); }
         if (root != nil) { say(root is Box, "root narrowed"); }
-        match.is (none) { nil => { say(true, "root match nil"); }, _ => { say(false, "root match nil"); } }
-        match.is (root) { b: Box => { say(b.size == 1, "root match Box"); }, _ => { say(false, "root match Box"); } }
-        match.is (shape) { s: Square => { say(s.side == 2, "interface match Square"); }, _ => { say(false, "interface match"); } }
+        match (none) { nil => { say(true, "root match nil"); }, _ => { say(false, "root match nil"); } }
+        match (root) { b: Box => { say(b.size == 1, "root match Box"); }, _ => { say(false, "root match Box"); } }
+        match (shape) { s: Square => { say(s.side == 2, "interface match Square"); }, _ => { say(false, "interface match"); } }
         say(built == nil, "import alias absent");
         say(keep<class>(root) is Box, "class-bound instance at class");
         say(keep<Shape>(shape).area() == 4, "class-bound instance at interface");

@@ -91,6 +91,22 @@ def pattern(n):
                  " => 1, _ => 0, }; console.print_line(r.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
 
 
+def literal_pattern(n):
+    # Nested payloads whose innermost pattern is a literal: the match is general, and its coverage recurses.
+    return entry("let x = Ints.Nil; let r = match (x) { " + "Ints.Cons(_, " * n + "Ints.Cons(7, Ints.Nil)" + ")" * n +
+                 " => 1, _ => 0, }; console.print_line(r.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
+
+
+def type_pattern(n):
+    return entry("let x = Ints.Nil; let r = match (x) { " + "Ints.Cons(_: int, " * n + "_: Ints" + ")" * n +
+                 " => 1, _ => 0, }; console.print_line(r.to_string());", "const Ints = enum (Nil, Cons(int, Ints));\n")
+
+
+def record_pattern(n):
+    return entry("let x = new Link(0, nil); let r = match (x) { " + "Link(_, " * n + "nil" + ")" * n +
+                 " => 1, _ => 0, }; console.print_line(r.to_string());", "const Link = record (value: int, next: Link?);\n")
+
+
 def group_pattern(n):
     # A whole pattern in n parentheses: each group is a level, and telling a group from a tuple pattern does not
     # rescan to the closing parenthesis once per level.
@@ -235,6 +251,9 @@ SHAPES = {
     "not": (not_chain, "E0809", None, 40960),
     "tuple-type": (tuple_type, "E0809", None, 40960),
     "pattern": (pattern, "E0809", None, 40960),
+    "literal-pattern": (literal_pattern, "E0809", None, 40960),
+    "type-pattern": (type_pattern, "E0809", None, 40960),
+    "record-pattern": (record_pattern, "E0809", None, 40960),
     "group-pattern": (group_pattern, "E0809", None, 5000),
     "group-pattern-far": (group_pattern, "E0809", None, 200000),
     "group-payload-pattern": (group_payload_pattern, "E0809", None, 5000),
@@ -283,7 +302,7 @@ BOUNDARIES = {
     "interpolation": (4089, (5, 4126)),
     "test-module": (4090, (5, 4108)),
     "deep-types": (3, (6, 162)),
-    "wide-match": (6141, (4, 102207)),
+    "wide-match": (6139, (4, 102190)),
     "optional-chain": (3069, "E0810", (6, 44)),
     "for-loops": (3069, "E0810", (5, 140974)),
     "for-each-loops": (3070, "E0810", (5, 72634)),

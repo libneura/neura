@@ -1,9 +1,9 @@
-// An any? is a subject of 'is' and 'match.is': 'nil' matches its absence,
+// An any? is a subject of 'is' and 'match': 'nil' matches its absence,
 // and a test for nil narrows it to any.
 let Box = class (
     export let n: int = 1;
 );
-const describe = func(value: any?) -> int => match.is (value) {
+const describe = func(value: any?) -> int => match (value) {
     nil => 0,
     box: Box => box.n,
     _ => 2,

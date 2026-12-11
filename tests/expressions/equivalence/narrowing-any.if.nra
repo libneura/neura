@@ -1,5 +1,5 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): an `any` subject, which is unpacked.
-// Built against narrowing-any.expanded.nra, the same program written with match.is.
+// Built against narrowing-any.expanded.nra, the same program written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 

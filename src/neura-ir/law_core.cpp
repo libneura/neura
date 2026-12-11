@@ -638,6 +638,14 @@ struct LawCheckSession::Checker {
                 const auto tag = normal(right).index;
                 if (tag >= choices.size()) return;
                 refine_constructor(scope, inspected, choices[tag], result);
+                // A tag read once and tested again (a fast match keeps it in
+                // a local) is decided once its value's constructor is: after
+                // the tests of every other variant failed, the last arm's
+                // own tag test is known, and its trap is never reached by
+                // the prover's own reasoning rather than by its shape.
+                const auto& now = normal(known(inspected, scope));
+                if (now.head == Head::Constructor)
+                    refine(scope, left, number(enum_ordinal(session.program, now.symbol)));
             } else if (normal(left).type.kind == TypeKind::Enum) {
                 if (normal(left).head == Head::Constructor && normal(right).head != Head::Constructor)
                     std::swap(left, right);

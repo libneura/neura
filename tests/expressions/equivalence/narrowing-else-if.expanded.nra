@@ -1,4 +1,4 @@
-// The program of narrowing-else-if.if.nra written with match.is.
+// The program of narrowing-else-if.if.nra written with match.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -8,16 +8,19 @@ let Shape = class (
 let Circle = class : Shape (
     export let radius: int = 1;
 );
+let Square = class : Shape (
+    export let side: int = 2;
+);
 
 const describe = func(shape: Shape, limit: int) -> string {
-    match.is (shape) {
+    match (shape) {
         circle: Circle if limit > 0 => {
             return "circle " + circle.radius.to_string();
         },
         _ => {
-            match.is (shape) {
-                other: Shape => {
-                    return "shape " + other.sides.to_string();
+            match (shape) {
+                other: Square => {
+                    return "square " + other.side.to_string();
                 },
                 _ => {
                 },
@@ -32,6 +35,7 @@ export let Main = module : program.Entry (
         console.print_line(describe(new Circle(), 0));
         console.print_line(describe(new Circle(), 3));
         console.print_line(describe(new Shape(), 0));
+        console.print_line(describe(new Square(), 0));
         return program.ExitCode.Ok;
     };
 );

@@ -234,11 +234,11 @@ class EditorRegressionTests(unittest.TestCase):
 
     def test_optional_access_and_match_is_arms_while_incomplete(self):
         # docs/design/Matching030.md: members after `?.`, and types where a
-        # `match.is` arm's pattern begins, in a buffer that does not parse.
+        # type pattern of a `match` arm begins, in a buffer that does not parse.
         pet = 'let Pet = class (export let age: int = 0; export let name: string = "";);\n'
         self.assertTrue({'age', 'name'} <= self.labels(pet + 'const read = func(pet: Pet) { let a = pet?.<cursor> };'))
         self.assertTrue({'age', 'name'} <= self.labels(pet + 'const read = func(pet: Pet) { pet ?. <cursor> };'))
-        self.assertIn('Pet', self.labels(pet + 'const read = func(value: class) { match.is (value) { item: <cursor>'))
+        self.assertIn('Pet', self.labels(pet + 'const read = func(value: class) { match (value) { item: <cursor>'))
 
     def test_pattern_bindings_hover_with_their_type_and_rename_within_their_arm(self):
         source = ('const Tree = enum (Leaf(int), Node(Tree, Tree));\n'
@@ -248,7 +248,7 @@ class EditorRegressionTests(unittest.TestCase):
                   '    Tree.Leaf(value) => value,\n'
                   '    _ => 0,\n'
                   '};\n'
-                  'const kind = func(v: class) -> int => match.is (v) {\n'
+                  'const kind = func(v: class) -> int => match (v) {\n'
                   '    shape: Shape => shape.sides,\n'
                   '    _ => 0,\n'
                   '};\n')

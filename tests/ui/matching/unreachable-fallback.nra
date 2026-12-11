@@ -1,0 +1,14 @@
+// A type pattern of the value's own type, or of a base, covers every value:
+// a plain fallback '_' after it is unreachable (E0491), and the fix removes
+// it.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const classify = func(shape: Shape) -> int => match (shape) {
+    c: Circle => c.radius,
+    s: Shape => s.sides,
+    _ => 0,
+};

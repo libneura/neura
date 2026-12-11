@@ -12,7 +12,7 @@ const make = func -> UniquePointer<Point> {
 };
 
 const run = func(value: class) -> int64 {
-    return match.is (value) {
+    return match (value) {
         owner: UniquePointer<Point> => 1,
         _ => 0,
     };

@@ -701,7 +701,14 @@ private:
     // `last` bindings (definite_assignment.hpp).
     void mark_last_member(SymbolId id, const Declaration& decl, SymbolKind kind);
     [[noreturn]] void assign_last(const IrNode& destination) const;
-    void check_definite_assignment(const Declaration& function, SymbolId id);
+    void check_definite_assignment(const Declaration& function, SymbolId id, Context& body_context);
+    ArmPresence arm_presence(const PatternSyntax& pattern, const IrType* subject, Context& context);
+    // The facts the narrowing analysis was given for each arm pattern, which
+    // check_arm_presence compares with the lowered pattern.
+    std::map<const PatternSyntax*, std::vector<ArmPresence>> presence_used_;
+    PresenceResolver presence_resolver(Context& context);
+    void check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
+                            bool only_present, Context& context);
     IrNode save_temporary(IrNode initializer, std::vector<IrNode>& instructions,
                           Context& context, std::string name, bool constant = true);
     IrNode capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context);
@@ -725,39 +732,56 @@ private:
     IrNode lower_match(const Statement& stmt, Context& context, bool produces_value,
                        const IrType* expected = nullptr, bool call_argument = false,
                        ValueUse use = ValueUse::Ordinary);
-    // Guards, nested and tuple patterns, and match.is
-    // (docs/design/Matching030.md). The implementation is in
-    // lowering_matching.inc.
+    // The patterns of a match (docs/lang/CoreLanguage.md, Match). The
+    // implementation is in lowering_matching.inc.
     struct PatternStep;
     struct CoverPattern;
     std::map<SymbolId, std::vector<SymbolId>> variants_;
     const std::vector<SymbolId>& enum_variants(SymbolId enumeration);
     SymbolId arm_variant(const std::string& name, const Span& span, const Context& context, const IrType& type);
+    SymbolId variant_of(const std::string& name, const Span& span, const Context& context, const IrType& type);
+    std::optional<IrType> named_type(const std::string& name, const Span& span, const Context& context);
+    std::vector<SymbolId> record_components(SymbolId record) const;
     std::vector<IrType> constructor_arguments(const IrType& type, SymbolId constructor) const;
+    bool type_covers(const IrType& earlier, const IrType& later) const;
+    std::string unlisted_literal(const IrType& type, const std::set<std::string>& present) const;
     bool useful(const std::vector<std::vector<CoverPattern>>& matrix, const std::vector<CoverPattern>& row,
                 const std::vector<IrType>& types, std::vector<CoverPattern>& witness);
+    bool subsumes(const CoverPattern& general, const CoverPattern& specific) const;
+    // The coverage engine's work on the match being checked, in calls of
+    // `useful`, and the match (E0810 past coverage_step_limit).
+    std::size_t coverage_steps_ = 0;
+    const Statement* coverage_match_ = nullptr;
     std::string cover_text(const CoverPattern& pattern, const IrType& type) const;
+    bool plain_fallback(const MatchArm& arm) const;
+    bool fallback_fix(Diagnostic& error, const MatchArm& arm) const;
+    Diagnostic non_exhaustive_match(const Statement& stmt, const IrType& subject, const CoverPattern& witness,
+                                    bool produces_value) const;
+    SymbolId pattern_binding(const PatternSyntax& pattern, const IrType& type, std::vector<IrNode>& declarations,
+                             Context& context, SymbolId owner);
     CoverPattern lower_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
                                std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    CoverPattern variant_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
+                                 std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    CoverPattern present_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
+                                 std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    CoverPattern literal_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
+                                 Context& context);
+    std::optional<std::string> literal_key(const IrNode& literal) const;
+    CoverPattern record_pattern(const PatternSyntax& pattern, const IrType& record, const IrNode& value,
+                                std::vector<PatternStep>& steps, std::vector<IrNode>& declarations, Context& context,
+                                SymbolId owner);
     CoverPattern element_pattern(const PatternSyntax& pattern, IrNode projection, std::vector<PatternStep>& steps,
                                  std::vector<IrNode>& declarations, Context& context, SymbolId owner);
-    struct IsCover {
-        enum class Kind { Wildcard, Nil, Type };
-        Kind kind = Kind::Wildcard;
-        IrType type{};
-    };
     void is_subject(const IrNode& subject) const;
     bool scalar_subject(const IrType& type) const;
-    IsCover is_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
-                       std::vector<IrNode>& declarations, Context& context, SymbolId owner);
-    bool is_covered(const IsCover& earlier, const IsCover& later, const IrType& subject) const;
-    IsCover any_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
-                        std::vector<IrNode>& declarations, Context& context, SymbolId owner);
-    IsCover optional_pattern(const PatternSyntax& pattern, const IrNode& value, const IrType& tested,
-                             std::vector<PatternStep>& steps, std::vector<IrNode>& declarations, Context& context,
-                             SymbolId owner);
-    void is_exhaustive(const Statement& stmt, const IrType& subject, const std::vector<IsCover>& covered,
-                       bool produces_value) const;
+    CoverPattern is_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
+                            std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    CoverPattern any_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,
+                             std::vector<IrNode>& declarations, Context& context, SymbolId owner);
+    CoverPattern optional_pattern(const PatternSyntax& pattern, const IrNode& value, const IrType& tested,
+                                  std::vector<PatternStep>& steps, std::vector<IrNode>& declarations, Context& context,
+                                  SymbolId owner);
     void wildcard_fix(Diagnostic& error, const Statement& stmt, bool produces_value) const;
     // Optional access, coalescing and propagation (lowering_optional.inc).
     SymbolId library_enum(std::string_view path, std::string_view module, std::string_view name, const Span& span,
@@ -803,7 +827,8 @@ private:
     // The retired `Character` that the type of the cast being lowered names,
     // if any: a test of a class reference against it declines the fix.
     std::optional<Span> cast_retired_site_;
-    IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
+    IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context,
+                         const IrType* tested = nullptr);
     IrNode nil_cast(const Expr& expr, const IrType& target);
     IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
     bool plain_owner_path(const IrNode& read) const;
@@ -2455,7 +2480,7 @@ IrNode Lowering::lambda(const Declaration& declaration, Context& context, const 
     const auto method = closure_method(environment.layout, callable, span, names);
     if (declaration.type && symbol(method).type.kind != TypeKind::Void) result_spans_.emplace(method, declaration.type->span);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    check_definite_assignment(declaration, no_symbol);
+    check_definite_assignment(declaration, no_symbol, inner);
     auto instructions = body(declaration.body, inner);
     if (symbol(method).type.kind != TypeKind::Void && !always_returns(instructions))
         throw missing_return(span, method, declaration);
@@ -2564,7 +2589,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     // A field's or a global's initializer narrows as a body does (Types.md,
     // Optional types): `if (n != nil) n + "!" else "-"` reads a `last` field
     // `n` as present, as a method or a constructor would.
-    if (decl.initializer) merge_present_reads(proved_present_reads({}, *decl.initializer));
+    if (decl.initializer) merge_present_reads(proved_present_reads({}, *decl.initializer, presence_resolver(ctx)));
     if (decl.initializer && decl.initializer->kind == ExprKind::Import) {
         if (decl.type) throw Diagnostic(decl.span, "import aliases cannot have a type annotation").with_code("E0704");
         auto target = resolve_import(*decl.initializer);
@@ -6199,7 +6224,7 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
             if (expr.kind == ExprKind::TypeTest) return any_type_test(std::move(source), target, expr.span, context);
             throw Diagnostic(expr.span, "operation is not defined for any").with_code("E0493")
                 .label("'as' is not defined for any")
-                .help("match the value instead: a 'match.is' arm 'name: " + describe(target) + "'");
+                .help("match the value instead: a 'match' arm 'name: " + describe(target) + "'");
         }
         if (expr.kind == ExprKind::Cast) {
             const auto source_pointer = pointer_class(program_, source.type.symbol);
@@ -6443,7 +6468,7 @@ void Lowering::assign_last(const IrNode& destination) const {
 
 // Runs the definite-assignment analysis on a function or lambda body before
 // lowering it. In a constructor it also covers the class's deferred fields.
-void Lowering::check_definite_assignment(const Declaration& function, SymbolId id) {
+void Lowering::check_definite_assignment(const Declaration& function, SymbolId id, Context& body_context) {
     std::vector<DeferredField> fields;
     DefiniteAssignmentOptions options;
     const auto owner = id == no_symbol ? no_symbol : symbol(id).owner;
@@ -6468,7 +6493,7 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
     if (!fields.empty()) options.constructor = &constructor;
     auto accepted = neura::check_definite_assignment(function.parameters, function.body, fields, options);
     deferred_assignments_.insert(accepted.begin(), accepted.end());
-    merge_present_reads(proved_present_reads(function.parameters, function.body));
+    merge_present_reads(proved_present_reads(function.parameters, function.body, presence_resolver(body_context)));
 }
 
 namespace {
@@ -7928,14 +7953,35 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
     const auto nil_arm = [](const MatchArm& arm) {
         return arm.pattern && arm.pattern->kind == PatternSyntax::Kind::Nil && !arm.guard;
     };
-    if (stmt.match_is || std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) { return arm.general && !nil_arm(arm); }))
+    if (std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) { return arm.general && !nil_arm(arm); }))
         return general_match(stmt, context, produces_value, expected, call_argument, use);
     auto subject = value(stmt.expressions.front(), context);
     const auto enum_type = subject.type;
+    // Arms in the form of 0.2 on a value that is not an enum, or that name
+    // something other than its variants (a type), are general patterns.
+    if (enum_type.kind != TypeKind::Enum ||
+        std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) {
+            return arm.variant != "_" && !nil_arm(arm) &&
+                   variant_of(arm.variant, arm.span, context, enum_type) == no_symbol &&
+                   (optional_payload(enum_type) || named_type(arm.variant, arm.span, context));
+        }) ||
+        // A binding that names a type is E0499, which the general match
+        // reports.
+        std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) {
+            return std::ranges::any_of(arm.bindings, [&](const Token& name) {
+                return name.text != "_" && named_type(name.text, name.span, context).has_value();
+            });
+        }))
+        return general_match(stmt, context, produces_value, expected, call_argument, use, std::move(subject));
     // A `nil` arm beside another that matches absence (a second `nil`, or
     // None) keeps the general match, which reports the unreachable arm.
+    // An arm matches absence when it is `nil` or resolves to Optional's
+    // `None`, whatever spells it.
+    const auto library_none = optional_payload(enum_type) ? library_variant(enum_type.symbol, "None", stmt.span)
+                                                          : no_symbol;
     const auto absent_arms = std::ranges::count_if(stmt.arms, [&](const MatchArm& arm) {
-        return nil_arm(arm) || arm.variant == "None" || arm.variant.ends_with(".None");
+        return nil_arm(arm) || (library_none != no_symbol && arm.variant != "_" &&
+                                variant_of(arm.variant, arm.span, context, enum_type) == library_none);
     });
     if (enum_type.kind == TypeKind::Tuple ||
         (std::ranges::any_of(stmt.arms, nil_arm) &&
@@ -7970,6 +8016,23 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         if (wildcard)
             throw Diagnostic(arm.span, "a wildcard match arm must be last").with_code("E0412");
         wildcard = arm.variant == "_";
+        // A `_` after arms for every variant is unreachable (E0491), as in
+        // the general match; a plain one is reported and dropped, and the
+        // match stays one without a default arm.
+        if (wildcard && seen.size() == enum_variants(enum_type.symbol).size()) {
+            const auto head = [](const MatchArm& item) {
+                if (item.pattern) return item.pattern->span;
+                return Span{item.span.file, item.span.line, item.span.column, item.span.offset, item.variant.size()};
+            };
+            auto error = Diagnostic(head(arm), "unreachable match arm").with_code("E0491")
+                .label("no value reaches this arm")
+                .label(head(stmt.arms.front()), "the arms from here on cover every value it matches");
+            error.help("remove the arm, or move it before the arms that cover it");
+            if (!fallback_fix(error, arm)) throw error;
+            report_retired_form(std::move(error));
+            wildcard = false;
+            break;
+        }
         const auto variant = wildcard       ? no_symbol
                              : nil_arm(arm) ? library_variant(enum_type.symbol, "None", arm.span)
                                             : arm_variant(arm.variant, arm.span, context, enum_type);
@@ -7983,6 +8046,9 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         }
         if (!wildcard && !seen.insert(variant).second)
             throw Diagnostic(arm.span, "duplicate match arm for '" + arm.variant + "'").with_code("E0412");
+        if (arm.pattern && optional_payload(enum_type))
+            check_arm_presence(*arm.pattern, enum_type, wildcard || variant == library_none,
+                               !wildcard && variant != library_none, context);
         auto fields = wildcard ? std::vector<IrType>{} : symbol(variant).payload_types;
         for (auto& field : fields) field = substitute(std::move(field), replacements);
         const auto names = wildcard ? std::vector<std::string>{} : symbol(variant).payload_names;
@@ -8061,23 +8127,42 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         save_tag.operands.push_back(std::move(tag));
         result.body.push_back(std::move(save_tag));
     }
-    auto remaining = std::move(arms.back().second);
-    arms.pop_back();
-    for (auto it = arms.rbegin(); it != arms.rend(); ++it) {
-        const auto& span = it->second.span;
+    const auto compare_tag = [&](SymbolId variant, const Span& span, const char* op) {
         auto comparison = node(IrOp::Binary, span, bool_type);
-        comparison.text = "==";
+        comparison.text = op;
         auto left = node(IrOp::Load, span, tag_type);
         left.symbol = tag_slot;
         auto right = node(IrOp::Reference, span, enum_type);
         if (tag_type.kind == TypeKind::Integer) {
             right = node(IrOp::Integer, span, tag_type);
-            right.text = std::to_string(enum_ordinal(program_, it->first));
+            right.text = std::to_string(enum_ordinal(program_, variant));
         } else {
-            right.symbol = it->first;
+            right.symbol = variant;
         }
         comparison.operands.push_back(std::move(left));
         comparison.operands.push_back(std::move(right));
+        return comparison;
+    };
+    auto remaining = std::move(arms.back().second);
+    // The last arm of a match without `_` runs only for its own variant: a
+    // value whose tag names no arm's variant, which only a forged artifact
+    // can bring, traps by name before the arm reads a payload, as a general
+    // match does.
+    if (!wildcard && arms.size() > 1) {
+        const auto& span = remaining.span;
+        auto guard = node(IrOp::Branch, span);
+        guard.operands.push_back(compare_tag(arms.back().first, span, "!="));
+        auto trap = node(IrOp::TrapMessage, span);
+        auto message = node(IrOp::String, span, string_type);
+        message.text = std::string(unmatched_trap_reason);
+        trap.operands.push_back(std::move(message));
+        guard.body.push_back(std::move(trap));
+        remaining.body.insert(remaining.body.begin(), std::move(guard));
+    }
+    arms.pop_back();
+    for (auto it = arms.rbegin(); it != arms.rend(); ++it) {
+        const auto& span = it->second.span;
+        auto comparison = compare_tag(it->first, span, "==");
         auto branch = node(produces_value ? IrOp::SelectValue : IrOp::Branch, span, result.type);
         branch.operands.push_back(std::move(comparison));
         branch.body.push_back(std::move(it->second));
@@ -8207,7 +8292,7 @@ void Lowering::lower_declaration(SymbolId id) {
             }
         }
         if (declaration.type && symbol(id).type.kind != TypeKind::Void) result_spans_.emplace(id, declaration.type->span);
-        check_definite_assignment(declaration, id);
+        check_definite_assignment(declaration, id, ctx);
         auto instructions = declaration.generator ? generator_factory(declaration, ctx, id)
             : declaration.initializer && declaration.initializer->html_factory
             ? html_body(id, *declaration.initializer, ctx) : body(declaration.body, ctx);
@@ -8515,7 +8600,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             } else {
                 const auto accepted = neura::check_definite_assignment({}, std::span(&stmt, 1));
                 deferred_assignments_.insert(accepted.begin(), accepted.end());
-                merge_present_reads(proved_present_reads({}, std::span(&stmt, 1)));
+                merge_present_reads(proved_present_reads({}, std::span(&stmt, 1), presence_resolver(ctx)));
                 instructions.push_back(stmt.startup ? startup_block(stmt, ctx) : statement(stmt, ctx));
             }
         }

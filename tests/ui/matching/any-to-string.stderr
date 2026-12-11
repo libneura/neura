@@ -4,6 +4,6 @@ error[E0493]: operation is not defined for any
 4 | const read = func(v: any) -> string => v.to_string();
   |                                        ^^^^^^^^^^^^^ a member call is not defined for any
   |
-  = help: match the value first, with 'match.is'
+  = help: match the value first, with 'match'
 
 For more information about this error, try `neura explain E0493`.

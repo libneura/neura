@@ -78,7 +78,7 @@ Errors about declarations, scopes, and name resolution.
 
 | Code | Error |
 | --- | --- |
-| [E0230](E0230.md) | malformed match.is |
+| [E0230](E0230.md) | malformed match.is (retired) |
 | [E0231](E0231.md) | pattern form that is not supported |
 | [E0232](E0232.md) | postfix ? that needs parentheses |
 | [E0233](E0233.md) | malformed optional access |
@@ -121,6 +121,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0295](E0295.md) | removed class hook clause |
 | [E0296](E0296.md) | retired constructor shorthand |
 | [E0297](E0297.md) | retired list suffix |
+| [E0299](E0299.md) | retired match.is |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |
@@ -237,6 +238,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0496](E0496.md) | ? on a value that is not a Result or an optional |
 | [E0497](E0497.md) | ? outside a function that returns a Result or an optional |
 | [E0498](E0498.md) | any at a boundary that would box it |
+| [E0499](E0499.md) | a name in a pattern that names a type |
 | [E0501](E0501.md) | invalid static member |
 | [E0502](E0502.md) | invalid override |
 | [E0503](E0503.md) | invalid inheritance |

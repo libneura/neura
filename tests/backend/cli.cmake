@@ -230,7 +230,7 @@ endfunction()
 # The step-count lines of a fixed run are those of the runtime without the
 # time line, which follows them.
 string(CONCAT hello_tier_lines
-    "tier: blocks 49, hinted 1, attempted 0, lifted 0 (0 by hint, 0 by search), hints rejected 0; proving 0.0 ms, searching 0.0 ms\n"
+    "tier: blocks 51, hinted 2, attempted 0, lifted 0 (0 by hint, 0 by search), hints rejected 0; proving 0.0 ms, searching 0.0 ms\n"
     "tier: steps 18: tier 2 0.0% (in regions 0), tier 1 88.9% (lifted 0, wired 0, empty 16), tier 0 11.1% (reference 2, declined 0)\n"
     "tier: jit off\n"
     "tier: tier 0 steps 1 in function 2 block 3: below the threshold\n"
@@ -970,4 +970,4 @@ neura(explain_list "${TEST_DIR}" explain --list)
 if(NOT explain_list_stdout MATCHES "\nE0401  assignment to a constant binding\n")
     message(FATAL_ERROR "neura explain --list should list the codes\n${explain_list_stdout}")
 endif()
-expect_failure("unknown code" "'E0499' is not a diagnostic code; did you mean E0409[?]" explain E0499)
+expect_failure("unknown code" "'E0489' is not a diagnostic code; did you mean E0289[?]" explain E0489)

@@ -2,7 +2,7 @@ error[E0231]: a rest pattern is not supported
  --> $DIR/rest-pattern.nra:7:13
   |
 7 |     [first, ...rest] => 1,
-  |             ^^^^^^^ rest and list patterns are not part of 0.3.0
+  |             ^^^^^^^ rest and list patterns are not part of 0.3.1
   |
   = help: match a tuple with one sub-pattern per element
 

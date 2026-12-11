@@ -1,0 +1,37 @@
+error[E0299]: 'match.is' is retired; write 'match'
+ --> $DIR/retired-match-is.nra:9:47
+  |
+9 | const classify = func(value: class) -> int => match.is (value) {
+  |                                               ^^^^^^^^ 'match' takes type patterns, 'nil' and guards
+  |
+  = help: every arm of a 'match.is' keeps its meaning in a 'match'
+help: write 'match'
+  |
+9 | const classify = func(value: class) -> int => match.is (value) {
+  |                                                    ---
+
+error[E0299]: 'match.is' is retired; write 'match'
+  --> $DIR/retired-match-is.nra:14:46
+   |
+14 | const spaced = func(value: Shape?) -> int => match . is (value) {
+   |                                              ^^^^^^^^^^ 'match' takes type patterns, 'nil' and guards
+   |
+   = help: every arm of a 'match.is' keeps its meaning in a 'match'
+help: write 'match'
+   |
+14 | const spaced = func(value: Shape?) -> int => match . is (value) {
+   |                                                   -----
+
+error[E0299]: 'match.is' is retired; write 'match'
+  --> $DIR/retired-match-is.nra:19:5
+   |
+19 |     match.is (value) {
+   |     ^^^^^^^^ 'match' takes type patterns, 'nil' and guards
+   |
+   = help: every arm of a 'match.is' keeps its meaning in a 'match'
+help: write 'match'
+   |
+19 |     match.is (value) {
+   |          ---
+
+For more information about this error, try `neura explain E0299`.

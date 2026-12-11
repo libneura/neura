@@ -410,6 +410,7 @@ kernels-text 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-class-existentials 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-ordered-quantifiers 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 laws-proof-core 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
+laws-forged-match 6  # estimated: about 515 proves of forged modules (12 s on four Linux threads) and a few builds
 lexer-islands 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-unit-generation 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifecycle-unit-journal 1  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
@@ -490,3 +491,6 @@ stdlib-net-fuzz-ws 8  # estimate: not yet measured on Windows; about three times
 stdlib-net-fuzz-sse 5  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-grpc 10  # estimate: not yet measured on Windows; about three times its Linux time
 stdlib-net-fuzz-multipart 10  # estimate: not yet measured on Windows; about three times its Linux time
+matching-coverage 2  # estimated: about forty small checks
+matching-hostile 150  # estimated: about five hundred small checks, three large ones and one stopped at 20 s
+matching-forged 40  # estimated: about eight hundred builds of forged modules (17 s on four Linux threads) and the runs of the ones that build

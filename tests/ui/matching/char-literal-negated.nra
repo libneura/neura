@@ -1,0 +1,5 @@
+// A character literal is never negated in a pattern.
+const kind = func(c: char) -> int => match (c) {
+    -'a' => 1,
+    _ => 0,
+};

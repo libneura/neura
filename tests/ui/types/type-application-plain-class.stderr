@@ -1,0 +1,7 @@
+error[E0417]: 'Counter' is a class and takes no type arguments
+ --> $DIR/type-application-plain-class.nra:3:20
+  |
+3 | const IntCounter = Counter<int>;
+  |                    ^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

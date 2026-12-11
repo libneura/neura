@@ -1,0 +1,7 @@
+error[E0417]: 'Pair' is a generic record: only an instance of a generic enum can be named here; write Pair<...> where a type is expected
+ --> $DIR/type-application-generic-record.nra:4:17
+  |
+4 | const IntPair = Pair<int, int>;
+  |                 ^^^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

@@ -58,6 +58,13 @@ const anything = func(a: any??) -> string => match (a) {
     nil => "absent",
 };
 
+const tested_any = func(a: any??) -> string {
+    if (a is i: any? && i != nil) {
+        return kind(i);
+    }
+    return "no any";
+};
+
 const tested = func(d: Box??) -> string {
     if (d is i: Box?) {
         if (i != nil) {
@@ -75,6 +82,8 @@ const chained = func(d: Box??) -> string {
     return "other";
 };
 
+// `is i: Box` on a `Box??` follows the arm `i: Box` (both layers present);
+// pending a ruling, since `d is Box` there is E0415.
 const both_layers = func(d: Box??) -> string {
     if (d is i: Box) {
         return "box " + i.size.to_string();
@@ -132,6 +141,7 @@ export let Main = module : program.Entry (
         const a_inner: any?? = no_any;
         const a_full: any?? = some_any;
         console.println("{} {} {}", anything(a_outer), anything(a_inner), anything(a_full));
+        console.println("{} {} {}", tested_any(a_outer), tested_any(a_inner), tested_any(a_full));
         return program.ExitCode.Ok;
     };
 );

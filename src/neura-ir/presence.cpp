@@ -369,8 +369,13 @@ private:
                 else read_receiver(operand, in);
                 // `x is T` with a T that cannot be absent is false for an
                 // absent x; lowering resolves T, aliases included.
-                if (expr.type && !resolver_.can_be_absent(*expr.type)) return {with(in, index), in};
-                return {in, in};
+                Outcome outcome{in, in};
+                if (expr.type && !resolver_.can_be_absent(*expr.type)) outcome.when_true = with(in, index);
+                if (expr.narrowing) {
+                    Flow bound;
+                    declare(expr.binding, bound);
+                }
+                return outcome;
             }
             break;
         default:
@@ -498,9 +503,11 @@ private:
         }
         // A name the condition binds (`x is y: T`) is visible in its later
         // conjuncts and in an arm: a constant bound once, untested, which a
-        // test there narrows as it narrows a `const`.
+        // test there narrows as it narrows a `const`. It is declared where
+        // its test is reached (test, TypeTest): an earlier conjunct's test
+        // of a name it hides is a test of that other name.
         scopes_.emplace_back();
-        for (const auto& binding : stmt.bindings) declare(binding.text, flow);
+        for (const auto& binding : stmt.bindings) hide(binding.text);
         const auto condition = test(stmt.expressions.front(), flow.present);
         auto yes = fork(flow, condition.when_true);
         auto no = fork(flow, condition.when_false);

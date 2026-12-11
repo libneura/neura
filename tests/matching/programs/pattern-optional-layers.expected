@@ -10,3 +10,4 @@ absent inner nil box 2
 not a box not a box box 2
 absent inner nil int 5
 absent inner nil int 3
+no any no any int 3

@@ -3,7 +3,7 @@
 let Box = class (
     export let size: int = 0;
 );
-let count = func(layers: Box??) -> int {
+const count = func(layers: Box??) -> int {
     while (layers is inner: Box?) {
         return if (inner == nil) 0 else 1;
     }

@@ -30,8 +30,8 @@ export let Main = module : program.Entry (
         let q: Probe? = new Probe(1);
         let none: Probe? = nil;
         console.print_line($"{same(1, 1)} {same(1, nil)} {same(nil, nil)} {same(nil, 2)}");
-        console.print_line($"{none === nil} {p !== nil} {p === none} {calls.count}");
-        console.print_line($"{p === q} {p == q} {p != q} {calls.count}");
+        console.print_line($"{none == nil} {p != nil} {p == none} {calls.count}");
+        console.print_line($"{p == q} {p === q} {p !== q} {calls.count}");
         let five: int? = 5;
         let inner: int? = nil;
         let layered: int?? = five;

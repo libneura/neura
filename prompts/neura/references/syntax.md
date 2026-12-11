@@ -297,8 +297,8 @@ let Point = class (
 
 let a = new Point(1, 2);
 let b = new Point(1, 2);
-let same_object = a == b;      // false: different instances
-let same_value = a === b;      // true: Point.equals
+let same_object = a === b;      // false: different instances
+let same_value = a == b;      // true: Point.equals
 let lists_equal = [1, 2] === [1, 2];
 let text_equal = "ab" === "ab";
 ```

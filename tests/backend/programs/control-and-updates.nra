@@ -94,11 +94,11 @@ let Main = module:program.Entry (
 
         let a = new Point();
         let b = new Point();
-        test.assert(a === b);
+        test.assert(a == b);
         test.assert(a.equals(b));
-        test.assert(a != b);
+        test.assert(a !== b);
         b.x++;
-        test.assert(!(a === b));
+        test.assert(!(a == b));
     };
 
     export override let main = func(args: string[]) -> program.ExitCode {

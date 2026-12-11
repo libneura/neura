@@ -722,7 +722,7 @@ export let Pointer = module (
                 },
             }
             last previous = slot;
-            if (previous != wanted) {
+            if (previous !== wanted) {
                 return false;
             }
             incoming.owners = incoming.owners + 1;

@@ -206,7 +206,7 @@ let StaticInitializationTests = module (
     export let test_singletons_initialize_at_startup = func {
         test.assert_equal_string("odsin", startup_events);
         let alias = Before;
-        test.assert(alias == Before);
+        test.assert(alias === Before);
         test.assert_equal_int32(2, alias.first);
         test.assert_equal_int32(4, alias.counter);
         test.assert_equal_int32(5, Container.nested.counter);

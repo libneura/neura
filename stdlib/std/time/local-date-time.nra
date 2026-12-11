@@ -63,7 +63,7 @@ export let LocalDateTime = module (
             if (other !is moment: LocalDateTime) {
                 return false;
             }
-            return date === moment.date && time === moment.time;
+            return date == moment.date && time == moment.time;
         };
 
         /// @brief Combines the hashes of the date and time components.

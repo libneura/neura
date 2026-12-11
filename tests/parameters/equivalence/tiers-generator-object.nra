@@ -24,11 +24,11 @@ export let Main = module : program.Entry (
         let shared = new Node("shared");
         let kept: List<Node> = new;
         for (let node: Node in nodes(shared, 3)) {
-            console.print_line(node.label + " " + node.count.to_string() + (if (node === shared) " shared" else ""));
+            console.print_line(node.label + " " + node.count.to_string() + (if (node == shared) " shared" else ""));
             kept.append(node);
         }
         console.print_line(kept.length.to_string() + " kept, " + shared.count.to_string() + " " +
-                           kept[1].count.to_string() + (if (kept[1] === kept[4]) " same" else " different"));
+                           kept[1].count.to_string() + (if (kept[1] == kept[4]) " same" else " different"));
         return program.ExitCode.Ok;
     };
 );

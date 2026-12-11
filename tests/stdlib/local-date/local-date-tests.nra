@@ -372,7 +372,7 @@ let LocalDateTests = module (
     export let test_order_and_equality = func() -> void {
         let a = local_date.of(2024, 3, 1);
         let b = local_date.of_epoch_day(a.to_epoch_day());
-        test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code());
+        test.assert(a.equals(b) && a !== b && a.hash_code() == b.hash_code());
         let expected = hashing.combine(hashing.combine(hashing.combine(17, 2024), 3), 1);
         test.assert(a.hash_code() == expected);
         test.assert(!a.equals(local_date.of(2024, 3, 2)));

@@ -65,7 +65,7 @@ let FrozenTests = module (
         test.assert_equal_string("[1, 3]", shorter.to_string());
         test.assert_equal_string("[1, 2, 3, 1, 2, 3, 4]", joined.to_string());
         test.assert_equal_string("[3, 1, 2]", part.to_string());
-        test.assert(!(longer == base));
+        test.assert(!(longer === base));
     };
 
     export let test_reads = func() -> void {
@@ -95,7 +95,7 @@ let FrozenTests = module (
         let c = frozen.of<Stock>(new Stock("bolt", 3));
         test.assert(a.equals(b));
         test.assert(!a.equals(c));
-        test.assert(!(a == b));
+        test.assert(!(a === b));
         test.assert(a.hash_code() == b.hash_code());
         test.assert(a.contains(new Stock("nut", 4)));
         test.assert_equal_string("[bolt:3, nut:4]", a.to_string());

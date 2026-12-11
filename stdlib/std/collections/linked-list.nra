@@ -534,7 +534,7 @@ export let LinkedList = module (
             let previous: Node<T>? = nil;
             let node = head;
             while (node != nil) {
-                if (node.previous != previous) {
+                if (node.previous !== previous) {
                     trap_with_message("invalid state: linked list reciprocal links");
                 }
                 walked += 1;
@@ -544,7 +544,7 @@ export let LinkedList = module (
                 previous = node;
                 node = node.next;
             }
-            if (previous != tail || walked != count) {
+            if (previous !== tail || walked != count) {
                 trap_with_message("invalid state: linked list count");
             }
         };

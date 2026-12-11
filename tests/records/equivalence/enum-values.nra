@@ -36,7 +36,7 @@ let App = module:program.Entry (
         let missing = Optional<Probe?>.None;
         let empty = Optional<Probe?>.Some(nil);
         console.print_line($"{missing} {empty}");
-        if (missing === empty || !(empty === Optional<Probe?>.Some(nil))) { return program.ExitCode.Failure; }
+        if (missing == empty || !(empty == Optional<Probe?>.Some(nil))) { return program.ExitCode.Failure; }
         let first = Shape.Weight(float64.from_bits(9218868437227405313));
         let other = Shape.Weight(float64.from_bits(18446744073709551615));
         if (!(first === other) || first.hash_code() != other.hash_code()) { return program.ExitCode.Failure; }

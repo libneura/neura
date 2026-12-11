@@ -124,8 +124,8 @@ let ArrayDequeTests = module (
     export let test_identity_and_text = func {
         let a = array_deque.of<int>(new([1, 2]));
         let b = array_deque.of<int>(new([1, 2]));
-        test.assert(a === a);
-        test.assert(!(a === b));
+        test.assert(a == a);
+        test.assert(!(a == b));
         let as_class: class = a;
         let hash = as_class.hash_code();
         test.assert_equal_string("[1, 2]", a.to_string());

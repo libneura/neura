@@ -861,7 +861,7 @@ A [record](Types.md#records) has no identity, so `===` and `!==` on a record or 
 ```neura
 let Point = class (export x: int, export y: int);
 
-const moved = func(from: Point, to: Point) -> bool => from !== to;
+const moved = func(from: Point, to: Point) -> bool => from != to;
 ```
 
 ### Conditional values

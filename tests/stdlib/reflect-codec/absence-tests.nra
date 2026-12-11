@@ -236,7 +236,7 @@ let AbsenceTests = module (
         last text = bridge.encode(variants.of(chain));
         test.assert_equal_string("{\"name\":\"a\",\"next\":{\"name\":\"b\"}}", text);
         last back: Node = bridge.decode_as<Node>(text);
-        test.assert(back.name == chain.name && back !== chain);
+        test.assert(back.name == chain.name && back != chain);
         test.assert_equal_string("b", (back.next ?? chain).name);
         test.assert(bridge.decode_as<Node>("{\"name\":\"a\",\"next\":null}").next == nil);
         test.assert(decode_error("{\"next\":null}", types.of<Node>()).contains("$.name"));

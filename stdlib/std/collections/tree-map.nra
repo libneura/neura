@@ -466,18 +466,18 @@ export let TreeMap = module (
                 if (left_height > right_height + 1 || right_height > left_height + 1) {
                     trap_with_message("invalid state: tree balance");
                 }
-                if (let child = node.left; child != nil && child.parent != node) {
+                if (let child = node.left; child != nil && child.parent !== node) {
                     trap_with_message("invalid state: tree parent link");
                 }
-                if (let child = node.right; child != nil && child.parent != node) {
+                if (let child = node.right; child != nil && child.parent !== node) {
                     trap_with_message("invalid state: tree parent link");
                 }
                 last above = node.parent;
                 if (above == nil) {
-                    if (node != root) {
+                    if (node !== root) {
                         trap_with_message("invalid state: tree parent link");
                     }
-                } else if (above.left != node && above.right != node) {
+                } else if (above.left !== node && above.right !== node) {
                     trap_with_message("invalid state: tree parent link");
                 }
                 if (previous != nil && compare(previous.key, node.key) != ordering.Ordering.Less) {
@@ -710,7 +710,7 @@ export let TreeMap = module (
         let replace_child = func(old: Node<K, V>, above: Node<K, V>? = nil, replacement: Node<K, V>? = nil) {
             if (above == nil) {
                 root = replacement;
-            } else if (above.left == old) {
+            } else if (above.left === old) {
                 above.left = replacement;
             } else {
                 above.right = replacement;
@@ -807,7 +807,7 @@ export let TreeMap = module (
             }
             let child = node;
             let above = node.parent;
-            while (above != nil && above.left == child) {
+            while (above != nil && above.left === child) {
                 child = above;
                 above = above.parent;
             }
@@ -925,7 +925,7 @@ export let TreeMap = module (
         }
         let child = node;
         let above = (node as Node<K, V>).parent;
-        while (above != nil && above.right == child) {
+        while (above != nil && above.right === child) {
             child = above;
             above = above.parent;
         }

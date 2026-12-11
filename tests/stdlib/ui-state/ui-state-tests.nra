@@ -431,7 +431,7 @@ let UiStateTests = module (
         test.assert(second.generation() == 1);
         test.assert_equal_int32(0, second_state.subscriber_count());
         test.assert_equal_int32(1, first_state.subscriber_count());
-        test.assert(parent.current_view() == view_before);
+        test.assert(parent.current_view() === view_before);
         test.assert(root.stats().components == stats_before.components);
         test.assert(root.stats().subscriptions == stats_before.subscriptions);
         root.turn();

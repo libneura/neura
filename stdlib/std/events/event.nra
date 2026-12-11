@@ -95,7 +95,7 @@ export let Event = module (
         const remove = func(token: Subscription) {
             last next: List<Registration<T>> = new;
             for (let registration: Registration<T> in registrations) {
-                if (registration.token_of() != token) {
+                if (registration.token_of() !== token) {
                     next.append(registration);
                 }
             }

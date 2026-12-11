@@ -23,7 +23,7 @@ let App = module:program.Entry (
         box.item = values[0];
         let saved = Choice.Saved(box.item as any);
         let copy: any? = match (saved) { Choice.Saved(v) => v, Choice.Empty => nil, };
-        let same = match (copy) { found: Item => found === item, _ => false, };
+        let same = match (copy) { found: Item => found == item, _ => false, };
         if (!same || !(values[1] is Named)) { return program.ExitCode.Failure; }
         let absent = match (list[2]) { nil => true, _ => false, };
         if (!absent) { return program.ExitCode.Failure; }

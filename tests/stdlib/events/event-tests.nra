@@ -29,7 +29,7 @@ let EventTests = module (
         last handler = new func(value: int) { log.add("h"); };
         last first = event.subscribe(handler);
         last second = event.subscribe(handler);
-        test.assert(first != second);
+        test.assert(first !== second);
         event.emit(0);
         test.assert_equal_string("hh", log.text);
         first.unsubscribe();

@@ -12,7 +12,7 @@ const clear = func(holder: Holder) {
     holder.owner = nil;
 };
 const compare = func(holder: Holder, other: UniquePointer<Point>?) -> bool =>
-    holder.owner == other || holder.owner != nil || other == nil;
+    holder.owner === other || holder.owner != nil || other == nil;
 const read = func(holder: Holder) -> int64 {
     if (holder.owner == nil) {
         return 0;

@@ -98,13 +98,13 @@ let StreamsTests = module (
         test.assert_ok<unit.Unit>(b.write(new([255])));
         let read = b.reader();
         test.assert_ok<List<uint8>>(read(1));
-        test.assert(a != b);
-        test.assert(a === b);
-        test.assert(b === a);
+        test.assert(a !== b);
+        test.assert(a == b);
+        test.assert(b == a);
         test.assert_equal<uint32>(a.hash_code(), b.hash_code());
         test.assert_equal_string("[0, 255]", a.to_string());
         b.clear();
-        test.assert(!(a === b));
+        test.assert(!(a == b));
     };
 
     export let test_buffered_reader_reads_through_its_buffer = func() -> void {

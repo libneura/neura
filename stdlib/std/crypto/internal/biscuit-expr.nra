@@ -139,7 +139,7 @@ export let BiscuitExpr = module (
         export let contains = func(value: Term?) -> bool {
             last collection = if (kind == Kind.Map) keys else items;
             for (let member in collection) {
-                if (member === value) {
+                if (member == value) {
                     return true;
                 }
             }
@@ -510,7 +510,7 @@ export let BiscuitExpr = module (
         }
         if ((left as Term).kind == Kind.Map && ((right as Term).kind == Kind.Integer || (right as Term).kind == Kind.Text)) {
             for (let i = 0; i < (left as Term).keys.length; i++) {
-                if ((left as Term).keys[i] === right) {
+                if ((left as Term).keys[i] == right) {
                     return Result<Term>.Ok((left as Term).items[i]);
                 }
             }
@@ -525,7 +525,7 @@ export let BiscuitExpr = module (
             if ((code == 4 || code == 20) && (left as Term).kind != (right as Term).kind) {
                 return invalid<Term>("strict Biscuit equality requires operands of one type");
             }
-            last same = (left as Term) === right;
+            last same = (left as Term) == right;
             return Result<Term>.Ok(bool_term(if (code == 4 || code == 21) same else !same));
         }
         if (code == 27) {

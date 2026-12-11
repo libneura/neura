@@ -116,7 +116,7 @@ let LocalDateTimeTests = module (
     export let test_order_and_equality = func() -> void {
         let a = at(2024, 5, 6, 7, 8, 9, 10);
         let b = local_date_time.of(local_date.of(2024, 5, 6), local_time.of_nano_of_day(25689000000010));
-        test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code());
+        test.assert(a.equals(b) && a !== b && a.hash_code() == b.hash_code());
         let expected = hashing.combine(hashing.combine(17, local_date.of(2024, 5, 6).hash_code()), local_time.of(7, 8, 9, 10).hash_code());
         test.assert(a.hash_code() == expected);
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);

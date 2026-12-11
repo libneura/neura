@@ -15,7 +15,7 @@ let Holder = class (
         if (maybe != nil && maybe.endpoint != nil) {
             return maybe.endpoint.n;
         }
-        if (instance.config.endpoint !== nil) {
+        if (instance.config.endpoint != nil) {
             return instance.config.endpoint.n;
         }
         if (config.fixed) {

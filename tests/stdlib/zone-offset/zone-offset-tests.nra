@@ -66,7 +66,7 @@ let ZoneOffsetTests = module (
     export let test_order_and_equality = func() -> void {
         let a = zone_offset.of_hours_minutes(1, 0);
         let b = test.assert_ok<zone_offset.ZoneOffset>(zone_offset.parse("+01:00"));
-        test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code());
+        test.assert(a.equals(b) && a !== b && a.hash_code() == b.hash_code());
         test.assert(a.hash_code() == hashing.combine(17, 3600));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(a.compare_to(zone_offset.Utc) == ordering.Ordering.Greater);

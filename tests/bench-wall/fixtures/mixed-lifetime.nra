@@ -54,7 +54,7 @@ export let MixedLifetime = module:program.Entry (
             last key_range = if (i % 4 == 0) directory.length else capacity / 2;
             last key = ((random >> 8) % (key_range as int64)) as int;
             let entry = directory[key];
-            last missed = entry == root;
+            last missed = entry === root;
             if (missed) {
                 if (resident == capacity) {
                     last victim = root.previous;
@@ -90,7 +90,7 @@ export let MixedLifetime = module:program.Entry (
             checksum = fold(checksum, sample);
         }
         let cursor = root.next;
-        while (cursor != root) {
+        while (cursor !== root) {
             checksum = fold(checksum, (cursor as Entry).page);
             cursor = (cursor as Entry).next;
         }

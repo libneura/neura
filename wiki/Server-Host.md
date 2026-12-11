@@ -5,7 +5,7 @@
 
 `neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire, and runs no application code: each request is executed by a fresh worker process that loads the image, runs the whole program once for that one request, and exits. Nothing a program holds survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md); this page describes what the 0.3.1 host does.
 
-The host is built on POSIX systems and Windows. The Linux and macOS [release archives](#release-archives) have HTTPS, HTTP/2 and the PostgreSQL provider. A POSIX source build needs `-DNEURA_ENABLE_SERVER_TLS=ON` and the static OpenSSL 4.1 archives from the [server component lock](https://github.com/libneura/neura/blob/main/packaging/server-components.lock.toml) for HTTPS. HTTP/2 also needs `-DNEURA_ENABLE_SERVER_HTTP2=ON` and `-DNEURA_NGHTTP2_ROOT=<prefix>` for the pinned static nghttp2. Windows 0.3.0 serves HTTP/1.1 and refuses TLS listeners, `--h2c` and PostgreSQL pools.
+The host is built on POSIX systems and Windows. The Linux and macOS [release archives](#release-archives) have HTTPS, HTTP/2 and the PostgreSQL provider. A POSIX source build needs `-DNEURA_ENABLE_SERVER_TLS=ON` and the static OpenSSL 4.1 archives from the [server component lock](https://github.com/libneura/neura/blob/main/packaging/server-components.lock.toml) for HTTPS. HTTP/2 also needs `-DNEURA_ENABLE_SERVER_HTTP2=ON` and `-DNEURA_NGHTTP2_ROOT=<prefix>` for the pinned static nghttp2. The Windows archives link the same OpenSSL and nghttp2 and serve HTTPS, HTTP/2 and `--h2c`; PostgreSQL is a Windows limit of 0.3.1, and a Windows build has no provider for a `postgresql://` pool.
 
 ## A server image
 
@@ -239,7 +239,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 
 `neura-server-host` and `libneura-core` each hold a copy of OpenSSL: the host's TLS listeners use its own, and `Std.Net.Tls` and libpq, in `libneura-core`, use the library's. On Linux the native launcher holds a third, for `Std.Net.Tls` in executables that `neura build --native` makes, which accounts for most of the 6.8 MB by which a native Hello World on x86-64 outgrows 0.2.1-rc.3's (11,953,251 bytes against 5,127,992; the static OpenSSL libraries hold 6.5 MB of code and data). The copies are why the SDK archive outgrows the [size budget](https://github.com/libneura/neura/blob/main/docs/design/Release030.md) of 0.3.0. The OpenSSL of the archives reads `/etc/ssl/openssl.cnf` and takes its default trust anchors from `/etc/ssl` ([installation](Install#supported-platforms)).
 
-The Windows archives carry HTTP/1.1 and SQLite. TLS, HTTP/2 and PostgreSQL qualification probes report `NOT RUN` on Windows in 0.3.0. See [release qualification](ReleaseProcess#what-the-release-workflow-checks).
+The Windows archives carry HTTP/1.1, HTTPS, HTTP/2 and SQLite, and no PostgreSQL provider. On Windows the release qualification runs its server check (check 15) only when it is told the archives hold the server components (`--server-components`), and reports `NOT RUN` otherwise. See [release qualification](ReleaseProcess#what-the-release-workflow-checks).
 
 ## Configuration, logs and signals
 
@@ -273,6 +273,6 @@ neura run --replay traces/<request id>.trace hello.nvr
 
 Under `neura run` without a trace, a server image binds its application services but every call fails with `CapabilityDenied`, and `Std.App.run` returns `Failure` with the message `run this image with neura-server-host or neura serve`.
 
-## Not in 0.3.0
+## Not in 0.3.1
 
-HTTP/3, WebSocket and other upgrades, `Upgrade: h2c` and server push (approved decision 9 of the design note, as amended for HTTP/2), trusted proxies, a per-route step limit, and running a project bundle with `neura run`. See the [implementation status](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md#implementation-status-2026-11-17).
+HTTP/3, WebSocket and other upgrades, `Upgrade: h2c` and server push (approved decision 9 of the design note, as amended for HTTP/2), trusted proxies, and a per-route step limit. See the [implementation status](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md#implementation-status-2026-11-17).

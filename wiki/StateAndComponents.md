@@ -301,7 +301,7 @@ The model-host figures of budget B-W8 are recorded in `tests/benchmarks/baseline
 
 ## In a browser
 
-`Std.Web.mount(selector, component, tasks)` mounts a component on the first element `selector` matches, over the browser runtime's `neura.ui.*` services ([host providers](Providers#ui-services)). Each commit is reconciled into the version 1 commit encoding and applied by the page's adapter; each wait takes the browser's queued events, decodes them into `ui.ClickEvent`, `ui.InputEvent` and the other records, and posts each to the component whose view holds the listener. `tasks` is the enclosing `scope`'s handle; the root starts no task of its own in 0.3.0.
+`Std.Web.mount(selector, component, tasks)` mounts a component on the first element `selector` matches, over the browser runtime's `neura.ui.*` services ([host providers](Providers#ui-services)). Each commit is reconciled into the version 1 commit encoding and applied by the page's adapter; each wait takes the browser's queued events, decodes them into `ui.ClickEvent`, `ui.InputEvent` and the other records, and posts each to the component whose view holds the listener. `tasks` is the enclosing `scope`'s handle; the root starts no long-lived task of its own: each wait for events, navigations and completions runs in a scope of its own.
 
 <!-- example: fragment: runs only in a browser page; tests/apps/web/app-check.py runs a full application -->
 ```neura

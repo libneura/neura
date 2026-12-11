@@ -343,7 +343,10 @@ AcceptResult ListenerSet::accept_until(ConnectionClock::time_point deadline) {
                 if (retry_accept(error)) continue;
                 if (out_of_descriptors(error)) {
                     // The reserve makes room to take the connection and
-                    // close it, then is opened again.
+                    // close it, then is opened again. Another thread may
+                    // take the freed descriptor first, which leaves no
+                    // reserve; it is opened again when one is free.
+                    if (!state.reserve.valid()) state.reserve = Socket(open_reserve());
                     if (state.reserve.valid()) {
                         state.reserve.close();
                         address = {};
@@ -357,6 +360,7 @@ AcceptResult ListenerSet::accept_until(ConnectionClock::time_point deadline) {
                 }
                 system_failure("accept HTTP connection");
             }
+            if (!state.reserve.valid()) state.reserve = Socket(open_reserve());
 #endif
             state.next = (index + 1) % count;
             if (state.slots->used.load(std::memory_order_relaxed) >= state.limits.connections) {

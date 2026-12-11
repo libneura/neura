@@ -41,6 +41,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -2136,20 +2137,29 @@ int serve(HostOptions options, const char* argv0) {
         Host* raw = host.get();
         std::string peer(connection.peer_address());
         const bool secure = connection.secure();
-        active.push_back({std::jthread([raw, finished, peer, secure, connection = std::move(connection)]() mutable {
-                              const http::Responder respond =
-                                  [raw, &peer, secure](const http::RequestHead& head, http::RequestBody& body,
-                                                       http::ResponseWriter& writer,
-                                                       http::ConnectionClock::time_point deadline) {
-                                      raw->handle(head, body, writer, deadline, peer, secure);
-                                  };
-                              try {
-                                  (void)std::move(connection).serve(respond);
-                              } catch (const std::exception&) {
-                              }
-                              finished->store(true);
-                          }),
-                          finished});
+        // A thread that the system refuses (its limit on threads, or memory)
+        // costs this connection, which closes as the unstarted thread's
+        // function is destroyed, and not the host.
+        try {
+            active.push_back({std::jthread([raw, finished, peer, secure, connection = std::move(connection)]() mutable {
+                                  const http::Responder respond =
+                                      [raw, &peer, secure](const http::RequestHead& head, http::RequestBody& body,
+                                                           http::ResponseWriter& writer,
+                                                           http::ConnectionClock::time_point deadline) {
+                                          raw->handle(head, body, writer, deadline, peer, secure);
+                                      };
+                                  try {
+                                      (void)std::move(connection).serve(respond);
+                                  } catch (const std::exception&) {
+                                  }
+                                  finished->store(true);
+                              }),
+                              finished});
+        } catch (const std::system_error& error) {
+            accept_problems.note(*host, std::string("a connection was closed: no thread could be started to serve "
+                                                    "it: ") + error.what());
+            std::this_thread::sleep_for(accept_backoff);
+        }
     }
 
     // Drain: stop accepting, answer 503 to new requests, and wait up to S-12

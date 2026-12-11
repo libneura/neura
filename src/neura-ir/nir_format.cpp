@@ -1087,12 +1087,12 @@ private:
     IrType type(std::size_t depth) {
         enter(depth);
         IrType value;
-        // Char (1.24) precedes Record (1.23) in kind order; type_minor
-        // refuses either in a file older than its own minor.
-        const auto max_kind = minor_ >= nir_value_records_minor ? TypeKind::Record
-                              : minor_ >= nir_any_minor           ? TypeKind::Any
-                              : aggregates_                       ? TypeKind::Tuple
-                                                                  : TypeKind::Callable;
+        // Char (1.24) precedes Record (1.23) in kind order. From the any
+        // minor on, either kind is read and type_minor refuses it, with the
+        // format it requires, in a file older than its own minor.
+        const auto max_kind = minor_ >= nir_any_minor ? TypeKind::Record
+                              : aggregates_           ? TypeKind::Tuple
+                                                      : TypeKind::Callable;
         value.kind = static_cast<TypeKind>(tag(static_cast<std::uint8_t>(max_kind), "type kind"));
         value.name = text();
         value.symbol = reference();
@@ -1100,7 +1100,12 @@ private:
         // Before 1.21 a class, interface or any type could hold nil. The file
         // is read as it was written; whoever links it reads each of those
         // types as its optional (legacy_optional.hpp).
-        if (!never_absent_type(value) && type_minor(value) > minor_) fail("type requires a newer NeuraIR format");
+        if (!never_absent_type(value) && type_minor(value) > minor_)
+            fail(value.kind == TypeKind::Record ? "a record type requires NeuraIR format 1." +
+                                                      std::to_string(nir_value_records_minor)
+                 : value.kind == TypeKind::Char ? "the char type requires NeuraIR format 1." +
+                                                      std::to_string(nir_char_minor)
+                                                : std::string("type requires a newer NeuraIR format"));
         return value;
     }
 

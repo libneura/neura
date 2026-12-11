@@ -8913,6 +8913,56 @@ export const run = func() -> int {
     fs::remove_all(directory);
 }
 
+// The formats that add records (1.23) and `char` (1.24), forged: a file
+// stamped with an earlier minor that holds a record type, a record's
+// construction or a `mut` method (function.mut), or the char type, is
+// refused as it is read, with the format it requires, never read with the
+// newer parts ignored.
+NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-versions";
+    fs::create_directories(directory);
+    const auto minor_of = [](const std::vector<std::uint8_t>& bytes) { return bytes[6] | (bytes[7] << 8); };
+    const auto stamped = [](std::vector<std::uint8_t> bytes, std::uint16_t minor) {
+        bytes[6] = static_cast<std::uint8_t>(minor);
+        bytes[7] = static_cast<std::uint8_t>(minor >> 8);
+        return bytes;
+    };
+    {   // A record type and a record's construction under 1.22.
+        const auto source = directory / "records.nra";
+        std::ofstream(source) << "const P = record (x: int, y: int);\nexport const run = func() -> int => P(1, 2).x;\n";
+        const auto bytes = write_nir(lower_files({source}));
+        check_equal(minor_of(bytes), static_cast<int>(nir_value_records_minor), "a program with a record is 1.23");
+        expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+                         "a record type requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
+    }
+    {   // A `mut` method's function.mut under 1.22, on a record-free program.
+        const auto source = directory / "plain.nra";
+        std::ofstream(source) << "export const run = func() -> int => 1;\n";
+        auto program = lower_files({source});
+        bool marked = false;
+        for (auto& item : program.symbols)
+            if (!marked && item.kind == SymbolKind::Function && item.name == "run") {
+                set_attribute(item, AttributeId::FunctionMut, attribute_type(item.type));
+                marked = true;
+            }
+        check(marked, "run was found");
+        auto bytes = write_nir(program);
+        if (minor_of(bytes) >= nir_value_records_minor) bytes = stamped(bytes, nir_value_records_minor - 1);
+        expect_nir_error(bytes, "function.mut requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
+    }
+    {   // The char type under 1.23, in a program without records.
+        const auto source = directory / "chars.nra";
+        std::ofstream(source) << "export const run = func() -> char => 'a';\n";
+        const auto bytes = write_nir(lower_files({source}));
+        check_equal(minor_of(bytes), static_cast<int>(nir_char_minor), "a program with char is 1.24");
+        expect_nir_error(stamped(bytes, nir_char_minor - 1),
+                         "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
+        expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+                         "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
+    }
+    fs::remove_all(directory);
+}
+
 // A record's Convertible<T> conformances (docs/lang/Types.md, Conversions):
 // specialization calls the record's own `convert` alternative for T, which
 // it selects by the call's result type, so a .nir whose record conforms to

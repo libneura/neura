@@ -1,4 +1,4 @@
-// A borrow of a `for-in` variable kept in a binding outside the loop (E0452; review c10).
+// A borrow of a `for-in` variable kept in a binding outside the loop (E0452).
 import Std.Io.Console as console;
 import Std.Program as program;
 

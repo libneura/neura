@@ -839,7 +839,7 @@ std::uint64_t smallest_heap(const nvr::Image& image, nvm::RunLimits limits, cons
 
 } // namespace
 
-// RULINGS-02 of the pointer lane, with soft eviction (M4): a request traps
+// The semantic heap limit with soft eviction: a request traps
 // exactly when the cells reachable at it, once every soft-only target is
 // dropped, plus the request exceed the limit. So the smallest heap a run
 // completes in is the same in every tier, whatever garbage was collected

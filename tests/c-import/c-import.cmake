@@ -85,7 +85,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${TEST_DIR}/c-impor
 if(NOT different STREQUAL "0")
     message(FATAL_ERROR "repeating the build changed the image")
 endif()
-# An image does not depend on the directory it was built in (F10). qsort.nra
+# An image does not depend on the directory it was built in. qsort.nra
 # imports the system's stdlib.h, so the module generated for it has a header
 # outside the program's directory: the source map's common directory must not
 # widen to the file system root and label the program with the builder's path,

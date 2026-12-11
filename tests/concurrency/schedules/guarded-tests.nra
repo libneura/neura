@@ -1,6 +1,6 @@
 // Guarded state and atomics used as Concurrency.md section 5.4 allows, under
-// schedule exploration and without optimization: the escapes that RETURN-01
-// reproduced are compile errors now, and these programs hold under every
+// schedule exploration and without optimization: the escapes that
+// were once possible are compile errors now, and these programs hold under every
 // schedule explored.
 import Std.Concurrent.AtomicInt64 as atomics;
 import Std.Concurrent.Guarded as guards;

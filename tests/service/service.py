@@ -934,7 +934,7 @@ def run_suite(work: Work) -> None:
     lists = work.root / "lists.txt"
     lists.write_text("a\n")
     trace = work.root / "hello.trace"
-    # An eBPF grant is direct only too: eBPF programs are privileged tools of one run (RULINGS-24 Q4).
+    # An eBPF grant is direct only too: eBPF programs are privileged tools of one run.
     for label, options in (("--record", ["--record", str(trace)]), ("--each", ["--each", str(lists)]),
                            ("--allow-ebpf", ["--allow-ebpf"])):
         status, out, err = neura_run(["--runtime=required", *options, hello])

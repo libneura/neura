@@ -69,8 +69,7 @@ constexpr std::pair<std::string_view, std::uint32_t> host_axes[] = {
 };
 
 // The provider components of a server or desktop target and the version of
-// each that this SDK installs. All three stay in the core component
-// (owner decision, 2026-11-18).
+// each that this SDK installs. All three stay in the core component (docs/design/Projects030.md).
 constexpr std::string_view sdk_version = neura::version::core;
 
 const std::set<std::string, std::less<>>& installed_providers() {

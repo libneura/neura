@@ -1,5 +1,5 @@
-// Component borrows (Types.md, Exclusivity) beside forms the integration
-// branch has and the lane's bed did not. A record matched by the unified
+// Component borrows (Types.md, Exclusivity) beside forms an earlier
+// version of these tests did not cover. A record matched by the unified
 // 'match', by position and by name, has its components borrowed in an
 // arm: the subject is the place, a pattern's bindings are copies. A
 // multiple assignment that stores a component evaluates its values, a

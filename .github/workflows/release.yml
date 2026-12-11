@@ -113,20 +113,21 @@ jobs:
         # Each minimum is the number of entries that target runs: those of
         # release trial 46180541331 (7fd1208d), plus the entries split from
         # stdlib-character, -crypto-asymmetric, -crypto-advanced and the
-        # SHAKE small signing file since, where the target runs them. Lanes
-        # net-b and safety add entries (stdlib-net-socket-seqpacket and
-        # -ebpf, image-fuzz-corpus and others) that raise the counts when
-        # their branches merge; a minimum is a floor, so they keep it.
+        # SHAKE small signing file since, where the target runs them. Later
+        # entries (stdlib-net-socket-seqpacket and -ebpf, image-fuzz-corpus
+        # and others) raise the counts; a minimum is a floor, so they keep it.
         include:
           - triple: x86_64-linux-gnu
             runner: ubuntu-24.04
             minimum: 450
             exclude: "^$"
+            shard: ""
             timeout-scale: 3
           - triple: aarch64-linux-gnu
             runner: ubuntu-24.04-arm
             minimum: 445
             exclude: "^$"
+            shard: ""
             timeout-scale: 12
           # macOS has no native launcher, so the six native-* tests are not
           # registered there. Its runners have no Docker, which the
@@ -138,6 +139,7 @@ jobs:
             runner: macos-15
             minimum: 410
             exclude: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock)$"
+            shard: ""
             timeout-scale: 12
           # The Intel runner runs the crypto suites five to six times slower than the arm one
           # (release trial 21), and its suite reaches the 360-minute job limit: the pure-Neura
@@ -145,10 +147,18 @@ jobs:
           # their parts (hours each without the JIT) run on the other three targets, including arm macOS with
           # the same compiler, library and interpreter without the JIT
           # (docs/ContinuousIntegration.md, "Tests that run on fewer targets").
+          # Its speed also varies by a factor of two, so the rest of the suite runs in two
+          # jobs of one build each, as in Tier 2: this job runs shard 1 and the
+          # build-macos-x86-64-shard-2 job runs shard 2 of the registered entries, by the
+          # weights file. The entries that `exclude` matches are the "dedicated" third shard,
+          # which no job runs, so the two shards run every other entry exactly once
+          # (docs/ContinuousIntegration.md, "Test inventories"). This job alone packs and
+          # uploads the archives.
           - triple: x86_64-apple-darwin
             runner: macos-15-intel
-            minimum: 395
             exclude: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock|stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+            shard: "1"
+            weights: tests/inventory/macos-x86_64-weights.txt
             timeout-scale: 12
           # Windows runs the interpreter. Tests for PostgreSQL (a Windows
           # limit of 0.3.1) are not registered; the PE launcher's native-pe-*
@@ -159,6 +169,7 @@ jobs:
             runner: windows-2022
             minimum: 408
             exclude: "^(stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+            shard: ""
             timeout-scale: 12
     env:
       NEURA_LIBCLANG_REQUIRED: "1"
@@ -639,18 +650,39 @@ jobs:
       - name: Test
         env:
           EXCLUDE: ${{ matrix.exclude }}
-        run: >
-          ctest --test-dir build --parallel "$JOBS" --no-tests=error
-          --output-on-failure --output-junit ctest-junit.xml -E "$EXCLUDE"
+          SHARD: ${{ matrix.shard }}
+          WEIGHTS: ${{ matrix.weights }}
+        run: |
+          if [ -n "$SHARD" ]; then
+            # Shards 1 and 2 of the registered entries; the entries of EXCLUDE are shard 3, which no job runs.
+            selection=$(python3 scripts/check-test-inventory.py select build/ctest-inventory.json \
+              --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE")
+            ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+              --output-on-failure --output-junit ctest-junit.xml -R "$selection"
+          else
+            ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+              --output-on-failure --output-junit ctest-junit.xml -E "$EXCLUDE"
+          fi
 
       - name: Require every test to have run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == '' }}
         env:
           MINIMUM: ${{ matrix.minimum }}
         run: |
           python=python3
           if [ "$RUNNER_OS" = Windows ]; then python=python; fi
           "$python" scripts/check-test-report.py build/ctest-junit.xml --minimum "$MINIMUM"
+
+      # docs/ContinuousIntegration.md, "Test inventories"
+      - name: Require every test of this shard to have run
+        if: ${{ !cancelled() && matrix.shard != '' }}
+        env:
+          EXCLUDE: ${{ matrix.exclude }}
+          SHARD: ${{ matrix.shard }}
+          WEIGHTS: ${{ matrix.weights }}
+        run: >
+          python3 scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE"
 
       - name: Require the built version to be the planned one
         run: |
@@ -750,6 +782,154 @@ jobs:
           name: evidence-build-${{ matrix.triple }}
           path: |
             sizes.txt
+            build/build.log
+            build/ctest-inventory.json
+            build/ctest-junit.xml
+            build/Testing/Temporary/LastTest.log
+            server-components.log
+          if-no-files-found: warn
+          retention-days: 90
+
+  # The second half of the x86-64 macOS suite. The Intel runner's speed varies
+  # by a factor of two, so the suite runs in two jobs of one build each, as in
+  # Tier 2 (docs/ContinuousIntegration.md, "Test inventories"): shard 1 is the
+  # build job's part, and this job builds the same configuration, runs shard 2
+  # and packs nothing. The server components come from the same pinned sources.
+  build-macos-x86-64-shard-2:
+    name: Build and test (x86_64-apple-darwin, shard 2 of 2)
+    needs: plan
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    env:
+      NEURA_LIBCLANG_REQUIRED: "1"
+      NEURA_USERNS_REQUIRED: "1"
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      TRIPLE: x86_64-apple-darwin
+      TIMEOUT_SCALE: "12"
+      SHARD: "2"
+      WEIGHTS: tests/inventory/macos-x86_64-weights.txt
+      EXCLUDE: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock|stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+    steps:
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies (macOS)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install libffi pkgconf gnu-tar gnupg
+          echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "JOBS=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
+
+      # As in the build job: the sources are checked against the lock's
+      # SHA-256 before they are built, and a trial started by hand may reuse
+      # the components the build job built (this job restores them and never
+      # saves them).
+      - name: Restore the server component sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: server-downloads
+          key: server-sources-${{ hashFiles('packaging/server-components.lock.toml') }}
+
+      - name: Name the built server components (trials only)
+        id: server-key
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          RECIPE: ${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.sh', 'packaging/server-component-keys/*.asc') }}
+        run: |
+          compiler=$("${CC:-cc}" --version 2> /dev/null | head -n 1 | tr -c 'A-Za-z0-9.\n' '-')
+          key="server-built-$TRIPLE-${ImageOS:-unknown}-${ImageVersion:-unknown}-$compiler-$RECIPE"
+          echo "$key"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the built server components (trials only)
+        id: server-built
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/server-components
+          key: ${{ steps.server-key.outputs.key }}
+
+      - name: Build the server components
+        if: ${{ steps.server-built.outputs.cache-hit != 'true' }}
+        run: |
+          sh packaging/build-server-components.sh --downloads server-downloads --jobs "$JOBS" \
+            "$RUNNER_TEMP/server-components" 2>&1 | tee server-components.log
+
+      - name: Locate the server components
+        run: echo "SERVER_COMPONENTS=$RUNNER_TEMP/server-components" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DNEURA_PORTABLE_RELEASE=ON
+          "-DNEURA_VERSION_PRERELEASE=$PRERELEASE"
+          "-DNEURA_BUILD_COMMIT=$GITHUB_SHA"
+          -DNEURA_ENABLE_SERVER_TLS=ON "-DOPENSSL_ROOT_DIR=$SERVER_COMPONENTS/openssl"
+          "-DOPENSSL_INCLUDE_DIR=$SERVER_COMPONENTS/openssl/include"
+          -DNEURA_ENABLE_SERVER_HTTP2=ON "-DNEURA_NGHTTP2_ROOT=$SERVER_COMPONENTS/nghttp2"
+          -DNEURA_ENABLE_POSTGRES=ON "-DNEURA_LIBPQ_SOURCE=$SERVER_COMPONENTS/postgresql"
+          "-DNEURA_LIBPQ_BUILD=$SERVER_COMPONENTS/postgresql"
+          "-DNEURA_COMPONENT_LICENSES=$SERVER_COMPONENTS/licenses"
+          "-DNEURA_SERVER_TEST_OPENSSL=$SERVER_COMPONENTS/openssl/bin/openssl"
+          "-DNEURA_TEST_TIMEOUT_SCALE=$TIMEOUT_SCALE"
+
+      - name: Require the pinned server components
+        run: |
+          status=0
+          for entry in OPENSSL_SSL_LIBRARY OPENSSL_CRYPTO_LIBRARY OPENSSL_INCLUDE_DIR NEURA_NGHTTP2_LIBRARY; do
+            value=$(sed -n "s/^$entry:[A-Z]*=//p" build/CMakeCache.txt)
+            echo "$entry: $value"
+            case "$value" in
+              "$SERVER_COMPONENTS"/*) ;;
+              *) echo "::error::$entry is $value, not under $SERVER_COMPONENTS"; status=1 ;;
+            esac
+          done
+          "$SERVER_COMPONENTS/openssl/bin/openssl" version
+          cat "$SERVER_COMPONENTS/components.txt"
+          exit "$status"
+
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+          python3 -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build/ctest-inventory.json
+
+      - name: Build
+        run: cmake --build build --parallel "$JOBS" 2>&1 | tee build/build.log
+
+      - name: Require a build of Neura's sources without compiler warnings
+        run: |
+          if grep -F "warning:" build/build.log | grep -v -F "/third_party/"; then
+            echo "::error::The build reported the compiler warnings above in Neura's sources."
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          # Shards 1 and 2 of the registered entries; the entries of EXCLUDE are shard 3, which no job runs.
+          selection=$(python3 scripts/check-test-inventory.py select build/ctest-inventory.json \
+            --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE")
+          ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+            --output-on-failure --output-junit ctest-junit.xml -R "$selection"
+
+      # docs/ContinuousIntegration.md, "Test inventories"
+      - name: Require every test of this shard to have run
+        if: ${{ !cancelled() }}
+        run: >
+          python3 scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE"
+
+      - name: Upload the build log and the test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-build-x86_64-apple-darwin-shard-2
+          path: |
             build/build.log
             build/ctest-inventory.json
             build/ctest-junit.xml
@@ -1037,7 +1217,7 @@ jobs:
   publish:
     name: Publish
     if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-    needs: [plan, build, crypto-windows, qualify, image-identity]
+    needs: [plan, build, build-macos-x86-64-shard-2, crypto-windows, qualify, image-identity]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

@@ -1,4 +1,4 @@
-// E0462 (RULINGS-11 item 2): a reference to a field of the target is kept by
+// E0462: a reference to a field of the target is kept by
 // a function value stored in a global, which can write the target later.
 import * from Std.Core.Pointer;
 

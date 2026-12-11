@@ -1,4 +1,4 @@
-// E0475 (RULINGS-14, the reviewer's p07): the resource's own close keeps it.
+// E0475: the resource's own close keeps it.
 import Std.Io.Closeable as closeable;
 import Std.Io.Console as console;
 import Std.Program as program;

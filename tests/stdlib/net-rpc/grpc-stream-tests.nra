@@ -191,7 +191,7 @@ let GrpcStreamTests = module (
             last channel = grpc.channel_over(client, "proto", 65536);
             body(channel, client);
             // Frames of the calls may be left unread here, such as a RST_STREAM NO_ERROR after a complete answer:
-            // closing drains them, so the server sees a clean end and not a reset (RULINGS-19 answer 3).
+            // closing drains them, so the server sees a clean end and not a reset.
             let _ = client.close();
             outcome = server_task.join();
         }
@@ -552,7 +552,7 @@ let GrpcStreamTests = module (
         export const close = func -> result.Result<unit.Unit> => inner.close();
     );
 
-    // RULINGS-19 item 1: requests queued behind a live call must not fill the connection buffer and get the live
+    // Requests queued behind a live call must not fill the connection buffer and get the live
     // call reset. Three requests open behind a client-streaming call and push 512 KiB each; then the live call
     // sends its next message, which fits its window, and must still be answered.
     let serve_with = func(connection: accepted.AcceptedConnection, settings: h2.H2Settings) -> string =>
@@ -687,7 +687,7 @@ let GrpcStreamTests = module (
     let open_raw = func(port: int) -> result.Result<streams.TcpStream> =>
         streams.connect("127.0.0.1", port, duration.of_seconds(5));
 
-    // RULINGS-19 answer 4: a connection idle past the server's idle timeout is ended by the server, in order.
+    // A connection idle past the server's idle timeout is ended by the server, in order.
     export let test_idle_timeout = func() -> void {
         last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
         last settings = server_settings().with_timeouts(duration.of_seconds(10), duration.of_millis(1000));

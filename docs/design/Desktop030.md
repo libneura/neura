@@ -224,7 +224,7 @@ A 0.2 program has no desktop form to migrate. A prototype that served its UI fro
 11. `MenuActivated` carries window 0 when no runner window has focus.
 12. When focus moves between windows, the old window's `Blurred` and the new window's `Focused` reach the child in the order X reports them, which may be either.
 13. A `.deb` whose `desktop.json` names no maintainer says `Unknown <unknown@invalid>`.
-14. B-D2 is measured as the PSS of the process tree (owner decision 2026-11-18): 276.4 MiB, within the 350 MiB budget. The plain sum of RSS (632.7 MiB), which counts every page the processes share once per process, is reported beside it for comparison only.
+14. B-D2 is measured as the PSS of the process tree: 276.4 MiB, within the 350 MiB budget. The plain sum of RSS (632.7 MiB), which counts every page the processes share once per process, is reported beside it for comparison only.
 15. The notification service answers `Shown` when Electron accepted the notification; on Linux it does not learn whether one was displayed, and never answers `Denied`.
 
 ## Approved design decisions

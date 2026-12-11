@@ -1,4 +1,4 @@
-// A borrow of a local of an inner block stored in an element of an array of an outer block (E0452; review d01).
+// A borrow of a local of an inner block stored in an element of an array of an outer block (E0452).
 import Std.Io.Console as console;
 import Std.Program as program;
 

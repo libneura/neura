@@ -249,7 +249,7 @@ Every other rejection uses an existing code: operand types of `not` and `!==` as
 2. `not` on a non-`bool` is the existing `!` operand error, naming `not`.
 3. `x is not T && y` is `(x is not T) && y`; `x is not T` with a comment between `is` and `not`, or a line break, is the same form.
 4. `x is not` at the end of input, or before `)`, reports a missing type at the next token; the parser recovers at `)` or `;`.
-5. A binding named `not` or `typeof` is a parse error (reserved word); the search of every lane's sources found no such identifier (see [Migration](#migration)).
+5. A binding named `not` or `typeof` is a parse error (reserved word); the search of every branch's sources found no such identifier (see [Migration](#migration)).
 6. `if (x is y: T) { y.next(); }` binds `y`; `if (x is y: Iterator<T>)` and `if (x is y: Box<Iterator<T>>)` parse the nested `>>` as two closers.
 7. `if (x is y: T) { } else { y; }` is the existing unknown-name error at `y`.
 8. `if (x is y: T && y.ok())` sees `y` in the second conjunct; `if (y.ok() && x is y: T)` does not.

@@ -30,7 +30,7 @@ export let serve = func(context: app.Context) -> result.Result<unit.Unit> {
 
 *Status:* implemented by autonomous agents on the `runtime-services` branch, awaiting owner confirmation. This section records what exists, what this branch adds, and where it departs from the rules below. The rules below stay the contract; the Status column of each table is updated with the change that implements a row.
 
-Existing at the start of the branch (Codex's A4 lane): the bounded HTTP/1.1 request decoder and the buffered connection loop (`src/server/http_wire.cpp`, `http_connection.cpp`); plain TCP and TLS 1.2/1.3 transports over OpenSSL 3.5 (`http_tcp.cpp`, `http_tls.cpp`); the transactional listener set with `SIGHUP` reload (`http_listener.cpp`); the worker frame codec, `Hello` and frame-order checks (`worker_wire.cpp`); typed provider wait sources (`src/nvm/host.hpp`).
+Existing at the start of the branch: the bounded HTTP/1.1 request decoder and the buffered connection loop (`src/server/http_wire.cpp`, `http_connection.cpp`); plain TCP and TLS 1.2/1.3 transports over OpenSSL 3.5 (`http_tcp.cpp`, `http_tls.cpp`); the transactional listener set with `SIGHUP` reload (`http_listener.cpp`); the worker frame codec, `Hello` and frame-order checks (`worker_wire.cpp`); typed provider wait sources (`src/nvm/host.hpp`).
 
 Added by this branch:
 
@@ -105,7 +105,7 @@ The runtime side of the `Std.Net` and `Std.Crypto` stubs. Every service is in [N
 
 ### Budgets measured
 
-`scripts/bench-server.py` measured the budgets of [the overview](Apps030.md#budgets) on this machine (Linux 7.1, x86-64, 8 cores), with `tests/server/fixtures/test-server.nra` answering `GET /info` (JSON, no database), 32 keep-alive connections and 8 workers unless noted. Other agents' builds and tests ran throughout (load average 6 to 16), so every figure is indicative; none of the budgets was changed to fit. The loader's own ceiling, against a Python echo server with Nagle's algorithm off, is 13,800 to 15,400 requests per second, above every result, so the results measure the host. The table is the 2026-11-18 run with workers started from the zygote (`runtime-services` e2618d7b); the evidence is under the lane's `runtime-r3/` directory.
+`scripts/bench-server.py` measured the budgets of [the overview](Apps030.md#budgets) on this machine (Linux 7.1, x86-64, 8 cores), with `tests/server/fixtures/test-server.nra` answering `GET /info` (JSON, no database), 32 keep-alive connections and 8 workers unless noted. Other builds and tests ran on the machine throughout (load average 6 to 16), so every figure is indicative; none of the budgets was changed to fit. The loader's own ceiling, against a Python echo server with Nagle's algorithm off, is 13,800 to 15,400 requests per second, above every result, so the results measure the host. The table is the 2026-11-18 run with workers started from the zygote (`runtime-services` e2618d7b); the evidence is under the lane's `runtime-r3/` directory.
 
 | Budget | Workload | Result | Met |
 | --- | --- | --- | --- |
@@ -164,7 +164,7 @@ Decision 9 now reads: no WebSocket and no connection upgrade in 0.3.0; HTTP/2 is
 | On drain (`SIGTERM`) each HTTP/2 connection sends `GOAWAY` with the last stream it accepted; those streams finish, later ones are refused. An idle connection gets `GOAWAY` after the keep-alive time and is closed. | implemented |
 | `SIGHUP` TLS reload keeps offering `h2`. The admin listener stays HTTP/1.1. | implemented |
 
-Load over HTTP/2 (2026-11-18, `GET /info`, 8 workers, the host started with `--h2c`; script `http2/h2bench.sh` in the lane's evidence): the `load` scenario of `neura_http2_test_client`, four connections with 8 streams in flight each (32 requests in flight, as B-S2's 32 connections), 30 s after 10 s, answered 4,316 and 3,023 requests per second with no failure (median 6.9 and 10.3 ms, 99th percentile 22 and 28 ms; load average 11.3 and 14.8). B-S2 over HTTP/1.1 against the same host, run alternately, gave 3,682 and 2,361 (load 10.7 and 13.4). The two loaders differ (Python threads for HTTP/1.1, a C++ nghttp2 client for HTTP/2), so the two rates show that HTTP/2 meets the B-S2 rate, not that one protocol is faster. TLS h2 was not put under load; it is covered by the `curl` tests only.
+Load over HTTP/2 (2026-11-18, `GET /info`, 8 workers, the host started with `--h2c`; script `http2/h2bench.sh`): the `load` scenario of `neura_http2_test_client`, four connections with 8 streams in flight each (32 requests in flight, as B-S2's 32 connections), 30 s after 10 s, answered 4,316 and 3,023 requests per second with no failure (median 6.9 and 10.3 ms, 99th percentile 22 and 28 ms; load average 11.3 and 14.8). B-S2 over HTTP/1.1 against the same host, run alternately, gave 3,682 and 2,361 (load 10.7 and 13.4). The two loaders differ (Python threads for HTTP/1.1, a C++ nghttp2 client for HTTP/2), so the two rates show that HTTP/2 meets the B-S2 rate, not that one protocol is faster. TLS h2 was not put under load; it is covered by the `curl` tests only.
 
 Decisions taken without the owner, within the owner's yes:
 

@@ -5252,7 +5252,7 @@ NEURA_TEST(nir, program_bodies_reach_the_library_only_as_source_can) {
     }
 
     // 12. Stated types of program declarations, projections and base
-    // constructors (the second review): a program enum whose variant holds
+    // constructors: a program enum whose variant holds
     // the seal, a projection of the seal out of a value of another variant,
     // a type parameter bounded by an internal type, a class implementing an
     // internal interface, and a constructor that does not first run its
@@ -8947,7 +8947,7 @@ struct ElementForge {
 };
 
 // A borrow rooted at an element of an array or a list passes the checks of
-// any other root on its path from the element (review F1): every component
+// any other root on its path from the element: every component
 // on the way is `let`, and no tuple's element is on it. Each forge changes
 // one honest view of `f` in `source`, which has `views` of them.
 std::vector<std::string> element_forges_refused(std::string_view name, std::string_view source, std::size_t views,
@@ -9054,7 +9054,7 @@ std::function<void(IrProgram&, IrNode&)> through_tuple(std::size_t depth) {
 
 } // namespace
 
-// Element-rooted views of an array (review F1): the record view `&R` and
+// Element-rooted views of an array: the record view `&R` and
 // the scalar view `&int` alike.
 NEURA_TEST(nir, element_rooted_view_forgeries_are_refused) {
     const std::string last = "reached through the 'last' component";

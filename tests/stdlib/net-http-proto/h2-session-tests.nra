@@ -224,7 +224,7 @@ let H2SessionTests = module (
         test.assert_equal<int>(65536, widest.header_list_limit);
     };
 
-    // RULINGS-15 item 5: connect_http2 owns its connection. A fake server speaks raw frames on loopback and
+    // connect_http2 owns its connection. A fake server speaks raw frames on loopback and
     // reports whether the client closed the connection ("eof") or left it open until a timeout.
     let frame_bytes = func(kind: int, flags: int, stream: int, payload: List<uint8>) -> List<uint8> {
         last out: List<uint8> = new;
@@ -373,7 +373,7 @@ let H2SessionTests = module (
         }
     };
 
-    // RULINGS-15 item 1: a long transfer is not a flood. Stream windows of 512 octets make a 512 KiB body produce
+    // A long transfer is not a flood. Stream windows of 512 octets make a 512 KiB body produce
     // as many WINDOW_UPDATEs (about 2,000 each way, refilled at half the window) as a 64 MiB body does with 64 KiB
     // windows, without holding 64 MiB lists: each byte of a list costs a heap cell.
     let small_windows = func -> h2.H2Settings => new h2.H2Settings(16384, 100, 512, 4194304);
@@ -418,7 +418,7 @@ let H2SessionTests = module (
         test.assert_equal_string("served", outcome);
     };
 
-    // RULINGS-20 item 2: on a client the idle timeout applies only while no stream is open. A WebSocket over h2c
+    // On a client the idle timeout applies only while no stream is open. A WebSocket over h2c
     // whose stream stays silent past the limit stays up; a connection with no stream still times out.
     let pause_for = func(millis: int64) {
         match (timers.after(durations.of_millis(millis))) {

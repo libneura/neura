@@ -4,14 +4,14 @@ The Unicode data that `scripts/generate-idna-tables.py` and the UTS 46 conforman
 
 ## Files kept in the repository
 
-These two files are kept as they are, under the Unicode License v3 that their headers name. They were copied from other projects' source trees on the development machine (the full local paths are in the lane's notes, not here), because no download was approved (lane net-b, RULINGS-22 Q4). Only the two files were copied, never the trees.
+These two files are kept as they are, under the Unicode License v3 that their headers name. They were copied from other projects' source trees on the development machine (the full local paths are not recorded here), because no download was approved. Only the two files were copied, never the trees.
 
 | File | SHA-256 | Size (bytes) | Header line | Copied from |
 | --- | --- | --- | --- | --- |
 | `scripts/unicode-17.0.0/ArabicShaping.txt` | `39afa01e680e27d0fd10b67a9b27be13fbaa3d0efecfb5be45991de9a0d267d0` | 41,441 | `# ArabicShaping-17.0.0.txt` | a Qt 6 (qtbase) source tree in a vcpkg build tree: `qtbase/src/…/util/unicode/data/ArabicShaping.txt` |
 | `tests/stdlib/net-core/data/IdnaTestV2.txt` | `beb5d0be20e896189b03209a82fdc34f06351502bbd4b8e2523583fc2954d9cf` | 775,973 | `# Version: 17.0.0` (UTS #46 test data) | an ICU 78 (icu4c-78) source tree in a vcpkg build tree: `icu/src/icu4c-78-…/source/test/testdata/IdnaTestV2.txt` |
 
-**Checked against unicode.org:** with the owner's approval the lead downloaded unicode.org's originals, <https://www.unicode.org/Public/17.0.0/ucd/ArabicShaping.txt> and <https://www.unicode.org/Public/idna/17.0.0/IdnaTestV2.txt>, and both match the SHA-256 hashes above exactly (RULINGS-25).
+**Checked against unicode.org:** with the owner's approval, unicode.org's originals, <https://www.unicode.org/Public/17.0.0/ucd/ArabicShaping.txt> and <https://www.unicode.org/Public/idna/17.0.0/IdnaTestV2.txt>, were downloaded, and both match the SHA-256 hashes above exactly.
 
 ## Files the generator reads from a directory it is given
 

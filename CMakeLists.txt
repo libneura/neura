@@ -1670,8 +1670,9 @@ if(BUILD_TESTING AND NEURA_SDK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-${section} PROPERTIES TIMEOUT 600)
     endforeach()
-    # Only x86-64 Linux emits Tier 3 machine code. Until M1, zero native
-    # task entries are the expected failure of this independent probe.
+    # Only x86-64 Linux emits Tier 3 machine code. For now this
+    # independent probe expects zero native task entries (EXPECT_MISSING_NATIVE)
+    # and fails when there are some, so that its expectation is revisited then.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND neura_host_arch STREQUAL "x86_64")
         add_test(NAME concurrency-tiers-nonvacuity COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"
@@ -2974,7 +2975,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME http-fetch-origins COMMAND neura_http_fetch_origin_tests)
         set_tests_properties(http-fetch-origins PROPERTIES TIMEOUT 20)
     endif()
-    # Windows qualification of secret memory and the VM generation counter (B7). It is registered on Windows
+    # Windows qualification of secret memory and the VM generation counter. It is registered on Windows
     # only: Tier 1 fails on a skipped test.
     if(WIN32)
         add_executable(neura_windows_secret_memory_tests tests/host-standalone/windows-secret-memory.cpp)

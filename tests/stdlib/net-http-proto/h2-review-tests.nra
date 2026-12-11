@@ -657,7 +657,7 @@ let H2ReviewTests = module (
         test.assert_equal<int>(0, count(refusing.sent, 1, 1));
     };
 
-    // RULINGS-15 item 1: WINDOW_UPDATEs that unblock this end's DATA are progress, not a flood.
+    // WINDOW_UPDATEs that unblock this end's DATA are progress, not a flood.
     let big_handler = func(request: messages.HttpRequest<List<uint8>>)
         -> Result<messages.HttpResponse<List<uint8>>> => Result<messages.HttpResponse<List<uint8>>>.Ok(
         new messages.HttpResponse<List<uint8>>(200, new headers.Headers(), zeros(33600), messages.Version.Http2));
@@ -732,7 +732,7 @@ let H2ReviewTests = module (
         test.assert_equal<int>(-1, code(peer.sent, 7, 0));
     };
 
-    // RULINGS-17 item 2: increments of the window that is not the limit are control frames.
+    // Increments of the window that is not the limit are control frames.
     export let test_stream_increments_while_the_connection_is_the_limit = func() -> void {
         last first: List<uint8> = new;
         // Stream windows of 200,000: the connection's 65,535 is the limit.
@@ -974,7 +974,7 @@ let H2ReviewTests = module (
         test.assert_equal<int>(2, stream.reset_code());
     };
 
-    // RULINGS-17 item 1: a drip of one-octet grants does not clear the flood runs.
+    // A drip of one-octet grants does not clear the flood runs.
     let drip_handler = func(request: messages.HttpRequest<List<uint8>>)
         -> Result<messages.HttpResponse<List<uint8>>> => Result<messages.HttpResponse<List<uint8>>>.Ok(
         new messages.HttpResponse<List<uint8>>(200, new headers.Headers(), zeros(100), messages.Version.Http2));
@@ -1019,7 +1019,7 @@ let H2ReviewTests = module (
         test.assert_equal<int>(-1, code(peer.sent, 7, 0));
     };
 
-    // RULINGS-17 item 3: 300 cancelled streams fit the reset record, so their late DATA is not a flood.
+    // 300 cancelled streams fit the reset record, so their late DATA is not a flood.
     export let test_three_hundred_cancels_with_data_in_flight = func() -> void {
         last first: List<uint8> = new;
         frame(first, 4, 0, 0, new);

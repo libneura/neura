@@ -1,4 +1,4 @@
-// E0462 (review should-fix): only with_read's callback is trusted to return
+// E0462: only with_read's callback is trusted to return
 // what its callback returns; LockedPointer's update keeps what its callback
 // returns, so a function value that returns the target may not go there.
 import * from Std.Core.Pointer;

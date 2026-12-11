@@ -1,4 +1,4 @@
-// E0462 (review finding 6): a select's send arm sends the target on a
+// E0462: a select's send arm sends the target on a
 // channel.
 import * from Std.Core.Pointer;
 import Std.Concurrent.Channel as channels;

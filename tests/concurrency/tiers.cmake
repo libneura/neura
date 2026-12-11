@@ -281,7 +281,7 @@ endfunction()
 function(nonvacuity)
     set(expected_status 0)
     set(missing)
-    # Parallel-map items can run native code before M1, so use images that
+    # Parallel-map items can run native code, so use images that
     # can only count entries from the scheduler's own tasks.
     foreach(fixture IN ITEMS programs/fan-out monitors/counter)
         get_filename_component(name "${fixture}" NAME_WE)

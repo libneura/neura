@@ -1,4 +1,4 @@
-// Lane lang's probe c01, as written: a cycle through a closure's capture
+// A cycle through a closure's capture
 // class (E holds a function type, and the only closure of that type captures
 // an E, which may hold a list). Reading the constant `ge` first makes the
 // analysis ask about E before the spawns ask about the function value.

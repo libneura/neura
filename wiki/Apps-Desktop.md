@@ -113,5 +113,5 @@ Measured on 2026-11-17, Linux x86-64 (Debian 13, kernel 7.1), AMD Ryzen 7 9800X3
 | Budget | Measured | Limit | Met |
 | --- | --- | --- | --- |
 | B-D1 | 542.5 ms median, 560 ms 95th percentile from starting `xvfb-run`; 119.5 ms and 131 ms as the host reports it | 1.5 s median, 2.5 s 95th percentile | yes, for the fixture |
-| B-D2 | 276.4 MiB tree PSS over 8 processes (each shared page counted once; the budget's measure, owner decision 2026-11-18); for comparison, 632.7 MiB as the plain sum of RSS, which counts each shared page in every process; child 36.4 MiB RSS | 350 MiB tree, 40 MiB child | yes for the tree; yes for the child, with 3.6 MiB left before the budget and no application state |
+| B-D2 | 276.4 MiB tree PSS over 8 processes (each shared page counted once; the budget's measure); for comparison, 632.7 MiB as the plain sum of RSS, which counts each shared page in every process; child 36.4 MiB RSS | 350 MiB tree, 40 MiB child | yes for the tree; yes for the child, with 3.6 MiB left before the budget and no application state |
 | B-D3 | 126,861,127 bytes (`.tar.gz`) | 130 MiB | yes |

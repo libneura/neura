@@ -1,4 +1,4 @@
-// A borrow of a loop variable kept in a binding outside the loop (E0452; review c03).
+// A borrow of a loop variable kept in a binding outside the loop (E0452).
 import Std.Io.Console as console;
 import Std.Program as program;
 

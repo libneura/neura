@@ -349,6 +349,15 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);
+        // The default of a header's or record's component is its field's
+        // value at its declaration: field.default's bool says whether it is
+        // other than the library optional's absent value.
+        if (const auto owner = symbol(function).owner;
+            header_constructors_.contains(owner) && header_constructors_.at(owner) == function)
+            if (const auto field = own_member(owner, parameter.name);
+                field != no_symbol && has_attribute(symbol(field), AttributeId::FieldDefault))
+                set_attribute(symbol(field), AttributeId::FieldDefault,
+                              attribute_bool(!absent_default(lowered, type)));
         // A literal or a variant where `T?` is expected is lifted (Types.md,
         // Optional types): the default records the payload's constant, and
         // a call lifts it again (default_value). Where `T??` is expected the

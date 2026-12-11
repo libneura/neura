@@ -1,0 +1,10 @@
+Paint: tint=true mark=true hold=true gone=false
+Brush: tint=true mark=true hold=true gone=false
+{"size":1,"tint":{"variant":"None"},"mark":{"variant":"None"},"hold":{"variant":"None"}} true
+bridge writes the same, reads it back
+{"size":2,"tint":null,"mark":{"variant":"Some","payload":[3]},"hold":null,"gone":{"variant":"Red"}} true
+bridge writes the same, reads it back
+{"size":3,"tint":{"variant":"Red"},"mark":{"variant":"None"},"hold":{"variant":"Some","payload":[4]}} true
+bridge writes the same, reads it back
+{"tint":{"variant":"None"},"mark":{"variant":"None"},"hold":{"variant":"None"}} true tint=None mark=None hold=None gone=nil
+{"tint":null,"mark":{"variant":"None"},"hold":null,"gone":{"variant":"Red"}} true tint=nil mark=None hold=nil gone=Red

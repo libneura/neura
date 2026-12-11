@@ -830,6 +830,7 @@ private:
     void optional_chain_operand(const Expr& operand, Diagnostic& error);
     IrNode propagate_absence(const Expr& expr, const IrType& result_type, Context& context);
     const IrType* optional_payload(const IrType& type) const;
+    bool absent_default(const IrNode& value, const IrType& type) const;
     IrNode absent_value(const IrType& optional, const Span& span);
     IrNode lift(IrNode value, const IrType& optional, const Span& span);
     IrNode fit_optional(IrNode value, const IrType& expected, const Span& span, Context& context);
@@ -1476,13 +1477,6 @@ Diagnostic Lowering::misplaced_import(const Declaration& decl, std::string_view 
               "or module");
 }
 
-// A declared value spelled as absence: `nil` or a `None` variant. The bool of
-// field.default is false for it, and the JSON codecs leave out an absent
-// optional field with such a value (Types.md, Deriving a JSON codec).
-static bool absent_spelling(const Expr& value) {
-    return value.kind == ExprKind::Nil || (value.kind == ExprKind::Member && value.text == "None");
-}
-
 SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind kind) {
     if (decl.import_form != Declaration::ImportForm::None && symbol(owner).kind != SymbolKind::Module &&
         symbol(owner).kind != SymbolKind::File)
@@ -1573,11 +1567,10 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     symbol(id).exported = decl.exported || symbol(lexical).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
     if (decl.last && decl.kind == DeclKind::Binding) mark_last_member(id, decl, kind);
-    // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default);
-    // the attribute's bool is false when that value is `nil` (FieldInfo.default_not_nil).
+    // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default).
+    // The attribute's bool, FieldInfo.default_not_nil, is decided once the value is lowered (absent_default).
     if (kind == SymbolKind::Field && decl.kind == DeclKind::Binding && decl.initializer)
-        set_attribute(symbol(id), AttributeId::FieldDefault,
-                      attribute_bool(!absent_spelling(*decl.initializer)));
+        set_attribute(symbol(id), AttributeId::FieldDefault, attribute_bool(true));
     if (!decl.overloads.empty()) {
         const auto valid_branch = [](const Declaration& branch) {
             return branch.has_body && !branch.host_binding && branch.generics.empty() &&
@@ -2809,6 +2802,9 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     if (decl.initializer) {
         expected_origin_ = ExpectedOrigin{decl.type->span, "expected because of this type", &*decl.type, true};
         entries_[id].initializer = value(*decl.initializer, ctx, &declared);
+        if (has_attribute(symbol(id), AttributeId::FieldDefault))
+            set_attribute(symbol(id), AttributeId::FieldDefault,
+                          attribute_bool(!absent_default(*entries_[id].initializer, declared)));
     } else if (decl.static_member && !symbol(id).constant) {
         // A static of an optional type starts absent; any other type is never
         // absent and has no value to start with (Types.md, Static

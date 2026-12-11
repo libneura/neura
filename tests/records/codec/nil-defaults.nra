@@ -1,0 +1,75 @@
+// Which default is nil (Types.md, Deriving a JSON codec): only `nil` and
+// the library optional's own None. A user enum's None variant, and the None
+// of a user enum named Optional, are present values: an absent `Tint?`
+// whose default is `Tint.None` is written as null, so it reads back as nil,
+// and `Tint.None` itself is written, so it reads back as itself. The
+// derived codec and JsonBridge write the same text, for a record and a
+// class, and reflection's FieldInfo.default_not_nil says which is which.
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+const Tint = enum (None, Red);
+const Optional = enum<T> (None, Some(T));
+
+const Paint = record (size: int, tint: Tint? = Tint.None, mark: Optional<int> = Optional<int>.None,
+    hold: Optional<int>? = Optional<int>.None, gone: Tint? = nil);
+let PaintJson = derive json.Codec<Paint>;
+
+let Brush = class (
+    export let tint: Tint? = Tint.None;
+    export let mark: Optional<int> = Optional<int>.None;
+    export let hold: Optional<int>? = Optional<int>.None;
+    export let gone: Tint? = nil;
+);
+
+const flags = func(type: types.TypeDescriptor) -> string {
+    let text = type.name + ":";
+    for (let name in ["tint", "mark", "hold", "gone"]) {
+        text += " " + name + "=" + (type.field(name)?.default_not_nil ?? false).to_string();
+    }
+    return text;
+};
+
+const shown = func(brush: Brush) -> string =>
+    "tint=" + (brush.tint?.to_string() ?? "nil") + " mark=" + brush.mark.to_string() + " hold=" +
+    (brush.hold?.to_string() ?? "nil") + " gone=" + (brush.gone?.to_string() ?? "nil");
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(flags(types.of<Paint>()));
+        console.print_line(flags(types.of<Brush>()));
+        for (let paint in [Paint(1), Paint(2, nil, Optional<int>.Some(3), nil, Tint.Red),
+                           Paint(3, Tint.Red, Optional<int>.None, Optional<int>.Some(4), nil)]) {
+            match (PaintJson.encode(paint)) {
+                Result.Ok(text) => {
+                    last back = match (PaintJson.decode(text)) {
+                        Result.Ok(item) => item.to_string(),
+                        Result.Err(error) => "error " + error.to_string(),
+                    };
+                    console.print_line(text + " " + (back == paint.to_string()).to_string());
+                    console.print_line("bridge " + (if (bridge.encode(variants.of(paint)) == text) "writes the same"
+                                                    else "writes " + bridge.encode(variants.of(paint))) + ", reads " +
+                                       (if (bridge.decode_as<Paint>(text).to_string() == paint.to_string()) "it back"
+                                        else "another paint"));
+                },
+                Result.Err(error) => { console.print_line("error " + error.to_string()); },
+            }
+        }
+        const kept = new Brush();
+        const cleared = new Brush();
+        cleared.tint = nil;
+        cleared.hold = nil;
+        cleared.gone = Tint.Red;
+        for (let brush in [kept, cleared]) {
+            last text = bridge.encode(variants.of(brush));
+            last back = bridge.decode_as<Brush>(text);
+            console.print_line(text + " " + (shown(back) == shown(brush)).to_string() + " " + shown(back));
+        }
+        return program.ExitCode.Ok;
+    };
+);

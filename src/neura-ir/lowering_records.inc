@@ -736,13 +736,13 @@ private:
 };
 
 // Whether `==` and `.equals()` can differ on values of `type`: a float
-// (IEEE 754 against bit patterns) or a class or interface reference
-// (identity against `equals`) at any depth of its inline parts, a record's
-// components, a tuple's elements, an optional's payload and an enum's
-// payloads.
+// (IEEE 754 against bit patterns) at any depth of its inline parts, a
+// record's components, a tuple's elements, an optional's payload and an
+// enum's payloads. A class or interface reference does not make them
+// differ: `==` calls its `equals` (Types.md, Equality).
 static bool equality_differs(const IrProgram& program, const IrType& type) {
     InlineSearch search(program, [](const IrType& part) -> std::optional<std::optional<std::string>> {
-        if (part.kind == TypeKind::Float || (part.kind == TypeKind::Object && !is_primitive_reference(part)))
+        if (part.kind == TypeKind::Float)
             return std::optional<std::string>("differs");
         return std::nullopt;
     });

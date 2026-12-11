@@ -630,7 +630,6 @@ private:
     IrNode value(const Expr& expr, Context& context, const IrType* expected = nullptr,
                  bool call_argument = false, ValueUse use = ValueUse::Ordinary);
     IrNode condition_value(const Expr& expr, Context& context);
-    IrNode nil_test(IrNode reference, const Span& span, bool negated);
     bool optional_reference(const IrType& type) const;
     IrNode reference(SymbolId id, const Span& span, Context& context, bool implicit_receiver = true);
     IrNode select(const Expr& expr, Context& context, bool for_call = false);
@@ -662,6 +661,8 @@ private:
     IrNode binary(const Expr& expr, Context& context, const IrType* expected);
     IrNode equals_comparison(const Expr& expr, IrNode left, Context& context, bool negated);
     IrNode identity_comparison(const Expr& expr, IrNode left, Context& context);
+    std::optional<std::string> comparison_problem(const IrType& type);
+    IrNode aggregate_equality(IrNode left, IrNode right, const Span& span, bool equal);
     IrNode comparison_chain(const Expr& expr, Context& context);
     void note_chain_fix(const Expr& expr, const IrNode& subject, const std::vector<IrNode>& alternatives,
                         const Context& context) const;
@@ -5365,6 +5366,11 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         note_site("value", left.type, &right.type);
         return record_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
+    if (equality && (left.type.kind == TypeKind::Tuple ||
+                     (left.type.kind == TypeKind::Enum && has_enum_payload(program_, left.type.symbol)))) {
+        note_site("value", left.type, &right.type);
+        return aggregate_equality(std::move(left), std::move(right), expr.span, op == "==");
+    }
     if (!comparable(program_, receiver_type(left.type), op))
         throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
             .with_code("E0413");
@@ -6674,15 +6680,6 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (lifted_payload) result = fit_optional(std::move(result), *expected, expr.span, context);
     if (expected) require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
-    return result;
-}
-
-IrNode Lowering::nil_test(IrNode reference, const Span& span, bool negated) {
-    auto result = node(IrOp::Binary, span, bool_type);
-    result.text = negated ? "==" : "!=";
-    // Anchor the sentinel at the comparison, independent of the source spelling.
-    result.operands.push_back(std::move(reference));
-    result.operands.push_back(node(IrOp::Nil, span, symbol(root_class()).type));
     return result;
 }
 
@@ -9041,6 +9038,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_accessors.inc"
 #include "lowering_records.inc"
 #include "lowering_record_places.inc"
+#include "lowering_equality.inc"
 #include "lowering_derive.inc"
 #include "lowering_properties.inc"
 #include "lowering_static.inc"

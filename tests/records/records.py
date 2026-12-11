@@ -850,8 +850,8 @@ export let Main = module : program.Entry (
              '200 W(o: R(c: Box#, n: 0), k: 1);W(o: R(c: Box#, n: 1), k: 1);',
              '200 W(o: nil, k: 1);W(o: nil, k: 1);', '200 W(o: R(c: nil, n: 0), k: 1);W(o: R(c: nil, n: 0), k: 1);'),
         )
-        # A derived JSON encoder matches the component with a nil and a
-        # `Some` arm: a tag of 7 takes neither, and the encoding traps.
+        # A derived JSON encoder matches the component with a `Some` arm
+        # and then a `None` arm: a tag of 7 takes neither, and it traps.
         json_row = ('JSON encode', 'if (total < 2) { text = text + match (JWJson.encode(JW(r, 1))) '
                     '{ Result.Ok(t) => t, Result.Err(e) => "error", } + ";"; } total += 1;',
                     '200 {"o":{"s":"s0","n":0},"k":1};{"o":{"s":"s1","n":1},"k":1};',

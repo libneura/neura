@@ -1,5 +1,6 @@
 1,2 nil 1 -1
 present nil absent present 3,4
+held 1 some nil absent held 2
 1 7 -1
 9
 11 19 12

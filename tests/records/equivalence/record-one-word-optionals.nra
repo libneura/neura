@@ -1,7 +1,7 @@
 // One-word optionals with value records: `R?` and `R??` of records with and
 // without class components, a `C?` component, an `R?` component and a record
-// whose only component is a `C?`, held in locals, class fields, list and
-// array elements, parameters, results and captures, read narrowed and not.
+// whose only component is a `C?`, held in locals, class fields, list and array
+// elements, parameters, results and captures, read narrowed and not.
 import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Optional;
@@ -46,6 +46,11 @@ const only_count = func(o: Only?) -> int {
     return 0;
 };
 
+const holding_layers = func(h: Holding??) -> string => match (h) {
+    nil => "absent",
+    Optional.Some(inner) => if (inner == nil) "some nil" else "held " + inner.c.bump().to_string(),
+};
+
 const make = func(present: bool) -> Holding? => if (present) Holding(new Counter(), 7) else nil;
 
 export let Main = module : program.Entry (
@@ -58,6 +63,10 @@ export let Main = module : program.Entry (
         let none: Plain?? = nil;
         let full: Plain?? = Optional<Plain?>.Some(Plain(3, 4));
         console.print_line(deeper(twice) + " " + deeper(none) + " " + deeper(full));
+        let layered: Holding?? = Optional<Holding?>.Some(Holding(new Counter(), 1));
+        let layered_nil: Holding?? = Optional<Holding?>.Some(nil);
+        console.print_line(holding_layers(layered) + " " + holding_layers(layered_nil) + " " + holding_layers(nil) + " " +
+                           holding_layers(layered));
         let held = make(true);
         let gone = make(false);
         console.print_line((held?.c?.bump() ?? -1).to_string() + " " + (held?.n ?? -1).to_string() + " " +

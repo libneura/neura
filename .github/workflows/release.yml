@@ -121,13 +121,13 @@ jobs:
             runner: ubuntu-24.04
             minimum: 450
             exclude: "^$"
-            inventory: ""
+            shard: ""
             timeout-scale: 3
           - triple: aarch64-linux-gnu
             runner: ubuntu-24.04-arm
             minimum: 445
             exclude: "^$"
-            inventory: ""
+            shard: ""
             timeout-scale: 12
           # macOS has no native launcher, so the six native-* tests are not
           # registered there. Its runners have no Docker, which the
@@ -139,7 +139,7 @@ jobs:
             runner: macos-15
             minimum: 410
             exclude: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock)$"
-            inventory: ""
+            shard: ""
             timeout-scale: 12
           # The Intel runner runs the crypto suites five to six times slower than the arm one
           # (release trial 21), and its suite reaches the 360-minute job limit: the pure-Neura
@@ -149,14 +149,16 @@ jobs:
           # (docs/ContinuousIntegration.md, "Tests that run on fewer targets").
           # Its speed also varies by a factor of two, so the rest of the suite runs in two
           # jobs of one build each, as in Tier 2: this job runs shard 1 and the
-          # build-macos-x86-64-shard-2 job runs shard 2, both of the entries of the
-          # inventory that are not marked `not run` (the same left-out entries as above),
-          # split by the weights file (docs/ContinuousIntegration.md, "Test inventories").
-          # This job alone packs and uploads the archives.
+          # build-macos-x86-64-shard-2 job runs shard 2 of the registered entries, by the
+          # weights file. The entries that `exclude` matches are the "dedicated" third shard,
+          # which no job runs, so the two shards run every other entry exactly once
+          # (docs/ContinuousIntegration.md, "Test inventories"). This job alone packs and
+          # uploads the archives.
           - triple: x86_64-apple-darwin
             runner: macos-15-intel
-            inventory: tests/inventory/tier2-macos-x86_64.txt
-            sharding: --shards 2 --shard 1 --weights tests/inventory/macos-x86_64-weights.txt
+            exclude: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock|stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+            shard: "1"
+            weights: tests/inventory/macos-x86_64-weights.txt
             timeout-scale: 12
           # Windows runs the interpreter. Tests for PostgreSQL (a Windows
           # limit of 0.3.1) are not registered; the PE launcher's native-pe-*
@@ -167,7 +169,7 @@ jobs:
             runner: windows-2022
             minimum: 408
             exclude: "^(stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
-            inventory: ""
+            shard: ""
             timeout-scale: 12
     env:
       NEURA_LIBCLANG_REQUIRED: "1"
@@ -648,12 +650,13 @@ jobs:
       - name: Test
         env:
           EXCLUDE: ${{ matrix.exclude }}
-          INVENTORY: ${{ matrix.inventory }}
-          SHARDING: ${{ matrix.sharding }}
+          SHARD: ${{ matrix.shard }}
+          WEIGHTS: ${{ matrix.weights }}
         run: |
-          if [ -n "$INVENTORY" ]; then
-            # SHARDING holds no shell pattern characters, so it splits into words.
-            selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY" $SHARDING)
+          if [ -n "$SHARD" ]; then
+            # Shards 1 and 2 of the registered entries; the entries of EXCLUDE are shard 3, which no job runs.
+            selection=$(python3 scripts/check-test-inventory.py select build/ctest-inventory.json \
+              --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE")
             ctest --test-dir build --parallel "$JOBS" --no-tests=error \
               --output-on-failure --output-junit ctest-junit.xml -R "$selection"
           else
@@ -662,7 +665,7 @@ jobs:
           fi
 
       - name: Require every test to have run
-        if: ${{ !cancelled() && matrix.inventory == '' }}
+        if: ${{ !cancelled() && matrix.shard == '' }}
         env:
           MINIMUM: ${{ matrix.minimum }}
         run: |
@@ -672,17 +675,14 @@ jobs:
 
       # docs/ContinuousIntegration.md, "Test inventories"
       - name: Require every test of this shard to have run
-        if: ${{ !cancelled() && matrix.inventory != '' }}
+        if: ${{ !cancelled() && matrix.shard != '' }}
         env:
-          INVENTORY: ${{ matrix.inventory }}
-          SHARDING: ${{ matrix.sharding }}
-        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml $SHARDING
-
-      - name: Require the registered tests to match the inventory
-        if: ${{ !cancelled() && matrix.inventory != '' }}
-        env:
-          INVENTORY: ${{ matrix.inventory }}
-        run: python3 scripts/check-test-inventory.py registered "$INVENTORY" build/ctest-inventory.json
+          EXCLUDE: ${{ matrix.exclude }}
+          SHARD: ${{ matrix.shard }}
+          WEIGHTS: ${{ matrix.weights }}
+        run: >
+          python3 scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE"
 
       - name: Require the built version to be the planned one
         run: |
@@ -806,8 +806,9 @@ jobs:
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
       TRIPLE: x86_64-apple-darwin
       TIMEOUT_SCALE: "12"
-      INVENTORY: tests/inventory/tier2-macos-x86_64.txt
-      SHARDING: --shards 2 --shard 2 --weights tests/inventory/macos-x86_64-weights.txt
+      SHARD: "2"
+      WEIGHTS: tests/inventory/macos-x86_64-weights.txt
+      EXCLUDE: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock|stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
     steps:
       - name: Check out the repository and its submodule
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -910,19 +911,18 @@ jobs:
 
       - name: Test
         run: |
-          # SHARDING holds no shell pattern characters, so it splits into words.
-          selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY" $SHARDING)
+          # Shards 1 and 2 of the registered entries; the entries of EXCLUDE are shard 3, which no job runs.
+          selection=$(python3 scripts/check-test-inventory.py select build/ctest-inventory.json \
+            --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE")
           ctest --test-dir build --parallel "$JOBS" --no-tests=error \
             --output-on-failure --output-junit ctest-junit.xml -R "$selection"
 
       # docs/ContinuousIntegration.md, "Test inventories"
       - name: Require every test of this shard to have run
         if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml $SHARDING
-
-      - name: Require the registered tests to match the inventory
-        if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-inventory.py registered "$INVENTORY" build/ctest-inventory.json
+        run: >
+          python3 scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE"
 
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}

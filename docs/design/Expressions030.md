@@ -4,6 +4,8 @@ This note fixes the grammar, typing, lowering and diagnostics of the 0.3.0 expre
 
 Status: *proposed* on 2026-11-17, to be implemented by autonomous agents the same day; every row awaits the owner's confirmation. The owner was away and asked for autonomous work toward 0.3.0. A row marked "implemented, proposed" is in the compiler and still awaits that confirmation. Changes to a row made during implementation are listed, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Core language](../lang/CoreLanguage.md) states the current form.
+
 Only two of the features add operations. A string chain is one NeuraIR operation, `concat text` (op 73, NeuraIR 1.15), emitted as one NVR 1.9 state operation (op 35). `typeof` is one NeuraIR operation, `type of` (op 74, NeuraIR 1.15), that the compiler expands after specialization into existing operations, so it never reaches an image. Everything else lowers to operations that exist today: an image of a program that uses none of the features is byte-identical to the image built before them, and `not x`, `x is not T`, `a !== b`, a narrowing `if`, a character literal, `return if` and `return ... unless` build the same image as the hand-written form the tables below name.
 
 ## Summary of the forms

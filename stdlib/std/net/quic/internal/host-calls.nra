@@ -6,7 +6,7 @@ import * from Std.Core.Unit;
 /// @brief The host calls of `Std.Net.Quic`. Library use only.
 ///
 /// A QUIC endpoint, connection or stream lives in the host provider. `QuicEndpoint`, `QuicConnection` and
-/// `QuicStream` are `#Immutable` handles of its IDs, so a handle crosses a spawn or a channel and any task may wait on it (Concurrency.md, "Host
+/// `QuicStream` are `.Immutable` handles of its IDs, so a handle crosses a spawn or a channel and any task may wait on it (Concurrency.md, "Host
 /// resource handles"). The provider allows one pending operation per direction: one accept per endpoint, one
 /// `accept_stream` per connection, and one read and one write per stream. A second one fails at once with the
 /// Custom error `quic.busy`; it is never queued. An ID the provider no longer holds, because the handle was

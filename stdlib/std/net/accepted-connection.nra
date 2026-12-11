@@ -8,7 +8,7 @@ import * from Std.Core.Unit;
 
 /// @brief A connection that a listener accepted for another task to serve (Concurrency.md section 8.4).
 ///
-/// `TcpListener.accept_handle` and `TlsAcceptor.accept_handle` return one. It is an `#Immutable` handle: it holds
+/// `TcpListener.accept_handle` and `TlsAcceptor.accept_handle` return one. It is an `.Immutable` handle: it holds
 /// the host's connection ID, its address text and, for TLS, the acceptor's server settings, so it crosses a spawn
 /// or a channel. The serving task turns it into a stream with `TcpStream.adopt` or `TlsStream.adopt`, which
 /// succeeds once. A TLS connection is handed off before its handshake: `TlsStream.adopt` runs the handshake in

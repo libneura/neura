@@ -4,6 +4,8 @@ This note fixes the model of the 0.3.0 reflection library before it is implement
 
 Status: *proposed* on 2026-11-18, implemented by autonomous agents the same day; every row awaits the owner's confirmation. The owner was away and asked for autonomous work toward 0.3.0. A row marked "implemented, proposed" is in the compiler or library and still awaits that confirmation; a row marked "gap" ships as a listed gap whose declarations follow the stub convention (`/// @stub` and a trap naming the reason).
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Stdlib](../lang/Stdlib.md) states the current form.
+
 The feature adds no syntax, no NVR operation and no NeuraIR format revision. The trusted library calls bodyless functions of one internal module; inside `specialize()` the compiler turns each such call into an in-memory operation, `reflect` (IrOp 75), before specialization and expands it into existing operations after it, as it expands `type of`. The operation is never written to `.nir`: a `.nir` module keeps the ordinary calls, and the build that reads it expands them against the program it links. A program that does not use `Std.Reflect` loads none of its modules and builds the image it built before.
 
 ## Summary of the forms

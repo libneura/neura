@@ -217,6 +217,6 @@ The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SE
 
 The `server-sql` test runs the example backend with curl and the lease, deadline, migration and replay probes on SQLite. `server-sql-postgres` runs them against PostgreSQL 16, 17 and 18 in Docker, by image digest, with host networking on 127.0.0.1; it exists only in a build with the provider (`-DNEURA_ENABLE_POSTGRES=ON`) and is skipped there without Docker.
 
-## Not in 0.3.0
+## Not in 0.3.1
 
-Overlapping and cancellable SQL calls (a statement holds its execution), cancellation of a statement when its client disconnects, the `Cancel` frame, a `using` owner for connections (this release has no `using`), `E1044` from a project build (there is no project build yet; the host reports the same rule), named or positional parameters other than `$n`, and PostgreSQL types beyond the table above. The outcome-unknown path of `commit` is implemented and has no test with a connection cut between `COMMIT` and its answer.
+Overlapping and cancellable SQL calls (a statement holds its execution), cancellation of a statement when its client disconnects, the `Cancel` frame, `E1044` from a project build (a project build copies the migrations without checking them; the host reports the rule when it starts), named or positional parameters other than `$n`, and PostgreSQL types beyond the table above. The outcome-unknown path of `commit` is implemented and has no test with a connection cut between `COMMIT` and its answer.

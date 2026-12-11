@@ -269,7 +269,7 @@ The boot module fetches the image and `nvm.wasm` with their `integrity`, and the
 
 This page is the reference for the host services that the window host of a desktop application provides to its native child, and for the channel that carries them. It holds the rows of the [desktop design](../design/Desktop030.md) that are implemented; that note keeps the rules still proposed and the reasons. The child's side is [`Std.Desktop`](../lang/Stdlib.md#115-stddesktop); building and running an application is in [Desktop applications](../apps/Desktop.md).
 
-*Status:* implemented in Neura 0.3.0 and qualified on Linux x86-64 under Xvfb with Electron 45.3.3, by autonomous agents, awaiting owner confirmation. Windows and macOS are not built or qualified.
+*Status:* implemented in Neura 0.3.1 and qualified on Linux x86-64 under Xvfb with Electron 45.3.3, by autonomous agents, awaiting owner confirmation. The Win64 build, run and dev commands use the same host with a PE child and await desktop session qualification; macOS is not built or qualified.
 
 ### The channel
 

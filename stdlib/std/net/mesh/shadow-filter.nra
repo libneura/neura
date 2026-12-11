@@ -22,7 +22,7 @@ import * from Std.Net.Service;
 ///   `Std.Concurrent.Channel` with `try_send` and drops it when the channel is full or closed (counted in
 ///   `dropped`). The application runs `run_worker` as a task in its own scope, around the code that serves
 ///   requests; the worker calls the shadow function for each request it receives until the channel is closed. The
-///   request type must be transferable (Concurrency.md section 5.1): strings, numbers, records or `#Immutable`
+///   request type must be transferable (Concurrency.md section 5.1): strings, numbers, records or `.Immutable`
 ///   classes of such fields, not an HTTP request object with a mutable header map. The compiler reports a
 ///   violation at the program's use of the filter.
 /// - `ConcurrentShadowFilter` runs the shadow call as a task beside the primary call, inside one scope opened for

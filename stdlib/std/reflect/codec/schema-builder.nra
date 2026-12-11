@@ -38,7 +38,7 @@ export let SchemaBuilder = module (
     export let json_schema_text = func(type: model.TypeDescriptor) -> string => json.write(json_schema(type));
 
     /// @brief The proto3 messages for a class or record and every class, record and enum it reaches. Fields are
-    /// numbered from 1 in declaration order and `#Skip` fields are left out. Mapping: `bool`, `string`, `int32`,
+    /// numbered from 1 in declaration order and `.Skip` fields are left out. Mapping: `bool`, `string`, `int32`,
     /// `int64`, `uint32`, `uint64`, `float` (float32 and narrower floats), `double`; int8 and int16 are `int32`,
     /// uint8 and uint16 `uint32`; a list is `repeated` (a list of lists traps); `Optional<T>` is `optional T`; a
     /// fieldless enum is a proto enum; an enum with payloads, a tuple, a `char` or a function value traps.
@@ -55,7 +55,7 @@ export let SchemaBuilder = module (
     };
 
     /// @brief A `CREATE TABLE` statement for a class or record whose fields are scalars, strings or `Optional`
-    /// of them: a column per field (`#Skip` left out), `NOT NULL` unless optional. Types: `BOOLEAN`, `SMALLINT`
+    /// of them: a column per field (`.Skip` left out), `NOT NULL` unless optional. Types: `BOOLEAN`, `SMALLINT`
     /// (8- and 16-bit), `INTEGER` (32-bit), `BIGINT` (64-bit; uint64 values above the BIGINT range do not fit),
     /// `REAL`, `DOUBLE PRECISION`, `TEXT`. Another field type, a `char` included, traps.
     .Since("0.3.0")

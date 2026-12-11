@@ -83,7 +83,7 @@ export let Multipart = module (
         };
 
         /// @brief The limits as text. Built by concatenation, not `$"…"`: interpolation goes through
-        /// Console.vformat, whose object arm makes the task-safety check of this #ThreadSafe class reach every
+        /// Console.vformat, whose object arm makes the task-safety check of this .ThreadSafe class reach every
         /// `to_string` in the program (E0608 once the reflect model is linked).
         export override const to_string = func -> string =>
             "MultipartLimits{parts=" + max_parts.to_string() + ", header_bytes=" + max_header_bytes.to_string()

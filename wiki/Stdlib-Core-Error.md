@@ -52,7 +52,7 @@ The following public declarations are taken from the module source; each links t
 - **Error.ErrorLink** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L91)
   Names the link and shows its cause's message.
 - **Error** · [`export const PortableErrorLink = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L97)
-  The link from a PortableError context to its cause. It is #Immutable, like PortableError, so that a portable error stays transferable. Tagged `.Immutable`, `.ThreadSafe`. Since 0.3.0.
+  The link from a PortableError context to its cause. It is .Immutable, like PortableError, so that a portable error stays transferable. Tagged `.Immutable`, `.ThreadSafe`. Since 0.3.0.
 - **Error.PortableErrorLink** · [`export last cause: PortableError`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L99)
   The portable error that the context describes.
 - **Error.PortableErrorLink** · [`export const init = func(value: PortableError)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/error.nra#L102)

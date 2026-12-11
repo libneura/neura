@@ -4,6 +4,8 @@ This note fixes the design of the 0.3.0 milestone that adds class-level read and
 
 Status: *proposed* on 2026-11-17. The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation. Later changes to a row are made here, with the reason.
 
+This note is a design record, and the feature it designs, class hooks, was removed in 0.3.1: a hook clause is now E0295 ([Removed in 0.3.1](#removed-in-031)). Its examples keep the syntax of 0.3.0, and some forms in them are retired; [Types](../lang/Types.md) states the current form.
+
 A program that declares no class hook and no startup block keeps its image bytes, its steps and its peak cells.
 
 ## Removed in 0.3.1

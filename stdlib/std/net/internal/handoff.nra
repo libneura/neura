@@ -42,7 +42,7 @@ export let Handoff = module (
     };
 
     /// @brief The protocol IDs as one string: each ID's byte length in decimal, a colon, then the ID, so that an
-    /// `#Immutable` handle can carry the list.
+    /// `.Immutable` handle can carry the list.
     .Pure
     export let pack = func(names: List<string>) -> string {
         let out = "";

@@ -91,7 +91,7 @@ export let Error = module (
         export override const to_string = func -> string => "ErrorLink(" + message(cause) + ")";
     );
 
-    /// @brief The link from a PortableError context to its cause. It is #Immutable, like PortableError, so
+    /// @brief The link from a PortableError context to its cause. It is .Immutable, like PortableError, so
     /// that a portable error stays transferable.
     .[Immutable, ThreadSafe, Since("0.3.0")]
     export const PortableErrorLink = class (

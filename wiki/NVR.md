@@ -5,6 +5,14 @@
 
 An NVR image is a binary executable for the [Neura Virtual Machine](NVM). The file extension is `.nvr`. The image is the output of `IRtoNeuronConversion` and serialization. Its executable records contain everything needed to evaluate the compiled program with a compatible NVM and its declared host services.
 
+## Released versions
+
+Neura 0.3.0 released NVR 1.0 through 1.9. Neura 0.3.1 added the versions 1.10 through 1.18 one feature at a time and releases only 1.18. The definitions of 1.10 through 1.17 changed while 0.3.1 was developed, and only its development builds wrote images of them, so two images of the same intermediate version need not mean the same thing.
+
+- A writer emits the lowest minor version that can represent the image when that version is 1.9 or earlier, and 1.18 otherwise. It never writes 1.10 through 1.17. An image that needs nothing after 1.9 keeps the version and the bytes it had. The assembler's `nvr 1.N` line declares the lowest version the image is written as, so a listing that declares 1.10 through 1.17 is written as 1.18, and one with class hooks is refused.
+- The loader accepts 1.0 through 1.9 and 1.18. It refuses an image of 1.10 through 1.17 at its header, before it reads anything else: `header: format version 1.12 was written by a development build of Neura 0.3.1 and is not supported; rebuild the image from source`. An image newer than 1.18 is refused with `header: format version 1.19 is not supported; this loader accepts 1.0 through 1.9 and 1.18`. Every tool that reads an image loads it this way: `neura run`, `verify`, `inspect`, `disassemble`, `decompile`, the debugger, `neura build --native`, the server host and its workers, and the browser runtime.
+- An image of 1.0 through 1.9 runs as 0.3.0 ran it, class hooks of 1.8 and 1.9 included. The sections [Version 1.10](#version-110) through [Version 1.17](#version-117) define parts of 1.18; none of them was released as a version of its own. Where a rule says that an image needs one of those versions, the image is written as 1.18, and a check such as "requires NVR 1.14" refuses the feature in an image of a released version before it.
+
 ## Encoding and compatibility
 
 Version 1 uses fixed-width little-endian integers. Signed integers use two's-complement encoding. There is no implicit padding. `u8`, `u16`, `u32`, and `u64` denote unsigned integers of those widths. `i64` denotes a signed 64-bit integer. A `vector<T>` is a `u32` element count followed by that many consecutive records. `text` is a byte vector containing valid UTF-8. `bytes` is a byte vector with arbitrary contents. Record fields appear in the order listed.
@@ -17,7 +25,7 @@ A reference into a table is its zero-based `u32` index. `0xffffffff` marks absen
 | --- | --- | --- |
 | Magic | 4 bytes | ASCII `NEUR` |
 | Major | u16 | 1 |
-| Minor | u16 | 0 through 15 |
+| Minor | u16 | 0 through 9, or 18 ([Released versions](#released-versions)) |
 | Graph profile | u32 | 1 for checked integer identity and ReLU graphs |
 | Section count | u32 | Number of directory records |
 | File size | u64 | Total size in bytes, including the header and directory |
@@ -30,42 +38,42 @@ Minor version 1 adds float and bfloat type kinds (tags 9 and 10), the read-versi
 
 ### Version 1.10
 
-Minor version 10 adds the managed-list append-run operation 36 ([Managed list runs](#managed-list-runs-110)). The graph profile remains 1.
+Part of 1.18; 1.10 was never released on its own ([Released versions](#released-versions)). Minor version 10 adds the managed-list append-run operation 36 ([Managed list runs](#managed-list-runs-110)). The graph profile remains 1.
 
 ### Version 1.11
 
-Minor version 11 adds the private Cell-storage operation 37 and a trap reason for invalidated collection views. Array returns can forward an existing managed heap allocation without moving it into another activation region. [Managed pointer storage](#managed-pointer-storage-111)
+Part of 1.18; 1.11 was never released on its own ([Released versions](#released-versions)). Minor version 11 adds the private Cell-storage operation 37 and a trap reason for invalidated collection views. Array returns can forward an existing managed heap allocation without moving it into another activation region. [Managed pointer storage](#managed-pointer-storage-111)
 
 ### Version 1.12
 
-Minor version 12 adds the private object-storage operation 38 of shared pointers. [Shared pointer storage](#shared-pointer-storage-112)
+Part of 1.18; 1.12 was never released on its own ([Released versions](#released-versions)). Minor version 12 adds the private object-storage operation 38 of shared pointers. [Shared pointer storage](#shared-pointer-storage-112)
 
 ### Version 1.13
 
-Minor version 13 adds the soft-pointer cell registration, operation 39. [Soft pointer cells](#soft-pointer-cells-113)
+Part of 1.18; 1.13 was never released on its own ([Released versions](#released-versions)). Minor version 13 adds the soft-pointer cell registration, operation 39. [Soft pointer cells](#soft-pointer-cells-113)
 
 ### Version 1.14
 
-Minor version 14 adds started host requests: the scheduler operations 26 through 30 and the select arm kind 4. [Started host requests](#started-host-requests-114)
+Part of 1.18; 1.14 was never released on its own ([Released versions](#released-versions)). Minor version 14 adds started host requests: the scheduler operations 26 through 30 and the select arm kind 4. [Started host requests](#started-host-requests-114)
 
 ### Version 1.15
 
-Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](Types#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference, the root `class` included. `any?` is not one word, since an `any` is a value with its type, and its unwrap is reason 8. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional. Version 15 also defines the name `.$optional.tag` for the tag word of an instance of the library's `Optional` in the optional `NAME` section ([Names](#names)); it needs no further minor, because the names are provenance that no loader reads.
+Part of 1.18; 1.15 was never released on its own ([Released versions](#released-versions)). Minor version 15 adds trap reasons 7 and 8, the unwrap of an absent optional (`e as T` on `T?`, [Casts and optionals](Types#casts-and-optionals)). Reason 7 traps as a nil reference does, `nil class reference` with the status of that class; the compiler gives it to the unwrap of a one-word optional of a class or interface reference, the root `class` included. `any?` is not one word, since an `any` is a value with its type, and its unwrap is reason 8. Reason 8, `absent optional value`, ends the run with status 134 and is the unwrap of any other optional. Version 15 also defines the name `.$optional.tag` for the tag word of an instance of the library's `Optional` in the optional `NAME` section ([Names](#names)); it needs no further minor, because the names are provenance that no loader reads.
 
 ### Version 1.16
 
-Minor version 16 is the version without class hooks, which 0.3.1 removed. It adds nothing to the encoding. An image of 1.16 holds neither `hook-enter` (33) nor `hook-leave` (34) nor an extended reference state form of [Class hooks](#class-hooks-18); the loader refuses one with `class hooks were removed in NVR 1.16`, and the writer refuses to write one as 1.16. The numbers 33 and 34 and the argument counts of the extended forms are never reused. The compiler declares 1.16 for an image that needs 1.15, so a 0.3.0 loader refuses it by its version; the writer and the assembler keep the version an image or listing declares, so `disassemble` and `assemble` reproduce a 1.15 image byte for byte. Images of 1.8 to 1.15 keep the operations and forms and run as before: 0.3.0 released up to 1.9; 1.10 to 1.15 are versions of unreleased 0.3.1 builds, still read today.
+Part of 1.18; 1.16 was never released on its own ([Released versions](#released-versions)). Minor version 16 is the version without class hooks, which 0.3.1 removed. It adds nothing to the encoding. An image of 1.16 holds neither `hook-enter` (33) nor `hook-leave` (34) nor an extended reference state form of [Class hooks](#class-hooks-18); the loader refuses one with `class hooks were removed in NVR 1.16`, and the writer refuses to write one as 1.16. The numbers 33 and 34 and the argument counts of the extended forms are never reused. Images of 1.8 and 1.9, which 0.3.0 released, keep the operations and forms and run as before; an image with them is written as 1.8 or 1.9, never as a later version.
 
 ### Version 1.17
 
-Minor version 17 adds the optional `RECD` section of [record descriptors](#record-descriptors-117). A writer that writes the section declares 1.17 or later; in an image of 1.16 or less a section tagged `RECD` is opaque.
+Part of 1.18; 1.17 was never released on its own ([Released versions](#released-versions)). Minor version 17 adds the optional `RECD` section of [record descriptors](#record-descriptors-117). A writer that writes the section writes the image as 1.18; in an image of 1.9 or less a section tagged `RECD` is opaque.
 
 ### Version 1.18
 
-Minor version 18 marks the words that hold a `char` in the optional `NAME` section: their names end in `.$char` ([Names](#names)). Nothing that execution reads changes, and the loader accepts an image of an earlier version with such names, which a tool reads as plain `uint32` words. `neura build` declares 1.18 only for an image whose `NAME` section has the marker, so an image built with `--no-source-map`, or for a program without a `char` binding, keeps its lower version.
+Minor version 18 marks the words that hold a `char` in the optional `NAME` section: their names end in `.$char` ([Names](#names)). Nothing that execution reads changes, and the loader accepts an image of an earlier version with such names, which a tool reads as plain `uint32` words. An image that needs only 0.3.0's features and has no marker keeps its version of 1.9 or earlier.
 
-- A writer emits the lowest minor version whose features the image uses. A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 18. A feature newer than the version declared by the image makes the image malformed.
+- A writer emits the lowest minor version whose features the image uses, or 1.18 when that version is after 1.9 ([Released versions](#released-versions)). A writer that re-encodes a loaded image keeps at least the minor version the image declared.
+- The loader accepts major version 1 with minor versions 0 through 9 and 18. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |
@@ -499,7 +507,7 @@ A value of several words is named by its first word and then by suffixes on the 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
 ### Record descriptors (1.17)
 
-A [record](Types#records) is stored as the words of its components, in frame slots, fields, globals and collection elements, so nothing else in an image says which words form one record. The `RECD` section does. It is metadata: nothing executes from it, and an image runs the same without it, its output, traps, step count and peak heap cells alike, at every tier. `neura build` writes it whenever the program holds a record anywhere, with or without `--no-source-map` (which omits only debugging data, while this section is checked by the loader), and an image built from `.nir` has the same bytes as one built from source. A writer that writes the section declares 1.17; an image of 1.17 without the section loads and runs. In an image that declares 1.16 or less a section tagged `RECD` is an unknown optional section, kept as opaque bytes, so such images load and run as before.
+A [record](Types#records) is stored as the words of its components, in frame slots, fields, globals and collection elements, so nothing else in an image says which words form one record. The `RECD` section does. It is metadata: nothing executes from it, and an image runs the same without it, its output, traps, step count and peak heap cells alike, at every tier. `neura build` writes it whenever the program holds a record anywhere, with or without `--no-source-map` (which omits only debugging data, while this section is checked by the loader), and an image built from `.nir` has the same bytes as one built from source. The section needs 1.17, so a writer that writes it writes the image as 1.18 ([Released versions](#released-versions)); an image of 1.18 without the section loads and runs. In an image of 1.9 or less a section tagged `RECD` is an unknown optional section, kept as opaque bytes, so such images load and run as before.
 
 All integers are little-endian; a text is `length:u32` and that many UTF-8 bytes, and a word list is `count:u32` and that many `u32` word indices. The section contains `version:u32` (1), `records:u32`, and the records; then `placements:u32` and the placements.
 

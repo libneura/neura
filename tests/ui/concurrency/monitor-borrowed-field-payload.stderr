@@ -4,6 +4,9 @@ error[E0602]: a value of type Holder is not transferable, so it cannot be given 
 11 |         bump(&count);
    |               ----- 'Counter' is not shareable: its field 'count' is borrowed with '&' here, and tasks cannot share a borrowed field
 ...
+16 |     One(Counter),
+   |     ------------ the variant 'One' holds a value of type Counter here
+...
 25 |         spawn use_holder(Holder.One(counter));
    |                          ^^^^^^^^^^^^^^^^^^^ not transferable
    |

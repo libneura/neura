@@ -1,6 +1,6 @@
 # Native executables
 
-`neura build --native` packages an NVR image with a launcher. The executable carries the program and the CPU runtime that executes it, so the file can run on a machine without an installed Neura toolchain. Both launcher flavors are verified on Linux x86-64. The Windows x86-64 SDK provides the default PE launcher, with Windows CI qualification pending. Use an `.exe` output name on Windows.
+`neura build --native` packages an NVR image with a launcher. The executable carries the program and the CPU runtime that executes it, so the file can run on a machine without an installed Neura toolchain. Both launcher flavors are verified on Linux x86-64. The Windows x86-64 SDK provides the default PE launcher. The Windows CI jobs run its `native-pe-*` tests, and release qualification builds and runs one executable from the installed SDK. Use an `.exe` output name on Windows.
 
 ## 1. Terminology
 
@@ -54,7 +54,7 @@ Because the image is embedded unchanged, everything that inspects images keeps w
 - **Reproducibility.** The output bytes are a function of the launcher file, the image, and the policy. They contain no timestamps, paths, or host names. Building the same source label with the same options gives identical bytes from any working directory and from a copy at any absolute path.
 - **Reading back.** `run`, `disassemble`, and `decompile` accept a native executable in place of a `.nvr` file, and `neura inspect` reports the launcher, the policy, and the image (section 8).
 - **Launcher flavors.** The default launcher includes the runtime and libffi. On Linux it uses the system C library. On Windows it links the CRT statically and uses Windows system DLLs. `--static` selects the Linux launcher flavor that also embeds the C library and omits native interop (section 7.2).
-- **Targets.** Linux x86-64 is verified. Windows x86-64 PE qualification is pending. `--target` selects another target when its launcher is installed (section 7.3).
+- **Targets.** Linux x86-64 is verified. Windows x86-64 is covered by the `native-pe-*` tests of the Windows CI jobs and by release qualification check 7. `--target` selects another target when its launcher is installed (section 7.3).
 - **Native library target.** An image whose embedded native library was linked for a different target than the launcher is a build error (section 4.3).
 
 The reasons for these rules are in the [design notes](../design/Standalone.md).

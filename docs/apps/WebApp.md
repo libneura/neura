@@ -1,8 +1,8 @@
 # Your first Neura web app
 
-This walkthrough builds a page whose user interface is written in Neura, bundles it as static files, and serves it. The page has a heading and a counter component, styled by a stylesheet; a click renders the counter alone. Everything here runs in Neura 0.3.0 as it is on this branch, and [the browser check](../../tests/apps/web/app-check.py) runs the same machinery in headless Chromium and Firefox. [State and components](Components.md) explains the library, [HTML factories](Html.md) the templates, and [Stylesheets](Css.md) the `css` forms.
+This walkthrough builds a page whose user interface is written in Neura, bundles it as static files, and serves it. The page has a heading and a counter component, styled by a stylesheet; a click renders the counter alone. Everything here runs in Neura 0.3.1 as it is on this branch, and [the browser check](../../tests/apps/web/app-check.py) runs the same machinery in headless Chromium and Firefox. [State and components](Components.md) explains the library, [HTML factories](Html.md) the templates, and [Stylesheets](Css.md) the `css` forms.
 
-*Interim:* until the project tools exist ([Projects](../design/Projects030.md)), the bundle is assembled by `scripts/build-web-bundle.py` rather than by `neura build` of a `web` target, and the browser runtime is built from source with the pinned Emscripten.
+*Interim:* this walkthrough assembles the bundle of a single source file with `scripts/build-web-bundle.py`, and builds the browser runtime from source with the pinned Emscripten. A project's `web` target is built by `neura build --target web` ([Projects](Projects.md#building-a-target)), which finds the runtime in `--web-runtime`, `NEURA_WEB_RUNTIME` or the installation.
 
 ## 1. Build the compiler and the browser runtime
 
@@ -142,4 +142,4 @@ Serve both under one origin: a reverse proxy serves `dist/` and passes every pat
 
 [`tests/apps/web/app/app.nra`](../../tests/apps/web/app/app.nra) is a larger page checked in the browsers: a keyed `@for` list that adds, removes and reverses items over a `ui.State<FrozenList<string>>`, a text input bound both ways with `prop:value` and `on:input`, and a button that closes the root from a handler. Its check confirms after each step that only the component that changed renders and commits, that reordered items keep their elements, and that typing keeps the input's focus and selection.
 
-Not in 0.3.0 yet: contracts, `neura build` of a `web` target (`scripts/build-web-bundle.py` stands in), and the render-effect check `E1010` for the render function of a `ui.component` (templates have it). [The design note](../design/Components030.md) lists what remains.
+Not implemented yet: contracts and the render-effect check `E1010` for the render function of a `ui.component` (templates have it). [The design note](../design/Components030.md) lists what remains.

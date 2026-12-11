@@ -2,7 +2,7 @@
 
 This page owns the host services and protocols of the application hosts that [the application platform](../design/Apps030.md#owning-pages) adds in 0.3.0. It starts with the browser: the interface between `nvm.wasm` and its adapter `hosts/web/nvm.js`, the services a browser binds, how a browser run waits, and the byte encodings of the UI services. [Desktop host services](#desktop-host-services) follow: the channel between a desktop window host and its native child, and the services it carries. The services every host shares, and the overlap and cancellation rules they follow, stay in [the NVM page](NVM.md#host-services) and [Concurrency](../lang/Concurrency.md#104-host-io).
 
-*Status: implemented in the browser runtime on 2026-11-17 by autonomous agents, awaiting owner confirmation; the desktop section has its own status line.* The model host of `neura run --ui-host=model` is not implemented yet; the server host's services are in [Server host](ServerHost.md). `neura.http.fetch` is served in the browser only.
+*Status: implemented in the browser runtime on 2026-11-17 by autonomous agents, awaiting owner confirmation; the desktop section has its own status line.* The model host of `neura run --ui-host=model` is not implemented yet; the server host's services are in [Server host](ServerHost.md). `neura.http.fetch` is served in the browser here and by the native runner under `--allow-http-client` ([Native HTTP client services](NVM.md#http-client-services)).
 
 ## Browser adapter interface
 
@@ -263,7 +263,7 @@ The boot module fetches the image and `nvm.wasm` with their `integrity`, and the
 ## Not provided in the browser yet
 
 - Recording and replaying a browser run. The design, a native trace file written by `nvm.wasm`, is in [Apps030](../design/Apps030.md#browser-traces-design-not-implemented).
-- Gesture actions ([proposed above](#gesture-actions-proposed)), and a model host for `neura run`. The native runner binds the UI and history services and answers each with error 14, so an image that imports `Std.Web` loads natively and `web.mount` returns `Err`; it does not register `neura.http.fetch`, so a native run of an image that imports it fails to bind.
+- Gesture actions ([proposed above](#gesture-actions-proposed)), and a model host for `neura run`. The native runner binds the UI and history services and answers each with error 14, so an image that imports `Std.Web` loads natively and `web.mount` returns `Err`; it registers `neura.http.fetch` too, with its own network policy ([Native HTTP client services](NVM.md#http-client-services)), so a native run of an image that imports it answers a request with error 14 unless `--allow-http-client` grants it.
 
 ## Desktop host services
 

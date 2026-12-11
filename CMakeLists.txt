@@ -1951,6 +1951,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-doc-examples.py"
         --neura "$<TARGET_FILE:neura>" --root "${CMAKE_CURRENT_SOURCE_DIR}"
     )
+    # The agent skill's standard library signature index matches stdlib/ (prompts/generate-stdlib-api.py).
+    add_test(NAME prompts-stdlib-api COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/prompts/generate-stdlib-api.py" --check
+    )
     # A few generated programs, each compared across every execution mode and under limit sweeps (scripts/program-fuzz.py).
     add_test(NAME program-fuzz COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/program-fuzz.py" run

@@ -2090,7 +2090,8 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
                        "request-operations.nvra");
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     const auto image = nvr::load(nvr::encode(decompiler::assemble(text)));
-    check_equal(image.minor_version, std::uint16_t{14}, "the writer declares 1.14 for request operations");
+    check_equal(image.minor_version, nvr::minor_version,
+                "an image with request operations, which need 1.14, is written as the newest minor");
     check(decompiler::assemble(decompiler::disassemble(image)) == image, "assembly round-trips the operations");
     const auto disassembly = decompiler::disassemble(image);
     for (const auto* name : {"request-start target 0", "request-wait", "request-take target 4", "request-cancel"}) {
@@ -2106,21 +2107,21 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
         check(std::string(error.what()).find("started host request operations require NVR 1.14") != std::string::npos,
               std::string("the assembler's reason: ") + error.what());
     }
-    // The loader refuses an image that declares 1.13 and uses them; the
-    // minor version is the u16 at byte 6 of the header.
-    const auto refuses_as_1_13 = [](std::vector<std::uint8_t> bytes, const std::string& what) {
-        bytes.at(6) = 13;
+    // The loader refuses an image that declares the last released minor,
+    // 1.9, and uses them; the minor version is the u16 at byte 6 of the header.
+    const auto refuses_as_released = [](std::vector<std::uint8_t> bytes, const std::string& what) {
+        bytes.at(6) = static_cast<std::uint8_t>(nvr::released_minor_version);
         bytes.at(7) = 0;
         try {
             nvr::load(bytes);
-            fail(what + ": loaded as NVR 1.13");
+            fail(what + ": loaded as NVR 1.9");
         } catch (const nvr::LoadError& error) {
             check(error.kind == nvr::LoadError::Kind::Malformed &&
-                      std::string(error.what()).find("uses NVR 1.14 features but declares 1.13") != std::string::npos,
+                      std::string(error.what()).find("uses NVR 1.14 features but declares 1.9") != std::string::npos,
                   what + ": " + error.what());
         }
     };
-    refuses_as_1_13(nvr::encode(image), "request operations");
+    refuses_as_released(nvr::encode(image), "request operations");
     // A request select arm alone needs 1.14 too.
     auto arm_only = image;
     auto& exits = arm_only.functions.at(0).blocks;
@@ -2134,8 +2135,9 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
     }
     arm_only.minor_version = 5;
     const auto arm_bytes = nvr::encode(arm_only);
-    check_equal(nvr::load(arm_bytes).minor_version, std::uint16_t{14}, "the writer declares 1.14 for a request arm");
-    refuses_as_1_13(arm_bytes, "a request select arm");
+    check_equal(nvr::load(arm_bytes).minor_version, nvr::minor_version,
+                "a request arm, which needs 1.14, is written as the newest minor");
+    refuses_as_released(arm_bytes, "a request select arm");
     // An image without them keeps its version.
     auto without = arm_only;
     without.functions.at(0).blocks.at(2).exits.at(0) = without.functions.at(0).blocks.at(1).exits.at(0);

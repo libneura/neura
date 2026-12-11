@@ -445,7 +445,7 @@ public:
             if (needs_payload_names(program) || library_payload_names(program)) version = nir_records_minor;
             else named_variants = 0;
         }
-        if (version == nir_non_null_minor) version = nir_no_hooks_minor;
+        version = nir_written_minor(version);
         polls_ = version >= 9;
         u16(version);
         count(files_.size());
@@ -785,7 +785,13 @@ public:
         minor_ = u16();
         if (major != nir_major_version || minor_ > nir_minor_version) {
             fail("NeuraIR format " + std::to_string(major) + "." + std::to_string(minor_) +
-                 " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_minor_version));
+                 " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) +
+                 " and 1." + std::to_string(nir_minor_version));
+        }
+        if (!nir_minor_readable(minor_)) {
+            fail("NeuraIR format 1." + std::to_string(minor_) +
+                 " was written by a development build of Neura 0.3.1 and is not supported; rebuild the artifact "
+                 "from source");
         }
         // 1.11 and 1.12 belong to milestones merged beside this one and add
         // no operation here.
@@ -869,8 +875,10 @@ public:
         })) {
             fail("missing NeuraIR 1.16 law table");
         }
-        // NeuraIR 1.16 to 1.21 may end with the retired nil tables; they
-        // are validated and discarded (docs/NirFormat.md, Revision 1.22).
+        // NeuraIR 1.16 to 1.21 could end with the retired nil tables, which
+        // were validated and discarded (docs/NirFormat.md, Revision 1.22).
+        // Those minors are refused with the header, so a readable file that
+        // holds either table is malformed.
         if (at_tag(nil_summaries_tag)) {
             if (minor_ < nir_narrowing_minor) fail("nil summaries require NeuraIR format 1.16");
             if (minor_ >= nir_no_hooks_minor)
@@ -1222,8 +1230,8 @@ private:
                 // linker lifts an older file's references to optionals.
                 if (hook_attribute(value)) {
                     // Before 1.11 a file could not carry them, and from 1.22
-                    // it cannot: malformed. Between, a 0.3.0 or 0.3.1 build
-                    // wrote them from a class hook clause.
+                    // it cannot: malformed. In 1.11 to 1.15 the 0.3.0
+                    // compiler wrote them from a class hook clause.
                     if (minor_ >= nir_no_hooks_minor || minor_ < nir_retired_hooks_minor)
                         fail("symbol '" + value.name + "': hook attributes do not exist in NeuraIR format 1." +
                              std::to_string(minor_));

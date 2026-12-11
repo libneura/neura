@@ -593,10 +593,10 @@ private:
                 planted.arguments.push_back(typed(image, *function, u32));
             }
             arity = chance(10) ? 1 : 0;
-            // Hooks exist only before 1.16; 1.16 adds nothing else, so a
-            // newer seed is declared 1.15.
+            // Hooks exist only in 1.8 and 1.9, the released minors that have
+            // them, so a newer seed is declared 1.9.
             image.minor_version = std::clamp<std::uint16_t>(image.minor_version, nvr::hooks_minor_version,
-                                                            nvr::no_hooks_minor_version - 1);
+                                                            nvr::released_minor_version);
             break;
         }
         case Focus::Kernels: {

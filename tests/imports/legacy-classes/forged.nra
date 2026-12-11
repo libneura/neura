@@ -1,6 +1,6 @@
 // The source of a NeuraIR file that legacy-classes.py forges as one before
 // 1.21: each `return spare;` becomes `return nil;`, which an older compiler
-// wrote for a class result, and the file is marked 1.20. The first argument
+// wrote for a class result, and the file is marked 1.15. The first argument
 // picks the construct that meets the nil; the second, "yes", gives a value.
 // What it prints is what the release compiler printed for this program with
 // `return nil;` in place of each spare.

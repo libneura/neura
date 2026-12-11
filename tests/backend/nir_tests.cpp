@@ -492,13 +492,15 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
     range[6] = 3;
     expect_nir_error(range, "invalid operation tag 59");
     // A class type is never absent from NeuraIR 1.21 on, so a file that names
-    // one is written as 1.21, which the writer raises to 1.22. An older file
-    // that names one is read as it was written, and whoever links it reads
-    // the type as its optional (Revision 1.21). Lazy statics need a class, so the file that shows
-    // they need 1.5 is the one an older compiler wrote, at 1.5.
+    // one needs 1.21, which the writer writes as the newest minor. A file of
+    // a released minor that names one is read as it was written, and
+    // whoever links it reads the type as its optional (Revision 1.21). Lazy
+    // statics need a class, so the file that shows they need 1.5 is the one
+    // an older compiler wrote, at 1.5.
     auto statics = write_nir(lower_files({versions / "statics.nra"}));
-    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_no_hooks_minor), "a class type is written as NeuraIR 1.22");
-    statics[6] = nir_non_null_minor - 1;
+    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_minor_version),
+                "a class type is written as the newest NeuraIR minor");
+    statics[6] = nir_released_minor;
     read_nir(statics, "statics.nir");
     auto old_statics = read_bytes(versions / "before-tasks" / "statics.nir");
     check_equal(static_cast<int>(old_statics[6]), 5, "the older compiler wrote lazy statics as NeuraIR 1.5");
@@ -603,7 +605,8 @@ int expected_minor(const IrProgram& program, int feature_minor) {
         typed(item.type);
     });
     for (const auto& item : program.symbols) typed(item.type);
-    return minor;
+    // A minor 0.3.0 did not release is written as the newest one.
+    return nir_written_minor(static_cast<std::uint16_t>(minor));
 }
 
 NEURA_TEST(nir, programs_with_tasks_are_written_as_1_9_and_keep_their_polls) {
@@ -676,25 +679,27 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     });
     check(requests > 0 && request_arms > 0, "request operations and request arms were lowered");
     const auto bytes = write_nir(program);
-    // The program names class types, which NeuraIR 1.21 makes never absent;
-    // such a file is written as 1.22.
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_no_hooks_minor), "started requests are written as 1.22");
+    // A program that needs 1.20 is written as the newest minor.
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_minor_version),
+                "started requests are written as the newest minor");
     std::uint16_t minor = 0;
     const auto read = read_nir(bytes, "started.nir", &minor);
-    check_equal(static_cast<int>(minor), static_cast<int>(nir_no_hooks_minor), "minor version read");
+    check_equal(static_cast<int>(minor), static_cast<int>(nir_minor_version), "minor version read");
     check(same_program(program, read), "a 1.20 program round-trips: " + mismatch);
     check(write_nir(read) == bytes, "a 1.20 program is rewritten byte for byte");
 
-    // The same bytes claiming 1.19 are rejected at the first starting binding.
+    // The same bytes claiming the last released minor are rejected at the
+    // first starting binding.
     auto older = bytes;
-    older[6] = static_cast<std::uint8_t>(nir_started_minor - 1);
+    older[6] = static_cast<std::uint8_t>(nir_released_minor);
     expect_nir_error(older, "a starting host binding needs NeuraIR format 1.20");
 
     // Without the starting binding and the request nodes, the file is older.
     const auto plain = lower_files({environment.fixtures() / "concurrency" / "discard.nra"});
-    // (A class type in it makes it 1.22, which is not about started requests.)
+    // (A class type in it makes it the newest minor, which is not about
+    // started requests.)
     const auto plain_minor = write_nir(plain)[6];
-    check(plain_minor < nir_started_minor || plain_minor == nir_no_hooks_minor,
+    check(plain_minor < nir_started_minor || plain_minor == nir_minor_version,
           "a program without started requests stays below 1.20");
 
     // A select whose send arm sends the constant 4 is not a request arm.
@@ -718,19 +723,23 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     select.operands[0].text = "4";
     sends.bodies.front().instructions.front() = select;
     auto arm_bytes = write_nir(sends);
-    check_equal(static_cast<int>(arm_bytes[6]), static_cast<int>(nir_started_minor), "a kind 4 arm needs 1.20");
-    arm_bytes[6] = static_cast<std::uint8_t>(nir_started_minor - 1);
+    check_equal(static_cast<int>(arm_bytes[6]), static_cast<int>(nir_minor_version),
+                "a kind 4 arm needs 1.20, written as the newest minor");
+    arm_bytes[6] = static_cast<std::uint8_t>(nir_released_minor);
     expect_nir_error(arm_bytes, "a started request operation requires NeuraIR format 1.20");
-    // A request scheduler call in a file that claims 1.19 is rejected too.
+    // A request scheduler call in a file that claims a released minor is
+    // rejected too.
     IrNode wait{};
     wait.op = IrOp::SchedulerCall;
     wait.text = "request.wait";
     wait.type = select.type;
     sends.bodies.front().instructions.front() = wait;
     auto wait_bytes = write_nir(sends);
-    check_equal(static_cast<int>(wait_bytes[6]), static_cast<int>(nir_started_minor), "request.wait needs 1.20");
-    check(read_nir(wait_bytes, "wait").bodies.front().instructions.front().text == "request.wait", "it reads in 1.20");
-    wait_bytes[6] = static_cast<std::uint8_t>(nir_started_minor - 1);
+    check_equal(static_cast<int>(wait_bytes[6]), static_cast<int>(nir_minor_version),
+                "request.wait needs 1.20, written as the newest minor");
+    check(read_nir(wait_bytes, "wait").bodies.front().instructions.front().text == "request.wait",
+          "it reads in the newest minor");
+    wait_bytes[6] = static_cast<std::uint8_t>(nir_released_minor);
     expect_nir_error(wait_bytes, "a started request operation requires NeuraIR format 1.20");
 }
 
@@ -1050,8 +1059,9 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     check_equal(read_nir(write_nir(clean), "clean").bodies.size(), std::size_t{1}, "a plain node reads");
 
     // The minor after the newest is newer than this reader, which accepts
-    // every minor up to its own.
-    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_minor_version);
+    // the minors 0.3.0 released and its own.
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) + " and 1." +
+                          std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
     expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
@@ -2221,12 +2231,12 @@ NEURA_TEST(nir, a_reference_unpacks_from_any_as_the_root_class) {
 }
 
 // Class hooks were removed in 0.3.1. The writer never writes a hook
-// attribute. A file of 1.22, or before 1.11, that holds one is malformed; a
-// file of 1.11 to 1.21 that holds one, such as hooks-prerelease.nir, which
-// the 0.3.1 pre-release compiler wrote from a module with a class hook as
-// NeuraIR 1.16, is refused as removed, before a linker would read its class
-// types as optionals. A copy declaring 1.15, the highest version 0.3.0
-// wrote, stands for a 0.3.0 artifact.
+// attribute. A file of the newest minor, or before 1.11, that holds one is
+// malformed; a file of 1.11 to 1.15 that holds one, such as hooks030.nir,
+// which the 0.3.0 compiler wrote from a module with a class hook as NeuraIR
+// 1.11, is refused as removed, before a linker would read its class types as
+// optionals. hooks-prerelease.nir, which a development build of 0.3.1 wrote
+// from the same module as 1.16, is refused by its version.
 NEURA_TEST(nir, class_hook_attributes_are_refused) {
     auto hooked = lower_files({backend_dir(environment) / "nir-versions" / "range.nra"});
     const auto function = std::ranges::find_if(hooked.symbols, [](const IrSymbol& item) {
@@ -2245,26 +2255,26 @@ NEURA_TEST(nir, class_hook_attributes_are_refused) {
               error.what());
     }
 
-    const auto released = read_bytes(backend_dir(environment) / "nir-versions" / "hooks-prerelease.nir");
-    check_equal(static_cast<int>(released[6]), 16, "the pre-release artifact is NeuraIR 1.16");
+    const auto released = read_bytes(backend_dir(environment) / "nir-versions" / "hooks030.nir");
+    check_equal(static_cast<int>(released[6]), static_cast<int>(nir_retired_hooks_minor),
+                "the 0.3.0 artifact is NeuraIR 1.11");
     const std::string removed = "class hooks were removed in 0.3.1; rebuild the source without them";
     expect_nir_error(released, removed);
-    auto as_030 = released;
-    as_030[6] = 15;
-    expect_nir_error(as_030, removed);
-    auto first = released;
-    first[6] = static_cast<std::uint8_t>(nir_retired_hooks_minor);
-    expect_nir_error(first, removed);
+    auto last = released;
+    last[6] = static_cast<std::uint8_t>(nir_released_minor);
+    expect_nir_error(last, removed);
     auto before = released;
     before[6] = static_cast<std::uint8_t>(nir_retired_hooks_minor - 1);
     expect_nir_error(before, "hook attributes do not exist in NeuraIR format 1." +
                                  std::to_string(nir_retired_hooks_minor - 1));
-    auto non_null = released;
-    non_null[6] = static_cast<std::uint8_t>(nir_non_null_minor);
-    expect_nir_error(non_null, removed);
     auto current = released;
-    current[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
-    expect_nir_error(current, "hook attributes do not exist in NeuraIR format 1." + std::to_string(nir_no_hooks_minor));
+    current[6] = static_cast<std::uint8_t>(nir_minor_version);
+    expect_nir_error(current, "hook attributes do not exist in NeuraIR format 1." + std::to_string(nir_minor_version));
+
+    const auto prerelease = read_bytes(backend_dir(environment) / "nir-versions" / "hooks-prerelease.nir");
+    check_equal(static_cast<int>(prerelease[6]), 16, "the development artifact is NeuraIR 1.16");
+    expect_nir_error(prerelease, "NeuraIR format 1.16 was written by a development build of Neura 0.3.1 and is not "
+                                 "supported; rebuild the artifact from source");
 }
 
 // Where the four bytes of `tag` start in `bytes`, searching back from the
@@ -2276,59 +2286,46 @@ std::size_t last_tag(const std::vector<std::uint8_t>& bytes, std::string_view ta
 
 // The nil summaries (NILS) and nil-narrowing facts (NNIL) of 1.16 to 1.21
 // were retired in 0.3.1 (docs/NirFormat.md, Revision 1.22). The writer
-// writes neither table. A reader decodes and validates them in a file of
-// 1.16 to 1.21 and discards them; in a file of 1.22 they are malformed.
-NEURA_TEST(nir, nil_tables_are_read_and_discarded_before_1_22) {
-    // A 0.3.1 pre-release library written as 1.16 with both tables.
-    const auto old = read_bytes(environment.source_dir / "tests" / "imports" / "legacy-classes" / "old-node.nir");
-    check_equal(static_cast<int>(old[6]), 16, "old-node.nir is NeuraIR 1.16");
+// writes neither table. Only development builds of 0.3.1 wrote them, in
+// minors the reader refuses by their version; in a file of a minor it reads,
+// either table is malformed.
+NEURA_TEST(nir, nil_tables_are_refused) {
+    // nil-tables-prerelease.nir: a library that a development build of 0.3.1
+    // (commit f77360b8d) wrote as 1.16 with both tables, from
+    // tests/imports/legacy-classes/old-node.nra as it then was.
+    const auto old = read_bytes(backend_dir(environment) / "nir-versions" / "nil-tables-prerelease.nir");
+    check_equal(static_cast<int>(old[6]), 16, "nil-tables-prerelease.nir is NeuraIR 1.16");
     const auto summaries = last_tag(old, "NILS");
     const auto facts = last_tag(old, "NNIL");
-    check(summaries < facts && facts < old.size(), "old-node.nir holds NILS, then NNIL");
+    check(summaries < facts && facts < old.size(), "nil-tables-prerelease.nir holds NILS, then NNIL");
     if (!(summaries < facts && facts < old.size())) return;
     const std::vector<std::uint8_t> stripped(old.begin(), old.begin() + static_cast<std::ptrdiff_t>(summaries));
-    const auto without = read_nir(stripped, "old-node.nir");
-    for (std::uint8_t minor = 16; minor < nir_no_hooks_minor; ++minor) {
+    for (std::uint8_t minor = nir_narrowing_minor; minor < nir_no_hooks_minor; ++minor) {
         auto copy = old;
         copy[6] = minor;
-        const auto label = "1." + std::to_string(minor) + ": ";
-        const auto read = read_nir(copy, "old-node.nir");
-        check(same_program(without, read), label + mismatch);
-        const auto written = write_nir(read);
-        check(last_tag(written, "NILS") == written.size() && last_tag(written, "NNIL") == written.size(),
-              label + "a file read with nil tables is written without them");
-
-        // Discarded tables are still validated.
-        auto malformed = copy;
-        std::fill(malformed.end() - 4, malformed.end(), std::uint8_t{0xff});
-        expect_nir_error(malformed, "missing symbol reference");
-        auto empty = std::vector<std::uint8_t>(copy.begin(), copy.begin() + static_cast<std::ptrdiff_t>(facts) + 4);
-        empty.insert(empty.end(), {0, 0, 0, 0});
-        expect_nir_error(empty, "empty nil-narrowing table");
-        auto state = copy;
-        const auto bindings = state[summaries + 4] | state[summaries + 5] << 8;
-        // A result record: a symbol reference, then its state.
-        state[summaries + 8 + 41 * static_cast<std::size_t>(bindings) + 4 + 4] = 7;
-        expect_nir_error(state, "nil result");
+        expect_nir_error(copy, "NeuraIR format 1." + std::to_string(minor) +
+                                   " was written by a development build of Neura 0.3.1");
     }
     auto before = old;
-    before[6] = 15;
+    before[6] = static_cast<std::uint8_t>(nir_released_minor);
     expect_nir_error(before, "nil summaries require NeuraIR format 1.16");
 
-    // In 1.22 either table is malformed.
+    // In the newest minor either table is malformed.
+    const auto newest = std::to_string(nir_minor_version);
     auto current = old;
-    current[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
-    expect_nir_error(current, "nil summaries are not part of NeuraIR format 1.22");
+    current[6] = static_cast<std::uint8_t>(nir_minor_version);
+    expect_nir_error(current, "nil summaries are not part of NeuraIR format 1." + newest);
     auto facts_only = stripped;
     facts_only.insert(facts_only.end(), old.begin() + static_cast<std::ptrdiff_t>(facts), old.end());
-    facts_only[6] = static_cast<std::uint8_t>(nir_no_hooks_minor);
-    expect_nir_error(facts_only, "nil-narrowing facts are not part of NeuraIR format 1.22");
+    facts_only[6] = static_cast<std::uint8_t>(nir_minor_version);
+    expect_nir_error(facts_only, "nil-narrowing facts are not part of NeuraIR format 1." + newest);
 
     // A class result and a narrowed read, which the retired analysis
-    // recorded, are written as 1.22 with neither table.
+    // recorded, are written as the newest minor with neither table.
     const auto program = lower_files({backend_dir(environment) / "nir-versions" / "nil-tables.nra"});
     const auto written = write_nir(program);
-    check_equal(static_cast<int>(written[6]), static_cast<int>(nir_no_hooks_minor), "nil-tables.nra is written as 1.22");
+    check_equal(static_cast<int>(written[6]), static_cast<int>(nir_minor_version),
+                "nil-tables.nra is written as the newest minor");
     check(last_tag(written, "NILS") == written.size(), "the writer writes no nil summaries");
     check(last_tag(written, "NNIL") == written.size(), "the writer writes no nil-narrowing facts");
 }
@@ -2383,13 +2380,14 @@ void erase_class_types(IrProgram& program) {
 NEURA_TEST(nir, a_scoped_return_needs_the_any_minor_version_without_class_types) {
     auto program = lower_files({backend_dir(environment) / "nir-versions" / "scoped-return.nra"});
     auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_no_hooks_minor), "the linked library makes the file 1.22");
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_minor_version),
+                "the linked library makes the file the newest minor");
     erase_class_types(program);
     std::erase_if(program.bodies, [&](const IrBody& body) {
         return body.owner >= program.symbols.size() || program.symbols[body.owner].owner != 0;
     });
     auto forged = write_nir(program);
-    check(forged[6] >= nir_any_minor && forged[6] < nir_non_null_minor,
+    check(forged[6] >= nir_any_minor && forged[6] <= nir_released_minor,
           "without class types the file keeps the scoped return's version, 1." + std::to_string(forged[6]));
     forged[6] = static_cast<std::uint8_t>(nir_any_minor - 1);
     expect_nir_error(forged, "a return inside a scoped value requires NeuraIR format 1." + std::to_string(nir_any_minor));
@@ -4495,9 +4493,10 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         ++cases;
         const auto minor = written_minor(all);
         if (whole) std::cout << "nir strip: " << name << ": written at 1." << minor << " without its metadata\n";
-        // A file that names a class type is 1.22, where it is never absent.
+        // A file that names a class type needs 1.21, where it is never
+        // absent, and is written as the newest minor.
         if (!whole && below_1_6.contains(name))
-            check(minor < 6 || minor == nir_no_hooks_minor,
+            check(minor < 6 || minor == nir_minor_version,
                   name + " without any metadata is written at 1." + std::to_string(minor));
         judge(name + " without any metadata (format 1." + std::to_string(minor) + ")", message, removed);
     }
@@ -9301,10 +9300,10 @@ export const run = func() -> int {
 }
 
 // The formats that add records (1.23) and `char` (1.24), forged: a file
-// stamped with an earlier minor that holds a record type, a record's
-// construction or a `mut` method (function.mut), or the char type, is
-// refused as it is read, with the format it requires, never read with the
-// newer parts ignored.
+// stamped with a released minor (1.15 at most) that holds a record type, a
+// record's construction or a `mut` method (function.mut), or the char type,
+// is refused as it is read, with the format it requires, never read with the
+// newer parts ignored. Such a program is written as the newest minor.
 NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
     const auto directory = fs::temp_directory_path() / "neura-nir-record-versions";
     fs::create_directories(directory);
@@ -9314,15 +9313,16 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
         bytes[7] = static_cast<std::uint8_t>(minor >> 8);
         return bytes;
     };
-    {   // A record type and a record's construction under 1.22.
+    {   // A record type and a record's construction under the last released minor.
         const auto source = directory / "records.nra";
         std::ofstream(source) << "const P = record (x: int, y: int);\nexport const run = func() -> int => P(1, 2).x;\n";
         const auto bytes = write_nir(lower_files({source}));
-        check_equal(minor_of(bytes), static_cast<int>(nir_value_records_minor), "a program with a record is 1.23");
-        expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+        check_equal(minor_of(bytes), static_cast<int>(nir_minor_version), "a program with a record is the newest minor");
+        expect_nir_error(stamped(bytes, nir_released_minor),
                          "a record type requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
     }
-    {   // A `mut` method's function.mut under 1.22, on a record-free program.
+    {   // A `mut` method's function.mut under the last released minor, on a
+        // record-free program.
         const auto source = directory / "plain.nra";
         std::ofstream(source) << "export const run = func() -> int => 1;\n";
         auto program = lower_files({source});
@@ -9334,17 +9334,15 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
             }
         check(marked, "run was found");
         auto bytes = write_nir(program);
-        if (minor_of(bytes) >= nir_value_records_minor) bytes = stamped(bytes, nir_value_records_minor - 1);
+        if (minor_of(bytes) > nir_released_minor) bytes = stamped(bytes, nir_released_minor);
         expect_nir_error(bytes, "function.mut requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
     }
-    {   // The char type under 1.23, in a program without records.
+    {   // The char type under the last released minor, in a program without records.
         const auto source = directory / "chars.nra";
         std::ofstream(source) << "export const run = func() -> char => 'a';\n";
         const auto bytes = write_nir(lower_files({source}));
         check_equal(minor_of(bytes), static_cast<int>(nir_char_minor), "a program with char is 1.24");
-        expect_nir_error(stamped(bytes, nir_char_minor - 1),
-                         "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
-        expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+        expect_nir_error(stamped(bytes, nir_released_minor),
                          "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
     }
     {   // A structural `==` (ValueEquals "==") without a record: a float in a
@@ -9355,14 +9353,14 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
             const auto source = directory / "structural.nra";
             std::ofstream(source) << "export const run = func() -> bool => " << body;
             const auto bytes = write_nir(lower_files({source}));
-            check_equal(minor_of(bytes), static_cast<int>(nir_value_records_minor),
-                        std::string(body) + " is 1." + std::to_string(nir_value_records_minor));
-            expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+            check_equal(minor_of(bytes), static_cast<int>(nir_minor_version),
+                        std::string(body) + " is the newest minor");
+            expect_nir_error(stamped(bytes, nir_released_minor),
                              "a structural '==' requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
         }
         {   // A record with a char component: its `==` is a structural
             // ValueEquals over a char, so the file is 1.24; the node and its
-            // text survive a round trip, and 1.23 and 1.22 stamps are refused.
+            // text survive a round trip, and a released stamp is refused.
             const auto source = directory / "letters.nra";
             std::ofstream(source) << "const Letter = record (c: char, n: int);\n"
                                   << "export const run = func() -> bool => Letter('a', 1) == Letter('a', 1);\n";
@@ -9382,16 +9380,27 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
                 for (const auto& node : body.instructions) count(node);
             check(structural >= 1, "the record's structural == reads back");
             check(write_nir(back) == bytes, "the record-with-char == rewrites to the same bytes");
-            expect_nir_error(stamped(bytes, nir_char_minor - 1),
-                             "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
-            expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+            expect_nir_error(stamped(bytes, nir_released_minor),
                              "a record type requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
         }
+        // Neither writes a structural `==`, the node 1.23 adds. The first
+        // links a class, so it needs 1.21 for that alone and is written as
+        // the newest minor; the second keeps a released minor.
         for (const auto* body : {"(0.5, 1).equals((0.5, 1))", "(2, 1) == (2, 1)"}) {
             const auto source = directory / "member.nra";
             std::ofstream(source) << "export const run = func() -> bool => " << body << ";\n";
-            check(minor_of(write_nir(lower_files({source}))) < nir_value_records_minor,
-                  std::string(body) + " is older than 1." + std::to_string(nir_value_records_minor));
+            const auto program = lower_files({source});
+            std::size_t structural = 0;
+            for_each_node(program, [&](const IrNode& node) {
+                if (node.op == IrOp::ValueEquals && node.text == "==") ++structural;
+            });
+            check_equal(structural, std::size_t{0}, std::string(body) + " writes no structural ==");
+        }
+        {
+            const auto source = directory / "member.nra";
+            std::ofstream(source) << "export const run = func() -> bool => (2, 1) == (2, 1);\n";
+            check(minor_of(write_nir(lower_files({source}))) <= nir_released_minor,
+                  "(2, 1) == (2, 1) keeps a released minor");
         }
     }
     fs::remove_all(directory);

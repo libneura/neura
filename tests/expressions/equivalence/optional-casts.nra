@@ -24,7 +24,7 @@ const describe = func(s: Shape?) -> string => match (s) {
 };
 const radius = func(s: Shape?) -> int {
     if (s is c: Circle?) {
-        return if (c == nil) 0 else c?.radius ?? -2;
+        return if (c == nil) 0 else c.radius;
     }
     return -1;
 };

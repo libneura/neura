@@ -90,7 +90,7 @@ const char* not_default_reason() {
 #if defined(__x86_64__) && defined(__linux__)
     return nullptr;
 #elif defined(_WIN32)
-    return "Windows has no JIT in 0.3.0";
+    return "Windows has no JIT in 0.3.1";
 #elif defined(__aarch64__) && defined(__linux__)
     return "not enabled by default on aarch64 Linux (use --jit=on)";
 #elif defined(__aarch64__) && defined(__APPLE__)
@@ -185,7 +185,7 @@ Availability availability(Mode mode) {
     }
     if (!host_has_backend()) {
         #ifdef _WIN32
-        result.error = "--jit=on: Windows has no JIT in 0.3.0";
+        result.error = "--jit=on: Windows has no JIT in 0.3.1";
 #else
         result.error = "--jit=on: there is no native code generator for this platform";
 #endif

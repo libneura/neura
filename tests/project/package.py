@@ -249,7 +249,7 @@ def refusals(project):
     refused(run('package', '--target', 'web', cwd=project), 'E1033', 'static file host', 'a web target')
     refused(run('package', '--target', 'server', '--sign', cwd=project), 'E1033', '--sign', '--sign')
     if WINDOWS:
-        # An MSIX cannot be installed unsigned, and Neura 0.3.0 signs nothing (W31).
+        # An MSIX cannot be installed unsigned, and Neura 0.3.1 signs nothing (W31).
         refused(run('package', '--target', 'desktop', '--format', 'msix', cwd=project), 'E1033', 'MSIX',
                 '--format msix on Windows (case 39)')
         refused(run('package', '--target', 'desktop', '--format', 'deb', cwd=project), 'E1033', '.zip',

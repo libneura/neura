@@ -130,7 +130,7 @@ inline Reparse reparse_of(DWORD attributes, DWORD tag) {
 // keeps its cloud reparse point even when its contents are on the disk, so
 // this names that case.
 inline constexpr const char* reparse_limitation =
-    "it is a reparse point that is not a link (such as a OneDrive cloud file), which Neura 0.3.0 does not read on "
+    "it is a reparse point that is not a link (such as a OneDrive cloud file), which Neura 0.3.1 does not read on "
     "Windows";
 
 // What an open file is, and what a reader compares before and after it reads

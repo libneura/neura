@@ -1311,6 +1311,9 @@ class RecordPatternAcrossFilesTests(unittest.TestCase):
                 with self.subTest(program=name, route='source'):
                     (directory / (name + '.nra')).write_text(text)
                     self.runs(directory, directory / (name + '.nra'), expected, '-I', '.')
+                # The smoke program has no record pattern: it runs from source only.
+                if name == 'smoke':
+                    continue
                 with self.subTest(program=name, route='nir'):
                     (directory / (name + '-nir.nra')).write_text(
                         text.replace(imported, 'import "pub.nir".Pub as pub;\n'))
@@ -1319,6 +1322,24 @@ class RecordPatternAcrossFilesTests(unittest.TestCase):
                     (directory / (name + '-one.nra')).write_text(
                         text.replace(imported, '').replace('pub.', 'Pub.') + '\n' + PATTERN_LIBRARY)
                     self.runs(directory, directory / (name + '-one.nra'), expected)
+
+    def test_an_internal_component_through_a_nir_module(self):
+        # The library's .Internal holds for a record of a prebuilt module as for one from source.
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            self.library(directory)
+            result = run('emit-ir', 'lib/pub.nra', '-o', 'pub.nir', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            arms = {'pub.Vault(id, secret) => id + secret,': True, 'pub.Vault { id, secret: _ } => id,': True,
+                    'pub.Vault(id, _) => id,': False, 'pub.Vault { id } => id,': False}
+            for arm, refused in arms.items():
+                with self.subTest(arm=arm):
+                    (directory / 'hidden.nra').write_text(
+                        'import "pub.nir".Pub as pub;\n\nconst read = func(v: pub.Vault) -> int => match (v) {\n    '
+                        + arm + '\n};\n')
+                    result = run('check', 'hidden.nra', cwd=directory)
+                    self.assertEqual(result.returncode, 1 if refused else 0, result.stderr)
+                    self.assertEqual('error[E0911]' in result.stderr, refused, result.stderr)
 
     def test_through_promotion_a_listed_name_a_reexport_and_nested_modules(self):
         with tempfile.TemporaryDirectory() as scratch:

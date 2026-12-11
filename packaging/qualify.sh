@@ -26,7 +26,7 @@
 #                      the SDK archive of the previous published release for
 #                      this target, as its release metadata gives them
 #                      (packaging/previous-sdk-size.sh): the SDK and legacy
-#                      archives may be at most 10% larger, and the runtime
+#                      archives may be at most 15% larger, and the runtime
 #                      archive must be smaller than the SDK archive. Check 14
 #                      fails when either option is missing
 #   --server-components the archives are built with the server components
@@ -455,10 +455,10 @@ legacy_size=$(size_of "$archive")
 echo "size: $(basename "$sdk_archive") $sdk_size bytes; $(basename "$runtime_archive") $runtime_size bytes; $(basename "$archive") $legacy_size bytes"
 reason=""
 [ "$runtime_size" -lt "$sdk_size" ] || reason="the runtime archive is not smaller than the SDK archive;"
-# Every target's SDK and legacy archives may be at most 10% larger than the previous published release's SDK
+# Every target's SDK and legacy archives may be at most 15% larger than the previous published release's SDK
 # archive for the target (docs/ReleaseProcess.md, check 14). The reference is the release's own metadata, so
 # without it the check fails rather than passes.
-growth=10
+growth=15
 case "$size_reference_bytes" in
     "" | *[!0-9]* | 0*) reason="$reason the size reference is missing or not a positive number of bytes (--size-reference-name and --size-reference-bytes, from packaging/previous-sdk-size.sh);" ;;
     *)

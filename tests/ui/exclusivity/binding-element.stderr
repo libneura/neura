@@ -1,4 +1,4 @@
-error[E0428]: a '&T' binding does not take a component under an array or list element
+error[E0428]: a local '&T' binding does not take a component under an array or list element
  --> $DIR/binding-element.nra:6:20
   |
 6 |     let e: &int = &xs[1].q.n;

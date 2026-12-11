@@ -641,10 +641,10 @@ IrNode Lowering::bind_record_view(IrNode place, const IrType& type, const Contex
     return result;
 }
 
-// A '&T' binding, a returned borrow or another value that is not a call's
-// argument takes a record's component only under a place that is not an
-// array's or a list's element (Types.md, Primitive references): such an
-// element is borrowed by a call's argument alone (E0428).
+// A local '&T' binding takes a record's component only under a place that
+// is not an array's or a list's element (Types.md, Primitive references):
+// such an element is borrowed by a call's argument (E0428). A returned
+// borrow of one is E0452, and an enum payload's is used in its frame.
 void Lowering::refuse_element_binding(const IrNode& bound) const {
     if (bound.op != IrOp::ReferencePlace || bound.symbol != no_symbol || bound.operands.size() != 1) return;
     const auto* at = &bound.operands.front();
@@ -657,7 +657,7 @@ void Lowering::refuse_element_binding(const IrNode& bound) const {
     }
     if (root->op != IrOp::Index) return;
     const auto written = source_text(at->span).value_or("xs[i].x");
-    throw Diagnostic(at->span, "a '&T' binding does not take a component under an array or list element")
+    throw Diagnostic(at->span, "a local '&T' binding does not take a component under an array or list element")
         .with_code("E0428")
         .label("a component of an element")
         .help("pass '&" + written + "' as a call's argument, which borrows it for the call, or copy it into a "

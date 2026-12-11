@@ -6489,17 +6489,14 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     if (expr.reference_mark && expected && is_primitive_reference(*expected)) {
         // A '&T' expected of a computed value reaches its operands, which
         // are not what the '&' marks (E0293).
-        IrNode bound;
         try {
             auto result = expression(expr, context, expected, call_argument, use);
-            bound = bind_written_reference(expr, std::move(result), *expected, &context);
+            return bind_written_reference(expr, std::move(result), *expected, &context);
         } catch (const Diagnostic& error) {
             if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
             note_reference_mark(expr, true);
             throw reference_mark_not_place(expr).note(error.what());
         }
-        if (!call_argument) refuse_element_binding(bound);
-        return bound;
     }
     // Where `T?` is expected, a literal, a collection literal, a lambda or a
     // target-typed `new` takes its type from `T`, and is then lifted.
@@ -6512,11 +6509,8 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
          expr.kind == ExprKind::Unary);
     const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
     auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
-    if (expected && is_primitive_reference(*expected)) {
-        auto bound = bind_written_reference(expr, std::move(result), *expected, &context);
-        if (!call_argument) refuse_element_binding(bound);
-        return bound;
-    }
+    if (expected && is_primitive_reference(*expected))
+        return bind_written_reference(expr, std::move(result), *expected, &context);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Variant) {
         const auto& variant = symbol(result.symbol);
@@ -7540,6 +7534,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             expected_origin_ = ExpectedOrigin{declaration.type->span, "expected because of this type",
                                               &*declaration.type, true};
         auto initializer = value(*declaration.initializer, context, declared ? &*declared : nullptr);
+        if (declared && is_primitive_reference(*declared)) refuse_element_binding(initializer);
         auto id = add(SymbolKind::Local, declaration.name, declaration.span, context.owner);
         if (retired_site) retired_character_bindings_.insert_or_assign(id, *retired_site);
         record_names(id, declaration);

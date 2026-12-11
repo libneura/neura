@@ -1,0 +1,11 @@
+// A narrowing binding on a two-layer optional is accepted in an `if`, and a
+// `while` condition still takes none: E0265, whose help narrows inside.
+let Box = class (
+    export let size: int = 0;
+);
+let count = func(layers: Box??) -> int {
+    while (layers is inner: Box?) {
+        return if (inner == nil) 0 else 1;
+    }
+    return -1;
+};

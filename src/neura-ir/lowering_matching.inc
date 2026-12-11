@@ -1108,7 +1108,8 @@ Lowering::CoverPattern Lowering::element_pattern(const PatternSyntax& pattern, I
 
 // The subject of a type test in a narrowing `if` (docs/design/
 // Expressions030.md, Narrowing): a class or interface reference, `class`,
-// `any`, an optional of one of them, or a scalar or string.
+// `any`, an optional of one of them, a two-layer optional, or a scalar or
+// string.
 void Lowering::is_subject(const IrNode& subject) const {
     const auto& type = subject.type;
     // An optional class or interface reference, or `any?`: `nil` matches
@@ -1116,6 +1117,9 @@ void Lowering::is_subject(const IrNode& subject) const {
     if (const auto* payload = optional_payload(type);
         payload && (class_reference(*payload) || payload->kind == TypeKind::Any))
         return;
+    // A two-layer optional `P??`: `x is n: P?` tests the outer layer, as the
+    // arm `n: P?` does (Types.md, Match), and `nil` its absence.
+    if (const auto* payload = optional_payload(type); payload && optional_payload(*payload)) return;
     if (class_reference(type) || type.kind == TypeKind::Any || scalar_subject(type)) return;
     auto error = Diagnostic(subject.span, "a type test cannot test a value of type " + describe(type)).with_code("E0411")
         .label("the subject has type " + describe(type));

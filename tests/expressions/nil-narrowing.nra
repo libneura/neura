@@ -235,6 +235,41 @@ const after_optional_type_declared = func(source: Entry?) -> bool {
     };
 };
 
+// A pattern's binding and a narrowing `if`'s binding are constants, which a
+// nil test narrows as it narrows a `const`: `inner: Entry?` bound from an
+// `Entry??`, in the arm, in its guard, and from `layers is inner: Entry?`.
+const arm_binding = func(layers: Entry??) -> bool {
+    match (layers) {
+        nil => {
+            return false;
+        },
+        inner: Entry? => {
+            if (inner != nil) {
+                return inner.ready;  // non-nil inner
+            }
+            return (inner as Entry).ready;  // maybe-nil inner
+        },
+    }
+};
+
+const guard_binding = func(layers: Entry??) -> bool => match (layers) {
+    inner: Entry? if inner != nil && inner.ready => true,  // non-nil inner
+    _ => false,
+};
+
+const test_binding = func(layers: Entry??) -> bool {
+    if (layers is inner: Entry? && inner != nil) {
+        return inner.ready;  // non-nil inner
+    }
+    if (layers !is inner: Entry?) {
+        return false;
+    }
+    if (inner == nil) {
+        return false;
+    }
+    return inner.ready;  // non-nil inner
+};
+
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;

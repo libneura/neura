@@ -1,7 +1,12 @@
 absent inner nil box 2
 absent inner nil box
 absent present present
-absent inner nil full
+absent inner nil full 2
 0 1 2
+-1 0 2
+absent inner nil box 2
+other other big 2
+absent inner nil box 2
+not a box not a box box 2
 absent inner nil int 5
-absent inner nil any
+absent inner nil int 3

@@ -2,9 +2,12 @@
 // (docs/lang/Types.md, Match): it matches when the outer layer is present and
 // binds `x: P?`, which may itself be absent. A class `Box??`, an `int??` and
 // an `any??`, with the `nil` arm before and after, the type form `_: P?`, a
-// guard, and an exhaustive match of `nil` and `x: P?` without `_`, at every
-// tier, optimized or not, with the elision of nil checks or without it
-// (tests/matching/programs.py, OptionalElisionTests).
+// guard, and an exhaustive match of `nil` and `x: P?` without `_`. The
+// binding is a constant that a nil test narrows, in the arm and in its
+// guard; `d is i: P?` binds the same way in an `if`, an `&&` chain and a
+// guard clause. Each runs at every tier, optimized or not, with the elision
+// of nil checks or without it (tests/matching/programs.py,
+// OptionalElisionTests).
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -14,7 +17,12 @@ let Box = class (
 
 const nil_first = func(d: Box??) -> string => match (d) {
     nil => "absent",
-    i: Box? => if (i == nil) "inner nil" else "box " + (i as Box).size.to_string(),
+    i: Box? => if (i == nil) "inner nil" else "box " + i.size.to_string(),
+};
+
+const unwrapped = func(d: Box??) -> int => match (d) {
+    nil => -1,
+    i: Box? => if (i == nil) 0 else (i as Box).size,
 };
 
 const nil_last = func(d: Box??) -> string => match (d) {
@@ -28,19 +36,60 @@ const typed = func(d: Box??) -> string => match (d) {
 };
 
 const guarded = func(d: Box??) -> string => match (d) {
-    i: Box? if i != nil => "full",
+    i: Box? if i != nil && i.size > 1 => "full " + i.size.to_string(),
     i: Box? => "inner nil",
     nil => "absent",
 };
 
 const numbers = func(n: int??) -> string => match (n) {
     nil => "absent",
-    i: int? => if (i == nil) "inner nil" else "int " + (i ?? 0).to_string(),
+    i: int? => if (i == nil) "inner nil" else "int " + i.to_string(),
+};
+
+const kind = func(x: any) -> string {
+    if (x is n: int) {
+        return "int " + n.to_string();
+    }
+    return "any";
 };
 
 const anything = func(a: any??) -> string => match (a) {
-    i: any? => if (i == nil) "inner nil" else "any",
+    i: any? => if (i == nil) "inner nil" else kind(i),
     nil => "absent",
+};
+
+const tested = func(d: Box??) -> string {
+    if (d is i: Box?) {
+        if (i != nil) {
+            return "box " + i.size.to_string();
+        }
+        return "inner nil";
+    }
+    return "absent";
+};
+
+const chained = func(d: Box??) -> string {
+    if (d is i: Box? && i != nil && i.size > 1) {
+        return "big " + i.size.to_string();
+    }
+    return "other";
+};
+
+const both_layers = func(d: Box??) -> string {
+    if (d is i: Box) {
+        return "box " + i.size.to_string();
+    }
+    return "not a box";
+};
+
+const guard_clause = func(d: Box??) -> string {
+    if (d !is i: Box?) {
+        return "absent";
+    }
+    if (i == nil) {
+        return "inner nil";
+    }
+    return "box " + i.size.to_string();
 };
 
 const statement = func(d: Box??) -> int {
@@ -66,6 +115,11 @@ export let Main = module : program.Entry (
         console.println("{} {} {}", typed(outer), typed(inner), typed(full));
         console.println("{} {} {}", guarded(outer), guarded(inner), guarded(full));
         console.println("{} {} {}", statement(outer), statement(inner), statement(full));
+        console.println("{} {} {}", unwrapped(outer), unwrapped(inner), unwrapped(full));
+        console.println("{} {} {}", tested(outer), tested(inner), tested(full));
+        console.println("{} {} {}", chained(outer), chained(inner), chained(full));
+        console.println("{} {} {}", guard_clause(outer), guard_clause(inner), guard_clause(full));
+        console.println("{} {} {}", both_layers(outer), both_layers(inner), both_layers(full));
         const no_int: int? = nil;
         const five: int? = 5;
         const n_outer: int?? = nil;

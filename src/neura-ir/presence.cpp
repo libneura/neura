@@ -424,7 +424,7 @@ private:
             for (const auto& arm : expr.match->arms) {
                 auto facts = arm_facts(expr.match->expressions.front(), arm, in, absent_matched);
                 absent_matched = absent_matched || absent_arm(arm, expr.match->expressions.front(), in);
-                begin_arm(arm);
+                begin_arm(arm, facts);
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
                 scopes_.pop_back();
@@ -434,9 +434,18 @@ private:
 
     // ---- statements ----
 
-    void begin_arm(const MatchArm& arm) {
+    // An arm's bindings are constants bound once, before its guard: each is
+    // a binding of the body, untested, which a test in the guard or the
+    // arm narrows as it narrows a `const`.
+    void begin_arm(const MatchArm& arm, Present& present) {
         scopes_.emplace_back();
-        for (const auto& binding : arm.bindings) hide(binding.text);
+        for (const auto& binding : arm.bindings) {
+            if (binding.text == "_") continue;
+            Flow flow;
+            flow.present = std::move(present);
+            declare(binding.text, flow);
+            present = std::move(flow.present);
+        }
     }
 
     // The facts of an arm's pattern on `subject`, as lowering resolves it,
@@ -488,9 +497,10 @@ private:
             check_statement(stmt.initializer.front(), flow);
         }
         // A name the condition binds (`x is y: T`) is visible in its later
-        // conjuncts and in an arm: none of its reads there is narrowed.
+        // conjuncts and in an arm: a constant bound once, untested, which a
+        // test there narrows as it narrows a `const`.
         scopes_.emplace_back();
-        for (const auto& binding : stmt.bindings) hide(binding.text);
+        for (const auto& binding : stmt.bindings) declare(binding.text, flow);
         const auto condition = test(stmt.expressions.front(), flow.present);
         auto yes = fork(flow, condition.when_true);
         auto no = fork(flow, condition.when_false);
@@ -499,7 +509,7 @@ private:
         scopes_.pop_back();
         if (!stmt.initializer.empty()) scopes_.pop_back();
         if (stmt.negated_narrowing && !yes.reachable)
-            for (const auto& binding : stmt.bindings) hide(binding.text);
+            for (const auto& binding : stmt.bindings) declare(binding.text, flow);
         const bool reachable = flow.reachable;
         flow.reachable = false;
         merge(flow, yes);
@@ -579,7 +589,7 @@ private:
         for (const auto& arm : stmt.arms) {
             auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present, absent_matched));
             absent_matched = absent_matched || absent_arm(arm, stmt.expressions.front(), before.present);
-            begin_arm(arm);
+            begin_arm(arm, selected.present);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);
             scopes_.pop_back();

@@ -127,8 +127,11 @@ let AbsenceTests = module (
         test.assert_equal_int32(3, given.count as int32);
         test.assert_equal_string("l", shown(given.label));
         test.assert_equal_string("n", shown(given.note));
-        // Encoding ignores defaults and leaves out absent optionals.
-        test.assert_equal_string("{\"count\":7,\"size\":2}", bridge.encode(variants.of(new Head(size: 2, label: nil, note: nil))));
+        // An absent optional whose default is not nil is null, so it reads back as nil; one without a default is
+        // left out.
+        test.assert_equal_string("{\"count\":7,\"size\":2,\"label\":null}", bridge.encode(variants.of(new Head(size: 2, label: nil, note: nil))));
+        test.assert_equal_string("nil", shown(bridge.decode_as<Head>(
+            bridge.encode(variants.of(new Head(size: 2, label: nil, note: nil)))).label));
         test.assert_equal_string("{\"count\":7,\"size\":2,\"label\":\"x\"}", bridge.encode(variants.of(new Head(size: 2, note: nil))));
     };
 
@@ -156,12 +159,14 @@ let AbsenceTests = module (
         test.assert_equal_string("5", deep_text(given.deep));
         last body = new Body();
         body.label = nil;
-        test.assert_equal_string("{\"count\":7,\"size\":1,\"note\":\"assigned\"}", bridge.encode(variants.of(body)));
+        test.assert_equal_string("{\"count\":7,\"size\":1,\"label\":null,\"note\":\"assigned\"}",
+            bridge.encode(variants.of(body)));
+        test.assert_equal_string("nil", shown(bridge.decode_as<Body>(bridge.encode(variants.of(body))).label));
         body.deep = Optional<int?>.Some(nil);
-        test.assert_equal_string("{\"count\":7,\"size\":1,\"note\":\"assigned\",\"deep\":null}",
+        test.assert_equal_string("{\"count\":7,\"size\":1,\"label\":null,\"note\":\"assigned\",\"deep\":null}",
             bridge.encode(variants.of(body)));
         body.deep = 5 as int?;
-        test.assert_equal_string("{\"count\":7,\"size\":1,\"note\":\"assigned\",\"deep\":5}",
+        test.assert_equal_string("{\"count\":7,\"size\":1,\"label\":null,\"note\":\"assigned\",\"deep\":5}",
             bridge.encode(variants.of(body)));
     };
 

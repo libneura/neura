@@ -15,8 +15,7 @@ bridge agrees
 Row(size: 7, label: none, count: 5, inner: Inner(n: 4, tag: t), more: nil)
 bridge agrees
 {"size":8,"label":"eight","count":3,"inner":{"n":2,"tag":"two"},"more":{"n":4,"tag":"t"}} true
-Row(size: 8, label: eight, count: 3, inner: Inner(n: 2, tag: two), more: Inner(n: 4, tag: t))
-bridge writes the same
-{"size":9,"label":"nine","inner":{"n":4,"tag":"t"}} false
-Row(size: 9, label: nine, count: 5, inner: Inner(n: 4, tag: t), more: nil)
-bridge writes the same
+bridge writes the same, reads it back
+{"size":9,"label":"nine","count":null,"inner":{"n":4,"tag":"t"}} true
+bridge writes the same, reads it back
+{"size":1,"level":null,"limit":null} true

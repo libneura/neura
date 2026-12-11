@@ -1195,7 +1195,11 @@ private:
                     // The dynamic layer can read and write it (an any, or a type it can hold).
                     if (usable(field.type)) flags += 'd';
                     // It has a value at its declaration: a field initializer or a header component's default.
-                    if (has_attribute(symbol(field.symbol), AttributeId::FieldDefault)) flags += 'i';
+                    if (const auto* declared = find_attribute(symbol(field.symbol), AttributeId::FieldDefault)) {
+                        flags += 'i';
+                        // That value is not nil (field.default's bool; true in a file before 0.3.1).
+                        if (declared->value.integer != 0) flags += 'n';
+                    }
                     result += "F\t" + escape(field.name) + "\t" + std::to_string(ord_or_any(field.type)) + "\t" + flags +
                               "\n" + tags(symbol(field.symbol));
                 }

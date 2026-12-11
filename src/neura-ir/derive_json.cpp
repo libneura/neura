@@ -130,8 +130,9 @@ private:
             const auto& s = slots[i];
             const auto value = variants ? nth(i) : "value." + s.name;
             const auto path = "path + " + literal((variants ? ".payload" : "") + suffix(s, named, i));
-            // An absent T? or an absent outer layer of a T?? is omitted;
-            // the absent inner layer of a T?? is null.
+            // An absent T? or an absent outer layer of a T?? is omitted, and
+            // an absent T? whose default is not nil is null; the absent inner
+            // layer of a T?? is null.
             const auto append = [&](const std::string& element) {
                 out_ << "        items.append(" << (named ? "(" + literal(s.wire) + ", " + element + ")" : element)
                      << ");\n";
@@ -144,7 +145,11 @@ private:
                 append("CodecJson.Null");
                 out_ << "        }, }\n";
             }
-            if (s.optional) out_ << "        }, CodecOptional.None => {}, }\n";
+            if (s.optional && s.null_when_absent && !s.twice) {
+                out_ << "        }, CodecOptional.None => {\n";
+                append("CodecJson.Null");
+                out_ << "        }, }\n";
+            } else if (s.optional) out_ << "        }, CodecOptional.None => {}, }\n";
         }
     }
 

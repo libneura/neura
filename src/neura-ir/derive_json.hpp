@@ -19,6 +19,10 @@ struct CodecSlot {
     // takes the default as construction evaluates it (Types.md, Deriving a
     // JSON codec).
     bool defaulted{};
+    // An optional component whose default is not nil: an absent value is
+    // written as null, which decodes to nil, since a missing member would
+    // decode to the default.
+    bool null_when_absent{};
 };
 
 struct CodecVariant {

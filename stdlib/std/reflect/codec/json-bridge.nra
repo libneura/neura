@@ -35,14 +35,14 @@ import Std.Reflect.Type.TypeKind as kinds;
 ///
 /// Absence (docs/lang/Types.md, Deriving a JSON codec): the member of an absent optional field is left out, and the
 /// `Some(nil)` of a `T??` field is `null`. Elsewhere, at the top, in an array or in a payload, an absent value is
-/// `null`, and so is the `Some(nil)` of a `T??`, which reads back as the absent value. Decoding a member
-/// (`Attributes.required`): a member that feeds a parameter of the constructor decoding calls is required when the
-/// parameter is not optional and has no default, and is otherwise the parameter's default or nil; the field's
-/// initializer, which the argument replaces, does not count. Any other member is required when its field is not
+/// `null`, and so is the `Some(nil)` of a `T??`, which reads back as the absent value. An absent `T?` field whose
+/// missing member would decode to a default other than nil is written as `null`, so that it reads back as nil.
+/// Decoding a member (`Attributes.required`): a member that feeds a parameter of the constructor decoding calls is
+/// required when the parameter is not optional and has no default, and is otherwise the parameter's default or nil; the
+/// field's initializer, which the argument replaces, does not count. Any other member is required when its field is not
 /// optional and has no value at its declaration, and otherwise keeps the declared default or is nil for an optional
 /// field without one. A missing required member is `reflect.json.missing`. `null` is nil in a `T?` member and
-/// `Some(nil)` in a `T??` member, and `reflect.json.type` in a member that is not optional, with or without a
-/// default. Encoding ignores defaults.
+/// `Some(nil)` in a `T??` member, and `reflect.json.type` in a member that is not optional, with or without a default.
 ///
 /// Decoding builds a record or class with `Attributes.decoding_constructor`, the first exported constructor whose
 /// parameters all name fields (a record's, a header's or a written `init`'s), or with a constructor that takes no
@@ -164,9 +164,12 @@ export let JsonBridge = module (
                     continue;
                 }
                 last item = value.field(field.index);
-                // An absent optional is left out; `Some(nil)` of a `T??` is written as null.
+                // An absent optional is left out, unless decoding would read a missing member as a default
+                // that is not nil: then it is written as null; `Some(nil)` of a `T??` is written as null.
                 if (!item.is_nil() || !optional_field(field)) {
                     members.append((wire, encode_value(item, open)));
+                } else if (absent_needs_null(type, field)) {
+                    members.append((wire, JsonValue.Null));
                 }
             }
             open.remove_at(open.length - 1);
@@ -183,6 +186,26 @@ export let JsonBridge = module (
 
     let optional_type = func(type: model.TypeDescriptor) -> bool =>
         model.is_standard_optional(type);
+
+    // Whether decoding a missing member of the absent optional `field` (one layer) would give a value other than
+    // nil: the default of the decoding constructor's parameter that feeds it, or else the field's declared value.
+    let absent_needs_null = func(type: model.TypeDescriptor, field: model.FieldInfo) -> bool {
+        // The payload of `Some`: a `T??` has no member that decodes to its outer nil.
+        last payload = model.descriptor_of(field.type_ordinal).variants[1].payloads[0].type_ordinal;
+        if (payload >= 0 && optional_type(model.descriptor_of(payload))) {
+            return false;
+        }
+        last constructor = attributes.decoding_constructor(type);
+        if (constructor != nil) {
+            for (let parameter in constructor.parameters) {
+                if (parameter.name == field.name) {
+                    return parameter.has_default &&
+                        !model.default_argument(type.ordinal, constructor.index, parameter.index).is_nil();
+                }
+            }
+        }
+        return field.has_default && field.default_not_nil;
+    };
 
     // Whether a field's declared type is an optional.
     let optional_field = func(field: model.FieldInfo) -> bool =>

@@ -2243,7 +2243,13 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
     if (major != major_version || minor > minor_version) {
         fail(Kind::Unsupported, "header: format version " + std::to_string(major) + "." + std::to_string(minor) +
                                     " is not supported; this loader accepts 1.0 through 1." +
+                                    std::to_string(released_minor_version) + " and 1." +
                                     std::to_string(minor_version));
+    }
+    if (!readable_minor_version(minor)) {
+        fail(Kind::Unsupported, "header: format version 1." + std::to_string(minor) +
+                                    " was written by a development build of Neura 0.3.1 and is not supported; "
+                                    "rebuild the image from source");
     }
     const auto profile = header.u32();
     if (profile != graph_profile) {

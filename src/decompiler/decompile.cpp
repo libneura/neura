@@ -683,7 +683,7 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
         << "// one marked 'nullability unknown' has no such record, as every local's reference slot. A record\n"
         << "// on the first word of a value of several words, such as `any`, is a comment on that word.\n"
         << "// None is inferred from nil tests.\n";
-    out << "image NVR 1." << std::max(image.minor_version, nvr::required_minor_version(image))
+    out << "image NVR 1." << nvr::written_minor_version(image)
         << ", graph profile 1, entry " << printer.function_name(image.entry) << "\n";
     const auto& c = result.coverage;
     out << "// blocks: " << c.blocks << " (" << c.decoded << " decoded, " << c.structural << " lifted structurally, "

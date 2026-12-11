@@ -1,8 +1,13 @@
-// The source of hooks-prerelease.nir: a module in the 0.3.0 syntax with
-// class hooks, which the current compiler rejects (E0295). The 0.3.1
-// pre-release compiler at commit 81ed2a2a3 wrote the artifact, as NeuraIR
-// 1.16, a version of unreleased 0.3.1 builds (0.3.0 wrote at most 1.15),
-// with neura emit-ir sessions.nra -o hooks-prerelease.nir.
+// The source of hooks-prerelease.nir and hooks030.nir: a module in the
+// 0.3.0 syntax with class hooks, which the current compiler rejects (E0295).
+// A development build of 0.3.1 at commit 81ed2a2a3 wrote hooks-prerelease.nir,
+// as NeuraIR 1.16, a version no release wrote (0.3.0 wrote at most 1.15),
+// with neura emit-ir sessions.nra -o hooks-prerelease.nir. The 0.3.0
+// compiler (tag v0.3.0) wrote hooks030.nir, as NeuraIR 1.11, from a copy
+// named nir-versions/hooks030.nra, with neura emit-ir nir-versions/hooks030.nra
+// -o nir-versions/hooks030.nir run beside nir-versions/; that compiler names
+// each source by its absolute path, and the directory before nir-versions/
+// was then removed from the file's source paths, which only spans use.
 export let Sessions = module(
     export let Session = class(
         | get: instance;

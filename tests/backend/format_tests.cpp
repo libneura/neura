@@ -1081,54 +1081,58 @@ NEURA_TEST(format, class_hook_forms_are_refused_from_version_1_16) {
     };
     const auto without = keeping("");
     check(!nvr::uses_class_hooks(without), "every hook exit is a continue");
+    // The newest minor is the first readable one without class hooks.
     auto plain_bytes = nvr::encode(without);
-    plain_bytes[6] = static_cast<std::uint8_t>(nvr::no_hooks_minor_version);
-    check_equal(nvr::load(plain_bytes).minor_version, nvr::no_hooks_minor_version,
-                "the image without hook exits loads as 1.16");
+    plain_bytes[6] = static_cast<std::uint8_t>(nvr::minor_version);
+    check_equal(nvr::load(plain_bytes).minor_version, nvr::minor_version,
+                "the image without hook exits loads as the newest minor");
     for (const auto& [name, message] : forms) {
         const auto forged = keeping(name);
         auto bytes = nvr::encode(forged);
         check_equal(static_cast<int>(bytes[6]), 9, name + ": written as declared");
         check_equal(nvr::load(bytes).minor_version, std::uint16_t{9}, name + ": loads as 1.9");
-        bytes[6] = static_cast<std::uint8_t>(nvr::no_hooks_minor_version);
+        bytes[6] = static_cast<std::uint8_t>(nvr::minor_version);
         expect_rejected(bytes, Kind::Invalid, "class hooks were removed in NVR 1.16: " + message);
-        auto latest = forged;
-        latest.minor_version = nvr::optional_minor_version;
-        check_equal(static_cast<int>(nvr::encode(latest)[6]), static_cast<int>(nvr::optional_minor_version),
-                    name + ": a 1.15 image with it keeps 1.15");
-        auto newer = forged;
-        newer.minor_version = nvr::no_hooks_minor_version;
-        try {
-            nvr::encode(newer);
-            check(false, name + ": written as 1.16");
-        } catch (const std::invalid_argument& error) {
-            check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
-                  error.what());
+        // A hooked image declared after 1.9 would be written as the newest
+        // minor, which has no class hooks: 1.8 and 1.9 are the only versions
+        // that hold them.
+        for (const auto declared : {std::uint16_t{10}, nvr::optional_minor_version, nvr::no_hooks_minor_version}) {
+            auto newer = forged;
+            newer.minor_version = declared;
+            try {
+                nvr::encode(newer);
+                check(false, name + ": written when declared 1." + std::to_string(declared));
+            } catch (const std::invalid_argument& error) {
+                check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
+                      error.what());
+            }
         }
     }
 }
 
 // The assembly text is lossless: an image keeps the version it declares,
-// raised only to the lowest one its features need. A hook-free 1.15 image, a
-// 1.9 image with class hooks and a 1.16 image each round-trip through
-// disassemble and assemble byte for byte; only the compiler declares 1.16
-// for an image that needs 1.15.
+// raised only to the lowest one its features need, and a version 0.3.0 did
+// not release is written as the newest one (docs/runtime/NVR.md, Released
+// versions). A hook-free image that needs 1.15 and a 1.9 image with class
+// hooks each round-trip through disassemble and assemble byte for byte.
 NEURA_TEST(format, assembly_keeps_the_declared_version) {
     const auto round_trip = [](const Bytes& bytes) {
         return nvr::encode(decompiler::assemble(decompiler::disassemble(nvr::load(bytes))));
     };
     auto image = logic_model();
     image.functions[0].blocks[1].exits[0].reason = 7;
-    const auto fifteen = nvr::encode(image);
-    check_equal(static_cast<int>(fifteen[6]), 15, "a hook-free image that needs 1.15 is written as 1.15");
-    check(round_trip(fifteen) == fifteen, "a hook-free 1.15 image round-trips byte for byte");
-    image.minor_version = nvr::no_hooks_minor_version;
-    const auto sixteen = nvr::encode(image);
-    check_equal(static_cast<int>(sixteen[6]), 16, "a declared 1.16 image is written as 1.16");
-    check(round_trip(sixteen) == sixteen, "a 1.16 image round-trips byte for byte");
-    auto lower = image;
-    lower.minor_version = 14;
-    check_equal(static_cast<int>(nvr::encode(lower)[6]), 15, "a declared 1.14 is raised to what reason 7 needs");
+    const auto needs_15 = nvr::encode(image);
+    check_equal(static_cast<int>(needs_15[6]), static_cast<int>(nvr::minor_version),
+                "a hook-free image that needs 1.15 is written as the newest minor");
+    check(round_trip(needs_15) == needs_15, "it round-trips byte for byte");
+    check(decompiler::disassemble(nvr::load(needs_15)).find("nvr 1." + std::to_string(nvr::minor_version) + " ") !=
+              std::string::npos,
+          "its listing declares the newest minor");
+    for (const auto declared : {std::uint16_t{10}, std::uint16_t{14}, nvr::no_hooks_minor_version}) {
+        auto lower = image;
+        lower.minor_version = declared;
+        check(nvr::encode(lower) == needs_15, "a declared 1." + std::to_string(declared) + " is written as the newest minor");
+    }
     std::ifstream stream(environment.source_dir / "tests" / "backend" / "released" / "hooks030.nvr", std::ios::binary);
     const Bytes released{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
     check(round_trip(released) == released, "the 1.9 hook image round-trips byte for byte");
@@ -1136,13 +1140,16 @@ NEURA_TEST(format, assembly_keeps_the_declared_version) {
     const auto header = hooked.find("nvr 1.9 ");
     check(header != std::string::npos, "the listing declares 1.9");
     if (header == std::string::npos) return;
-    hooked.replace(header, 8, "nvr 1.16 ");
-    try {
-        nvr::encode(decompiler::assemble(hooked));
-        check(false, "a listing that declares 1.16 with class hooks is written");
-    } catch (const std::exception& error) {
-        check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
-              error.what());
+    for (const auto* declared : {"nvr 1.10 ", "nvr 1.16 "}) {
+        auto listing = hooked;
+        listing.replace(header, 8, declared);
+        try {
+            nvr::encode(decompiler::assemble(listing));
+            check(false, std::string("a listing that declares ") + declared + "with class hooks is written");
+        } catch (const std::exception& error) {
+            check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
+                  error.what());
+        }
     }
 }
 
@@ -1309,7 +1316,12 @@ function 0 parameters 1 result 5 frame [ 4 1 1 ]
   block 2 graph 0 selector 0 inputs [ ]
     exit return arguments [ constant:5:0 ] assign [ ]
 )");
-    check(nvr::load(nvr::encode(image)) == image, "a cell of an object reference and two bools loads");
+    // The listing declares 1.13, which is written as the newest minor.
+    check(nvr::load(nvr::encode(image)) == [&] {
+        auto written = image;
+        written.minor_version = nvr::minor_version;
+        return written;
+    }(), "a cell of an object reference and two bools loads");
     const auto run = run_captured(image);
     check(run.result.completed && run.result.status == 0, "and runs");
     const auto mutated = [&](const std::function<void(nvr::Image&)>& change, std::string_view fragment,
@@ -1588,7 +1600,7 @@ NEURA_TEST(format, header_errors) {
     Header newer_minor;
     newer_minor.minor = nvr::minor_version + 1;
     expect_rejected(assemble(sections, newer_minor), Kind::Unsupported,
-                    "format version 1." + std::to_string(nvr::minor_version + 1) + " is not supported" + "; this loader accepts 1.0 through 1." + std::to_string(nvr::minor_version));
+                    "format version 1." + std::to_string(nvr::minor_version + 1) + " is not supported" + "; this loader accepts 1.0 through 1." + std::to_string(nvr::released_minor_version) + " and 1." + std::to_string(nvr::minor_version));
     Header newer_major;
     newer_major.major = 2;
     expect_rejected(assemble(sections, newer_major), Kind::Unsupported, "format version 2.0");
@@ -1836,9 +1848,9 @@ NEURA_TEST(format, exit_validation) {
         auto image = logic_model();
         image.functions[0].blocks[1].exits[0].reason = 7;
         auto bytes = nvr::encode(image);
-        check_equal(bytes[6], static_cast<std::uint8_t>(nvr::optional_minor_version), "reason 7 is written as 1.15");
-        bytes[6] = nvr::optional_minor_version - 1;
-        expect_rejected(bytes, Kind::Malformed, "declares 1.14");
+        check_equal(bytes[6], static_cast<std::uint8_t>(nvr::minor_version), "reason 7 is written as the newest minor");
+        bytes[6] = nvr::released_minor_version;
+        expect_rejected(bytes, Kind::Malformed, "uses NVR 1.15 features but declares 1.9");
     }
     mutate_logic([](nvr::Image& i) {
         auto& exit = i.functions[0].blocks[1].exits[1];
@@ -2028,22 +2040,19 @@ export let Main = module:program.Entry (
     // The library's optional unwraps trap with reasons 7 and 8, which NVR
     // 1.15 adds. Read as program failures they need nothing newer, and what
     // remains needs only what a list run needs.
-    bool optional_traps = false;
     for (auto& function : image.functions)
         for (auto& block : function.blocks)
             for (auto& exit : block.exits)
                 if (exit.kind == nvr::ExitKind::Trap &&
                     exit.reason >= static_cast<std::uint32_t>(nvr::TrapReason::NilReference)) {
                     exit.reason = static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure);
-                    optional_traps = true;
                 }
-    check_equal(image.minor_version,
-                optional_traps ? nvr::no_hooks_minor_version : nvr::append_run_minor_version,
-                "the built image declares what its traps and list runs need");
+    check_equal(image.minor_version, nvr::minor_version,
+                "the built image, which needs what its list runs need, is the newest minor");
     image.minor_version = 0;
     check_equal(nvr::required_minor_version(image), std::uint16_t{10}, "a list run declares 1.10");
     const auto binary = nvr::encode(image);
-    check_equal(binary[6], std::uint8_t{10}, "the writer emits 1.10");
+    check_equal(binary[6], static_cast<std::uint8_t>(nvr::minor_version), "the writer emits the newest minor");
     check(nvr::encode(nvr::load(binary)) == binary, "a list run round trips through the loader");
     check(nvr::encode(decompiler::assemble(decompiler::disassemble(image))) == binary,
           "assembly round trips every list run byte");

@@ -1,9 +1,9 @@
-// A library module that the compiler at commit f77360b8d wrote to
-// old-b.nir as NeuraIR 1.16, before 1.21, from this source and old-a.nir,
-// which it embeds. The file names its sources as legacy-classes/old-a.nra
-// and legacy-classes/old-b.nra.
-import "old-a.nir".A as a;
+// A library module in the 0.3.0 syntax that the 0.3.0 compiler wrote to
+// old-b.nir, before NeuraIR 1.21, from this source and old-a.nir, which it
+// embeds (see old-a.nra for how). The file names its sources as
+// legacy-classes/old-a.nra and legacy-classes/old-b.nra.
+let a = import:"old-a.nir".A;
 export let B = module (
-    export let wrap = func(v: int) -> a.Node => if (v < 0) nil else new a.Node(v);
+    export let wrap = func(v: int) -> a.Node => (v < 0) ? nil : new a.Node(v);
     export let twice = func(node: a.Node) -> int => a.value(node) * 2;
 );

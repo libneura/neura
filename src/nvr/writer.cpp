@@ -526,22 +526,26 @@ std::uint16_t required_minor_version(const Image& image) {
     return version;
 }
 
+std::uint16_t written_minor_version(const Image& image) {
+    // The declared version, raised to the lowest one whose features the
+    // image uses: an assembled or loaded image keeps the version it declares.
+    auto minor = std::max(image.minor_version, required_minor_version(image));
+    // An image with record descriptors needs 1.17. A RECD section read from
+    // an older image stays opaque, so the loader does not require the
+    // version for it.
+    if (std::ranges::any_of(image.other_sections, [](const RawSection& raw) { return raw.tag == record_descriptors_tag; }))
+        minor = std::max(minor, record_descriptors_minor_version);
+    return minor <= released_minor_version ? minor : minor_version;
+}
+
 std::vector<std::uint8_t> encode(const Image& image) {
     if (image.minor_version > minor_version) {
         throw std::invalid_argument("the image records an unsupported minor version");
     }
-    // The declared version, raised to the lowest one whose features the
-    // image uses: an assembled or loaded image keeps the version it declares.
-    // The compiler declares 1.16 for an image that needs 1.15.
-    auto minor = std::max(image.minor_version, required_minor_version(image));
+    const auto minor = written_minor_version(image);
     if (minor >= no_hooks_minor_version && uses_class_hooks(image))
         throw std::invalid_argument("class hook operations exist only in images before NVR 1." +
                                     std::to_string(no_hooks_minor_version));
-    // An image with record descriptors is written as 1.17. A RECD section
-    // read from an older image stays opaque, so the loader does not require
-    // the version for it.
-    if (std::ranges::any_of(image.other_sections, [](const RawSection& raw) { return raw.tag == record_descriptors_tag; }))
-        minor = std::max(minor, record_descriptors_minor_version);
     // A scheduler exit or a poll needs the table; the loader accepts it only
     // together with the table.
     if (!image.transferable_layouts && (concurrent_image(image) || !image.transferable_cell_layouts.empty())) {

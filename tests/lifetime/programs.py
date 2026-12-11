@@ -81,25 +81,28 @@ LIFETIME_MINOR = 14
 # modernization (Std.Core.Error.message and others): a program that links one
 # is written as 1.15 whatever else it uses.
 EXPRESSIONS_MINOR = 15
-NIL_METADATA_MINOR = 16
 # NeuraIR 1.21 (nir_non_null_minor): a file that names a class, interface or
-# `any` type is written as 1.22, the version without class hooks. Every
-# fixture links a library class, so its minor no longer tells which operations
-# it uses; the listing does. A reader of a file before 1.21 reads as its
-# optional only the class, interface and `any` types that the file's own
-# sources declare in a value place, and rebuilds the embedded library files
-# from the installed library (docs/NirFormat.md, Revision 1.21). So a copy
-# marked 1.20 gives one of the fixture's own value places an optional layer
-# exactly when they name such a type, and keeps their types when they name
-# none; such a copy reads as the same listing unless the fixture declares a
-# class, which links it again.
+# `any` type needs 1.21 and is written as 1.24, the newest minor; 1.16 to 1.23
+# were never released (docs/NirFormat.md, Released versions). Every fixture
+# links a library class, so its minor no longer tells which operations it
+# uses; the listing does. A reader of a file before 1.21 reads as its optional
+# only the class, interface and `any` types that the file's own sources
+# declare in a value place, and rebuilds the embedded library files from the
+# installed library (docs/NirFormat.md, Revision 1.21). So a copy marked 1.15,
+# the last minor 0.3.0 released, gives one of the fixture's own value places
+# an optional layer exactly when they name such a type, and keeps their types
+# when they name none; such a copy reads as the same listing unless the
+# fixture declares a class, which links it again. A fixture that also holds an
+# operation of 1.16 to 1.20 cannot be such a copy, and the copy is refused for
+# that operation.
 NON_NULL_MINOR = 21
-WRITTEN_NON_NULL_MINOR = 22
+RELEASED_MINOR = 15
+WRITTEN_NON_NULL_MINOR = 24
 NON_NULL_ERROR = 'NeuraIR before 1.21'
 EXPRESSIONS = re.compile(r'^[ \t]+(?:concat_text|type_of)\b', re.MULTILINE)
 LIFETIME = re.compile(r'^[ \t]+(?:cleanup|pending|yield)\b| @generator\.resume\(', re.MULTILINE)
-NIL_VERSION_ERRORS = ('nil summaries require NeuraIR format 1.16',
-                      'nil-narrowing facts require NeuraIR format 1.16')
+# What a reader of 1.15 says of a construct of 1.16 to 1.20 in such a copy.
+LATER_OPERATION = re.compile(r'requires? NeuraIR format 1\.(1[6-9]|20)\b')
 GENERATOR_STATE = 'inferred from provenance names, not from the circuit: generator state; resume index'
 YIELD = re.compile(r'^\s*yield\b', re.MULTILINE)
 
@@ -170,7 +173,7 @@ def names_reference_type(listing, filename):
 
 
 def became_optional(listing, downgraded, filename):
-    """Whether a value place of the fixture's own file is read from the 1.20
+    """Whether a value place of the fixture's own file is read from the 1.15
     copy with one more optional layer than its listing gives it: `C` as `C?`,
     `C?` as `C??`."""
     before = own_symbols(listing, filename)
@@ -180,7 +183,7 @@ def became_optional(listing, downgraded, filename):
 
 def own_types_kept(listing, downgraded, filename):
     """Whether every value place of the fixture's own file has the same type,
-    symbol numbers aside, in the 1.20 copy: a copy that declares a class is
+    symbol numbers aside, in the 1.15 copy: a copy that declares a class is
     linked again, which renumbers it, even when no value place names one."""
     def plain(symbols):
         return {key: re.sub(r'#\d+', '', kind_type) for key, kind_type in symbols.items()}
@@ -201,28 +204,22 @@ def check_minor(module, plain, failures):
 
     older = module.with_suffix('.older.nir')
     if minor == WRITTEN_NON_NULL_MINOR:
-        data[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
+        data[6:8] = RELEASED_MINOR.to_bytes(2, 'little')
         older.write_bytes(data)
         downgraded = run(['emit-ir', '--no-optimize', str(older)])
         if downgraded.returncode == 0:
             names = names_reference_type(listing.stdout, module.stem)
             same = downgraded.stdout == listing.stdout
             if names and same:
-                failures.append(f'{module.stem}: a 1.20 copy was read with its class types never absent')
+                failures.append(f'{module.stem}: a 1.15 copy was read with its class types never absent')
             elif not names and not own_types_kept(listing.stdout, downgraded.stdout, module.stem):
-                failures.append(f'{module.stem}: a 1.20 copy of a fixture whose own sources name no class, '
+                failures.append(f'{module.stem}: a 1.15 copy of a fixture whose own sources name no class, '
                                 'interface or any type changed the type of a value')
             elif names and not became_optional(listing.stdout, downgraded.stdout, module.stem):
-                failures.append(f'{module.stem}: a 1.20 copy did not read its own class types as optionals')
-        elif NON_NULL_ERROR not in downgraded.stderr:
-            failures.append(f'{module.stem}: expected 1.21 to be required by a class, interface or any type\n'
-                            f'{downgraded.stderr}')
-    elif minor == NIL_METADATA_MINOR:
-        data[6:8] = EXPRESSIONS_MINOR.to_bytes(2, 'little')
-        older.write_bytes(data)
-        downgraded = run(['emit-ir', '--no-optimize', str(older)])
-        if downgraded.returncode == 0 or not any(error in downgraded.stderr for error in NIL_VERSION_ERRORS):
-            failures.append(f'{module.stem}: expected 1.16 nil metadata to require its minor\n{downgraded.stderr}')
+                failures.append(f'{module.stem}: a 1.15 copy did not read its own class types as optionals')
+        elif NON_NULL_ERROR not in downgraded.stderr and not LATER_OPERATION.search(downgraded.stderr):
+            failures.append(f'{module.stem}: expected 1.21 to be required by a class, interface or any type, '
+                            f'or a later operation by its revision\n{downgraded.stderr}')
     elif EXPRESSIONS.search(listing.stdout):
         if minor != EXPRESSIONS_MINOR:
             failures.append(f'{module.stem}: NeuraIR 1.{minor}, expected 1.{EXPRESSIONS_MINOR}')

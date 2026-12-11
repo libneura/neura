@@ -17,13 +17,24 @@ namespace neura::nvr {
 inline constexpr std::uint32_t absent = 0xffffffffU;
 inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
-// writes. The writer emits the lowest minor version whose features the image
-// uses, so images that need nothing newer stay byte-identical to 1.0.
+// writes.
 inline constexpr std::uint16_t minor_version = 18;
+// The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.10 to
+// 1.18 one feature at a time and released only 1.18: the definitions of
+// 1.10 to 1.17 changed while 0.3.1 was developed, and only its development
+// builds wrote them (docs/runtime/NVR.md, Released versions).
+inline constexpr std::uint16_t released_minor_version = 9;
+
+// Whether the loader accepts an image of `minor`: a minor that 0.3.0
+// released, or the newest one. An image of 1.10 to 1.17 is refused at its
+// header.
+constexpr bool readable_minor_version(std::uint16_t minor) {
+    return minor <= released_minor_version || minor == minor_version;
+}
+
 // The minor version that adds the class hook operations HookEnter and
 // HookLeave and the extended reference state forms (docs/design/Hooks030.md).
-// Images of 1.8 to 1.15 keep them: 0.3.0 released up to 1.9; 1.10 to 1.15
-// are versions of unreleased 0.3.1 builds, still read today.
+// Images of 1.8 and 1.9, which 0.3.0 released, keep them.
 inline constexpr std::uint16_t hooks_minor_version = 8;
 // The minor version that adds ConcatText, the one-allocation string chain
 // (docs/design/Expressions030.md, String chains).
@@ -44,9 +55,7 @@ inline constexpr std::uint16_t started_request_minor_version = 14;
 // AbsentOptional, the unwrap of an absent optional.
 inline constexpr std::uint16_t optional_minor_version = 15;
 // The minor version in which class hooks are gone (0.3.1): an image of it
-// holds neither a hook operation nor an extended reference state form. The
-// compiler declares it for an image that needs 1.15, so a 0.3.0 loader
-// refuses that image.
+// holds neither a hook operation nor an extended reference state form.
 inline constexpr std::uint16_t no_hooks_minor_version = 16;
 // The minor version that adds the RECD section of record descriptors
 // (records.hpp), which an image of this version has.
@@ -483,6 +492,10 @@ struct Image {
 
 // The lowest minor version that can represent `image`.
 std::uint16_t required_minor_version(const Image& image);
+// The minor version `encode` writes for `image`: the version it declares,
+// raised to the lowest one that can represent it, kept when 0.3.0 released
+// it and otherwise the newest one (minor_version).
+std::uint16_t written_minor_version(const Image& image);
 // Whether the image holds a class hook operation or an extended reference
 // state form, which only images before no_hooks_minor_version may.
 bool uses_class_hooks(const Image& image);

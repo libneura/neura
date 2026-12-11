@@ -128,20 +128,21 @@ def main():
         # an older file reads the class types of the file's own code as
         # optionals. The class types this file names are those of the library
         # files it embeds, which are rebuilt from the installed library, so
-        # the same file marked 1.20 reads as the same program and builds.
+        # the same file marked 1.15, the last version 0.3.0 released (1.16 to
+        # 1.20 were never released), reads as the same program and builds.
         older = scratch / "older.nir"
-        older.write_bytes(original[:6] + bytes([20, 0]) + original[8:])
+        older.write_bytes(original[:6] + bytes([15, 0]) + original[8:])
         current = scratch / "current.nir"
         current.write_bytes(original)
         listings = [run(neura, "emit-ir", "--no-optimize", str(path)) for path in (current, older)]
         if any(listing.returncode != 0 for listing in listings):
-            failures.append("emit-ir of the 1.21 file or its 1.20 copy failed\n%s%s"
+            failures.append("emit-ir of the 1.24 file or its 1.15 copy failed\n%s%s"
                             % (listings[0].stderr, listings[1].stderr))
         elif listings[1].stdout != listings[0].stdout:
-            failures.append("a 1.20 copy whose own code names no class type read as another program")
+            failures.append("a 1.15 copy whose own code names no class type read as another program")
         result = run(neura, "build", str(older), "-o", str(scratch / "older.nvr"))
         if result.returncode != 0:
-            failures.append("build of a 1.20 copy: status %d\n%s" % (result.returncode, result.stderr))
+            failures.append("build of a 1.15 copy: status %d\n%s" % (result.returncode, result.stderr))
 
         # An artifact built against f(x: Flag?) linked beside a library whose f
         # takes a Flag: the two definitions of lib.nra disagree (E0707).

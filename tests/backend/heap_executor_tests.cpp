@@ -181,7 +181,8 @@ NEURA_TEST(heap, retained_cell_storage_executes_in_every_tier_and_round_trips) {
     image.functions.push_back(entry);
     const auto bytes = nvr::encode(image);
     image = nvr::load(bytes);
-    check_equal(image.minor_version, nvr::pointer_minor_version, "the retained handle needs NVR 1.11");
+    check_equal(nvr::required_minor_version(image), nvr::pointer_minor_version, "the retained handle needs NVR 1.11");
+    check_equal(image.minor_version, nvr::minor_version, "which is written as the newest minor");
     check(decompiler::assemble(decompiler::disassemble(image)) == image, "assembly round-trips the new operation");
     for (std::uint8_t tier = 0; tier <= 2; ++tier) {
         for (const auto mode : {jit::Mode::Off, jit::Mode::On}) {
@@ -207,12 +208,14 @@ NEURA_TEST(heap, retained_cell_storage_executes_in_every_tier_and_round_trips) {
         }
     }
     auto older = bytes;
-    older[6] = static_cast<std::uint8_t>(nvr::append_run_minor_version);
+    // The last released minor below 1.11: 1.10 itself was never released and
+    // is refused at the header.
+    older[6] = static_cast<std::uint8_t>(nvr::released_minor_version);
     bool rejected = false;
     try {
         (void)nvr::load(older);
     } catch (const std::exception& error) {
-        rejected = std::string_view(error.what()).find("NVR 1.11 features but declares 1.10") != std::string_view::npos;
+        rejected = std::string_view(error.what()).find("NVR 1.11 features but declares 1.9") != std::string_view::npos;
     }
     check(rejected, "the loader rejects a retained handle in an older image");
 
@@ -339,7 +342,8 @@ NEURA_TEST(heap, stale_list_pointer_recovers_bounds_trap_class) {
     entry.blocks = {one_exit(stale)};
     image.functions.push_back(entry);
     image = nvr::load(nvr::encode(image));
-    check_equal(image.minor_version, nvr::pointer_minor_version, "a stale view needs NVR 1.11");
+    check_equal(nvr::required_minor_version(image), nvr::pointer_minor_version, "a stale view needs NVR 1.11");
+    check_equal(image.minor_version, nvr::minor_version, "which is written as the newest minor");
     const auto run = finish(image);
     check(run.event.kind == nvm::Event::Kind::Trapped && run.event.trap.kind == nvm::TrapKind::IndexOutOfBounds,
           "a stale view is an ordinary bounds-class trap");

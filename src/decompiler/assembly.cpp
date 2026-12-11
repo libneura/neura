@@ -343,7 +343,7 @@ std::vector<nvr::Assignment> assignments(Tokens& in) {
 } // namespace
 
 std::string disassemble(const nvr::Image& image) {
-    const auto minor = std::max(image.minor_version, nvr::required_minor_version(image));
+    const auto minor = nvr::written_minor_version(image);
     std::ostringstream out;
     out << "; Neura assembly: the lossless text form of an NVR image.\n";
     out << "; `neura assemble` turns it back into the same image.\n";

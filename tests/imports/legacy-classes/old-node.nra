@@ -1,6 +1,6 @@
-// A library module that the compiler at commit f77360b8d wrote to
-// old-node.nir as NeuraIR 1.16, before 1.21, when a class type could hold
-// nil. The file names this source as legacy-classes/old-node.nra.
+// A library module that the 0.3.0 compiler wrote to old-node.nir as NeuraIR
+// 1.3, before 1.21, when a class type could hold nil (see old-a.nra for how).
+// The file names this source as legacy-classes/old-node.nra.
 export let OldNode = module (
     export let Node = class (
         export let value: int = 0;

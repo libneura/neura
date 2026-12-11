@@ -1,6 +1,6 @@
 # The image fuzzer's corpus
 
-Each file is an image that a campaign of `neura_image_fuzz` mutated from a seed of at most 8 KiB, one image per distinct run outcome (README.md). None was a finding: each one loads, and its outcome is the same at tier 0 and at tier 2 with one or two workers. `image-fuzz-corpus` replays them and fails if that stops being true.
+Each file is an image that a campaign of `neura_image_fuzz` mutated from a seed of at most 8 KiB, one image per distinct run outcome (README.md). None was a finding: each one loads, and its outcome is the same at tier 0 and at tier 2 with one or two workers. `image-fuzz-corpus` replays them and fails if that stops being true. The images that a campaign wrote as NVR 1.10, 1.11 or 1.17, versions no release wrote ([NVR](../../../docs/runtime/NVR.md#released-versions)), were disassembled and assembled again: 02, 04, 12, 13, 21, 27, 33 and 37 as NVR 1.18, and the class hook images 10 and 11 as 1.9, the newest version with class hooks. Each gives the same outcome at tiers 0, 1 and 2 as before.
 
 | File | Campaign (focus) | Input | Expected outcome at every tier |
 | --- | --- | --- | --- |
@@ -41,4 +41,4 @@ Each file is an image that a campaign of `neura_image_fuzz` mutated from a seed 
 | `34-trapped-step-limit-exceeded-n-steps-item-n-of-a-parallel-map.nvr` | append-run | `ran-12-17284` | trapped step limit exceeded (100000 steps (item 0 of a parallel map)) |
 | `35-trapped-step-limit-exceeded-n-steps-task-n.nvr` | append-run | `ran-12-20468` | trapped step limit exceeded (4000 steps (task 0)) |
 | `36-trapped-step-limit-exceeded-n-steps.nvr` | none | `ran-15-15970` | trapped step limit exceeded (4000 steps) |
-| `37-completed-record-descriptors.nvr` | none | `tests/backend/record-descriptors.nvra` | completed; an NVR 1.17 image whose RECD section describes a slot run, fields, an optional field, an optional field whose record words are listed out of order and a record with such a component |
+| `37-completed-record-descriptors.nvr` | none | `tests/backend/record-descriptors.nvra` | completed; an image of NVR 1.18 (it needs 1.17) whose RECD section describes a slot run, fields, an optional field, an optional field whose record words are listed out of order and a record with such a component |

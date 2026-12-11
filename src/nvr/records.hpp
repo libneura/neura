@@ -16,7 +16,7 @@ namespace neura::nvr {
 // globals, named word by word. A record is stored as the words of its
 // components, so the section is the only part of an image that says which
 // words form one record. It is metadata: nothing executes from it, and an
-// image runs the same without it. When an image of minor version 1.17 has
+// image runs the same without it. When an image of minor version 1.18 has
 // the section, the loader checks it against the words it describes and
 // refuses an image whose descriptors do not match.
 inline constexpr std::array<char, 4> record_descriptors_tag{'R', 'E', 'C', 'D'};

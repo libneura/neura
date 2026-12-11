@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """An artifact before NeuraIR 1.21 (docs/NirFormat.md, Revision 1.21).
 
-legacy-classes/old-node.nir is NeuraIR 1.16, written by an older compiler
+legacy-classes/old-node.nir is NeuraIR 1.3, written by the 0.3.0 compiler
 from old-node.nra when a class type could hold nil. A program that imports
 it reads each of its class types as the optional: it passes nil for a
 parameter of type Node, tests a result of type Node before reading a member
@@ -66,20 +66,21 @@ class LegacyClassTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return image
 
-    def test_the_fixtures_are_before_1_21(self):
+    def test_the_fixtures_are_released_minors_before_1_21(self):
+        # 0.3.0 released NeuraIR 1.0 to 1.15 (docs/NirFormat.md, Released versions).
         for name in ('old-node.nir', 'old-a.nir', 'old-b.nir'):
             data = (PROGRAMS / name).read_bytes()
             self.assertEqual(int.from_bytes(data[4:6], 'little'), 1)
-            self.assertLess(int.from_bytes(data[6:8], 'little'), 21)
+            self.assertLessEqual(int.from_bytes(data[6:8], 'little'), 15)
 
     def test_an_artifact_with_class_hooks_is_refused_before_its_lift(self):
-        # hooks-prerelease.nir is NeuraIR 1.16 with class types and a class hook,
-        # which 0.3.1 removed: the import is refused for the hook before its
-        # class types are read as optionals.
-        hooks = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'nir-versions' / 'hooks-prerelease.nir'
-        shutil.copy(hooks, self.scratch / 'hooks-prerelease.nir')
+        # hooks030.nir is NeuraIR 1.11, written by the 0.3.0 compiler, with class
+        # types and a class hook, which 0.3.1 removed: the import is refused for
+        # the hook before its class types are read as optionals.
+        hooks = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'nir-versions' / 'hooks030.nir'
+        shutil.copy(hooks, self.scratch / 'hooks030.nir')
         (self.scratch / 'hooked.nra').write_text(
-            'import "hooks-prerelease.nir".Sessions as sessions;\n'
+            'import "hooks030.nir".Sessions as sessions;\n'
             'import Std.Program as program;\n\n'
             'export let Main = module:program.Entry (\n'
             '    export override let main = func(args: string[]) -> program.ExitCode {\n'
@@ -162,7 +163,8 @@ class LegacyClassTests(unittest.TestCase):
             _, given = loads(number, lines[number - 1].index('given') + 1, len('given'), 'Resource')[0]
             _, token = load(number, lines[number - 1].index('using') + 1, len('using'), 'Resource')
             data[token:token + 4] = data[given:given + 4]
-        data[6:8] = (20).to_bytes(2, 'little')
+        # The last minor 0.3.0 released, before 1.21.
+        data[6:8] = (15).to_bytes(2, 'little')
         forged = self.scratch / 'forged-old.nir'
         forged.write_bytes(bytes(data))
         if token_reads_parameter:

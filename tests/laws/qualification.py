@@ -67,7 +67,9 @@ class Laws(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stderr)
         return result
 
-    def emit(self, source, name, minor=16):
+    # A file with law tables needs NeuraIR 1.16, which was never released on
+    # its own, so it is written as 1.24 (docs/NirFormat.md, Released versions).
+    def emit(self, source, name, minor=24):
         artifact = self.directory / name
         self.neura("emit-ir", source, "-o", artifact)
         self.assertEqual(artifact.read_bytes()[:8], b"NEIR\x01\x00" + bytes([minor, 0]))
@@ -129,8 +131,8 @@ let Proofs = module (
         | proof: {==};
 );
 """)
-        # The entry names a class or any type, which makes the file 1.22.
-        marker = self.emit(source, "usable.nir", minor=22)
+        # The entry names a class or any type, which needs 1.21: the file is 1.24.
+        marker = self.emit(source, "usable.nir")
         image_from_source = self.directory / "source.nvr"
         image_from_ir = self.directory / "artifact.nvr"
         self.neura("build", source, "-o", image_from_source)

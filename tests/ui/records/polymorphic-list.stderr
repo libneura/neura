@@ -1,7 +1,7 @@
 error[E0808]: generic specialization does not terminate: the type arguments of 'R<...>' grow past 4096 parts
  --> $DIR/polymorphic-list.nra:2:29
   |
-2 | const R = record <T> (v: T, r: R<(T, T)>[list]);
+2 | const R = record <T> (v: T, r: List<R<(T, T)>>);
   |                             ^^^^^^^^^^^^^^^^^^ instantiates 'R<...>' with larger type arguments
 3 | const text = func() -> string => R<int>(1, new).to_string();
   |                                            --- in this instantiation of 'R<(int32, int32)>'

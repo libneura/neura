@@ -24,7 +24,7 @@ export let Main = module : program.Entry (
         out.send(sent);
         sent.tag.id = 2;
         sent.count = 20;
-        let items: Wrap[list] = new([Wrap(Tag(3, "c"), 30)]);
+        let items: List<Wrap> = new([Wrap(Tag(3, "c"), 30)]);
         out.send(items[0]);
         items[0].tag.text = "changed";
         match (inbox.receive()) {

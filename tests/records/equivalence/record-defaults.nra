@@ -35,7 +35,7 @@ let Count = interface (
     export let even = func() -> bool => count() % 2 == 0 && !odd();
     export let odd = func() -> bool => count() % 2 == 1 && !even();
     export let describe = func() -> string {
-        let parts: string[list] = new;
+        let parts: List<string> = new;
         for (let i in 0 .. count()) {
             parts.append(i.to_string());
         }
@@ -64,7 +64,7 @@ const Plain = record (n: int) implements Count (
 const double = func<T: Shape>(x: T) -> int => x.twice();
 const labelled = func<T: Named>(x: T) -> string => x.label() + " " + x.twice().to_string();
 const through_base = func<T: Base>(x: T) -> string => x.which();
-const all = func<C: Count>(xs: C[list]) -> string {
+const all = func<C: Count>(xs: List<C>) -> string {
     let text = "";
     for (let x in xs) {
         text = text + x.describe() + ";";
@@ -81,7 +81,7 @@ export let Main = module : program.Entry (
         console.print_line(Pick(1).which() + " " + through_base(Pick(1)) + " " + new PickClass().which() + " " + through_base(new PickClass()));
         let cell = Cell<string>("v", 3);
         console.print_line(cell.or_else("w") + " " + cell.pair().to_string() + " " + cell.describe() + " " + cell.both() + " " + Cell<int>(1, 2).even().to_string());
-        let plains: Plain[list] = new([Plain(1), Plain(2)]);
+        let plains: List<Plain> = new([Plain(1), Plain(2)]);
         console.print_line(plains[1].describe() + " " + all<Plain>(plains));
         let maybe: Plain? = Plain(4);
         if (maybe != nil) {

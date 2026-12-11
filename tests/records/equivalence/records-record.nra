@@ -4,7 +4,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Node = record (value: int, children: Node[list]);
+const Node = record (value: int, children: List<Node>);
 const User = record (id: int64, name: string, score: float64, pair: (int, bool), owner: Node?);
 
 export let Main = module : program.Entry (

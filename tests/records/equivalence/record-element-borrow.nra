@@ -27,7 +27,7 @@ const by_value = func(p: P) -> P {
 };
 
 const nudge = func(i: &Inner) { i.n += 10; };
-const watch = func(p: &P, xs: P[list]) -> string {
+const watch = func(p: &P, xs: List<P>) -> string {
     p.x = 7;
     const seen = xs[0].x;
     xs[0] = P(xs[0].x + 1, xs[1].inner);
@@ -55,7 +55,7 @@ const pick = func() -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: P[list] = new([P(1, Inner(1)), P(2, Inner(2))]);
+        let xs: List<P> = new([P(1, Inner(1)), P(2, Inner(2))]);
         console.print_line(watch(&xs[0], xs));
         console.print_line(xs[0].to_string() + " " + xs[1].to_string());
         xs[1].shift(5);

@@ -2,8 +2,8 @@
 // collections: an anonymous record type is the same type wherever its fields
 // are written, so a value made in one function is the key another finds.
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import Std.Program as program;
 
 const Shape = enum (Dot(record (x: int, y: int)), Empty);
@@ -21,7 +21,7 @@ export let Main = module:program.Entry (
         console.print_line(Shape.Dot(record { x: 3, y: 4 }).to_string());
         let pair = record { a: 1, b: "one" };
         console.print_line(first(pair).to_string() + " " + swap(pair).to_string() + " " + typeof(swap(pair)).to_string());
-        let items: record (x: int, y: int)[list] = new([record { x: 1, y: 2 }, key(5)]);
+        let items: List<record (x: int, y: int)> = new([record { x: 1, y: 2 }, key(5)]);
         items.append(record { y: 0, x: 0 });
         let sum = 0;
         for (let item in items) {

@@ -7,7 +7,7 @@ import Std.Program as program;
 
 const P = record (let x: int, let y: int);
 const Q = record (let inner: P, let n: int);
-const H = class (export let p: P, export let count: int, export let q: Q, export let items: P[list]);
+const H = class (export let p: P, export let count: int, export let q: Q, export let items: List<P>);
 
 const move_record = func(a: &P, b: &P) -> int {
     a.x = b.x + 1;

@@ -21,9 +21,9 @@ let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let holder = new Holder();
         let local: Point? = Point(2, "b", false);
-        let points: Point[list] = new;
+        let points: List<Point> = new;
         points.append(holder.point);
-        let spreads: Spread?[list] = new([holder.spread, nil]);
+        let spreads: List<Spread?> = new([holder.spread, nil]);
         let outer = Outer(holder.spread, 6);
         console.print_line(holder.point.label + (local?.label ?? "-") + points[0].label +
             (spreads[0]?.label ?? "-") + (outer.inner?.label ?? "-") + holder.outer.n.to_string());

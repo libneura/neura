@@ -4,7 +4,7 @@ const P = record (let x: int, y: int) (
     export mut const bump = func() { x++; };
     export mut const take = func(o: &P) { x += o.x; };
 );
-const f = func(xs: P[list]) {
+const f = func(xs: List<P>) {
     xs[0].bump();
     xs[0].take(&xs[1]);
 };

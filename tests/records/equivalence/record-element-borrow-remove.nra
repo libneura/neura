@@ -6,7 +6,7 @@ import Std.Program as program;
 
 const P = record (let x: int);
 
-const shrink = func(p: &P, xs: P[list]) {
+const shrink = func(p: &P, xs: List<P>) {
     console.print_line("before " + p.x.to_string());
     xs.remove_at(0);
     console.print_line("removed " + xs.length.to_string());
@@ -16,7 +16,7 @@ const shrink = func(p: &P, xs: P[list]) {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: P[list] = new([P(1), P(2)]);
+        let xs: List<P> = new([P(1), P(2)]);
         shrink(&xs[0], xs);
         console.print_line("not reached");
         return program.ExitCode.Ok;

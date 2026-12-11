@@ -32,7 +32,7 @@ export let Main = module : program.Entry (
         let q = p;
         q.x = 0;
         console.print_line(p.x.to_string() + " " + q.x.to_string());
-        let xs: P[list] = new([P(1, 2, Inner(0, "")), P(3, 4, Inner(0, ""))]);
+        let xs: List<P> = new([P(1, 2, Inner(0, "")), P(3, 4, Inner(0, ""))]);
         xs[1].x = 30;
         xs[0].inner.s = "zero";
         xs[1].inner.a += 9;

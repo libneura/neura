@@ -1,3 +1,3 @@
 // A record element of a list of 'any' is not held in it.
 const P = record (x: int);
-const f = func(p: P) -> any[list] => new([p]);
+const f = func(p: P) -> List<any> => new([p]);

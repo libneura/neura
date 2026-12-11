@@ -18,7 +18,7 @@ export let Main = module : program.Entry (
         let h = new Holder();
         h.keep();
         console.print_line(smash(5).to_string());
-        let l: B<int[]>[list] = new;
+        let l: List<B<int[]>> = new;
         let a = [3, 4];
         l.append(B<int[]>(a));
         console.print_line(((h.b as B<int[]>).v[0]).to_string() + " " + l[0].v[1].to_string());

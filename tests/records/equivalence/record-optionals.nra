@@ -78,7 +78,7 @@ export let Main = module : program.Entry (
         console.print_line(absent.to_string() + " " + present.to_string() + " " + (absent == present).to_string() + " " + (present.value?.y ?? "-"));
 
         // Payloads.
-        let shapes: Shape[list] = new([Shape.Dot(P(1, "p")), Shape.Line((P(0, "a"), P(2, "b"))), Shape.Empty]);
+        let shapes: List<Shape> = new([Shape.Dot(P(1, "p")), Shape.Line((P(0, "a"), P(2, "b"))), Shape.Empty]);
         let line = "";
         for (let s in shapes) {
             line = line + measure(s).to_string() + " ";

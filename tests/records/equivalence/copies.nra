@@ -5,7 +5,7 @@ import Std.Program as program;
 
 const Team = record (name: string);
 const User = record (id: int64, name: string, active: bool, team: Team?);
-const Node = record (value: int, children: Node[list]);
+const Node = record (value: int, children: List<Node>);
 
 const trace = func(text: string) {
     console.print_line(text);

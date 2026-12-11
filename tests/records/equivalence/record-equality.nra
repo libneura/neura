@@ -4,7 +4,7 @@ import Std.Program as program;
 const C = class ();
 const F = record (f: float64);
 const Q = record (p: (int, F), o: int?, c: C);
-const Node = record (value: int, children: Node[list]);
+const Node = record (value: int, children: List<Node>);
 const Expr = enum (Leaf(int), Pair(Two));
 const Two = record (l: Expr, r: Expr);
 const W = record (o: (F?, int));

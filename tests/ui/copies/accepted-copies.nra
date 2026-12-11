@@ -2,7 +2,7 @@
 // 54, 55 and 56).
 const User = record (id: int64, name: string, active: bool);
 let user = User(7, "Ada", true);
-const Node = record (value: int, children: Node[list]);
+const Node = record (value: int, children: List<Node>);
 let node = Node(1, new);
 
 // Cases 41 and 42.

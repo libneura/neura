@@ -5,7 +5,8 @@ error[E0592]: a member read or call through an optional
    |                ^^^^^^^^^
    |                ------- this has type C?, which may be absent
    |
-   = help: or test it first: inside 'if (p.maybe != nil) { ... }' it is a C
+   = help: test it first: inside 'if (p.maybe != nil) { ... }' it is a C
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
 help: unwrap it, which traps when it is absent
    |
 12 |         return (p.maybe as C).n;

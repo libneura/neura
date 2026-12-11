@@ -8354,8 +8354,8 @@ NEURA_TEST(nir, record_borrow_types_are_refused_outside_parameters) {
     fs::create_directories(directory);
     const auto source = directory / "types.nra";
     std::ofstream(source) << R"(const P = record (let x: int);
-const Q = record (let n: int, o: int?, t: (int, int), l: int[list]);
-const H = class (export let held: int, export let ho: int?, export let ht: (int, int), export let hl: int[list]);
+const Q = record (let n: int, o: int?, t: (int, int), l: List<int>);
+const H = class (export let held: int, export let ho: int?, export let ht: (int, int), export let hl: List<int>);
 const E = enum (V(int));
 let g: int = 0;
 export const pass = func(p: &P, n: int, spare: int[]) -> int {
@@ -8427,7 +8427,7 @@ export const give = func(p: &P) -> int => p.x;
         {"&P", borrow},
         {"&P?", holding(type_of("ho", SymbolKind::Field, "H"))},
         {"(&P, int)", holding(type_of("ht", SymbolKind::Field, "H"))},
-        {"&P[list]", holding(type_of("hl", SymbolKind::Field, "H"))},
+        {"List<&P>", holding(type_of("hl", SymbolKind::Field, "H"))},
         {"&P[]", holding(type_of("spare", SymbolKind::Parameter, "pass"))},
     };
     // A value of each shape, made from p.
@@ -8633,7 +8633,7 @@ const P = record (let x: int, let inner: Q);
 const g = func(p: &P) { };
 const h = func(q: &Q) { };
 const k = func(v: &int) { };
-export const f = func(xs: P[list], flag: bool) {
+export const f = func(xs: List<P>, flag: bool) {
     let p = P(1, Q(2));
     const fixed = P(3, Q(4));
     let n = 0;

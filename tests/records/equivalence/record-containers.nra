@@ -5,8 +5,8 @@
 // 64-word record, and a record holding a class reference, a string, a
 // float and an optional, are stored and read back.
 import Std.Io.Console as console;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 import Std.Collections.ArrayList as array_list;
 import Std.Collections.LinkedList as linked_list;
 import Std.Collections.ArrayDeque as array_deque;
@@ -42,7 +42,7 @@ export let Main = module : program.Entry (
         console.print_line(first.to_string() + " " + array[0].to_string() + " " + array.length.to_string());
 
         // Lists: the element read earlier, and the for-each binding, are copies.
-        let points: P[list] = new([P(3, 1), P(1, 2), P(2, 3)]);
+        let points: List<P> = new([P(3, 1), P(1, 2), P(2, 3)]);
         let held = points[0];
         points[0] = P(9, 9);
         points.append(P(0, 0));
@@ -56,12 +56,12 @@ export let Main = module : program.Entry (
         console.print_line(points.to_string() + " " + sorting.binary_search<P>(points, P(2, 3), by_x).to_string());
 
         // Nested lists and an optional element type.
-        let grid: P[list][list] = new([new([P(1, 1)]), new([P(2, 2), P(3, 3)])]);
+        let grid: List<List<P>> = new([new([P(1, 1)]), new([P(2, 2), P(3, 3)])]);
         let row = grid[1];
         let corner = grid[1][1];
         grid[1][1] = P(4, 4);
         console.print_line(corner.to_string() + " " + row[1].to_string() + " " + grid.to_string());
-        let maybe: P?[list] = new([P(1, 0), nil]);
+        let maybe: List<P?> = new([P(1, 0), nil]);
         maybe.append(P(2, 0));
         let present = 0;
         for (let item in maybe) {
@@ -72,16 +72,16 @@ export let Main = module : program.Entry (
         console.print_line(present.to_string() + " " + (maybe[1] == nil).to_string());
 
         // A record holding a class reference, a string, a float and an optional.
-        let mixes: Mixed[list] = new([Mixed(new Cell(1), "a", 1.5, nil), Mixed(new Cell(2), "b", -2.5, 4)]);
+        let mixes: List<Mixed> = new([Mixed(new Cell(1), "a", 1.5, nil), Mixed(new Cell(2), "b", -2.5, 4)]);
         let kept = mixes[1];
         mixes[1] = Mixed(new Cell(3), "c", 0.0, nil);
         kept.cell.n = 20;
         console.print_line(mixed(kept) + " | " + mixed(mixes[1]) + " | " + mixed(mixes[0]));
 
         // One word and 64 words, in a list, a map and a set.
-        let ones: One[list] = new([One(1)]);
+        let ones: List<One> = new([One(1)]);
         ones.append(One(2));
-        let wides: Wide[list] = new([wide(0)]);
+        let wides: List<Wide> = new([wide(0)]);
         wides.append(wide(100));
         let early = wides[1];
         wides[1] = wide(200);
@@ -132,7 +132,7 @@ export let Main = module : program.Entry (
         console.print_line(fixed.get(1).to_string() + " " + frozen_list.get(0).to_string() + " " + frozen_list.length().to_string());
 
         // Records in tuples in a list.
-        let tagged: (P, string)[list] = new([(P(1, 2), "t")]);
+        let tagged: List<(P, string)> = new([(P(1, 2), "t")]);
         let pair = tagged[0];
         tagged[0] = (P(3, 4), "u");
         console.print_line(pair[0].to_string() + pair[1] + " " + tagged[0][0].to_string() + tagged[0][1]);

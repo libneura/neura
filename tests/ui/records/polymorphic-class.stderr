@@ -1,7 +1,7 @@
 error[E0808]: generic specialization does not terminate: the type arguments of 'R<...>' grow past 4096 parts
  --> $DIR/polymorphic-class.nra:3:29
   |
-3 | const R = record <T> (v: T, r: Box<R<(T, T)>>[list]);
+3 | const R = record <T> (v: T, r: List<Box<R<(T, T)>>>);
   |                             ^^^^^^^^^^^^^^^^^^^^^^^ instantiates 'R<...>' with larger type arguments
 4 | const code = func(a: R<int>) -> uint32 => a.hash_code();
   |                   - in this instantiation of 'R<int32>'

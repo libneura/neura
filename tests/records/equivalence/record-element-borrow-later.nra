@@ -10,14 +10,14 @@ const read = func(p: &P, n: int) {
     console.print_line("called with " + n.to_string());
     console.print_line(p.x.to_string());
 };
-const extend = func(xs: P[list]) -> int {
+const extend = func(xs: List<P>) -> int {
     xs.append(P(9));
     return xs.length;
 };
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: P[list] = new([P(1)]);
+        let xs: List<P> = new([P(1)]);
         read(&xs[0], extend(xs));
         return program.ExitCode.Ok;
     };

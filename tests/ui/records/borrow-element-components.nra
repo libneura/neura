@@ -3,6 +3,6 @@
 const P = record (let inner: Q, let other: Q);
 const Q = record (let n: int);
 const k = func(a: &Q, b: &Q) { };
-const f = func(xs: P[list], i: int, j: int) {
+const f = func(xs: List<P>, i: int, j: int) {
     k(&xs[i].inner, &xs[j].other);
 };

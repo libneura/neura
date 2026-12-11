@@ -37,7 +37,7 @@ const assign = func(p: &P, to: int) { p.x = to; p.q.n = to * 10; };
 const bump = func(q: &Q) { q.n += 1; };
 const peek = func<T>(x: &T) -> T => x;
 const refill = func<T>(c: &Cell<T>, v: T) { c.put(v); };
-const H = class (export let p: P, export let items: P[list]);
+const H = class (export let p: P, export let items: List<P>);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

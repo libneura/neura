@@ -1,7 +1,7 @@
 error[E0808]: generic specialization does not terminate: the type arguments of 'R<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>' nest deeper than 32 levels
  --> $DIR/polymorphic-wrapped.nra:3:29
   |
-3 | const R = record <T> (v: T, r: R<W<T>>[list]);
+3 | const R = record <T> (v: T, r: List<R<W<T>>>);
   |                             ^^^^^^^^^^^^^^^^ instantiates 'R<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<int32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>'
 4 | const same = func(a: R<int>) -> bool => a.equals(a);
   |                   - in this instantiation of 'R<int32>'

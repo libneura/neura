@@ -667,12 +667,12 @@ import * from Std.Core.Optional;
 
 const Box = class (export let v: int = 1);
 const R = record (c: Box, n: int);
-const Z = record (c: Box, s: string, l: int[list]);
+const Z = record (c: Box, s: string, l: List<int>);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
         let box = new Box();
-        let rs: {element}[list] = new;
+        let rs: List<{element}> = new;
         for (let i = 0; i < 200; i++) {{
             rs.append({value});
         }}
@@ -747,7 +747,7 @@ let JWJson = derive json.Codec<JW>;
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
         let box = new Box();
-        let rs: {element}?[list] = new;
+        let rs: List<{element}?> = new;
         for (let i = 0; i < 200; i++) {{
             rs.append({value});
         }}

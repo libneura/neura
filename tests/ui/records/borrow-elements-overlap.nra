@@ -4,7 +4,7 @@ const P = record (let x: int, let inner: Q);
 const Q = record (let n: int);
 const g = func(a: &P, b: &P) { };
 const h = func(a: &P, b: &Q) { };
-const f = func(xs: P[list]) {
+const f = func(xs: List<P>) {
     h(&xs[0], &xs[1].inner);
     g(&xs[0], &xs[1]);
 };

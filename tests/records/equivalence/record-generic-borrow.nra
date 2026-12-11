@@ -19,7 +19,7 @@ const replace = func<U>(value: U, other: U) -> U {
 const go = func<T>(v: T, w: T) -> string {
     let pair = Pair<T, int>(Cell<T>(v), 1);
     pair.first.put(w);
-    let xs: Pair<T, int>[list] = new([pair]);
+    let xs: List<Pair<T, int>> = new([pair]);
     xs[0].first.put(v);
     return pair.to_string() + " " + xs[0].to_string();
 };

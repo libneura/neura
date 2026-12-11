@@ -6,7 +6,7 @@ import Std.Program as program;
 
 const P = record (let x: int);
 
-const grow = func(p: &P, xs: P[list]) {
+const grow = func(p: &P, xs: List<P>) {
     console.print_line("before " + p.x.to_string());
     for (let i in 0 .. 64) { xs.append(P(i)); }
     console.print_line("appended " + xs.length.to_string());
@@ -16,7 +16,7 @@ const grow = func(p: &P, xs: P[list]) {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: P[list] = new([P(1), P(2)]);
+        let xs: List<P> = new([P(1), P(2)]);
         grow(&xs[0], xs);
         console.print_line("not reached");
         return program.ExitCode.Ok;

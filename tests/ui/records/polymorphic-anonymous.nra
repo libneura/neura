@@ -1,3 +1,3 @@
 // A generic record that holds itself at an anonymous record of its parameter nests without end (E0808).
-const R = record <T> (v: T, r: R<record (x: T)>[list]);
+const R = record <T> (v: T, r: List<R<record (x: T)>>);
 const text = func() -> string => R<int>(1, new).to_string();

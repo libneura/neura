@@ -14,7 +14,7 @@ const Wide = record (c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: i
 let origin = P(0, "origin");
 const fixed = P(1, "fixed");
 let counted = Box<int>(5, 1);
-let boxes: Box<P>[list] = new([Box<P>(P(2, "boxed"), 2)]);
+let boxes: List<Box<P>> = new([Box<P>(P(2, "boxed"), 2)]);
 
 const Registry = class (
     export static let current = P(3, "static");

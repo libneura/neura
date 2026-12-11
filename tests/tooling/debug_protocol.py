@@ -581,7 +581,7 @@ import Std.Program as program;
 const Point = record (x: int32, label: string);
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let points: Point[list] = new([Point(7, "ada"), Point(8, "bo")]);
+        let points: List<Point> = new([Point(7, "ada"), Point(8, "bo")]);
         console.print_line(points[0].label);
         return program.ExitCode.Ok;
     };

@@ -4,7 +4,7 @@ import Std.Program as program;
 let Shape = interface ( export let area = func() -> int; );
 const Sq = record (s: int) implements Shape ( export const area = func() -> int => s * s; );
 const P = record (x: float64, y: int);
-const R = record (xs: int[list]);
+const R = record (xs: List<int>);
 const F1 = record (f: int);
 
 const measure = func<T: Shape>(x: T) -> int => x.area();
@@ -20,7 +20,7 @@ export let Main = module : program.Entry (
         let r1 = R(new([1, 2]));
         let r2 = R(new([1, 2]));
         console.print_line(r1.equals(r2).to_string() + " " + (r1.hash_code() == r2.hash_code()).to_string() + " " + r1.to_string());
-        let fs: F1[list] = new([F1(1), F1(2)]);
+        let fs: List<F1> = new([F1(1), F1(2)]);
         fs.append(F1(3));
         console.print_line(fs.to_string() + " " + fs[2].f.to_string());
         return program.ExitCode.Ok;

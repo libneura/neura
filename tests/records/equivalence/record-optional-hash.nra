@@ -5,8 +5,8 @@
 // reach it.
 import Std.Io.Console as console;
 import Std.Program as program;
-import Std.Collections.HashMap as hash_map;
-import Std.Collections.HashSet as hash_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
 
 const P = record (x: int, text: string);
 const H = record (v: P??);

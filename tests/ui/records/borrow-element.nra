@@ -1,3 +1,3 @@
 // An element borrow takes a record element; an element of another type is not borrowed.
 const g = func(v: &int) { };
-const f = func(xs: int[list]) { g(&xs[0]); };
+const f = func(xs: List<int>) { g(&xs[0]); };

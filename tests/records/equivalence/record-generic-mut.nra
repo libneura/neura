@@ -45,7 +45,7 @@ export let Main = module : program.Entry (
         pair.first.put(2.5);
         refill(&pair.first, 3.5);
         console.print_line(pair.to_string());
-        let cells: Cell<int>[list] = new([Cell<int>(0, 0)]);
+        let cells: List<Cell<int>> = new([Cell<int>(0, 0)]);
         cells[0].put(9);
         refill(&cells[0], 10);
         console.print_line(cells[0].to_string());

@@ -9,7 +9,7 @@ const touch = func(p: &P) { console.print_line("not reached"); };
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let xs: P[list] = new([P(1), P(2)]);
+        let xs: List<P> = new([P(1), P(2)]);
         xs[1].bump();
         console.print_line(xs[1].to_string());
         touch(&xs[2]);

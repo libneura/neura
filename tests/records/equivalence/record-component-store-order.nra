@@ -6,7 +6,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 const P = record (let x: int, let y: int);
-const H = class (export let p: P, export let xs: P[list]);
+const H = class (export let p: P, export let xs: List<P>);
 
 let trace: string = "";
 

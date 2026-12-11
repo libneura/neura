@@ -3,7 +3,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Bag = record (name: string, items: int[list]);
+const Bag = record (name: string, items: List<int>);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

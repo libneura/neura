@@ -1,0 +1,7 @@
+error[E0426]: a record pattern names each component it matches, or lists all of them in order
+ --> $DIR/record-pattern-imported-arity.nra:6:5
+  |
+6 |     pub.Account(id) => id,
+  |     ^^^^^^^^^^^^^^^ Account has 2 components
+
+For more information about this error, try `neura explain E0426`.

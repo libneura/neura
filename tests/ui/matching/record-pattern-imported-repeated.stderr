@@ -1,0 +1,7 @@
+error[E0427]: unknown or repeated record component 'id'
+ --> $DIR/record-pattern-imported-repeated.nra:6:23
+  |
+6 |     pub.Account { id, id: _ } => id,
+  |                       ^^ Account has no other component of this name
+
+For more information about this error, try `neura explain E0427`.

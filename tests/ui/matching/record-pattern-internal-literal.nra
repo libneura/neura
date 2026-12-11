@@ -1,0 +1,8 @@
+// A literal in the position of an .Internal component tests it: outside the
+// library that is E0911.
+import Lib.Pub as pub;
+
+const read = func(v: pub.Vault) -> int => match (v) {
+    pub.Vault(id, 0) => id,
+    _ => 0,
+};

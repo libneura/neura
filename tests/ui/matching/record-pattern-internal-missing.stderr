@@ -1,0 +1,14 @@
+error[E0410]: non-exhaustive match, 'Vault(1, _)' is not covered
+ --> $DIR/record-pattern-internal-missing.nra:5:43
+  |
+5 | const read = func(v: pub.Vault) -> int => match (v) {
+  |                                           ^^^^^ 'Vault(1, _)' is not covered
+  |
+  = note: a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value
+  = help: add an arm for 'Vault(1, _)', or a '_' arm
+help: insert the '_' arm before the closing brace
+  |
+7 |     _ => <value>,
+  |     +++++++++++++
+
+For more information about this error, try `neura explain E0410`.

@@ -798,6 +798,7 @@ private:
     SymbolId variant_of(const std::string& name, const Span& span, const Context& context, const IrType& type);
     std::optional<IrType> named_type(const std::string& name, const Span& span, const Context& context);
     std::vector<SymbolId> record_components(SymbolId record) const;
+    std::vector<SymbolId> resolved_record_components(SymbolId record);
     std::vector<IrType> constructor_arguments(const IrType& type, SymbolId constructor) const;
     bool type_covers(const IrType& earlier, const IrType& later) const;
     std::string unlisted_literal(const IrType& type, const std::set<std::string>& present) const;
@@ -808,11 +809,11 @@ private:
     // `useful`, and the match (E0810 past coverage_step_limit).
     std::size_t coverage_steps_ = 0;
     const Statement* coverage_match_ = nullptr;
-    std::string cover_text(const CoverPattern& pattern, const IrType& type) const;
+    std::string cover_text(const CoverPattern& pattern, const IrType& type, SymbolId scope = no_symbol) const;
     bool plain_fallback(const MatchArm& arm) const;
     bool fallback_fix(Diagnostic& error, const MatchArm& arm) const;
     Diagnostic non_exhaustive_match(const Statement& stmt, const IrType& subject, const CoverPattern& witness,
-                                    bool produces_value) const;
+                                    bool produces_value, SymbolId scope) const;
     SymbolId pattern_binding(const PatternSyntax& pattern, const IrType& type, std::vector<IrNode>& declarations,
                              Context& context, SymbolId owner);
     CoverPattern lower_pattern(const PatternSyntax& pattern, const IrNode& value, std::vector<PatternStep>& steps,

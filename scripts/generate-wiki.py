@@ -94,6 +94,10 @@ GENERATED: dict[str, str] = {
 # it is. The website publishes every docs page itself.
 REPOSITORY_ONLY = (
     "docs/Wiki.md",
+    # Proposals for 0.3.1-rc.2: on the site, and in the wiki once implemented.
+    "docs/lang/Comptime.md",
+    "docs/lang/ModuleInterfaces.md",
+    "docs/lang/FullStack.md",
     "docs/Site.md",
     "docs/SiteDesign.md",
     "docs/design/Concurrency.md",

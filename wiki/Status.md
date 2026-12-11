@@ -58,6 +58,16 @@ The browser runtime runs an image in a page under Node, headless Chromium and he
 | Packages | Project manifests, locks with local dependencies and bundles are implemented ([Projects and bundles](Apps-Projects)); there is no package registry ([Project structure](ProjectStructure)). |
 | Tags | The reserved tags of the [catalogue](Tags#catalogue), among them `Total`, `NoTrap`, `Isolated`, and `Atomic`, which the compiler rejects until it can check them. The opt-in warning for a synchronized method that waits while it holds its guard. Tags before statements such as loops, and on destructuring declarations. `#Hot`, `#Cold`, `#Likely`, and `#Unlikely` have no effect. |
 
+## Proposed for 0.3.1-rc.2
+
+Three proposals are written and not implemented. Each page states what exists today, the proposed rules, the stage contracts, its phases and the decisions it takes.
+
+| Proposal | Scope |
+| --- | --- |
+| [Compile-time evaluation](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md) | The reserved word `comptime` (bindings, a prefix on expressions and statements, `comptime if`, `match` and `for`, compile-time parameters), fixed-size arrays `T[N]`, the type name `type`, static projection `value.(field)`, `Std.Build` and `Std.Comptime`. |
+| [Module interfaces](https://github.com/libneura/neura/blob/main/docs/lang/ModuleInterfaces.md) | One module construct, open with `let` and closed and complete with `const`; fulfilment without `override`; required values, types and tables; `table<K, V>`; module parameters and handles; [laws](Laws) as a module's contract, with `decide` for a missing proof; injectable modules. It replaces the earlier `module.contract` study. |
+| [Full-stack applications](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md) | A `.Server` module with `.Endpoint` functions compiled apart for the server and the browser; pages as an enum with a `.Route` table; `.Component` functions; `.Scoped` stylesheets; additions to `html`; the `sql` island. |
+
 ## Open language decisions
 
 These are not decided. For most of them the compiler rejects or does not offer the construct, so no program depends on a choice. The exception is shadowing: the compiler accepts a nested declaration of a name and hides the outer binding, so a program that does this depends on the current behavior.

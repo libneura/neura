@@ -234,7 +234,7 @@ The module **`Lists`** has helpers for built-in lists that need no callback: `co
 
 ### 10.2 `BigInteger`
 
-An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so the class is not marked `#Immutable`, and a task cannot be given one or read the constants `Zero`, `One`, and `Ten`. Parsing uses T1 and conversion to `float64` uses N1.
+An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so the class is not marked `.Immutable`, and a task cannot be given one or read the constants `Zero`, `One`, and `Ten`. Parsing uses T1 and conversion to `float64` uses N1.
 
 - **Layout.** `sign` (`int`: -1, 0, or 1) and `magnitude`, a built-in `uint32` list of limbs, least significant first, with no zero limb at the top. Zero has sign 0 and an empty magnitude. The form is unique, so equality compares the fields. No method changes the list after construction.
 - **Limits.** At most 2^26 limbs; a larger result traps with `invalid argument: magnitude too large`.
@@ -250,7 +250,7 @@ An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so t
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |
 | `mod_pow(exponent, modulus)` | Left-to-right binary exponentiation, reducing after each step. A negative exponent or a non-positive modulus traps. |
-| `mod_inverse(modulus) → BigInteger` | Extended Euclid. Returns `nil` when no inverse exists. |
+| `mod_inverse(modulus) → BigInteger?` | Extended Euclid. Returns `nil` when no inverse exists. |
 | `negate`, `abs`, `sign`, `is_zero`, `is_even` | |
 | `shift_left(n)`, `shift_right(n)` | `shift_right` rounds toward negative infinity. A negative `n` traps. Limb shifts use counts from 1 through 31, so the built-in shifts never trap. |
 | `bit_length() → int`, `test_bit(n) → bool` | Of the magnitude. |

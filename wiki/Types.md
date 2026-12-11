@@ -932,7 +932,7 @@ accessor  = "|" "get" ":" (expression | block) ";"
 - `get`, `set`, and `value` are contextual. They have this meaning only in an accessor clause and stay ordinary identifiers everywhere else.
 - A field has at most one `get` and one `set` clause, in either order. Every clause ends with `;`, including one whose body is a block: `| set: { ... };`.
 - A getter's expression has the field's type. A block getter returns a value of that type on every path or traps.
-- In a setter, `value` names the incoming value, which has the field's type. The body is one simple statement, such as an assignment or a call, or a block. A setter that never assigns its field is accepted with the warning `setter-never-stores` ([W0005](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0005.md)), which `#Allow` and `#Deny` on the field or an enclosing declaration control ([Tags](Tags#allow-and-deny)).
+- In a setter, `value` names the incoming value, which has the field's type. The body is one simple statement, such as an assignment or a call, or a block. A setter that never assigns its field is accepted with the warning `setter-never-stores` ([W0005](https://github.com/libneura/neura/blob/main/docs/diagnostics/W0005.md)), which `.Allow` and `.Deny` on the field or an enclosing declaration control ([Tags](Tags#allow-and-deny)).
 - A setter rejects a value with a trap such as `Std.Core.Failure.trap` ([Errors](Errors)). The trap ends the run.
 
 **Inside and outside the class.** Within the declaring class (its methods, constructors, field initializers, the accessor bodies, and closures in them), a bare field name and `instance.data` name the field's storage. That is why `data = value` in a setter stores the value instead of calling the setter again, and why a constructor can write `instance.data = data`. Every other access calls the accessors:
@@ -1280,9 +1280,9 @@ A value given to another task through `spawn` (the callee value, a method's rece
 | A [record](#records) | When every component is, as the tuple of its components is: its words are copied, and a reference component shares its object as the reference in a tuple does |
 | A function value | When every closure of its type that the program creates has transferable captures. A named function has no captures. A closure that captures an object, array, or list is not transferable, because a copy of a closure shares what it captured. |
 | A `Std.Concurrent` handle: `Sender<T>`, `Receiver<T>`, `Closer<T>`, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>` | Yes, and its fields are transferable |
-| An instance of a class marked `#Immutable` ([below](#immutable-classes)) | When its fields are, which a specialization with mutable type arguments may not be; tasks share the instance |
+| An instance of a class marked `.Immutable` ([below](#immutable-classes)) | When its fields are, which a specialization with mutable type arguments may not be; tasks share the instance |
 | An instance of a monitor, a class whose exported methods are all `synchronized` ([below](#monitors)) | Yes, for a task: tasks share the instance. Not for a parallel map item, which receives copies |
-| Any other class instance, including library collections, `StringBuilder`, classes whose fields are all constant but that are not marked `#Immutable`, and classes marked `#NotThreadSafe` | No |
+| Any other class instance, including library collections, `StringBuilder`, classes whose fields are all constant but that are not marked `.Immutable`, and classes marked `.NotThreadSafe` | No |
 | An array or a list | No. Its elements can be assigned, so a variadic call whose arguments are packed into an array cannot be spawned. |
 | A primitive reference, `MemorySegment`, and every native handle | No |
 | `Task<T>` and `Scope` | No; they are scope-bound |
@@ -1296,13 +1296,13 @@ const total = func(items: int[]) -> int => items.length;
 
 ### Immutable classes
 
-A class marked `#Immutable` promises that no field of an instance changes after its constructor returns, and the compiler checks it ([Tags](Tags#immutable)): every instance field is declared `last` or `const` and has an *immutable type*, and every base and subclass is `#Immutable` too.
+A class marked `.Immutable` promises that no field of an instance changes after its constructor returns, and the compiler checks it ([Tags](Tags#immutable)): every instance field is declared `last` or `const` and has an *immutable type*, and every base and subclass is `.Immutable` too.
 
 | Type | Immutable |
 | --- | --- |
 | `bool`, integers, floating-point types, `string` | Yes |
 | A tuple, or an enum whose payloads are immutable | When every element or payload is |
-| A class marked `#Immutable` | When its type arguments are |
+| A class marked `.Immutable` | When its type arguments are |
 | A type parameter of the declaring generic class | Counts as immutable; each specialization is judged with its concrete types |
 | Arrays, lists, function values, interfaces, and other classes | No |
 
@@ -1322,7 +1322,7 @@ let Money = class (
 );
 ```
 
-Tasks share the instances of an `#Immutable` class: passing one to `spawn` or sending it on a channel gives the other task the same object, which neither task can change. A `const` binding of an immutable type may be read by a `#Pure` function ([Tags](Tags#pure)).
+Tasks share the instances of an `.Immutable` class: passing one to `spawn` or sending it on a channel gives the other task the same object, which neither task can change. A `const` binding of an immutable type may be read by a `.Pure` function ([Tags](Tags#pure)).
 
 ### Monitors
 
@@ -1335,7 +1335,7 @@ A value check is not enough: a function can reach shared mutable state without b
 - read or write a module, file, or static binding that is reassignable or whose type is not transferable (reading a `const` of transferable type is allowed);
 - make an active use that could run a [static initializer](#static-initialization);
 - issue a request to a native library;
-- call a function or method marked `#NotThreadSafe`. A class marked `#NotThreadSafe` is different: a task may create and use its own instance, and what is rejected is giving an instance to another task.
+- call a function or method marked `.NotThreadSafe`. A class marked `.NotThreadSafe` is different: a task may create and use its own instance, and what is rejected is giving an instance to another task.
 
 For a virtual call or a call through a function value, the compiler takes the union over every override and over every function value of that type that code which can run creates (the program's own functions, initializers, and what they reach), so it can reject a call because of an implementation that never runs. Narrow the type, or pass the needed value as an argument. The diagnostic lists the chain of calls from the `spawn` to the offending operation. `neura check --task-safety` prints the verdict for every function of the program. The task that runs `main` is not restricted.
 

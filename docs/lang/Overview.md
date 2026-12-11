@@ -12,7 +12,7 @@ Neura is a statically typed language organized around modules, classes, and expl
 - **Anonymous records**: `record (x: int, y: int)` is a record type identified by its fields, and `record { x: 1, y: 2 }` a value of it ([Types](Types.md#anonymous-records)).
 - **Modifiers**: words before `let`, `const` or `last`, such as `export override let` and `sealed let`, written in any order ([Core language](CoreLanguage.md#modifiers)).
 - **Accessors**: an exported field can have `| get:` and `| set:` clauses, which `object.field` and `object.field = value` call from outside the class ([Types](Types.md#accessors)).
-- **Tags**: `#Deprecated`, `#NoDiscard`, `#Pure`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
+- **Tags**: `.Deprecated`, `.NoDiscard`, `.Pure`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
 - **Monitors**: a class whose methods are `synchronized` can be shared by tasks ([Concurrency](Concurrency.md#81-monitors)).
 - **Diagnostics** have codes, source snippets, labels, and suggested fixes; `neura explain <CODE>` prints the page of a code ([Tooling](Tooling.md#diagnostics), [Diagnostic codes](../diagnostics/README.md)).
 - **Kernels and execution tiers**: parts of the standard library run on built-in C [kernels](../runtime/Kernels.md), and the runtime runs proven blocks as native operations and regions of them together, as machine code on x86-64 Linux ([execution tiers](../runtime/NVM.md#execution-tiers)). Neither changes what a program computes.
@@ -70,7 +70,7 @@ let App = module:program.Entry (
 Ada has 150 EUR, paid: true, daily limit 500
 ```
 
-`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `#NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is a value of an anonymous record, `record (currency: string, daily: int64)`.
+`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `.NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is a value of an anonymous record, `record (currency: string, daily: int64)`.
 
 ## Reading order
 

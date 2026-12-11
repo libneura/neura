@@ -340,15 +340,15 @@ Warnings cover [tags](Tags) and [accessors](Types#accessors). The warnings for [
 
 | Code | Name | Warning | Reported by |
 | --- | --- | --- | --- |
-| `W0001` | `deprecated` | A use of a `#Deprecated` declaration, or an override of a deprecated method | `check`, `prove`, `emit-ir`, `build`, `test` |
-| `W0002` | `experimental` | A use of an `#Experimental` declaration | `check`, `prove`, `emit-ir`, `build`, `test` |
-| `W0003` | `unused-result` | An expression statement that discards the result of a `#NoDiscard` function or type, or a `new` of a `#NoDiscard` class | `check`, `prove`, `emit-ir`, `build`, `test` |
-| `W0004` | `inline` | An `#Inline(always: true)` function that the `inline-calls` pass cannot inline | `emit-ir`, `build`, and `test` when they optimize |
+| `W0001` | `deprecated` | A use of a `.Deprecated` declaration, or an override of a deprecated method | `check`, `prove`, `emit-ir`, `build`, `test` |
+| `W0002` | `experimental` | A use of an `.Experimental` declaration | `check`, `prove`, `emit-ir`, `build`, `test` |
+| `W0003` | `unused-result` | An expression statement that discards the result of a `.NoDiscard` function or type, or a `new` of a `.NoDiscard` class | `check`, `prove`, `emit-ir`, `build`, `test` |
+| `W0004` | `inline` | An `.Inline(always: true)` function that the `inline-calls` pass cannot inline | `emit-ir`, `build`, and `test` when they optimize |
 | `W0005` | `setter-never-stores` | A setter that never assigns its field | `check`, `prove`, `emit-ir`, `build`, `test` |
 | `W0006` | `nil-access` | Retired in 0.3.1 with the nil analysis: a dereference of a receiver that may be nil | none; the name is still accepted |
 | `W0007` | `nil-argument` | Retired in 0.3.1 with the nil analysis: a value that may be nil passed or stored where a non-nil reference is declared | none; the name is still accepted |
 
-`#Allow(<name or code>)` on a declaration silences a warning inside it, and `#Deny(...)` makes it an error there; neither is affected by `-Wno-<name>`, and `-Werror` applies to the warnings that remain.
+`.Allow(<name or code>)` on a declaration silences a warning inside it, and `.Deny(...)` makes it an error there; neither is affected by `-Wno-<name>`, and `-Werror` applies to the warnings that remain.
 
 `neura check --fix <file.nra>...` applies the suggestions marked `MachineApplicable` to the source files. It checks the program and applies the edits of what it reports, in rounds kept in memory: each round takes whole suggestions, in the order of their first edit's file and offset, and a suggestion with an edit that overlaps an edit already taken waits whole for the next round, which checks the text the earlier rounds produced. When no edit applies, it writes each edited file once, reports `neura: check --fix applied <n> edits to <m> files` on standard error, and checks the result as `check` does. A file that changed on disk while it was checked stops the whole write, and so does reaching the bound of 200 rounds, which a loop of suggestions would; either is reported, with status 1. A retired form that lowering finds does not stop lowering, so one round reports and fixes every one; a program with one still fails to build. The parser reports every error it recovers from in a round, unless `--max-errors` limits it. `--fix` never edits a module generated from a C header, nor a standard library file unless `--fix-library` allows it, and says so when a suggestion would. `--fix` cannot be combined with `--task-safety`.
 

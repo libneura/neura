@@ -362,7 +362,7 @@ The library's 0-RTT replay filter (`Std.Net.Quic.ReplayFilter`) is state that a 
 
 DNS over QUIC (`Std.Net.Dns.DoqTransport`), a stub in 0.3.0, runs on the same stack: each query is one connection and one stream of the general QUIC provider, so it overlaps other tasks and is cancelled by its scope; each of its waits has its own limit (see [Stdlib 11.4](Stdlib.md#114-stdnet)).
 
-One behaviour of the stack is documented, not refused: when a peer stops processing its connection, a pending `QuicStream.finish` (or another waiting call) can end with the peer-close error (`quic.connection_closed`, application error 0) rather than `TimedOut`. The lane's servicing control showed it; the cause inside OpenSSL was not investigated.
+One behaviour of the stack is documented, not refused: when a peer stops processing its connection, a pending `QuicStream.finish` (or another waiting call) can end with the peer-close error (`quic.connection_closed`, application error 0) rather than `TimedOut`. The servicing control showed it; the cause inside OpenSSL was not investigated.
 
 
 ## Windows native build

@@ -57,6 +57,16 @@ Wallet:
 convert as int64 -> 251
 convert as string -> wallet 250
 scale -> ww
+Loud:
+  speak() -> string
+  step() -> int32
+  step() -> int32 private
+method speak: speak() -> string
+method step: step() -> int32
+step methods: 2
+speak methods: 1
+speak -> loud
+step -> 2
 Child:
   extra(value: bool) -> string
   extra(value: int32) -> string

@@ -40,6 +40,18 @@ let Wallet = class : Money (
         or func -> string => "wallet " + cents.to_string();
 );
 
+let Quiet = class (
+    export let init = func { };
+    export let speak = func -> string => "quiet";
+    let step = func -> int32 => 1;
+);
+
+let Loud = class : Quiet (
+    export let init = func { super.init(); };
+    export override let speak = func -> string => "loud";
+    export let step = func -> int32 => 2;
+);
+
 let Crate = class<T> (
     export let content: T;
     export let init = func(initial: T) { content = initial; };
@@ -113,6 +125,16 @@ export let Main = module:program.Entry (
         console.print_line("convert as int64 -> " + variants.of(wallet).invoke_named_to<int64>("convert", new).to_string());
         console.print_line("convert as string -> " + variants.of(wallet).invoke_named_to<string>("convert", new).to_string());
         call(variants.of(wallet), "scale", new([variants.of("w")]));
+
+        console.print_line("Loud:");
+        let loud = new Loud();
+        list(types.of_value(loud));
+        console.print_line("method speak: " + (types.of_value(loud).method("speak")?.to_string() ?? "absent"));
+        console.print_line("method step: " + (types.of_value(loud).method("step")?.to_string() ?? "absent"));
+        console.print_line("step methods: " + types.of_value(loud).methods_named("step").length.to_string());
+        console.print_line("speak methods: " + types.of_value(loud).methods_named("speak").length.to_string());
+        call(variants.of(loud), "speak", new);
+        call(variants.of(loud), "step", new);
 
         console.print_line("Child:");
         let child = new Child();

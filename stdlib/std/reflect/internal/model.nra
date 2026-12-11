@@ -390,12 +390,23 @@ export let Model = module (
             return nil;
         };
 
-        /// @brief The method named `label`, or nil when no method has that name or several do: the alternatives of
-        /// an overload group and a private method with an exported namesake each count, and nil never stands for
-        /// the first of them. `methods_named` lists them all.
+        /// @brief The method named `label`: the one exported method of that name, or, when none is exported, the
+        /// one method of that name. A private namesake does not make an exported method ambiguous, since a caller
+        /// cannot use it. Nil when no method has the name, when several exported methods have it (the
+        /// alternatives of an overload group), or when none is exported and several are private; nil never stands
+        /// for the first of them. `methods_named` lists them all.
         export let method = func(label: string) -> MethodInfo? {
             last found = methods_named(label);
-            return if (found.length == 1) found[0] else nil;
+            last exported: List<MethodInfo> = new;
+            for (let item in found) {
+                if (item.exported) {
+                    exported.append(item);
+                }
+            }
+            if (exported.length == 1) {
+                return exported[0];
+            }
+            return if (exported.length == 0 && found.length == 1) found[0] else nil;
         };
 
         /// @brief Every method named `label`, in the order of `methods`: the alternatives of an overload group, each

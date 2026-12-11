@@ -18,6 +18,8 @@ import tempfile
 import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
+# A forged run that takes no arm of a match and traps with reason 3.
+NO_ARM = object()
 
 LIBRARY = '''
 export let Shapes = module (
@@ -819,12 +821,15 @@ export let Main = module : program.Entry (
             ('nil test', 'if (r == nil) { total += 100; } else { total += 1; }', '200', '200', '20000', '200'),
             ('value test', 'if (r == R(box, 5)) { total += 1000; } if (r != R(box, 5)) { total += 1; }',
              '1199', '1199', '200', '200'),
+            # A match tests each arm in written order, the last one too: the
+            # nil arm tests the tag against 0 and `Some` against 1, so a tag
+            # of 7 takes no arm, and the match traps, in either order;
+            # with `_` it takes `_`.
             ('match, nil first', 'total += match (r) { nil => -1, Optional.Some(p) => p.n, };',
-             '19900', '19900', '-200', '0'),
-            # A match tests each arm's variant in written order and takes
-            # the last arm otherwise: `Some` first tests the tag against 1,
-            # so a tag of 7 takes the nil arm.
+             '19900', NO_ARM, '-200', NO_ARM),
             ('match, Some first', 'total += match (r) { Optional.Some(p) => p.n, nil => -1, };',
+             '19900', NO_ARM, '-200', NO_ARM),
+            ('match, wildcard', 'total += match (r) { Optional.Some(p) => p.n, _ => -1, };',
              '19900', '-200', '-200', '-200'),
             ('hash', 'if (W(r, 1).hash_code() == W(R(box, 5), 1).hash_code()) { total += 1; } '
                      'if (W(r, 1).hash_code() == W(nil, 1).hash_code()) { total += 1000; }', '1', '1', '200000', '0'),
@@ -837,12 +842,12 @@ export let Main = module : program.Entry (
              '200 W(o: R(c: Box#, n: 0), k: 1);W(o: R(c: Box#, n: 1), k: 1);',
              '200 W(o: nil, k: 1);W(o: nil, k: 1);', '200 W(o: R(c: nil, n: 0), k: 1);W(o: R(c: nil, n: 0), k: 1);'),
         )
-        # A derived JSON encoder matches `Some` first: a tag of 7 writes the
-        # component as absent.
+        # A derived JSON encoder matches the component with a nil and a
+        # `Some` arm: a tag of 7 takes neither, and the encoding traps.
         json_row = ('JSON encode', 'if (total < 2) { text = text + match (JWJson.encode(JW(r, 1))) '
                     '{ Result.Ok(t) => t, Result.Err(e) => "error", } + ";"; } total += 1;',
                     '200 {"o":{"s":"s0","n":0},"k":1};{"o":{"s":"s1","n":1},"k":1};',
-                    '200 {"k":1};{"k":1};', '200 {"k":1};{"k":1};', '200 {"k":1};{"k":1};')
+                    NO_ARM, '200 {"k":1};{"k":1};', NO_ARM)
         tidy = lambda text: re.sub(r'Box#\d+', 'Box#', text.strip())
         cases = [('R', 'R(box, i)', 'nil', row) for row in rows]
         cases.append(('J', 'J("s" + i.to_string(), i)', 'nil', json_row))
@@ -858,20 +863,27 @@ export let Main = module : program.Entry (
                         else:
                             self.assertEqual((built[0], tidy(built[1])), (0, built_text), built[2])
                         for status, stdout, stderr in outcomes:
-                            self.assertEqual((status, tidy(stdout)), (0, forged_text), stderr)
-        # Over the absent form's words, a use of the nil class word traps.
+                            if forged_text is NO_ARM:
+                                self.assertEqual((status, stdout), (134, ''), stderr)
+                                self.assertIn('no match arm matches the value', stderr)
+                            else:
+                                self.assertEqual((status, tidy(stdout)), (0, forged_text), stderr)
+        # Over the absent form's words, a use of the nil class word traps;
+        # a match takes no arm for the tag and traps before any use.
         def forge(listing, append, constant):
             return self.forge_tag(listing, append, constant)
-        reads = ('if (r != nil) { total += r.c.v + r.n; }',
-                 'total += match (r) { nil => 0, Optional.Some(present) => present.c.v + present.n, };')
-        for read, build in itertools.product(reads, ((), ('--no-optimize',))):
-            with self.subTest(read=read, value='nil', build=build):
-                for status, stdout, stderr in self.forged_runs('R?', 'nil', read, forge, build):
-                    self.assertEqual((status, stdout), (139, ''), stderr)
-                    self.assertIn('trap: nil class reference', stderr)
-            with self.subTest(read=read, value='record', build=build):
-                for status, stdout, stderr in self.forged_runs('R?', 'R(box, i)', read, forge, build):
-                    self.assertEqual((status, stdout), (0, '20100\n'), stderr)
+        reads = (('if (r != nil) { total += r.c.v + r.n; }',
+                  (139, '', 'trap: nil class reference'), (0, '20100\n', '')),
+                 ('total += match (r) { nil => 0, Optional.Some(present) => present.c.v + present.n, };',
+                  (134, '', 'no match arm matches the value'), (134, '', 'no match arm matches the value')),
+                 ('total += match (r) { Optional.Some(present) => present.c.v + present.n, _ => 0, };',
+                  (0, '0\n', ''), (0, '0\n', '')))
+        for (read, absent, present), build in itertools.product(reads, ((), ('--no-optimize',))):
+            for value, expected in (('nil', absent), ('R(box, i)', present)):
+                with self.subTest(read=read, value=value, build=build):
+                    for status, stdout, stderr in self.forged_runs('R?', value, read, forge, build):
+                        self.assertEqual((status, stdout), expected[:2], stderr)
+                        self.assertIn(expected[2], stderr)
 
     def test_a_forged_present_tag_over_a_zeroed_payload_gives_one_outcome_per_component(self):
         # A `Z?` whose record holds a class, a string and a list, written

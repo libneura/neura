@@ -87,6 +87,9 @@ struct Hints {
     std::set<std::size_t> inline_braces;
     // Braced propositions can be followed by a motive delimiter or a proof.
     std::set<std::size_t> proposition_closes;
+    // The '}' that closes a braced pattern: a pattern is not a block, and a
+    // guard, `P { x } if x > 0 => x`, follows it on the same line.
+    std::set<std::size_t> pattern_closes;
     std::set<std::size_t> angles;
     std::set<std::size_t> prefix;
     std::set<std::size_t> postfix;
@@ -688,6 +691,8 @@ private:
             in_span(value.span, [&](const Token& token) {
                 if (!found && token.text == "{") {
                     hints_.inline_braces.insert(token.span.offset);
+                    const auto close = delimited(token.span.offset, "{", "}").second;
+                    if (close) hints_.pattern_closes.insert(close->span.offset);
                     found = true;
                 }
             });
@@ -777,6 +782,8 @@ private:
                 in_span(arm.span, [&](const Token& token) {
                     if (!found && token.text == "{") {
                         hints_.inline_braces.insert(token.span.offset);
+                        const auto close = delimited(token.span.offset, "{", "}").second;
+                        if (close) hints_.pattern_closes.insert(close->span.offset);
                         found = true;
                     }
                 });
@@ -1386,7 +1393,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             }
             const bool do_close = text == "}" && hints.do_closes.contains(item.offset);
             const bool next_is_member = next == "." && !hints.tag_sigils.contains(items[i + 1].offset);
-            if (text == "}" && !hints.proposition_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
+            if (text == "}" && !hints.proposition_closes.contains(item.offset) && !hints.pattern_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
                 next != "(" && next != "}" && next != "else" && !(next == "while" && do_close) && next != "or" && next != "callback" &&
                 !hints.import_closes.contains(item.offset) &&
                 next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":") out.line();

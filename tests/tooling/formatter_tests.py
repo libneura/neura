@@ -487,6 +487,73 @@ const handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}}
         self.assertIn('Shape.Point { x, y } => {\n', formatted)
         self.assertIn('            if (x > y) {\n                return;', formatted)
 
+    def test_braced_pattern_keeps_its_guard_on_the_line(self):
+        # docs/lang/Types.md, Match: a braced pattern ends in a '}' that
+        # closes the pattern, not a block, so a guard follows it on its line,
+        # as it follows a positional pattern.
+        source = """const P = record (x: int, y: int);
+const g = func(p: P) -> int => match (p) {
+    P { x, y } if x > y => x,
+    P(x, y) if x > 0 => y,
+    _ => 0,
+};
+"""
+        self.assertEqual(self.formatted(source), source)
+        self.assertEqual(self.formatted(source.replace("P { x, y } if", "P{x,y}   if")), source)
+        anonymous = """const g = func(p: record (x: int, y: int)) -> int => match (p) {
+    record { x: 0, y } if y > 1 => y,
+    record { x, y } => x,
+};
+"""
+        self.assertEqual(self.formatted(anonymous), anonymous)
+        nested = """const P = record (x: int, y: int);
+const W = record (p: P, n: int);
+const Shape = enum (Box { size: int, p: P }, Dot);
+const g = func(w: W, s: (Shape, bool)) -> int {
+    const a = match (w) {
+        W { p: P { x, y }, n } if x > y => n,
+        W(P { x, y }, n) if n > 0 => y,
+        W { p: P { x }, n: 0 } => x,
+        _ => 0,
+    };
+    const b = match (s) {
+        (Shape.Box { size, p: P { x } }, true) if size > x => size,
+        (Shape.Box { size, p: _ }, _) if size > 1 => size,
+        _ => 0,
+    };
+    match (w) {
+        W { n } if n > 0 => {
+            return n;
+        },
+        _ => {},
+    }
+    return a + b;
+};
+"""
+        self.assertEqual(self.formatted(nested), nested)
+        # A '}' that ends a block still ends its line.
+        self.assertEqual(self.formatted("const f=func(n:int)->void{if(n>0){g();}if(n>1){g();}};\n"),
+                         "const f = func(n: int) -> void {\n    if (n > 0) {\n        g();\n    }\n"
+                         "    if (n > 1) {\n        g();\n    }\n};\n")
+
+    def test_braced_values_stay_on_their_line(self):
+        # docs/lang/Types.md, Records: the '}' of an anonymous record value or
+        # of a `with` copy ends a value, so what follows it stays on the line.
+        source = """const P = record (x: int, y: int);
+const f = func(a: P, n: int) -> int => a.x + n;
+const g = func(n: int) -> int {
+    const a = record { x: 1 }.x;
+    const b = f(with(P(x: 1, y: 2)) { x: 5 }, 2) + 1;
+    const c = with(P(x: 1, y: 2)) { x: 3 }.x + 2;
+    const d = if (record { a: 1 }.a == 1) 1 else 2;
+    const e = record { a: 1, b: 2 } == record { a: 1, b: 2 };
+    const h = [record { a: 1 }, record { a: 2 }];
+    const i = (if (n > 0) 1 else 2) + 1;
+    return a + b + c + d + i;
+};
+"""
+        self.assertEqual(self.formatted(source), source)
+
     def test_nested_anonymous_record_member_spacing_is_idempotent(self):
         source = 'let Container=class(export let inner:record(\nvalue:int,\nother:string)=record{value:1,other:"o"};export let name:string="nested";);'
         formatted = self.formatted(source)

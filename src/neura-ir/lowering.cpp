@@ -616,6 +616,7 @@ private:
                                 const std::vector<TypeSyntax>& args,
                                 const Span& span, const Context& context);
     IrType apply_arguments(IrType type, const Substitution& arguments);
+    std::string type_application_message(const IrNode& target) const;
     bool assignable(const IrType& actual, const IrType& expected) const;
     void require_type(const IrType& actual, const IrType& expected, const Span& span,
                       const ExpectedOrigin* origin = nullptr) const;
@@ -6282,6 +6283,33 @@ IrNode Lowering::expression(const Expr& expr, Context& context, const IrType* ex
 
 #include "lowering_ui.inc"
 
+// What a name written with type arguments in a value position is, and what
+// it can take: only a generic enum's instance can be named there (a `const`
+// alias such as `const IntOptional = Optional<int>;`); the other generic
+// declarations take their type arguments where a type is written or in a call.
+std::string Lowering::type_application_message(const IrNode& target) const {
+    const std::string generic_only = "only an instance of a generic enum can be named here";
+    if (target.op != IrOp::Reference || target.symbol == no_symbol) return generic_only;
+    const auto& declared = symbol(target.symbol);
+    const auto name = "'" + declared.name + "'";
+    const bool generic = !declared.generics.empty();
+    switch (declared.kind) {
+    case SymbolKind::Class:
+    case SymbolKind::Interface: {
+        const char* what = declared.kind == SymbolKind::Interface ? "interface"
+                           : declared.type.kind == TypeKind::Record ? "record" : "class";
+        if (!generic) return name + (declared.kind == SymbolKind::Interface ? " is an " : " is a ") + what + " and takes no type arguments";
+        return name + " is a generic " + what + ": " + generic_only + "; write " + declared.name +
+               "<...> where a type is expected";
+    }
+    case SymbolKind::Function:
+        if (!generic) return name + " is a function and takes no type arguments";
+        return name + " is a generic function: write its type arguments in a call, or leave them out to infer them";
+    default:
+        return name + " is not a generic enum: " + generic_only;
+    }
+}
+
 IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                                  ValueUse use) {
     switch (expr.kind) {
@@ -6293,7 +6321,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto target = expression(expr.operands.front(), context);
         if (target.op != IrOp::Reference || target.symbol == no_symbol ||
             symbol(target.symbol).kind != SymbolKind::Enum)
-            throw Diagnostic(expr.span, "a parameterized type reference requires a generic enum").with_code("E0417");
+            throw Diagnostic(expr.span, type_application_message(target)).with_code("E0417");
         // A copy: type() can add symbols.
         const auto generics = symbol(target.symbol).generics;
         target.type = apply_arguments(target.type, type_arguments(generics, expr.type_arguments, expr.span, context));

@@ -1,0 +1,7 @@
+error[E0417]: 'Source' is a generic interface: only an instance of a generic enum can be named here; write Source<...> where a type is expected
+ --> $DIR/type-application-generic-interface.nra:6:19
+  |
+6 | const IntSource = Source<int>;
+  |                   ^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

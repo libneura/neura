@@ -90,7 +90,7 @@ A handle that is not live traps:
 
 The collector does not move entries ([NVM](../runtime/NVM.md), line 279: "a non-moving tracing collector"). Widening and list growth move an entry's *element storage*, but never its header (`heap.hpp:1338,1355`, S).
 
-**Compile-time storage rules are not part of the bound.** The compiler's storage and borrow rules reject most uses of released storage before a run, but the run-time check above is what bounds the access. Lane lang's finding F3 shows the difference: a `&int` borrow of a local, put in an enum payload and stored in a class field, is returned from its function and read in `main`. It builds, and the run traps `released storage accessed` (status 139). That is memory-safe but a missed compile-time rejection (gap 30).
+**Compile-time storage rules are not part of the bound.** The compiler's storage and borrow rules reject most uses of released storage before a run, but the run-time check above is what bounds the access. One finding shows the difference: a `&int` borrow of a local, put in an enum payload and stored in a class field, is returned from its function and read in `main`. It builds, and the run traps `released storage accessed` (status 139). That is memory-safe but a missed compile-time rejection (gap 30).
 
 **Storage handles (aliases).** `retain-cell-storage` (NVR 1.11) gives an entry a second handle (NVR.md:371).
 

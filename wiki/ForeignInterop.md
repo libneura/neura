@@ -124,6 +124,30 @@ Only declarations written in the imported header itself are imported, not those 
 
 C names are kept, spelled as in C, except those [Names](#names) renames. A declaration with no mapping is left out of the module, and using it is a compile error that names the reason. This covers function-like macros, bit-fields, unions passed by value, `long double`, `_Complex`, 128-bit integers, packed or explicitly aligned structs, flexible array members, and block pointers (a block is not a code address, so an upcall stub cannot stand in for one). A declaration is imported when it is in the imported header itself, or in a header that the imported header includes, directly or through other such headers, whose file name begins with an underscore. C libraries use such files to hold the declarations of a public header: Apple's `stdlib.h` consists of `_stdlib.h` and similar files. A function declared in any other included header is not part of the import; using it names the file that declares it. The compiler follows the `#include` directives that libclang reports, so a name with a directory part, such as `bits/types/__FILE.h` in glibc's `stdio.h`, counts when its file name begins with an underscore. The nullability qualifier `_Nonnull` makes a pointer parameter or result never absent, and `_Nullable` on a `const char*` parameter makes its `string` overload take `string?`; a pointer member of a struct or a pointer global is always `MemorySegment?`. The generated module lists every such declaration in a comment at its top.
 
+#### What is not imported
+
+A use of a declaration the import leaves out is a compile error that names it and gives the reason; the module lists most of them in `// Not imported:` comments, and names typedefs, enumeration tags, structs without a definition and macros with no value only at the use. A union is not imported, and neither is anything that holds one by value.
+
+| Declaration | Reason given at its use |
+| --- | --- |
+| A union (tag or typedef) | a union, which is not imported |
+| A function with a union parameter or result | `parameter p is a union`, `its result is a union` |
+| A struct with a union field | a struct whose field `f` is a union |
+| A struct with an anonymous union or struct member | a struct with an anonymous union member (or struct member) |
+| A global whose type is a union, an array, or another type with no mapping | `get_x` and `set_x`: a global whose type is that type, and only `x_segment` is imported |
+| A thread-local global, or a `static` global | the same reason for `x_segment`, `get_x` and `set_x`: it has no symbol to bind to |
+| A `static` function that is not `inline` | a static function, which has no symbol outside its header |
+| A function declared without a prototype (`int f();`) | a function declared without a prototype |
+| A function-like or variadic macro, a macro that is not a constant | a function-like macro, a macro that is not an integer, floating, or string constant |
+| A macro with no value (an include guard) | a macro with no value |
+| `long double`, `_Complex`, a 128-bit integer, a block pointer, a vector type | `its result is` or `parameter p is` the type |
+| A bit-field, a flexible array member, a packed or aligned struct, an anonymous struct | the reason names the member: `bit-field x`, `flexible array member x`, `a packed or explicitly aligned layout`, `an anonymous struct` |
+| A typedef that does not name a struct | a typedef of the type it names, which is written as that type (`size_t` is `uint64`) |
+| A second typedef name of a struct, or a struct that has no definition | another name of the struct, a struct whose definition is not visible |
+| The tag of an enumeration | an enumeration, whose enumerators are imported as constants of its integer type |
+
+The wrapper of a `static inline` function is a C function of the image's native library, called `neura_inline_` and the function's name; when the header or a header it includes declares that name, the wrapper takes underscores until its name is free.
+
 #### Names
 
 A C name keeps its spelling unless it collides, in the scope where the generated module declares it, with a Neura keyword, reserved word or [built-in type name](Types#built-in-type-names) (`List` and `byte` included), or with a name the generated module uses itself. A colliding name gets a trailing underscore, and one more for each further name in that scope that it would then be spelled like, whether the other is a C name or a name the module uses. So the name is the same for the same header, and a name that does not collide is never changed. The generated module lists each rename in a `// Renamed:` comment at its top, which `neura c-bindings` prints, and a renamed declaration still binds to its C symbol, offset, or parameter position.
@@ -133,7 +157,7 @@ A C name keeps its spelling unless it collides, in the scope where the generated
 - **The names of the module** (functions, globals, enumerators, constants of macros, classes) collide with the import aliases, with `neura_lookup`, `neura_library`, `neura_pointer` and `neura_present`, and with names that begin with `neura_handle_` or `neura_call_`, which the module defines for each function. The names the module derives from a global `x`, `x_segment`, `get_x` and `set_x`, take underscores when a C name has that spelling.
 - **A struct tag and an ordinary name.** C keeps the tag of `struct stat` apart from the function `stat`; Neura has one scope, so the tag yields: the class is `stat_` when the header also declares a function, global, enumerator, macro or typedef name of another struct that has the name `stat`, whatever order they are declared in. A struct that has a typedef is named by the typedef, which is an ordinary name and keeps its spelling. A class named like a local of the generated code (`segment`, `value`, `neura_index` or a local of a body) takes the underscore too.
 
-A union is not imported. The `read` field of glibc's `struct _IO_cookie_io_functions_t` is why `import c("stdio.h")` once failed: the class defines its own `read`. Here the struct is `stat_` and its field `read` is `read_`:
+The `read` field of glibc's `struct _IO_cookie_io_functions_t` is why `import c("stdio.h")` once failed: the class defines its own `read`. Here the struct is `stat_` and its field `read` is `read_`:
 
 ```c
 struct stat { int size; int read; };

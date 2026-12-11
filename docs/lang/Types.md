@@ -113,10 +113,61 @@ A borrow of a local or value parameter is valid within the binding's activation 
   - assigning it to a binding of an outer block;
   - keeping it in the boxed payload of a [recursive enum](#recursive-enums), even within its frame;
   - capturing it in an escaping closure or a task;
+  - passing it to a function that captures its `&T` parameter in a lambda, escaping or not, or keeps it in any other way: such a function retains the parameter, and a borrow of a global or of a field of a long-lived owner may be passed to it and kept;
   - passing it to a closure, a function value or a generic function that may keep or return it, even within its frame.
 - **Library generics:** a generic that keeps or returns its type argument cannot be instantiated with a type that holds a borrow, even when only borrows of globals are stored. `Map<int, S>`, `IntMap<S>` and `value_or<S>` are E0452 at the program's use, as `Map<int, int[]>` is E0451. `ArrayList<S>`, `Cell.of<S>` and `Optional.map` are accepted.
 
 A borrow of a global, a static field or a field of a long-lived owner may be kept and returned. A function returning `&T` can return a borrow of a global, static field, or field of an explicitly constructed owner. A field borrow keeps its owner reachable for collection. After explicit destruction of that owner, accessing the borrow traps with `invalid reference handle`. Reading an uninitialized referent also traps. Primitive references are unavailable as generic type arguments. See [primitive-references.nra](../../examples/types/primitive-references.nra).
+
+### Exclusivity
+
+A call borrows each argument written with `&` for a `&T` or `&R` parameter, each argument of a variadic tail of `&T` elements (`rest: ...&int`), and the receiver of a [`mut` method](#records). Each borrow is the place itself for the call. Two borrows of one call conflict when they are the same place or one contains the other ([E0599](../diagnostics/E0599.md)). The check is made at the call, between that call's own borrows, from the places as written, and it is the same for every form of call: a function, a method, an interface's or a virtual method, a generic function, a constructor, `super.init`, a static requirement called through a type parameter, an extension function (whose receiver is its first parameter), a function value or a bound method, a call through `?.`, a spawned call, and labelled arguments in parameter order.
+
+A place as written is a path from one binding, a local, a parameter, a global, a static however it is qualified, or `instance`, through fields, components and elements. Different fields or components below one binding do not conflict. Two elements of one array or list always conflict, since their indices cannot be shown distinct, and so do any two places inside them. A binding of type `&T`, or a parameter `&T` or `&R`, is a binding of its own: two borrows through it conflict, but a borrow through it and a borrow of the storage it borrows are two bindings and are not compared.
+
+| Conflicting (E0599) | Accepted |
+| --- | --- |
+| `add(&n, &n)`, `add(&c.a, &c.a)`, `add(&count, &instance.count)` in a method, and `add(&c.s, &C.s)` for a static: one place | `add(&c.a, &c.b)`: two fields of one object |
+| `both(&q, &q.inner)`: a record and its component | `pair(&q.inner, &q.other)`: two components of one record |
+| `swap(&xs[i], &xs[j])` and `k(&xs[i].a, &xs[j].b)`: elements of one array or list | `grow(&xs[0], xs)`: the array passed by value beside its element |
+| `both(&h, &h.items[0])`: an element and a record that holds its array | `add(&a.count, &b.count)`: two bindings, even when `a` and `b` hold one object |
+| `p.take(&p)`, `h.p.take(&h.p)`, `q.inner.absorb(&q)` and `xs[0].take(&xs[1])`: a `mut` receiver and an argument that overlaps it | `q.inner.take(&q.other)`: a receiver and another component |
+| `add(&n, &m, &n)` for `add(total: &int, rest: ...&int)`: a variadic tail | `bump(&c.count, c)` and `c.bump(&c.count)`: a class reference is not the storage, and a class method's receiver is not borrowed |
+| `add(n, n)`: two places that the call borrows, written without `&` | `add(&g, pick())` where `pick` returns `&g`: a borrow returned by a call is not a place as written |
+| | `add(&r, &n)` after `let r: &int = &n;`: a borrow through `r` and one of `n` |
+| | `add_one(&n, add_one(&n, 1))`: a call in argument position, whose borrow ends before the outer call begins |
+
+Arguments are evaluated left to right. An `&` argument evaluates its place's receivers and indices where it stands, and an element's bounds and a list's version are taken there; a call in a later argument runs to its end before the outer call begins, so the outer call sees every write it made. When that later argument removes the borrowed element or appends to its list, the callee's first access through the borrow traps with the reason a for-each loop has for the same event ([Collections](Collections.md#iteration)).
+
+Some places are never borrowed, so they have no rule of containment: a tuple's element and an optional's payload, even after narrowing ([E0293](../diagnostics/E0293.md)); a local that a lambda captures, which is a copy taken when the lambda is made (E0293); a field with accessors ([E0524](../diagnostics/E0524.md)); an element that is not a record, and `&T?` ([E0428](../diagnostics/E0428.md)). Two places through two bindings, a borrow returned by a call, a borrow through an `&` binding beside the storage it borrows, and reads and writes through another path during the call, such as a class reference, a global or a captured borrow, are not errors: they reach one storage, and every write is seen at once through each of them. No compiler stage, tier or native code assumes that two borrows of a call are distinct, so such a program computes the same values at every tier and optimization level, and a `.nir` that passes one place to two borrows is accepted and runs the same.
+
+Two arguments written without `&` that a call would borrow and that overlap are E0599, not [E0286](../diagnostics/E0286.md), and `neura check --fix` leaves the call as it is: writing both marks would write the overlap. Copy one of the places into a `let` binding, pass that, and assign it back; pass a value where the callee only reads it; and to exchange two elements, assign them together, `xs[i], xs[j] = xs[j], xs[i];`, which borrows nothing.
+
+<!-- example: error: E0599 -->
+```neura
+const P = record (let x: int, let y: int);
+const swap = func(a: &P, b: &P) {
+    const t = a.x;
+    a.x = b.x;
+    b.x = t;
+};
+const exchange = func(xs: P[]) {
+    swap(&xs[0], &xs[1]);
+};
+```
+
+<!-- example: check -->
+```neura
+let Counter = class (
+    export let count: int = 0;
+    export let total: int = 0;
+);
+const add = func(total: &int, amount: &int) { total += amount; };
+const settle = func(a: Counter, b: Counter) {
+    add(&a.total, &a.count);
+    add(&a.total, &b.total);
+};
+```
 
 ## Tuples
 
@@ -936,7 +987,7 @@ A method receives a copy of its record, taken at the call, and cannot assign its
 
 A parameter `p: &R` borrows a record in the same way, written `&place` at the call, on the same places as a `mut` call; in a `mut` method, `&instance` passes on the caller's place that the method borrows. Through a borrow a function assigns the record's `let` components; the owner of the place replaces the record, so assigning `p` as a whole is E0402, and so is `x = v` through `x: &T` in generic code at an instance whose `T` is a record. A borrow of an element is the element in place: the borrow records the list and the index, and the index is checked against the bounds when the borrow is taken. While it lasts, the callee may read and assign the list's elements, but after an append or a removal through any path, the next access through the borrow traps with the reason a for-each loop has for the same event ([Collections](Collections.md#iteration)). An array cannot change length, so an array element's borrow needs no further check. A borrow of a component is the component of its record's place. `&` takes a primitive or a record: an element or a component of another type is [E0428](../diagnostics/E0428.md), and `&R` is the type of a parameter only, never of a field, a binding or a result (E0428). A lambda, a `new func` or a nested function does not capture an `&R` parameter, even one it only calls within the borrow's call (E0428): copy the record into a local first, or give the lambda an `&R` parameter of its own. A bound method value takes a copy of the record, and a spawned call is not given a borrow ([E0602](../diagnostics/E0602.md)).
 
-Two borrows of one call conflict when they name the same place or one inside the other ([E0599](../diagnostics/E0599.md)), for records and primitive references alike. The places are compared as written: paths from one binding, or from `instance` in a `mut` method, where different fields or components do not overlap (`&instance` overlaps `&instance.c`, `&c` and the receiver of a `mut` call on `instance`), and elements of one array or list, which always overlap because two indices cannot be shown distinct. Borrows through two bindings are not compared even when they hold one object: `swap(&a.count, &b.count)` is accepted, and the two borrows are then one place.
+Two borrows of one call conflict when they name the same place or one inside the other ([E0599](../diagnostics/E0599.md)), for records and primitive references alike; [Exclusivity](#exclusivity) gives the rule. In a `mut` method, `&instance` overlaps `&instance.c`, `&c` and the receiver of a `mut` call on `instance`.
 
 A component holds any value but a primitive reference such as `&int` ([E0571](../diagnostics/E0571.md)): a number, a `char`, a string, a tuple, an enum, `T?`, another record, a list or an array, or a class or interface reference. A record that holds itself inline, through its components, tuples, other records or `T?`, has no finite size and is [E0448](../diagnostics/E0448.md), reported at the declaration of the record that holds itself: a generic record whose own declaration holds itself, as `R<T>` holding `R<T>?` or `R<(T, T)>?`, is refused whatever its type arguments and whether or not it is used, and a cycle that a type argument closes, `Box<Node>` holding `Node?`, is refused at the record that writes that argument; link it through a list, a class, or an enum, whose recursive payload is boxed. A record of more than 64 value words is [E0449](../diagnostics/E0449.md). Neither is ever boxed to fit.
 

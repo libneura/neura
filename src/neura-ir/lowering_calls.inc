@@ -254,10 +254,6 @@ std::vector<IrNode> Lowering::named_call_prelude(IrNode& invocation) {
 
 namespace {
 
-bool mentions_type_parameter(const IrType& type) {
-    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, mentions_type_parameter);
-}
-
 // A literal, a negated numeric literal, nil, or a qualified name that may
 // name a variant; lowering decides the last.
 bool default_shape(const Expr& expr) {

@@ -93,6 +93,20 @@ void Lowering::check_record_place(const IrNode& destination, const Context* cont
             error.suggest("consider declaring it with 'let'", keyword->second, "let", Applicability::MaybeIncorrect);
         throw error;
     }
+    case IrOp::EnumProject:
+        // A narrowed optional's payload: a test narrows reads, and a read
+        // is a copy of the record, not a place in the optional (E0592 for
+        // an assignment, Types.md, Narrowing).
+        if (!root.operands.empty() && optional_payload(root.operands.front().type)) {
+            const auto written = source_text(root.span).value_or("x");
+            throw writable_through("a test narrows reads of '" + written + "', and a read of the optional's "
+                                   "record is a copy, not a place")
+                .label(root.span, "a copy of the payload")
+                .help("copy the record into a 'let' binding, as in 'let copy = " + written +
+                      ";', " + std::string(use == "assigned" ? "assign" : "borrow") + " the component of the copy, and assign the copy back to '" +
+                      written + "'");
+        }
+        break;
     case IrOp::VirtualCall:
         // A field with accessors, read through its getter.
         if (root.symbol != no_symbol && has_attribute(symbol(root.symbol), AttributeId::AccessorOf))
@@ -586,15 +600,18 @@ void Lowering::reject_captured_mut_receiver(SymbolId record, const Span& span, c
               ";', and use the local in the lambda");
 }
 
-// Whether `place` is an element of an array or a list, or a record's
-// component, which the record borrow `type` takes in place (Types.md,
-// Records): the borrow is a view of the container or of the record's box.
+// Whether `place` is an element of an array or a list that the record
+// borrow `type` takes, or a record's component of any type that the borrow
+// `type` takes, in place (Types.md, Records and Exclusivity): the borrow is a
+// view of the container or of the box of the record holding the component.
 bool Lowering::record_view_place(const IrNode& place, const IrType& type) const {
     if (!is_primitive_reference(type) || type.symbol == no_symbol) return false;
     if (reference_field(type) == no_symbol) return false;
     const auto held = borrowed_type(type);
-    if (held.kind != TypeKind::Record || place.type != held) return false;
+    if (place.type != held) return false;
+    // A component of any type: `&p.x` borrows through the record's box.
     if (record_component_place(place)) return true;
+    if (held.kind != TypeKind::Record) return false;
     return place.op == IrOp::Index && place.operands.size() == 2 &&
            (place.operands.front().type.kind == TypeKind::Array || place.operands.front().type.kind == TypeKind::List);
 }

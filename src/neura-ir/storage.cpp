@@ -519,6 +519,33 @@ private:
             }
             break;
         case IrOp::ReferencePlace: {
+            if (!known(node.symbol) && node.operands.size() == 1 && is_primitive_reference(node.type)) {
+                // A borrow of an element or a component (Types.md,
+                // Exclusivity) is a box that this frame allocates, whatever
+                // holds the place: it borrows the frame, under the name of
+                // the local or parameter that holds the place when one does.
+                const auto* root = &node.operands.front();
+                while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+                const bool view = root->op == IrOp::Index || root->op == IrOp::Project ||
+                                  (root->op == IrOp::Field && root->operands.size() == 1 &&
+                                   root->operands.front().type.kind == TypeKind::Record);
+                if (view) {
+                    while ((root->op == IrOp::Project || root->op == IrOp::Index ||
+                            (root->op == IrOp::Field && root->operands.size() == 1 &&
+                             root->operands.front().type.kind == TypeKind::Record)) &&
+                           !root->operands.empty()) {
+                        root = &root->operands.front();
+                        while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+                    }
+                    auto origin = root->op == IrOp::Load && known(root->symbol) && local_or_parameter(root->symbol)
+                        ? make(Origin::Kind::Local, root->symbol,
+                               symbol(root->symbol).kind == SymbolKind::Parameter ? parameter_slot(root->symbol) : no_slot)
+                        : make(Origin::Kind::Local);
+                    origin.span = node.span;
+                    out.insert(origin);
+                    break;
+                }
+            }
             if (!known(node.symbol)) {
                 out = unknown();
                 break;
@@ -841,6 +868,9 @@ private:
         }
         escape.target = target;
         escape.value_type = value.type;
+        const auto* place = &value;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        escape.view = place->op == IrOp::ReferencePlace && !known(place->symbol) && origin.kind == Origin::Kind::Local;
         out_.escapes.push_back(std::move(escape));
     }
 
@@ -1716,6 +1746,9 @@ void check_storage(const IrProgram& program, StorageStage stage) {
             if (escape.kind == EscapeKind::ReferenceInBoxedPayload)
                 diagnostic.label("this payload holds its own enum, so it is kept on the heap");
             if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "borrow starts here");
+            if (escape.view)
+                diagnostic.note("a borrow of a component or an element is held by the function that writes it, "
+                                "whatever holds the place, so it ends when that function returns");
             throw diagnostic.help("keep the borrow within the binding's lifetime or use a field of a long-lived owner");
         }
         case EscapeKind::ClosureNeedsOwnership:

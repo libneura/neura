@@ -26,6 +26,7 @@
 #include "conversion.hpp"
 #include "nominal.hpp"
 #include "purity.hpp"
+#include "storage.hpp"
 #include "reference_initialization.hpp"
 #include "reference_storage.hpp"
 #include "init_safety.hpp"
@@ -2258,13 +2259,11 @@ IrNode Lowering::bind_reference(IrNode place, const IrType& written, const Conte
         has_attribute(symbol(place.symbol), AttributeId::AccessorOf))
         accessor_reference(place, type);
     if (!can_bind_reference(place, type)) {
-        // A component or an element that is not a record is a place that a
-        // borrow does not reach yet (Status.md, Records).
+        // An element that is not a record is a place that a borrow does
+        // not reach yet (Status.md, Records).
         const auto referent = borrowed_type(type);
-        if (place.type == referent && (record_component_place(place) || place.op == IrOp::Index))
-            throw Diagnostic(place.span, record_component_place(place)
-                                             ? "a borrow of a record's component that is not a record is not supported yet"
-                                             : "a borrow of an array or list element that is not a record is not supported yet")
+        if (place.type == referent && place.op == IrOp::Index)
+            throw Diagnostic(place.span, "a borrow of an array or list element that is not a record is not supported yet")
                 .with_code("E0428")
                 .label(describe(type) + " would borrow this place in place")
                 .help("copy the value into a 'let' binding, pass that, and assign the result back");
@@ -9262,21 +9261,54 @@ IrProgram lower(const std::vector<ParsedFile>& files) {
 // `mark` (E0286), once per position, with the fix that writes '&'. A place
 // in a statement that lowering left at an error is not reported: how it is
 // bound is not final there.
-std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_t mark) {
+//
+// When lowering reached its end, `program` is what it bound, each such place
+// already a borrow: a borrow that would outlive its storage there (E0452)
+// would be the error of the call once '&' is written, so the fix is offered
+// but not applied by `--fix`.
+std::vector<Diagnostic> missing_reference_marks(DiagnosticSink* sink, std::size_t mark,
+                                                const IrProgram* program = nullptr) {
     std::map<std::pair<std::string, std::size_t>, std::pair<Span, bool>> found;
     if (sink)
         for (const auto& note : sink->take_notes(mark, "E0286")) {
             auto& [span, left] = found.try_emplace({note.span.file, note.span.offset}, note.span, false).first->second;
             left = left || abandoned(note);
         }
+    std::vector<StorageEscape> escapes;
+    if (program && std::ranges::any_of(found, [](const auto& entry) { return !entry.second.second; })) {
+        try {
+            for (auto& escape : find_storage_escapes(*program, StorageStage::Lowered))
+                if (escape.kind == EscapeKind::ReferenceReturned || escape.kind == EscapeKind::ReferenceInField ||
+                    escape.kind == EscapeKind::ReferenceCapturedByClosure ||
+                    escape.kind == EscapeKind::ReferenceRetainedByCall ||
+                    escape.kind == EscapeKind::ReferenceInListElement ||
+                    escape.kind == EscapeKind::ReferenceInBoxedPayload ||
+                    escape.kind == EscapeKind::ReferenceAssignedToOuterBinding ||
+                    escape.kind == EscapeKind::ReferenceInLongerLivedElement)
+                    escapes.push_back(std::move(escape));
+        } catch (const Diagnostic&) {
+        }
+    }
+    const auto escaping = [&](const Span& span) {
+        return std::ranges::any_of(escapes, [&](const StorageEscape& escape) {
+            const auto& at = escape.operation;
+            return at.file == span.file && at.offset <= span.offset &&
+                   span.offset + span.length <= at.offset + at.length;
+        });
+    };
     std::vector<Diagnostic> result;
     for (const auto& [position, place] : found) {
         const auto& [span, left] = place;
         if (left) continue;
         auto error = Diagnostic(span, "a place bound as a reference is written with '&'").with_code("E0286")
                          .label("bound as a reference here");
+        const bool escapes_storage = escaping(span);
+        if (escapes_storage)
+            error.note("with '&' the borrow would outlive the place's storage, which is E0452, so 'neura check "
+                       "--fix' does not write it");
         if (const auto at = source_span(span.file, span.offset, 0))
-            error.suggest("write '&' before it", {{*at, "&"}}, Applicability::MachineApplicable);
+            error.suggest("write '&' before it", {{*at, "&"}},
+                          escapes_storage ? Applicability::MaybeIncorrect : Applicability::MachineApplicable);
         else
             error.help("write '&' before it");
         result.push_back(std::move(error));
@@ -9632,12 +9664,13 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
     // The retired forms are gathered once, at the end of lowering or at
     // the error that stops it.
     bool characters_taken = false;
+    const IrProgram* lowered = nullptr;
     const auto characters = [&] {
         characters_taken = true;
         std::vector<Diagnostic> retired;
         auto tuples = retired_bracket_tuples(sink, mark);
         auto marks = unbound_reference_marks(sink, mark, lowering_reached_end);
-        auto missing = missing_reference_marks(sink, mark);
+        auto missing = missing_reference_marks(sink, mark, std::exchange(lowered, nullptr));
         auto conversions = implicit_conversions(sink, mark);
         missing.insert(missing.end(), std::make_move_iterator(conversions.begin()),
                        std::make_move_iterator(conversions.end()));
@@ -9667,6 +9700,7 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
     try {
         auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
         lowering_reached_end = true;
+        lowered = &program;
         // A program with a retired character literal or bracket tuple literal
         // is never returned.
         if (auto retired = characters(); !retired.empty()) {

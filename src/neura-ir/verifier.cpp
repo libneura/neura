@@ -1681,10 +1681,23 @@ private:
         };
         const auto boxed = is_primitive_reference(node.type) && valid(node.type.symbol)
             ? record_box_value(node.type.symbol) : std::optional<IrType>{};
-        if (!boxed || (boxed->kind != TypeKind::Record && boxed->kind != TypeKind::Tuple))
-            return refuse("must have a record's borrow type");
+        // A record's component may also be a scalar, or a type parameter's
+        // value, that a primitive reference holds (Types.md, Exclusivity):
+        // `&p.x` of an `&int` is a Field of the component on the record, as
+        // lowering writes it; once records are erased, a Project of a tuple.
+        const bool component = program_.records_erased
+            ? place.op == IrOp::Project && place.operands.size() == 1 &&
+                  place.operands.front().type.kind == TypeKind::Tuple
+            : place.op == IrOp::Field && place.operands.size() == 1 &&
+                  place.operands.front().type.kind == TypeKind::Record;
+        const bool scalar = boxed && (((boxed->kind == TypeKind::Bool || boxed->kind == TypeKind::Integer ||
+                                        boxed->kind == TypeKind::Float || boxed->kind == TypeKind::String) &&
+                                       node.type.name == "&" + boxed->name) ||
+                                      boxed->kind == TypeKind::TypeParameter);
+        if (!boxed || (boxed->kind != TypeKind::Record && boxed->kind != TypeKind::Tuple && !(component && scalar)))
+            return refuse("must have a record's borrow type, or a scalar's for a component of a record");
         if (node.symbol != no_symbol) return refuse("names no binding");
-        if (place.type != *boxed) return refuse("must hold the record its borrow type names");
+        if (place.type != *boxed) return refuse("must hold the type its borrow type names");
         const auto* root = &place;
         while ((root->op == IrOp::Field || root->op == IrOp::Project) && root->operands.size() == 1 &&
                (root->operands.front().type.kind == TypeKind::Record ||

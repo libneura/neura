@@ -1,0 +1,72 @@
+Money:
+  convert() -> int64
+  convert() -> string
+  scale(by: int32) -> int32
+  scale(by: string) -> string
+  scale(by: int32, extra: int32) -> int32
+  nothing() -> void
+  plain(by: int32) -> int32
+  kind(value: Animal) -> string
+  kind(value: Dog) -> string
+  kind(value: int32?) -> string
+  kind(value: any) -> string
+  secret(value: int32) -> int32 private
+  secret(value: string) -> string private
+method scale: absent
+method convert: absent
+method plain: plain(by: int32) -> int32
+method nothing: nothing() -> void
+scale alternatives: 3
+convert alternatives: 2
+plain alternatives: 1
+nothing alternatives: 1
+scale -> 6
+scale -> abab
+scale -> 7
+plain -> 4
+convert as int64 -> 250
+convert as string -> 250
+kind -> animal
+kind -> dog
+kind -> any
+kind -> optional int32
+kind -> optional int32
+kind -> optional int32
+kind -> any
+by index: xyxy
+Crate<int32>:
+static: 1 2
+  put(value: int32) -> int32
+  put(value: int32, again: int32) -> int32
+put -> 7
+put -> 8
+Wallet:
+  convert() -> int64
+  convert() -> string
+  scale(by: int32) -> int32
+  scale(by: string) -> string
+  scale(by: int32, extra: int32) -> int32
+  nothing() -> void
+  plain(by: int32) -> int32
+  kind(value: Animal) -> string
+  kind(value: Dog) -> string
+  kind(value: int32?) -> string
+  kind(value: any) -> string
+  secret(value: int32) -> int32 private
+  secret(value: string) -> string private
+convert as int64 -> 251
+convert as string -> wallet 250
+scale -> ww
+Child:
+  extra(value: bool) -> string
+  extra(value: int32) -> string
+  show(value: int32) -> string
+  show(value: string) -> string
+show -> base int32
+show -> base string
+extra -> child bool
+extra -> child int32
+Convertible<int64>:
+  convert() -> int64
+Convertible<string>:
+  convert() -> string

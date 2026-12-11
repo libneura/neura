@@ -14,6 +14,8 @@ set(tests "${SOURCE_DIR}/tests/c-import")
 file(COPY "${tests}/c-import.nra" "${tests}/qsort.nra" "${tests}/nullability.nra" "${tests}/nullability.h"
      "${tests}/nullability-inner.h" "${tests}/umbrella.nra" "${tests}/umbrella.h" "${tests}/_umbrella.h"
      "${tests}/_umbrella_inner.h" "${tests}/umbrella-plain.h" "${tests}/reserved-names.h"
+     "${tests}/collisions.h" "${tests}/collisions.c" "${tests}/collisions.nra" "${tests}/collisions.out"
+     "${tests}/system-headers.nra" "${tests}/system-headers.out"
      "${SOURCE_DIR}/tests/native/mathops.h"
      "${SOURCE_DIR}/tests/native/mathops.c" "${NATIVE_DIR}/libmathops.a" DESTINATION "${TEST_DIR}")
 if(CMAKE_HOST_WIN32)
@@ -234,6 +236,59 @@ file(WRITE "${TEST_DIR}/reserved.nra"
 neura(reserved_check check reserved.nra)
 if(NOT reserved_check_status STREQUAL "0" OR NOT reserved_check_stderr STREQUAL "")
     message(FATAL_ERROR "a program importing reserved-names.h should check:\n${reserved_check_stderr}")
+endif()
+
+# A C name that the generated module uses itself is renamed like a reserved
+# word, with trailing underscores, and the renamed declaration still binds to
+# its own C field, parameter, or symbol: collisions.nra writes and reads every
+# renamed field against a C library, at each tier. The header that the library
+# and the program import has a field for every member and local name of a
+# generated struct class, enumerators, functions and parameters called like the
+# module's own names, and a function and a struct tag with one name.
+# (Windows takes archives of COFF objects: windows-coff.cmake builds those.)
+if(NOT CMAKE_HOST_WIN32)
+    execute_process(COMMAND "${C_COMPILER}" -c -fPIC -O1 collisions.c -o collisions.o WORKING_DIRECTORY "${TEST_DIR}"
+                    RESULT_VARIABLE compiled)
+    execute_process(COMMAND "${CMAKE_AR}" rcs libcollisions.a collisions.o WORKING_DIRECTORY "${TEST_DIR}"
+                    RESULT_VARIABLE archived)
+    if(NOT compiled STREQUAL "0" OR NOT archived STREQUAL "0")
+        message(FATAL_ERROR "building libcollisions.a failed")
+    endif()
+    file(READ "${tests}/collisions.out" expected)
+    expect_ok(collisions_build build collisions.nra -o collisions.nvr)
+    foreach(tier 0 1 2)
+        neura(collisions run --tier=${tier} --allow-native collisions.nvr)
+        if(NOT collisions_status STREQUAL "0" OR NOT collisions_stdout STREQUAL expected)
+            message(FATAL_ERROR "collisions.nra at tier ${tier}: status ${collisions_status}\n${collisions_stdout}${collisions_stderr}")
+        endif()
+    endforeach()
+    # The module says which names it spelled differently from C.
+    expect_ok(collided c-bindings collisions.h)
+    foreach(line IN ITEMS "// Renamed: read as read__ (a field of struct members: the generated code uses this name)"
+            "// Renamed: record as record__ (a field of struct words: a Neura reserved word)"
+            "// Renamed: early as early_ (struct early: a declaration of the ordinary namespace has this name)"
+            "// Renamed: get_counter as get_counter_ (the reader of the global counter: another name of the module is spelled like this)"
+            "// Renamed: neura_arena as neura_arena_ (a parameter of weigh: the generated code uses this name)"
+            "export let early = func(x: int32) -> int32 {"
+            "export let read_: int32 = 0;")
+        string(FIND "${collided_stdout}" "${line}" found)
+        if(found EQUAL -1)
+            message(FATAL_ERROR "c-bindings collisions.h lacks '${line}':\n${collided_stdout}")
+        endif()
+    endforeach()
+endif()
+
+# The system headers of the C library import and check, and one function of
+# each can be called. The check is for Linux with glibc, where stdio.h's
+# struct _IO_cookie_io_functions_t has a field called read: the headers' own
+# declarations differ on macOS and Windows, which other jobs cover.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/usr/include/stdio.h")
+    file(READ "${tests}/system-headers.out" expected)
+    expect_ok(system_build build system-headers.nra -o system-headers.nvr)
+    expect_ok(system_run run --allow-native system-headers.nvr)
+    if(NOT system_run_stdout STREQUAL expected)
+        message(FATAL_ERROR "system-headers.nra: output differs:\n${system_run_stdout}")
+    endif()
 endif()
 
 # Diagnostics.

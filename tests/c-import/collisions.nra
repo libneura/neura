@@ -1,0 +1,106 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.DynamicForeign.Arena as arenas;
+import c("collisions.h", "libcollisions.a") as c;
+
+// C names that collide with the names of the generated module are renamed
+// with trailing underscores. Each renamed field is written through the class
+// and read by C, then filled by C and read back, so each name addresses the
+// offset of its C field.
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let arena = arenas.of_confined();
+
+        // Fields called read, of, layout, write_to, segment, neura_index, two aliases, the class and a C name.
+        let members = arena.allocate(c.members.layout());
+        let written = c.members.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        written.write_to(members);
+        let seen = "";
+        for (let k: int32 = 0; k < 12; k++) {
+            seen = seen + c.members_get(members, k).to_string() + " ";
+        }
+        console.print_line(seen);
+        c.members_fill(members);
+        let back = c.members.read(members);
+        console.print_line(back.read__.to_string() + " " + back.of_.to_string() + " "
+            + back.layout_.to_string() + " " + back.write_to_.to_string() + " "
+            + back.segment_.to_string() + " " + back.neura_index_.to_string() + " "
+            + back.c_segment_.to_string() + " " + back.c_layout_.to_string() + " "
+            + back.members_.to_string() + " " + back.read_.to_string() + " " + back.value.to_string() + " " + back.i.to_string());
+        back.read__ = 55;
+        back.i = 66;
+        back.write_to(members);
+        console.print_line(c.members_get(members, 0).to_string() + " " + c.members_get(members, 11).to_string());
+
+        // An array field called read, beside fields called i and neura_index.
+        let grid = arena.allocate(c.grid.layout());
+        let cells: List<int32> = new;
+        cells.append(8);
+        cells.append(9);
+        cells.append(10);
+        c.grid.of(7, cells, 11).write_to(grid);
+        console.print_line(c.grid_get(grid, 0).to_string() + " " + c.grid_get(grid, 1).to_string() + " "
+            + c.grid_get(grid, 2).to_string() + " " + c.grid_get(grid, 3).to_string() + " "
+            + c.grid_get(grid, 4).to_string());
+        c.grid_fill(grid);
+        let cells_back = c.grid.read(grid);
+        console.print_line(cells_back.i.to_string() + " " + cells_back.read_[0].to_string() + " "
+            + cells_back.read_[1].to_string() + " " + cells_back.read_[2].to_string() + " "
+            + cells_back.neura_index_.to_string());
+
+        // Two structs with a read field, and a union with one that is not imported.
+        let first = arena.allocate(c.first.layout());
+        c.first.of(21, 22).write_to(first);
+        console.print_line(c.first_get(first, 0).to_string() + " " + c.first_get(first, 1).to_string());
+        let second = arena.allocate(c.second.layout());
+        c.second.of(2.5, 3 as int8).write_to(second);
+        console.print_line(c.second_read(second).to_string() + " " + c.second_tag(second).to_string());
+        console.print_line(c.either_size().to_string());
+
+        // A field called like the class of another field, and like another C field.
+        let outer = arena.allocate(c.outer.layout());
+        c.outer.of(c.inner.of(20), 21, 22).write_to(outer);
+        console.print_line(c.outer_get(outer, 0).to_string() + " " + c.outer_get(outer, 1).to_string() + " "
+            + c.outer_get(outer, 2).to_string());
+        c.outer_fill(outer);
+        let outer_back = c.outer.read(outer);
+        console.print_line(outer_back.inner__.x.to_string() + " " + outer_back.read_.to_string() + " "
+            + outer_back.inner_.to_string());
+
+        // Reserved words, and a C name that is the renamed spelling.
+        let words = arena.allocate(c.words.layout());
+        c.words.of(31, 32, 33).write_to(words);
+        console.print_line(c.words_get(words, 0).to_string() + " " + c.words_get(words, 1).to_string() + " "
+            + c.words_get(words, 2).to_string());
+
+        // Enumerators and functions called like the module's own names.
+        console.print_line(c.neura_present_.to_string() + " " + c.c_value_.to_string() + " "
+            + c.neura_library_.to_string() + " " + c.plain_helper.to_string() + " "
+            + c.read.to_string() + " " + c.write.to_string());
+        console.print_line(c.neura_lookup_(1).to_string() + " " + c.c_segment_twice(4).to_string() + " "
+            + c.neura_call_early_(5).to_string());
+
+        // Parameters called like the locals of the generated bodies.
+        console.print_line(c.weigh(c.pair.of(1, 2), 3, 4, 5, 6, 7).to_string());
+        let made = c.make_pair(40);
+        console.print_line(made.a.to_string() + " " + made.b.to_string());
+        console.print_line(c.pair_diff(c.pair.of(9, 4)).to_string());
+        console.print_line(c.unnamed(1, 2).to_string());
+        console.print_line(c.arena_k(c.neura_arena_.of(15)).to_string() + " " + c.segment_make(16).s.to_string());
+
+        // A function and a struct tag with one name, in both orders: the function keeps the name.
+        console.print_line(c.early(3).to_string() + " " + c.late(4).to_string());
+        let early = arena.allocate(c.early_.layout());
+        let late = arena.allocate(c.late_.layout());
+        c.early_.of(1, 2).write_to(early);
+        c.late_.of(3, 4).write_to(late);
+        console.print_line(c.tag_sum(early, late).to_string());
+
+        // A global and a function called like its reader.
+        console.print_line(c.get_counter().to_string() + " " + c.get_counter_().to_string());
+        c.set_counter(8);
+        console.print_line(c.get_counter().to_string() + " " + c.get_counter_().to_string());
+        arena.close();
+        return program.ExitCode.Ok;
+    };
+);

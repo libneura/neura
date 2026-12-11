@@ -73,7 +73,8 @@ fs::path utf8_path(const std::string& text) {
 // built-in type names and the reserved words. The lexer's headers list the
 // last two (`builtin_type_name`, `reserved_name`) so that this stage and
 // lowering cannot disagree. A C name that collides gets a trailing
-// underscore.
+// underscore (ForeignInterop.md, C imports), and so does a C name that the
+// generated module uses itself, listed below.
 constexpr auto reserved = std::to_array<std::string_view>({
     "let", "const", "export", "override", "func", "module", "class", "import", "new", "destroy", "if", "else",
     "while", "do", "for", "in", "break", "continue", "return", "true", "false", "as", "is", "nil", "enum",
@@ -81,10 +82,55 @@ constexpr auto reserved = std::to_array<std::string_view>({
     "uint", "unit", "host", "callback", "init",
 });
 
-std::string neura_name(const std::string& name) {
-    const bool taken = std::ranges::find(reserved, name) != reserved.end() || builtin_type_name(name) ||
-                       reserved_name(name);
-    return taken ? name + "_" : name;
+bool reserved_word(const std::string& name) {
+    return std::ranges::find(reserved, name) != reserved.end() || builtin_type_name(name) || reserved_name(name);
+}
+
+// The import aliases at the top of every generated module. Generated code
+// names them, so no declaration may.
+constexpr auto module_aliases = std::to_array<std::string_view>({
+    "c_arena", "c_descriptor", "c_float32", "c_float64", "c_layout", "c_linker", "c_lookup", "c_method",
+    "c_segment", "c_value", "c_value_layout", "c_variadic",
+});
+
+bool module_alias(const std::string& name) { return std::ranges::find(module_aliases, name) != module_aliases.end(); }
+
+// A name the generated module defines at its top level: the helpers, and one
+// `neura_handle_` and one `neura_call_` for each function. A C name that
+// begins with either prefix is renamed (`appended` is false); a name that
+// has had underscores appended only needs to differ from the helpers of the
+// functions that the header declares, which `functions` names, so that the
+// search for a free name ends.
+bool module_helper(const std::string& name, const std::set<std::string>& functions, bool appended = false) {
+    if (module_alias(name) || name == "neura_lookup" || name == "neura_library" || name == "neura_pointer" ||
+        name == "neura_present")
+        return true;
+    for (const std::string_view prefix : {std::string_view("neura_handle_"), std::string_view("neura_call_")})
+        if (name.starts_with(prefix)) return !appended || functions.contains(name.substr(prefix.size()));
+    return false;
+}
+
+// A local that the body of a generated function declares, besides the copy
+// `neura_` and the name of each struct parameter: the arena, the result and
+// the helpers of the call.
+bool body_local(const std::string& name) {
+    return name == "neura_arena" || name == "neura_result" || name == "neura_found" || name == "neura_arguments" ||
+           name == "neura_rest" || name == "neura_argument" || name == "neura_segment";
+}
+
+// A local that a generated body declares, or the generated class declares:
+// a struct class of that name would be hidden where the body names the class.
+bool generated_local(const std::string& name) {
+    return body_local(name) || name == "segment" || name == "value" || name == "neura_index";
+}
+
+// A name a struct class defines or uses without a receiver: its static
+// members and the parameter of `write_to` (the generated body names a field
+// without a receiver, so a field of those names would be hidden or hide
+// them), the loop variable of `write_to`, and the import aliases.
+bool class_member(const std::string& name) {
+    return name == "read" || name == "of" || name == "layout" || name == "write_to" || name == "segment" ||
+           name == "neura_index" || module_alias(name);
 }
 
 // The process's libclang, loaded on the first C import.
@@ -551,6 +597,11 @@ public:
                 }
             }
         });
+        // The ordinary names of the header, which a struct tag yields to and
+        // which the names the module derives from them avoid, whatever order
+        // the declarations come in.
+        for (const auto& [id, name] : typedef_names_) ordinary_.insert(name);
+        visit(root, [&](CXCursor cursor) { collect_ordinary(cursor); });
         visit(root, [&](CXCursor cursor) { declaration(cursor); });
         macros();
         lib_.clang_disposeTranslationUnit(unit_);
@@ -592,6 +643,7 @@ private:
         std::string name;
         bool supported = false;
         std::string reason;
+        std::string rename;  // The note of the Renamed comment, or empty.
         std::vector<Field> fields;
         long long size = 0;
     };
@@ -703,6 +755,132 @@ private:
             }
         }
         return unit;
+    }
+
+    // --- Names ----------------------------------------------------------------
+
+    unsigned token_count(CXCursor cursor) {
+        CXToken* tokens = nullptr;
+        unsigned count = 0;
+        lib_.clang_tokenize(unit_, lib_.clang_getCursorExtent(cursor), &tokens, &count);
+        if (tokens != nullptr) lib_.clang_disposeTokens(unit_, tokens, count);
+        return count;
+    }
+
+    // Adds the C names a declaration of the header spells in the ordinary
+    // namespace: functions, globals, enumerators, and object-like macros that
+    // have a value. (Typedef names of structs are added in run().)
+    void collect_ordinary(CXCursor cursor) {
+        if (!in_header(cursor)) return;
+        switch (lib_.clang_getCursorKind(cursor)) {
+        case CXCursor_FunctionDecl: ordinary_.insert(text(lib_.clang_getCursorSpelling(cursor))); break;
+        case CXCursor_VarDecl:
+            if (lib_.clang_Cursor_getStorageClass(cursor) != CX_SC_Static)
+                ordinary_.insert(text(lib_.clang_getCursorSpelling(cursor)));
+            break;
+        case CXCursor_EnumDecl:
+            visit(cursor, [&](CXCursor child) {
+                if (lib_.clang_getCursorKind(child) == CXCursor_EnumConstantDecl)
+                    ordinary_.insert(text(lib_.clang_getCursorSpelling(child)));
+            });
+            break;
+        case CXCursor_MacroDefinition:
+            if (!lib_.clang_Cursor_isMacroBuiltin(cursor) && !lib_.clang_Cursor_isMacroFunctionLike(cursor) &&
+                token_count(cursor) > 1)
+                ordinary_.insert(text(lib_.clang_getCursorSpelling(cursor)));
+            break;
+        default: break;
+        }
+    }
+
+    // The Neura name of a C name of the ordinary namespace (a function, a
+    // global, an enumerator, a macro): the C name, unless it is a reserved
+    // word or a name the generated module defines, which gets underscores
+    // until it is neither, nor another C name of the header.
+    std::string ordinary_name(const std::string& raw) const {
+        if (!reserved_word(raw) && !module_helper(raw, ordinary_)) return raw;
+        auto name = raw + "_";
+        while (module_helper(name, ordinary_, true) || ordinary_.contains(name)) name += "_";
+        return name;
+    }
+
+    // Records, for the comment at the top of the module, that a declaration
+    // is spelled differently from C.
+    void note_rename(const std::string& raw, const std::string& name, const std::string& what) {
+        if (raw == name) return;
+        renames_.push_back(raw + " as " + name + " (" + what + ": " +
+                           (reserved_word(raw)  ? "a Neura reserved word"
+                            : module_helper(raw, ordinary_) ? "the generated module uses this name"
+                                                 : "another name of the module is spelled like this") +
+                           ")");
+    }
+
+    // The name of a name the module derives from a C name (`x_segment`,
+    // `get_x`, `set_x`), which keeps every C name of the header its spelling.
+    std::string derived_name(std::string name) {
+        while (module_helper(name, ordinary_, true) || ordinary_.contains(name) || names_.contains(name)) name += "_";
+        names_.insert(name);
+        return name;
+    }
+
+    // The class name of a struct. A typedef name is an ordinary name and
+    // keeps its spelling. A tag, which C keeps apart from the ordinary names,
+    // yields to them. Reserved words and names the generated code uses are
+    // renamed in both.
+    std::string class_name(const std::string& raw, bool typedef_name, std::string& note) {
+        const bool taken = !typedef_name && ordinary_.contains(raw);
+        auto name = raw;
+        if (reserved_word(raw) || module_helper(raw, ordinary_) || generated_local(raw) || taken) {
+            name += "_";
+            while (module_helper(name, ordinary_, true) || generated_local(name) || ordinary_.contains(name) ||
+                   names_.contains(name))
+                name += "_";
+        } else {
+            while (names_.contains(name)) name += "_";
+        }
+        if (name != raw)
+            note = raw + " as " + name + " (struct " + raw + ": " +
+                   (reserved_word(raw) ? "a Neura reserved word"
+                    : taken            ? "a declaration of the ordinary namespace has this name"
+                                       : "the generated module uses this name") +
+                   ")";
+        names_.insert(name);
+        return name;
+    }
+
+    // The Neura names of the members of a scope: C names, except one that is
+    // a reserved word or that `blocked` says the generated code uses, which
+    // gets underscores until it is neither, nor another C name of the scope.
+    // `names` holds the C names in order; an empty one is a parameter without
+    // a name and is called arg<position>.
+    template <typename Blocked>
+    std::vector<std::string> scope_names(const std::vector<std::string>& names, const std::string& scope,
+                                         Blocked blocked) {
+        std::set<std::string> spelled(names.begin(), names.end());
+        std::set<std::string> taken;
+        std::vector<std::string> result(names.size());
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto& raw = names[i];
+            if (raw.empty()) continue;
+            auto name = raw;
+            if (reserved_word(raw) || blocked(raw)) {
+                name += "_";
+                while (blocked(name) || spelled.contains(name) || taken.contains(name)) name += "_";
+                renames_.push_back(raw + " as " + name + " (" + scope + ": " +
+                                   (reserved_word(raw) ? "a Neura reserved word" : "the generated code uses this name") +
+                                   ")");
+            }
+            taken.insert(name);
+            result[i] = name;
+        }
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            if (!names[i].empty()) continue;
+            auto name = "arg" + std::to_string(i);
+            while (taken.contains(name)) name += "_";
+            taken.insert(name);
+            result[i] = name;
+        }
+        return result;
     }
 
     // --- Types ----------------------------------------------------------------
@@ -838,7 +1016,9 @@ private:
         const auto id = key(cursor);
         if (const auto found = records_.find(id); found != records_.end()) return found->second;
         auto& result = records_[id];
-        result.name = neura_name(record_name(cursor));
+        const bool by_typedef = typedef_names_.contains(id);
+        const auto raw_name = record_name(cursor);
+        result.name = ordinary_name(raw_name);
         if (lib_.clang_Cursor_isNull(definition)) {
             result.reason = "its definition is not visible";
             return result;
@@ -847,16 +1027,18 @@ private:
             result.reason = "an anonymous struct";
             return result;
         }
+        result.name = class_name(raw_name, by_typedef, result.rename);
         const auto type = lib_.clang_getCursorType(cursor);
         result.size = lib_.clang_Type_getSizeOf(type);
         std::vector<Field> fields;
+        std::vector<std::string> c_names;
         std::string reason;
         long long position = 0;
         long long alignment = 1;
         visit(cursor, [&](CXCursor child) {
             if (!reason.empty() || lib_.clang_getCursorKind(child) != CXCursor_FieldDecl) return;
             Field field;
-            field.name = neura_name(text(lib_.clang_getCursorSpelling(child)));
+            field.name = text(lib_.clang_getCursorSpelling(child));
             if (lib_.clang_Cursor_isBitField(child)) {
                 reason = "bit-field " + field.name;
                 return;
@@ -897,6 +1079,22 @@ private:
             reason = "a packed or explicitly aligned layout";
         stored.reason = reason;
         stored.supported = reason.empty();
+        if (stored.supported) {
+            if (!stored.rename.empty()) renames_.push_back(stored.rename);
+            // The names of the fields: the generated class names its own
+            // members, its record classes and the import aliases without a
+            // receiver, so a field may not be called one of them.
+            std::set<std::string> classes{stored.name};
+            std::vector<std::string> spelled;
+            for (const auto& field : fields) {
+                spelled.push_back(field.name);
+                if (field.type.kind == Mapped::Kind::Struct) classes.insert(field.type.record);
+            }
+            const auto names = scope_names(spelled, "a field of struct " + raw_name, [&](const std::string& name) {
+                return class_member(name) || classes.contains(name);
+            });
+            for (std::size_t i = 0; i < fields.size(); ++i) fields[i].name = names[i];
+        }
         stored.fields = std::move(fields);
         if (stored.supported) emit_record(stored);
         return stored;
@@ -1000,8 +1198,8 @@ private:
         for (const auto& field : record.fields) {
             const auto offset = std::to_string(field.offset);
             if (field.count >= 0) {
-                out << "            for (let i = 0; i < " << field.count << " && i < " << field.name << ".length; i++) {\n";
-                out << "                " << write_at(field.type, offset + " + (i as int64) * " + std::to_string(field.size), field.name + "[i]") << "\n";
+                out << "            for (let neura_index = 0; neura_index < " << field.count << " && neura_index < " << field.name << ".length; neura_index++) {\n";
+                out << "                " << write_at(field.type, offset + " + (neura_index as int64) * " + std::to_string(field.size), field.name + "[neura_index]") << "\n";
                 out << "            }\n";
             } else {
                 out << "            " << write_at(field.type, offset, field.name) << "\n";
@@ -1065,7 +1263,7 @@ private:
             if (lib_.clang_getCursorKind(cursor) == CXCursor_FunctionDecl) {
                 const auto where = file_of(cursor);
                 if (!where.empty())
-                    elsewhere_.emplace(neura_name(text(lib_.clang_getCursorSpelling(cursor))),
+                    elsewhere_.emplace(ordinary_name(text(lib_.clang_getCursorSpelling(cursor))),
                                        "declared in " + utf8_generic(utf8_path(where).filename()) +
                                            ", not in the imported header " + utf8_generic(header_.filename()));
             }
@@ -1094,7 +1292,7 @@ private:
             if (!lib_.clang_Cursor_isMacroBuiltin(cursor)) {
                 const auto name = text(lib_.clang_getCursorSpelling(cursor));
                 if (lib_.clang_Cursor_isMacroFunctionLike(cursor)) {
-                    unsupported_.emplace(neura_name(name), "a function-like macro");
+                    unsupported_.emplace(ordinary_name(name), "a function-like macro");
                 } else {
                     // A macro defined as nothing, such as an include guard,
                     // has only its name as a token.
@@ -1114,8 +1312,10 @@ private:
         const auto integer_type = map(lib_.clang_getEnumDeclIntegerType(cursor));
         visit(cursor, [&](CXCursor child) {
             if (lib_.clang_getCursorKind(child) != CXCursor_EnumConstantDecl) return;
-            const auto name = neura_name(text(lib_.clang_getCursorSpelling(child)));
+            const auto c_name = text(lib_.clang_getCursorSpelling(child));
+            const auto name = ordinary_name(c_name);
             if (declared(name)) return;
+            note_rename(c_name, name, "an enumerator");
             const bool is_unsigned = integer_type.scalar.type.starts_with("u");
             const auto value = is_unsigned ? std::to_string(lib_.clang_getEnumConstantDeclUnsignedValue(child))
                                            : std::to_string(lib_.clang_getEnumConstantDeclValue(child));
@@ -1140,13 +1340,18 @@ private:
         const auto storage = lib_.clang_Cursor_getStorageClass(cursor);
         if (storage == CX_SC_Static) return;
         const auto c_name = text(lib_.clang_getCursorSpelling(cursor));
-        const auto name = neura_name(c_name);
+        if (!globals_seen_.insert(c_name).second) return;
+        const auto name = ordinary_name(c_name);
         const auto type = lib_.clang_getCursorType(cursor);
         const auto size = lib_.clang_Type_getSizeOf(type);
-        if (declared(name + "_segment")) return;
+        // The module derives three names from the global's, and each of them
+        // yields to any C name of the header.
+        const auto segment_name = derived_name(name + "_segment");
+        note_rename(c_name, name, "a global");
+        note_rename(name + "_segment", segment_name, "the segment of the global " + c_name);
         std::ostringstream out;
         out << "    /// @brief The memory of the C global " << c_name << ".\n";
-        out << "    export let " << name << "_segment = func -> c_segment.MemorySegment => " << symbol(c_name)
+        out << "    export let " << segment_name << " = func -> c_segment.MemorySegment => " << symbol(c_name)
             << ".reinterpret(" << std::max<long long>(size, 0) << ");\n";
         auto mapped = map(type);
         // A pointer global reads as it is stored, absent for 0.
@@ -1155,13 +1360,17 @@ private:
             mapped.kind == Mapped::Kind::Struct) {
             const auto t = neura_type(mapped);
             out << "    /// @brief Reads the C global " << c_name << ".\n";
-            out << "    export let get_" << name << " = func -> " << t << " {\n";
-            out << "        let segment = " << name << "_segment();\n";
+            const auto get_name = derived_name("get_" + name);
+            note_rename("get_" + name, get_name, "the reader of the global " + c_name);
+            out << "    export let " << get_name << " = func -> " << t << " {\n";
+            out << "        let segment = " << segment_name << "();\n";
             out << "        return " << read_at(mapped, "0") << ";\n    };\n";
             if (!lib_.clang_isConstQualifiedType(type)) {
                 out << "    /// @brief Writes the C global " << c_name << ".\n";
-                out << "    export let set_" << name << " = func(value: " << t << ") {\n";
-                out << "        let segment = " << name << "_segment();\n";
+                const auto set_name = derived_name("set_" + name);
+                note_rename("set_" + name, set_name, "the writer of the global " + c_name);
+                out << "    export let " << set_name << " = func(value: " << t << ") {\n";
+                out << "        let segment = " << segment_name << "();\n";
                 out << "        " << write_at(mapped, "0", "value") << "\n    };\n";
             }
         }
@@ -1170,7 +1379,7 @@ private:
 
     void function(CXCursor cursor) {
         const auto c_name = text(lib_.clang_getCursorSpelling(cursor));
-        const auto name = neura_name(c_name);
+        const auto name = ordinary_name(c_name);
         if (functions_seen_.contains(c_name)) return;
         functions_seen_.insert(c_name);
         const auto type = lib_.clang_getCursorType(cursor);
@@ -1182,10 +1391,12 @@ private:
             return;
         }
         std::vector<std::pair<std::string, Mapped>> parameters;
+        std::vector<std::string> parameter_names;
         const auto count = lib_.clang_Cursor_getNumArguments(cursor);
         for (int i = 0; i < count; ++i) {
             const auto argument = lib_.clang_Cursor_getArgument(cursor, static_cast<unsigned>(i));
-            auto parameter = neura_name(text(lib_.clang_getCursorSpelling(argument)));
+            auto parameter = text(lib_.clang_getCursorSpelling(argument));
+            parameter_names.push_back(parameter);
             if (parameter.empty()) parameter = "arg" + std::to_string(i);
             auto mapped = map(lib_.clang_getCursorType(argument));
             qualify(mapped, argument, text(lib_.clang_getCursorSpelling(argument)));
@@ -1202,6 +1413,32 @@ private:
         if (declared(name)) {
             unsupported_.emplace(name, "the name is already declared");
             return;
+        }
+        note_rename(c_name, name, "a function");
+        {
+            // The body names the import aliases, the module's helpers and the
+            // struct classes of its signature, and declares the locals that
+            // body_local lists and a copy of each struct argument; a
+            // parameter may not be called any of them, nor anything that
+            // begins with neura_.
+            std::set<std::string> classes;
+            if (result.kind == Mapped::Kind::Struct) classes.insert(result.record);
+            for (std::size_t i = 0; i < parameters.size(); ++i) {
+                const auto& mapped = parameters[i].second;
+                if (mapped.kind != Mapped::Kind::Struct) continue;
+                classes.insert(mapped.record);
+                // The copy of a struct argument is called neura_ and the
+                // parameter's name, which may be one underscore longer than
+                // its C name.
+                const auto spelled = parameter_names[i].empty() ? parameters[i].first : parameter_names[i];
+                classes.insert("neura_" + spelled);
+                classes.insert("neura_" + spelled + "_");
+            }
+            const auto names = scope_names(parameter_names, "a parameter of " + c_name, [&](const std::string& n) {
+                return module_helper(n, ordinary_, n.back() == '_') || body_local(n) || classes.contains(n) ||
+                       (n.starts_with("neura_") && n.back() != '_');
+            });
+            for (std::size_t i = 0; i < parameters.size(); ++i) parameters[i].first = names[i];
         }
         // An inline function has no external definition: call an exported
         // wrapper compiled into the image's native library.
@@ -1360,7 +1597,7 @@ private:
             if (name.starts_with("neura_macro_")) variables.emplace(name.substr(12), cursor);
         });
         for (const auto& c_name : macro_names_) {
-            const auto name = neura_name(c_name);
+            const auto name = ordinary_name(c_name);
             const auto found = variables.find(c_name);
             if (found == variables.end()) {
                 unsupported_.emplace(name, "a macro that is not a constant expression");
@@ -1417,6 +1654,7 @@ private:
                 continue;
             }
             if (declared(name)) continue;
+            note_rename(c_name, name, "a macro");
             constants_ << "    /// @brief The C macro " << c_name << ".\n";
             constants_ << "    export const " << name << ": " << *declaration << ";\n";
         }
@@ -1497,6 +1735,7 @@ private:
         std::ostringstream out;
         out << "// Generated by neura from the C header " << utf8_generic(header_.filename()) << ". Do not edit.\n";
         for (const auto& [name, reason] : unsupported_) out << "// Not imported: " << name << ": " << reason << "\n";
+        for (const auto& renamed : renames_) out << "// Renamed: " << renamed << "\n";
         out << "import Std.DynamicForeign.Arena as c_arena;\n"
                "import Std.DynamicForeign.FunctionDescriptor as c_descriptor;\n"
                "import Std.Core.Float32 as c_float32;\n"
@@ -1550,6 +1789,11 @@ private:
     std::map<std::string, std::string> typedef_names_;
     std::map<std::string, Record> records_;
     std::set<std::string> names_;
+    // The C names of the ordinary namespace that the header spells.
+    std::set<std::string> ordinary_;
+    std::set<std::string> globals_seen_;
+    // One line for each name that the module spells differently from C.
+    std::vector<std::string> renames_;
     std::set<std::string> functions_seen_;
     std::set<std::string> symbols_;
     std::vector<std::string> macro_names_;

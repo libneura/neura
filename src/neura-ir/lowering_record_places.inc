@@ -367,8 +367,9 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
         return *container + "[]";
     }
     case IrOp::Load:
-        if (place.symbol == no_symbol || (!place.operands.empty() && place.operands.front().type.kind != TypeKind::Module))
-            return std::nullopt;
+        // A static or a global is one storage whatever qualifies it: a
+        // module, or an object whose value is discarded.
+        if (place.symbol == no_symbol) return std::nullopt;
         return (is_primitive_reference(place.type) ? "&" : "") + std::to_string(place.symbol);
     case IrOp::Field: {
         if (place.symbol == no_symbol || place.operands.size() != 1) return std::nullopt;
@@ -385,6 +386,94 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
     }
 }
 
+// The borrows that one call makes (Types.md, Exclusivity): each argument to
+// a `&T` or `&R` parameter, each argument of a variadic tail of `&T`
+// elements, and the receiver of a `mut` method. A call through a function
+// value takes its parameters' types from the value's type.
+std::vector<Lowering::CallBorrow> Lowering::call_borrows(const IrNode& call) const {
+    std::vector<CallBorrow> result;
+    const auto add = [&](const IrNode& place, bool receiver) {
+        if (auto path = borrowed_place(place)) result.push_back({std::move(*path), &place, receiver});
+    };
+    // A variadic tail of borrows is one Collection of places.
+    const auto add_tail = [&](const IrNode& pack, const IrType& type) {
+        if (pack.op != IrOp::Collection || type.arguments.empty() || !is_primitive_reference(type.arguments.front()))
+            return;
+        for (const auto& element : pack.operands) add(element, false);
+    };
+    if (call.op == IrOp::CallClosure) {
+        if (call.operands.empty()) return result;
+        const auto& signature = call.operands.front().type.arguments;
+        for (std::size_t i = 1; i < call.operands.size() && i <= signature.size(); ++i)
+            if (is_primitive_reference(signature[i - 1])) add(call.operands[i], false);
+        return result;
+    }
+    if ((call.op != IrOp::Call && call.op != IrOp::VirtualCall && call.op != IrOp::ExternalCall &&
+         call.op != IrOp::BaseInitialize && call.op != IrOp::Allocate && call.op != IrOp::ConformanceCall) ||
+        call.symbol == no_symbol || call.symbol >= program_.symbols.size())
+        return result;
+    const auto& target = symbol(call.symbol);
+    const auto& parameters = target.parameters;
+    if (call.operands.size() < parameters.size()) return result;
+    const auto leading = call.operands.size() - parameters.size();
+    for (std::size_t i = 0; i < call.operands.size(); ++i) {
+        if (i < leading) {
+            if (i == 0 && mut_method(call.symbol)) add(call.operands[i], true);
+            continue;
+        }
+        const auto& type = symbol(parameters[i - leading]).type;
+        if (is_primitive_reference(type))
+            add(call.operands[i], false);
+        else if (target.variadic != VariadicKind::None && i + 1 == call.operands.size())
+            add_tail(call.operands[i], type);
+    }
+    return result;
+}
+
+namespace {
+
+// Whether the path `inner` is `outer` or lies inside it: a field or
+// component below it, or an element of it.
+bool place_contains(const std::string& outer, const std::string& inner) {
+    return inner == outer ||
+           (inner.size() > outer.size() && inner.starts_with(outer) && (inner[outer.size()] == '.' || inner[outer.size()] == '['));
+}
+
+// Whether two paths reach elements of one array or list, whatever follows
+// the element: `&xs[i].a` and `&xs[j].b` may be one element's components.
+bool same_elements(const std::string& first, const std::string& second) {
+    for (auto at = first.find("[]"); at != std::string::npos; at = first.find("[]", at + 2))
+        if (second.starts_with(first.substr(0, at + 2))) return true;
+    return false;
+}
+
+}  // namespace
+
+// The source text of a borrowed place, as written, for a message.
+std::string Lowering::borrowed_text(const IrNode& place) const {
+    if (place.op == IrOp::Receiver) return "instance";
+    if (place.op == IrOp::ReferencePlace && place.operands.size() == 1) return borrowed_text(place.operands.front());
+    if (place.op == IrOp::ScopedValue && !place.body.empty()) return borrowed_text(place.body.back());
+    if (auto text = source_text(place.span); text && !text->empty()) return *text;
+    return "this place";
+}
+
+// The array or list whose element `place` reaches, nearest to the root
+// binding, or null.
+const IrNode* Lowering::borrowed_container(const IrNode& place) const {
+    const IrNode* found = nullptr;
+    for (const auto* at = &place;;) {
+        if (at->op == IrOp::ScopedValue && !at->body.empty()) {
+            at = &at->body.back();
+            continue;
+        }
+        if (at->operands.empty()) return found;
+        if (at->op == IrOp::Index) found = &at->operands.front();
+        else if (at->op != IrOp::Field && at->op != IrOp::ReferencePlace) return found;
+        at = &at->operands.front();
+    }
+}
+
 // Two borrows in one call conflict when they name the same storage or one
 // contains the other (E0599): the `&` arguments and a `mut` method's
 // receiver. Any two places under elements of one array or list conflict.
@@ -392,41 +481,55 @@ std::optional<std::string> Lowering::borrowed_place(const IrNode& place) const {
 // whose storage cannot be named, such as fields of two objects, are not
 // compared.
 void Lowering::check_exclusive_borrows(const IrNode& call) const {
-    if ((call.op != IrOp::Call && call.op != IrOp::VirtualCall && call.op != IrOp::Allocate) ||
-        call.symbol == no_symbol || call.symbol >= program_.symbols.size())
-        return;
-    const auto& parameters = symbol(call.symbol).parameters;
-    if (call.operands.size() < parameters.size()) return;
-    const auto leading = call.operands.size() - parameters.size();
-    std::vector<std::pair<std::string, const IrNode*>> borrows;
-    for (std::size_t i = 0; i < call.operands.size(); ++i) {
-        const bool borrowed = i < leading ? i == 0 && mut_method(call.symbol)
-                                          : is_primitive_reference(symbol(parameters[i - leading]).type);
-        if (!borrowed) continue;
-        if (auto path = borrowed_place(call.operands[i])) borrows.emplace_back(std::move(*path), &call.operands[i]);
-    }
-    const auto contains = [](const std::string& outer, const std::string& inner) {
-        return inner == outer || (inner.starts_with(outer) && inner[outer.size()] == '.');
-    };
-    // Two places under elements of one array or list conflict whatever
-    // follows: `&xs[i].a` and `&xs[j].b` may be one element's components.
-    const auto same_elements = [](const std::string& first, const std::string& second) {
-        for (auto at = first.find("[]"); at != std::string::npos; at = first.find("[]", at + 2)) {
-            const auto prefix = first.substr(0, at + 2);
-            if (second.starts_with(prefix)) return true;
-        }
-        return false;
-    };
+    const auto borrows = call_borrows(call);
     for (std::size_t i = 0; i < borrows.size(); ++i)
         for (std::size_t j = i + 1; j < borrows.size(); ++j) {
-            const auto& [first, earlier] = borrows[i];
-            const auto& [second, later] = borrows[j];
-            if (!contains(first, second) && !contains(second, first) && !same_elements(first, second)) continue;
-            throw Diagnostic(later->span, "two borrows of one call overlap").with_code("E0599")
-                .label(earlier->span, first == second ? "this borrows the same place" : "this borrows a place that overlaps it")
-                .label(later->span, "borrowed again here")
-                .note("each borrow is the place itself for the call, so one would change what the other holds")
-                .help("copy one of them into a 'let' binding, pass that, and assign it back");
+            // A receiver comes first among the operands, so it is `first`.
+            const auto& first = borrows[i];
+            const auto& second = borrows[j];
+            const bool elements = same_elements(first.path, second.path);
+            if (!elements && !place_contains(first.path, second.path) && !place_contains(second.path, first.path))
+                continue;
+            const auto first_text = borrowed_text(*first.place);
+            const auto second_text = borrowed_text(*second.place);
+            const bool same = first.path == second.path && first_text == second_text;
+            const std::string role = first.receiver ? "the 'mut' receiver " : "";
+            auto error = Diagnostic(second.place->span, "two borrows of one call overlap").with_code("E0599");
+            if (same) {
+                error.label(first.place->span, role + "'" + first_text + "' is borrowed here")
+                    .label("'" + second_text + "' is borrowed again here")
+                    .note("each borrow is the place itself for the call, so a write through one changes what "
+                          "the other holds");
+            } else if (elements) {
+                const auto* container = borrowed_container(*second.place);
+                const auto container_text = container ? borrowed_text(*container) : std::string("one array or list");
+                error.label(first.place->span, role + "'" + first_text + "' is borrowed here")
+                    .label("'" + second_text + "' is borrowed here")
+                    .note("both are in elements of '" + container_text + "', and two elements of one array or "
+                          "list are taken to overlap, because their indices cannot be shown distinct");
+            } else {
+                const bool outer_first = place_contains(first.path, second.path);
+                error.label(first.place->span, role + "'" + first_text + "' is borrowed here")
+                    .label("'" + second_text + "' is borrowed here")
+                    .note("'" + (outer_first ? first_text : second_text) + "' contains '" +
+                          (outer_first ? second_text : first_text) + "', and each borrow is the place itself for "
+                          "the call, so a write through one changes what the other holds");
+            }
+            if (first.receiver) {
+                error.help("copy the argument into a 'let' binding first, as in 'let copy = " + second_text +
+                           ";', and pass '&copy'");
+            } else if (elements && !same && first.path.ends_with("[]") && second.path.ends_with("[]")) {
+                // Two whole elements: the exchange that needs no borrow.
+                error.help("to exchange the two elements, assign them together, which borrows nothing: '" +
+                           first_text + ", " + second_text + " = " + second_text + ", " + first_text + ";'");
+                error.help("otherwise copy one element into a 'let' binding, pass that, and assign it back");
+            } else if (same) {
+                error.help("pass a copy where the callee only reads the value; otherwise copy one of them into a "
+                           "'let' binding, pass that, and assign it back");
+            } else {
+                error.help("copy one of them into a 'let' binding, pass that, and assign it back");
+            }
+            throw error;
         }
 }
 

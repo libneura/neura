@@ -725,6 +725,16 @@ private:
     bool implements_requirement(SymbolId method) const;
     void reject_saved_mut_call(const IrNode& call, const Span& span, const char* how) const;
     std::optional<std::string> borrowed_place(const IrNode& place) const;
+    // One borrow of a call: its place's path, the place, and whether it is
+    // a `mut` method's receiver.
+    struct CallBorrow {
+        std::string path;
+        const IrNode* place{};
+        bool receiver{};
+    };
+    std::vector<CallBorrow> call_borrows(const IrNode& call) const;
+    std::string borrowed_text(const IrNode& place) const;
+    const IrNode* borrowed_container(const IrNode& place) const;
     void check_exclusive_borrows(const IrNode& call) const;
     bool record_view_place(const IrNode& place, const IrType& type) const;
     IrNode bind_record_view(IrNode place, const IrType& type, const Context* context);
@@ -4411,6 +4421,7 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         for (std::size_t i = 1; i < expr.operands.size(); ++i) {
             result.operands.push_back(value(expr.operands[i], context, &signature[i - 1], true));
         }
+        check_exclusive_borrows(result);
         return result;
     }
     // `R(...)`: a record is constructed without `new` (Types.md, Records).

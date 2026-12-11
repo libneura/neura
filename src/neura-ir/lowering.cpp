@@ -827,7 +827,8 @@ private:
     // The retired `Character` that the type of the cast being lowered names,
     // if any: a test of a class reference against it declines the fix.
     std::optional<Span> cast_retired_site_;
-    IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context);
+    IrNode optional_cast(const Expr& expr, IrNode source, const IrType& target, Context& context,
+                         const IrType* tested = nullptr);
     IrNode nil_cast(const Expr& expr, const IrType& target);
     IrNode unwrap_optional(IrNode optional, const Span& span, Context& context);
     bool plain_owner_path(const IrNode& read) const;

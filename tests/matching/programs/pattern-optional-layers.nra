@@ -5,7 +5,10 @@
 // guard, and an exhaustive match of `nil` and `x: P?` without `_`. The
 // binding is a constant that a nil test narrows, in the arm and in its
 // guard; `d is i: P?` binds the same way in an `if`, an `&&` chain and a
-// guard clause. Each runs at every tier, optimized or not, with the elision
+// guard clause, and an arm binding captured by a closure is narrowed by a
+// test inside the closure, as a `const` is. `d is T` and `d is i: T` with
+// the inner type `T` test both layers present, as the pattern `i: T` does,
+// bare and bound, negated and in an `&&` chain. Each runs at every tier, optimized or not, with the elision
 // of nil checks or without it (tests/matching/programs.py,
 // OptionalElisionTests).
 import Std.Io.Console as console;
@@ -82,13 +85,40 @@ const chained = func(d: Box??) -> string {
     return "other";
 };
 
-// `is i: Box` on a `Box??` follows the arm `i: Box` (both layers present);
-// pending a ruling, since `d is Box` there is E0415.
 const both_layers = func(d: Box??) -> string {
     if (d is i: Box) {
         return "box " + i.size.to_string();
     }
     return "not a box";
+};
+
+const bare = func(d: Box??) -> string {
+    if (d is Box && (d as Box?) != nil) {
+        return "box";
+    }
+    if (d !is Box) {
+        return if (d is Box?) "inner nil" else "absent";
+    }
+    return "unreached";
+};
+
+const both_clause = func(d: Box??) -> int {
+    if (d !is i: Box) {
+        return -1;
+    }
+    return i.size;
+};
+
+const int_layers = func(n: int??) -> string {
+    if (n is i: int && i > 4) {
+        return "big " + i.to_string();
+    }
+    return if (n is int) "int" else "no int";
+};
+
+const later = func(d: Box??) -> func() -> int => match (d) {
+    nil => new func() -> int => -1,
+    i: Box? => new func() -> int => if (i != nil) i.size else 0,
 };
 
 const guard_clause = func(d: Box??) -> string {
@@ -129,12 +159,17 @@ export let Main = module : program.Entry (
         console.println("{} {} {}", chained(outer), chained(inner), chained(full));
         console.println("{} {} {}", guard_clause(outer), guard_clause(inner), guard_clause(full));
         console.println("{} {} {}", both_layers(outer), both_layers(inner), both_layers(full));
+        console.println("{} {} {}", bare(outer), bare(inner), bare(full));
+        console.println("{} {} {}", both_clause(outer), both_clause(inner), both_clause(full));
+        const calls = [later(outer), later(inner), later(full)];
+        console.println("{} {} {}", calls[0](), calls[1](), calls[2]());
         const no_int: int? = nil;
         const five: int? = 5;
         const n_outer: int?? = nil;
         const n_inner: int?? = no_int;
         const n_full: int?? = five;
         console.println("{} {} {}", numbers(n_outer), numbers(n_inner), numbers(n_full));
+        console.println("{} {} {}", int_layers(n_outer), int_layers(n_inner), int_layers(n_full));
         const no_any: any? = nil;
         const some_any: any? = 3 as any;
         const a_outer: any?? = nil;

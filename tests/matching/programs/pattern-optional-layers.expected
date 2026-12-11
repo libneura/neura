@@ -8,6 +8,10 @@ absent inner nil box 2
 other other big 2
 absent inner nil box 2
 not a box not a box box 2
+absent inner nil box
+-1 -1 2
+-1 0 2
 absent inner nil int 5
+no int no int big 5
 absent inner nil int 3
 no any no any int 3

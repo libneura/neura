@@ -1,0 +1,8 @@
+// An arm binding is narrowed as a `const` is: a test outside a closure does
+// not narrow the copy the closure captures, so the read inside it is E0592;
+// a test inside the closure narrows it there.
+const Box = class (export let size: int);
+const later = func(layers: Box??) -> func() -> int => match (layers) {
+    nil => new func() -> int => -1,
+    inner: Box? => if (inner != nil) new func() -> int => inner.size else new func() -> int => 0,
+};

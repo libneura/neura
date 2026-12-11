@@ -1954,6 +1954,11 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-doc-examples.py"
         --neura "$<TARGET_FILE:neura>" --root "${CMAKE_CURRENT_SOURCE_DIR}"
     )
+    # The Neura sources the project ships (stdlib/, examples/, templates/) are formatted: `neura fmt` changes none.
+    add_test(NAME tooling-format-tree COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-format.py"
+        --neura "$<TARGET_FILE:neura>" --root "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     # The agent skill's standard library signature index matches stdlib/ (prompts/generate-stdlib-api.py).
     add_test(NAME prompts-stdlib-api COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/prompts/generate-stdlib-api.py" --check

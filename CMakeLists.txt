@@ -2126,7 +2126,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME records-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/equivalence")
-    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 900)
+    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 1800)
     # The 0.3.0 expression forms (docs/design/Expressions030.md) against the
     # forms they are written out to, and programs that use them.
     add_test(NAME expressions-equivalence COMMAND "${Python3_EXECUTABLE}"

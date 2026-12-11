@@ -1,0 +1,50 @@
+// Overload groups under reflection (docs/lang/Reflection.md, Overloaded methods): no descriptor of the program's
+// universe, library types included, shows a numbered name, and a name with several methods is found by
+// `methods_named`, never by `method`.
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Test as test;
+
+let Pair = class (
+    export let sum = func(a: int32) -> int32 => a
+        or func(a: int32, b: int32) -> int32 => a + b;
+    export let single = func(a: int32) -> int32 => a;
+    let hidden = func(a: int32) -> int32 => a
+        or func(a: string) -> string => a;
+);
+
+export let OverloadTests = module (
+    export let test_no_numbered_name_in_any_descriptor = func() -> void {
+        test.assert(types.of_value(new Pair()).methods_named("sum").length == 2);
+        for (let ordinal in 0 .. registry.count()) {
+            for (let method in registry.at(ordinal).methods) {
+                test.assert(method.name.index_of("$") < 0);
+                test.assert(method.to_string().index_of("$") < 0);
+            }
+        }
+    };
+
+    export let test_lookup_by_name = func() -> void {
+        last pair = types.of_value(new Pair());
+        test.assert(pair.method("sum") == nil);
+        test.assert(pair.method("hidden") == nil);
+        test.assert(pair.method("single") != nil);
+        test.assert(pair.method("absent") == nil);
+        test.assert(pair.methods_named("single").length == 1);
+        test.assert(pair.methods_named("hidden").length == 2);
+        test.assert(pair.methods_named("absent").length == 0);
+        last alternatives = pair.methods_named("sum");
+        test.assert_equal_string("sum(a: int32) -> int32", alternatives[0].to_string());
+        test.assert_equal_string("sum(a: int32, b: int32) -> int32", alternatives[1].to_string());
+        test.assert(alternatives[0].exported && alternatives[1].exported);
+        test.assert(!pair.methods_named("hidden")[0].exported);
+    };
+
+    export let test_invoke_named_reaches_each_alternative = func() -> void {
+        last target = variants.of(new Pair());
+        test.assert_equal_int32(4, target.invoke_named("sum", new([variants.of(4 as int32)])).get<int32>());
+        test.assert_equal_int32(9, target.invoke_named("sum", new([variants.of(4 as int32), variants.of(5 as int32)])).get<int32>());
+        test.assert_equal_int32(4, target.invoke_named("single", new([variants.of(4 as int32)])).get<int32>());
+    };
+);

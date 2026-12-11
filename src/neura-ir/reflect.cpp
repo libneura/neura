@@ -536,6 +536,24 @@ private:
         return false;
     }
 
+    // A method as its source names it: an overload alternative by the name of
+    // its group, not the numbered name lowering gives it. No `$` name leaves
+    // the compiler toward reflection data.
+    std::string written(SymbolId method) const {
+        const auto& item = symbol(method);
+        return valid(item.overload_group) ? symbol(item.overload_group).name : item.name;
+    }
+
+    // Whether two methods take the same parameter types and give the same result type.
+    bool same_signature(SymbolId first, SymbolId second) const {
+        const auto& a = symbol(first);
+        const auto& b = symbol(second);
+        if (a.parameters.size() != b.parameters.size() || !(a.type == b.type)) return false;
+        for (std::size_t i = 0; i < a.parameters.size(); ++i)
+            if (!(symbol(a.parameters[i]).type == symbol(b.parameters[i]).type)) return false;
+        return true;
+    }
+
     // Instance methods visible on a class or interface: the most-derived
     // declaration of each name, base methods after the type's own.
     std::vector<SymbolId> methods(SymbolId type) const {
@@ -567,8 +585,13 @@ private:
                 // A member further down the chain hides one of a base only
                 // when a call of the base's could run it (dispatch.hpp): a
                 // private member and its namesakes are listed apart.
-                auto& taken = seen[item.name];
-                if (std::ranges::none_of(taken, [&](SymbolId other) { return may_select(program_, id, other); })) {
+                auto& taken = seen[written(id)];
+                // The alternatives of a group share a written name and are told apart by their signatures, so a
+                // member hides only one of its own written name and signature (an override, or a conversion
+                // that a subclass redeclares for the same result).
+                if (std::ranges::none_of(taken, [&](SymbolId other) {
+                        return may_select(program_, id, other) && same_signature(id, other);
+                    })) {
                     taken.push_back(id);
                     result.push_back(id);
                 }
@@ -644,7 +667,7 @@ private:
             std::vector<std::pair<std::string, IrType>> parameters;
             for (const auto parameter : symbol(required).parameters)
                 parameters.emplace_back(symbol(parameter).name, symbol(parameter).type);
-            auto method = function(symbol(required).name, symbol(required).type, parameters);
+            auto method = function(written(required), symbol(required).type, parameters);
             symbol(method.id).owner = id;
             symbol(method.id).exported = true;
             symbol(method.id).overrides = required;
@@ -653,7 +676,7 @@ private:
             const auto result = symbol(required).type;
             usable_all = usable_all && (result.kind == TypeKind::Void || usable(result));
             if (!usable_all) {
-                method.body.push_back(trap("reflection: " + describe(face).name + "." + symbol(required).name +
+                method.body.push_back(trap("reflection: " + describe(face).name + "." + written(required) +
                                            " cannot be called through a proxy"));
                 finish(method);
                 continue;
@@ -1189,7 +1212,7 @@ private:
                         std::string flags;
                         if (exported(method)) flags += 'e';
                         if (exported(method) && invocable(method)) flags += 'v';
-                        result += "M\t" + escape(item.name) + "\t" + std::to_string(ord_or_any(item.type)) + "\t" +
+                        result += "M\t" + escape(written(method)) + "\t" + std::to_string(ord_or_any(item.type)) + "\t" +
                                   flags + "\n" + tags(item) + params(method);
                     }
                 }
@@ -2061,19 +2084,19 @@ private:
                     const auto method = all[m];
                     const auto selected = binary("==", load(build.parameters[2]), integer(static_cast<std::int64_t>(m)));
                     if (!exported(method)) {
-                        statements.push_back(branch(selected, {trap("reflection: method " + symbol(method).name + " of " +
+                        statements.push_back(branch(selected, {trap("reflection: method " + written(method) + " of " +
                                                                     name + " is not exported")}));
                         continue;
                     }
                     if (!invocable(method)) {
-                        statements.push_back(branch(selected, {trap("reflection: method " + symbol(method).name + " of " +
+                        statements.push_back(branch(selected, {trap("reflection: method " + written(method) + " of " +
                                                                     name + " cannot be invoked dynamically")}));
                         continue;
                     }
                     std::vector<int> kinds;
                     for (const auto parameter : symbol(method).parameters) kinds.push_back(ord_or_any(symbol(parameter).type));
                     statements.push_back(branch(selected, with_arguments(build.parameters[3], kinds, build.id,
-                                                                          name + "." + symbol(method).name,
+                                                                          name + "." + written(method),
                                                                           [&](std::vector<IrNode> values) {
                         auto call = make(IrOp::VirtualCall, span_, symbol(method).type);
                         call.symbol = method;

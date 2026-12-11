@@ -32,7 +32,7 @@ is listed as milestones, each with its gate.
 | Server | `neura-server-host` runs a fresh worker process for each request; nothing a program holds survives between requests. A server image calls `Std.App.run` and handles one `app.Request`. | [Server host](../runtime/ServerHost.md) |
 | SQL | `Std.Data.Sql` takes SQL as a string with `$1`, `$2` parameters and returns `Row` values read by column name. Statements do not overlap: one holds its execution until it ends. | [SQL](../runtime/Sql.md) |
 | Projects | `neura new --template fullstack` writes `contracts`, `ui`, `server` and `desktop` packages. `neura build --target web` and `--target server` build separate bundles. An import outside a package's closure is [E1030](../diagnostics/E1030.md), and a host service outside a target's capability groups is [E1027](../diagnostics/E1027.md). `neura dev` runs one target. | [Projects and bundles](../apps/Projects.md) |
-| Tags | An unregistered tag is an error. `.Sensitive` is informational: only `Std.Reflect.Codec` reads it. `.Idempotent` and `.MaxSteps` are reserved and rejected. | [Tags](Tags.md#catalogue) |
+| Tags | An unregistered tag is an error. `.Sensitive` is informational: only `Std.Reflect.Codec` reads it. `.Idempotent` and `.MaxSteps` are reserved and rejected. A tag never changes the operations lowering emits ([Project](../Project.md)). | [Tags](Tags.md#catalogue) |
 
 Expected failures are `Result<T>` values whose error is the library's `Error` enum ([Errors](Errors.md)). There
 is no second type parameter for a domain error; a program that needs one returns an enum of outcomes.
@@ -108,7 +108,7 @@ export const restock = func(id: int64, amount: int32) -> Result<Restock>;
 | Rule | |
 | --- | --- |
 | Context | The leading `app.RequestContext` parameter is dropped. |
-| Failure | The type stays `Result<T>`; the set of `Err` values widens. A browser call can also fail with an `Io` error of kind `TimedOut`, `ConnectionRefused`, `ConnectionReset` or `Cancelled` (the calling component unmounted), or a `Custom` error whose code names a server failure, a version mismatch, or an action whose outcome is unknown because the connection ended after the request was sent ([Error](Stdlib.md#63-error)). Nothing is retried unless the endpoint is a query, or an action carries a checked `.Idempotent`. |
+| Failure | The type stays `Result<T>`; the set of `Err` values widens. A browser call can also fail with an `Io` error of kind `TimedOut`, `ConnectionRefused`, `ConnectionReset` or `Cancelled` (the calling component unmounted), or a `Custom` error whose code names a server failure, a version mismatch, or an action whose outcome is unknown because the connection ended after the request was sent ([Error](Stdlib.md#63-error)). Only a query is ever retried; an action never is. |
 | What the web image may not contain | An endpoint body; the text of a `sql` island; any function, constant or import reached only from them. The web image is then checked by [E1027](../diagnostics/E1027.md) as today, so a body that survived would be refused by its `sql` or `app` services. |
 | Server-only types | `app.RequestContext`, `sql.Pool`, `sql.Connection`, `sql.Transaction`, and any type whose module needs a capability group the web target cannot have, may appear in no signature the web target keeps. A new diagnostic at the type. |
 | Secrets | A field or class tagged `.Sensitive` may not be part of an endpoint's result or parameters, at any depth. A new diagnostic at the field, naming the endpoint. |
@@ -295,7 +295,6 @@ Inside the body, SQL strings and comments do not end a hole or the body.
 | `.Validate(validator: name)` | endpoints | Names a `.Pure` function of the endpoint's parameters, without the context, that returns a `T?` of the endpoint's result type. The server calls it before the body: `nil` lets the body run, and a value is the answer. The browser may call the same function before it sends. |
 | `.Bridge(name: string)` | modules | The same partition for a desktop target: the web side calls through the [desktop bridge](../apps/Desktop.md) instead of HTTP. |
 | `.Sensitive` | as today | Today informational. New: rejected in any endpoint's parameters or result. |
-| `.Idempotent` | endpoints | Today reserved. New: checked as a law obligation ([module interfaces](ModuleInterfaces.md#laws-as-the-modules-contract), Laws Phase 4); an action that carries it may be retried. Until that check exists it stays reserved. |
 | `.MaxSteps(steps: integer)` | endpoints | Today reserved. New: the server runs the endpoint's call with that step limit, and the call traps past it; for a function that is not an endpoint it stays reserved. |
 
 Tag arguments stay literals and qualified names ([Tags](Tags.md#syntax)): a duration is a number of seconds.
@@ -355,7 +354,6 @@ is otherwise an inference.
 | 2 | Pages and `.Route` | Every pattern rule rejected at the table; link then parse returns the page for each variant and for boundary integers; an unmatched path gives `nil`; exhaustive render checked. |
 | 3 | `.Server`, `.Endpoint`, the partition, `.Auth`, `.Public`, `.Cache`, `.Invalidates`, `.Validate`, `.Bridge`, `.Sensitive`, `.MaxSteps` on endpoints | The web image of the example contains no endpoint body and no SQL text and passes E1027; calls round-trip 64-bit boundary values through browser and server; a version mismatch is refused before the endpoint runs. |
 | 4 | `sql` island | A fixture for each schema error is caught with no database; the same queries run on SQLite and PostgreSQL; an unmodelled construct is reported. |
-| 5 | Checked `.Idempotent` | Its law is proved for the endpoint, which needs Laws Phase 4 ([module interfaces](ModuleInterfaces.md#phases)); an action without it is never retried. |
 
 ## Platform milestones
 
@@ -406,6 +404,7 @@ is otherwise an inference.
 | `.RateLimit` | A host policy, not a language contract; first needs long-lived server state. |
 | `.Isolation`, `.Actor` | Depend on the isolation milestone; the execution boundary is a host setting until then. |
 | `.ServerOnly`, `.ClientOnly` | The partition and E1030 already keep server code out of the web image. |
+| `.Idempotent` on an action, to allow a retry | It stays reserved. An action has effects, such as a write through SQL, so it is not `.Pure` and no [law](ModuleInterfaces.md#laws-as-the-modules-contract) can state its idempotence; nothing checks the promise, so no action is retried. |
 | `.Untrusted` | Reserved today; a taint check is a separate proposal. |
 | `.Header`, `.Cookie` | Request fields stay on the context (decision 9). |
 | `.Hydrate`, `.Job`, `.Cron`, `.MaxBody`, `.Secret` | Platform features of later milestones, not part of this contract. |

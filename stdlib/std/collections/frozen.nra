@@ -5,7 +5,7 @@ import Std.Core.Optional as optional;
 /// @brief Lists that nobody can change, with storage nobody else holds.
 /// A FrozenList copies its elements into private storage when it is built, and every
 /// operation that would change it returns a new list instead. Its element type must be
-/// deeply immutable (E0580), so a UI state may hold one. In 0.3.0 a FrozenList cannot be sent to
+/// deeply immutable (E0580), so a UI state may hold one. In 0.3.1 a FrozenList cannot be sent to
 /// another task: the image format admits no list in a transferable layout (E0602).
 .Since("0.3.0")
 export let Frozen = module (

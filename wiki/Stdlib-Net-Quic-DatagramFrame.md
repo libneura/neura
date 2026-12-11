@@ -18,19 +18,19 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **DatagramFrame** · [`export const TypeWithoutLength: uint64 = 48`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L16)
+- **DatagramFrame** · [`export const TypeWithoutLength: uint64 = 48`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L17)
   The frame type without a Length field.
-- **DatagramFrame** · [`export const TypeWithLength: uint64 = 49`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L18)
+- **DatagramFrame** · [`export const TypeWithLength: uint64 = 49`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L19)
   The frame type with a Length field.
-- **DatagramFrame** · [`export const MaxDatagramFrameSizeParameter: uint64 = 32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L20)
+- **DatagramFrame** · [`export const MaxDatagramFrameSizeParameter: uint64 = 32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L21)
   The transport parameter ID of `max_datagram_frame_size`.
-- **DatagramFrame** · [`export let encode = func(data: List<uint8>, with_length: bool) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L25)
+- **DatagramFrame** · [`export let encode = func(data: List<uint8>, with_length: bool) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L26)
   The frame carrying `data`, with a Length field when `with_length` (required unless the frame is the last in its packet). Tagged `.NoDiscard`.
-- **DatagramFrame** · [`export let encoded_size = func(data_length: int, with_length: bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L39)
+- **DatagramFrame** · [`export let encoded_size = func(data_length: int, with_length: bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L40)
   The size of the encoded frame. Tagged `.Pure`.
-- **DatagramFrame** · [`export let fits = func(data_length: int, with_length: bool, max_frame_size: uint64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L45)
+- **DatagramFrame** · [`export let fits = func(data_length: int, with_length: bool, max_frame_size: uint64) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L46)
   True when a frame of this datagram stays within the peer's `max_datagram_frame_size` (zero means the peer does not accept DATAGRAM frames). Tagged `.Pure`.
-- **DatagramFrame** · [`export let decode = func(bytes: List<uint8>, offset: int) -> Result<(List<uint8>, int)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L52)
+- **DatagramFrame** · [`export let decode = func(bytes: List<uint8>, offset: int) -> Result<(List<uint8>, int)>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/quic/datagram-frame.nra#L53)
   Decodes the DATAGRAM frame at `offset` of a packet payload that ends at `bytes.length`: the data and the offset after the frame. A Parse error when the type is not 0x30 or 0x31 (Syntax) or the bytes end early (UnexpectedEnd). Tagged `.NoDiscard`.
 <!-- END SOURCE API -->
 

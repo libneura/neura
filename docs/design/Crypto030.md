@@ -165,7 +165,7 @@ Shamir's prime-field encoding is fixed to big-endian integers and 82 coefficient
 
 The following public entries need a runtime service or a binding to a service. The [NVM host service table](../runtime/NVM.md#host-services) specifies the existing service contracts.
 
-`SecretBytes.try_lock` uses `neura.memory.lock.*` on Linux, which excludes dedicated buffers from swap, core dumps and forked children. On success the retained heap list is zeroed and subsequent exposures make ordinary heap copies. On failure the caller keeps its original list and receives the provider error. The host clears a locked buffer on release or when execution ends. A recording run refuses allocation.
+`SecretBytes.try_lock` uses `neura.memory.lock.*`. On Linux it excludes dedicated buffers from swap, core dumps and forked children; on Windows it uses `VirtualLock` and excludes the buffer from Windows Error Reporting memory. On success the retained heap list is zeroed and subsequent exposures make ordinary heap copies. On failure the caller keeps its original list and receives the provider error. The host clears a locked buffer on release or when execution ends. A recording run refuses allocation.
 
 | Stub | Host operation needed |
 | --- | --- |

@@ -1,0 +1,61 @@
+// Port to the collections of 0.3.1 (List<P>). The holder of a borrowed
+// component is replaced during the call, then the borrow is written: a class
+// field, a nested component, a global, a list element, through an '&R' and
+// through a 'mut' method's 'instance'. The record is borrowed in place, so
+// the write lands in the replacement (Types.md, Exclusivity). Arrays cannot
+// be held where a call could replace them (E0451).
+import Std.Io.Console as console;
+import Std.Program as program;
+const Q = record (let n: int, let s: string);
+const P = record (let x: int, let y: int, let q: Q) (
+    export mut const viaself = func(h: H) { setg(&instance.x, h); setq(&instance.q.n, h); };
+);
+let H = class (
+    export let p: P = P(1, 2, Q(3, "h"));
+    export let xs: List<P> = new([P(10, 20, Q(30, "e0")), P(11, 21, Q(31, "e1"))]);
+);
+let G: P = P(5, 6, Q(7, "g"));
+// replace the holder then write through the borrow
+const setg = func(a: &int, h: H) {
+    h.p = P(100, 200, Q(300, "new"));
+    h.xs[0] = P(1000, 2000, Q(3000, "newe"));
+    G = P(50, 60, Q(70, "newg"));
+    a = a + 1;
+};
+const setq = func(a: &int, h: H) {
+    h.p = P(101, 201, Q(301, "new2"));
+    G = P(51, 61, Q(71, "newg2"));
+    h.xs[0] = P(1001, 2001, Q(3001, "newe2"));
+    a = a + 7;
+};
+const through = func(r: &P, h: H) { setg(&r.x, h); setq(&r.q.n, h); };
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new H();
+        setg(&h.p.x, h);
+        console.print_line("field " + h.p.to_string());
+        setq(&h.p.q.n, h);
+        console.print_line("nested field " + h.p.to_string());
+        setg(&G.x, h);
+        console.print_line("global " + G.to_string());
+        setq(&G.q.n, h);
+        console.print_line("nested global " + G.to_string());
+        setg(&h.xs[0].x, h);
+        console.print_line("array elem " + h.xs[0].to_string());
+        setq(&h.xs[0].q.n, h);
+        console.print_line("nested array elem " + h.xs[0].to_string());
+        through(&h.p, h);
+        console.print_line("through &R field " + h.p.to_string());
+        through(&G, h);
+        console.print_line("through &R global " + G.to_string());
+        through(&h.xs[0], h);
+        console.print_line("through &R elem " + h.xs[0].to_string());
+        h.p.viaself(h);
+        console.print_line("mut field " + h.p.to_string());
+        G.viaself(h);
+        console.print_line("mut global " + G.to_string());
+        h.xs[0].viaself(h);
+        console.print_line("mut elem " + h.xs[0].to_string());
+        return program.ExitCode.Ok;
+    };
+);

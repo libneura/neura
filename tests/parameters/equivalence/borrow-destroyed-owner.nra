@@ -1,0 +1,28 @@
+// The class instance that holds a borrowed component is destroyed during the
+// call: the next access through the borrow traps, as an access through a
+// field borrow after its owner's explicit destruction does (Types.md,
+// Primitive references), at every tier.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Q = record (let n: int, let s: string);
+const P = record (let x: int, let y: int, let q: Q);
+let H = class (
+    export let p: P = P(1, 2, Q(3, "h"));
+);
+const poke = func(a: &int, h: H) {
+    console.print_line("read " + a.to_string());
+    destroy h;
+    console.print_line("before write");
+    a = 99;
+    console.print_line("wrote " + a.to_string());
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new H();
+        poke(&h.p.q.n, h);
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

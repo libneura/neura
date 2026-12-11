@@ -2028,6 +2028,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME parameters-borrow-forgery COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/borrow-forgery.py" "$<TARGET_FILE:neura>")
     set_tests_properties(parameters-borrow-forgery PROPERTIES TIMEOUT 300)
+    # Two components of one record forged into one, and component borrows
+    # through a module imported from .nir: hand-computed values in every mode.
+    add_test(NAME parameters-borrow-component-nir COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/borrow-component-nir.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(parameters-borrow-component-nir PROPERTIES TIMEOUT 300)
     # Programs of the matching milestone (docs/design/Matching030.md), each
     # run in every build route at the default tier and at tier 0.
     add_test(NAME matching-programs COMMAND "${Python3_EXECUTABLE}"

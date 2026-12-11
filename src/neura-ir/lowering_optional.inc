@@ -393,7 +393,7 @@ IrNode Lowering::optional_equality(const Expr& expr, IrNode left, IrNode right, 
             .label("an optional is compared with an optional of a related type, or with nil");
     const auto left_type = left.type;
     const auto right_type = right.type;
-    if (op == "===" && unique_owner(*left_payload) && unique_owner(*right_payload) &&
+    if ((equality_as_030(expr.span.file) ? op == "==" || op == "!=" : op == "===") && unique_owner(*left_payload) && unique_owner(*right_payload) &&
         plain_owner_path(left) && plain_owner_path(right))
         return owner_optional_equality(expr, std::move(left), std::move(right), negated);
     const auto saved_left = hidden_local("$left", left_type, expr.operands[0].span, context);

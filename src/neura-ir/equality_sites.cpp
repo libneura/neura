@@ -7,6 +7,7 @@
 #include "lexer/lexer.hpp"
 #include "util/source_map.hpp"
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
@@ -20,6 +21,8 @@ namespace {
 std::mutex sites_mutex;
 bool recording = false;
 std::vector<EqualitySite> sites;
+std::atomic<bool> as_030 = false;
+std::map<std::string, bool> files_030;
 
 std::string json(const std::string& text) {
     std::string out = "\"";
@@ -109,6 +112,27 @@ void record_equality_sites(bool on) {
 bool recording_equality_sites() {
     const std::lock_guard lock(sites_mutex);
     return recording;
+}
+
+void type_equality_as_030(bool on) {
+    const std::lock_guard lock(sites_mutex);
+    as_030 = on;
+    files_030.clear();
+}
+
+bool equality_as_030(const std::string& file) {
+    if (!as_030) return false;
+    const std::lock_guard lock(sites_mutex);
+    if (const auto found = files_030.find(file); found != files_030.end()) return found->second;
+    const auto source = SourceMap::global().find(file);
+    bool old = false;
+    if (source && source->kind() == SourceKind::User) {
+        const auto& text = source->text();
+        old = !(text.starts_with(equality_marker) ||
+                text.find("\n" + std::string(equality_marker)) != std::string::npos);
+    }
+    files_030.emplace(file, old);
+    return old;
 }
 
 void add_equality_site(EqualitySite site) {

@@ -82,6 +82,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# emit-ir's site option; --as-0.3.0 makes it --equality-sites-0.3.0.
+SITES_FLAG = "--equality-sites"
 TIMEOUT = 900
 SWAP = {"==": "===", "!=": "!==", "===": "==", "!==": "!="}
 CLASS_KINDS = {"class", "interface", "owner"}
@@ -280,7 +282,7 @@ def support_directory(root: Path, path: str) -> Path | None:
 def run_program(neura: Path, root: Path, program: Path, library: bool) -> dict:
     """One program's report: its JSON lines, with file names made relative to the root."""
     support = None if library else support_directory(root, str(program.relative_to(root)))
-    flags = ["emit-ir", "--equality-sites-library" if library else "--equality-sites"]
+    flags = ["emit-ir", "--equality-sites-library" if library else SITES_FLAG]
     if support is not None:
         flags += ["-I", str(support)]
     if not library:
@@ -539,7 +541,7 @@ def run_literal(neura: Path, root: Path, literal: Literal, scratch: Path, index:
     program = directory / "literal.nra"
     program.write_text(literal.text, encoding="utf-8")
     host_directory = (root / literal.host).parent
-    flags = ["emit-ir", "--equality-sites", "-I", str(host_directory)]
+    flags = ["emit-ir", SITES_FLAG, "-I", str(host_directory)]
     try:
         done = subprocess.run([str(neura), *flags, program.name], cwd=directory, capture_output=True, text=True,
                               errors="replace", timeout=TIMEOUT, env=dict(os.environ, NEURA_GPU="off"))
@@ -620,7 +622,14 @@ def main() -> int:
     parser.add_argument("--report", type=Path)
     parser.add_argument("--sites", type=Path, help="write the merged typing as JSON lines")
     parser.add_argument("--write", action="store_true", help="apply the swap (otherwise a dry run)")
+    parser.add_argument("--as-0.3.0", dest="as_030", action="store_true",
+                        help="type files without the marker line with the equality of 0.3.0, as "
+                             "'check --swap-equality' does (emit-ir --equality-sites-0.3.0), to compare that "
+                             "typing with the compiler built before the change")
     options = parser.parse_args()
+    if options.as_030:
+        global SITES_FLAG
+        SITES_FLAG = "--equality-sites-0.3.0"
     root = options.root.resolve()
     neura = options.neura.resolve()
     # neura reads the library next to its own build directory, so a binary

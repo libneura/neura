@@ -5243,6 +5243,10 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
                            right_type ? describe_equality_type(program_, *right_type) : std::string("nil"),
                            has_type_parameter(left_type) || (right_type && has_type_parameter(*right_type))});
     };
+    // The equality of 0.3.0, for `check --swap-equality` only
+    // (equality_sites.hpp): class `==` compares identity and `===` calls
+    // `equals` on any operand.
+    const bool before_031 = (op == "==" || op == "!=" || op == "===") && equality_as_030(expr.span.file);
     // `a !== b` arrives here as `!(a === b)`.
     if (op == "===" && (expr.operands[0].kind == ExprKind::Nil || expr.operands[1].kind == ExprKind::Nil)) {
         // `x === nil` is a presence test, as `x == nil` is: no `equals` call.
@@ -5250,7 +5254,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         equal.text = "==";
         PresentMirror mirror(*this);
         mirror_present_reads(expr, equal, mirror);
-        const auto outer = std::exchange(identity_against_nil_, &equal);
+        const auto outer = std::exchange(identity_against_nil_, before_031 ? nullptr : &equal);
         try {
             auto result = binary(equal, context, expected);
             identity_against_nil_ = outer;
@@ -5274,7 +5278,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             // does, through optional_equality.
             const auto* inner = payload;
             while (const auto* next = optional_payload(*inner)) inner = next;
-            if (!identity(*inner)) reject_value_identity(expr, left.type);
+            if (!identity(*inner) && !before_031) reject_value_identity(expr, left.type);
             IrNode right;
             try {
                 right = value(expr.operands[1], context, &left.type);
@@ -5291,6 +5295,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             note_site("optional", left.type, &right.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
+        if (before_031) return equals_comparison(expr, std::move(left), context, false);
         if (identity(left.type)) return identity_comparison(expr, std::move(left), context);
         reject_value_identity(expr, left.type);
     }
@@ -5365,7 +5370,8 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         }
         if (equality && class_reference(left.type)) {
             // `a == b` on a class or interface reference calls `a.equals(b)`
-            // (docs/lang/Types.md, Equality).
+            // (docs/lang/Types.md, Equality); it compared identity in 0.3.0.
+            if (before_031) return identity_comparison(expr, std::move(left), context);
             return equals_comparison(expr, std::move(left), context, op == "!=");
         } else {
             right = value(rhs, context, &left.type);
@@ -5494,7 +5500,8 @@ IrNode Lowering::identity_comparison(const Expr& expr, IrNode left, Context& con
             .with_code("E0403").label("compared with a " + describe(left.type));
     note_site("identity", right.type);
     auto result = node(IrOp::Binary, expr.span, bool_type);
-    result.text = "==";
+    // `!=` only in the typing of 0.3.0 (equality_as_030).
+    result.text = expr.text == "!=" ? "!=" : "==";
     result.operands.push_back(std::move(left));
     result.operands.push_back(std::move(right));
     return result;

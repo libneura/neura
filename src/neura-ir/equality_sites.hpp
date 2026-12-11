@@ -4,6 +4,7 @@
 
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace neura {
@@ -36,6 +37,22 @@ bool recording_equality_sites();
 void add_equality_site(EqualitySite site);
 // The sites recorded so far, in the order lowering reached them.
 std::vector<EqualitySite> recorded_equality_sites();
+
+// The line that `neura check --swap-equality` puts first in each file it
+// rewrites: a file that holds it is written in the meaning of 0.3.1.
+inline constexpr std::string_view equality_marker = "// neura: equality 0.3.1";
+
+// The typing `neura check --swap-equality` classifies by: while it is on, a
+// user file without the marker line has the equality of 0.3.0, so that a
+// program written for it checks as it did (class `==` and `!=` compare
+// identity, an owner included, `===` and `!==` call `equals` on any operand,
+// a value or a type parameter included, and `x === nil` tests absence on any
+// optional), and an error that the swap itself removes does not stop the
+// classification. Library, generated and marked files keep the meaning of
+// 0.3.1. Only for classifying: a program lowered so is never emitted.
+void type_equality_as_030(bool on);
+// Whether `file` has the equality of 0.3.0 now.
+bool equality_as_030(const std::string& file);
 
 // A type as the migration reads it: its kind, then what the kind needs, as
 // `class:'Name'`, `interface:'Name'`, `opt(class:'Name')`,

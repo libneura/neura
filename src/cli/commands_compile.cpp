@@ -251,9 +251,12 @@ neura::IrProgram load_program(const Options& options) {
 // emit-ir --equality-sites: the sites lowering records, then the comparisons
 // each instance of a generic makes at a generic site, read after
 // specialization with every optional still written as one. A program that
-// stops at an error prints the sites lowered before it and fails.
+// stops at an error prints the sites lowered before it and fails. With
+// --equality-sites-0.3.0 its files without the marker are typed with the
+// equality of 0.3.0, as check --swap-equality types them.
 int emit_equality_sites(const Options& options) {
     neura::record_equality_sites(true);
+    neura::type_equality_as_030(options.equality_sites_030);
     neura::IrProgram program;
     try {
         program = load_program(options);
@@ -909,27 +912,42 @@ int prove(const Options& options) {
 
 namespace {
 
-// The line that marks a file the equality swap rewrote.
-constexpr std::string_view equality_marker = "// neura: equality 0.3.1";
+using neura::equality_marker;
 
 // check --swap-equality (docs/lang/Neura0.3.1.md, Equality): before 0.3.1,
 // `==` on class and interface references compared identity and `===`
 // called `equals`; now `==` calls `equals` and `===` is identity. The text
 // is valid either way, so no diagnostic finds it: this swaps the operator of
 // every comparison of class or interface references, or of optionals of
-// them, in the files given, by the typing of the program as it checks now,
-// which the swap does not change. `x === nil` and `x !== nil` on a
-// reference become `==` and `!=` (the same presence test). It is not
-// idempotent, so each file it rewrites gets the marker line first, and a
-// file with the marker that has a comparison to swap stops the run. `==` on
-// a type parameter bounded by a class was identity and now calls `equals`,
-// and `===` on a type parameter is E0597, so such a site is listed for a
-// hand: identity is `===` on the operands held as the bound type. Nothing
-// is written unless every file can be.
+// them, in the files given, by the typing of 0.3.0 (equality_as_030), which
+// the swap does not change: an owner compared with `==`, E0466 now, is
+// swapped too. `x === nil` and `x !== nil` on a reference become `==` and
+// `!=` (the same presence test). It is not idempotent, so each file it
+// rewrites gets the marker line first; a file with the marker is typed and
+// left as 0.3.1 code, so a project migrated in part, a marked module
+// importing an unmarked one or the reverse, checks and finishes. A file
+// swapped by hand without the marker cannot be told from 0.3.0 code: it is
+// typed as 0.3.0, and swapped back where it still checks. `==` on a type
+// parameter bounded by a class was identity and now calls `equals`, and
+// `===` on a type parameter is E0597, so such a site is listed for a hand:
+// identity is `===` on the operands held as the bound type. Nothing is
+// written unless every file can be.
 int swap_equality(const Options& options) {
     neura::record_equality_sites(true);
-    if (const auto status = check_program(load_source_program(options)); status != 0) {
-        std::cerr << "neura: check --swap-equality: the program must check first; it swaps nothing\n";
+    neura::type_equality_as_030(true);
+    int status = 0;
+    try {
+        status = check_program(load_source_program(options));
+    } catch (neura::Diagnostic& error) {
+        // A file swapped by hand is read as 0.3.0 code without the marker.
+        error.note("check --swap-equality reads a file without the line '" + std::string(equality_marker) +
+                   "' with the equality of 0.3.0; a file migrated by hand needs that line first");
+        throw;
+    }
+    if (status != 0) {
+        std::cerr << "neura: check --swap-equality: the program must check with the equality of 0.3.0 in its "
+                     "files without the line '" << equality_marker << "'; it swaps nothing (a file migrated by "
+                     "hand needs that line first)\n";
         return status;
     }
     auto& sources = neura::SourceMap::global();
@@ -958,6 +976,8 @@ int swap_equality(const Options& options) {
     for (const auto& site : neura::recorded_equality_sites()) {
         if (!inputs.contains(fs::weakly_canonical(site.op.file)) || site.path == "value" || site.path == "law")
             continue;
+        // Library, generated and marked files are 0.3.1 code already.
+        if (!neura::equality_as_030(site.op.file)) continue;
         const auto written = neura::source_text(site.op).value_or("");
         const auto found = swapped.find(written);
         if (found == swapped.end()) continue;
@@ -979,14 +999,6 @@ int swap_equality(const Options& options) {
             swap = class_kind(left) || class_kind(right);
         }
         if (!swap) continue;
-        if (file->kind() == neura::SourceKind::Library) {
-            refused.emplace(file->name(), "it is a standard library file, which is migrated already");
-            continue;
-        }
-        if (file->kind() == neura::SourceKind::Generated) {
-            refused.emplace(file->name(), "it was generated from a C header");
-            continue;
-        }
         edits[file->name()][site.op.offset] = {site.op.length, site.op.line, site.op.column, written, found->second};
         marked.insert(file->name());
     }
@@ -997,10 +1009,6 @@ int swap_equality(const Options& options) {
     std::map<std::string, std::string> texts;
     for (const auto& name : marked) {
         const auto& checked = sources.find(name)->text();
-        if (edits.contains(name) && has_marker(checked)) {
-            refused.emplace(name, "it holds the line '" + std::string(equality_marker) + "', so it was swapped already");
-            continue;
-        }
         std::ifstream in(name, std::ios::binary);
         const std::string disk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (disk != checked) {
@@ -1013,6 +1021,13 @@ int swap_equality(const Options& options) {
             for (auto it = at->second.rbegin(); it != at->second.rend(); ++it)
                 text.replace(it->first, it->second.length, it->second.new_text);
         texts[name] = std::string(equality_marker) + "\n" + text;
+    }
+    for (const auto& input : options.files) {
+        std::ifstream in(input, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (has_marker(text))
+            std::cout << "marked " << platform::native_utf8_path(input) << " is 0.3.1 code already; it is left as "
+                      << "it is\n";
     }
     for (const auto& hand : hands) std::cout << "hand " << hand << "\n";
     for (const auto& [name, reason] : refused) std::cout << "refused " << name << " " << reason << "\n";

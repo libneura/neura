@@ -390,14 +390,25 @@ export let Model = module (
             return nil;
         };
 
-        /// @brief The first method named `label`, or nil.
+        /// @brief The method named `label`, or nil when no method has that name or several do: the alternatives of
+        /// an overload group and a private method with an exported namesake each count, and nil never stands for
+        /// the first of them. `methods_named` lists them all.
         export let method = func(label: string) -> MethodInfo? {
+            last found = methods_named(label);
+            return if (found.length == 1) found[0] else nil;
+        };
+
+        /// @brief Every method named `label`, in the order of `methods`: the alternatives of an overload group, each
+        /// under the name written in the source and told apart by its parameters and result, and a private
+        /// method of a base that a method of the same name further down does not hide. Empty when there is none.
+        export let methods_named = func(label: string) -> List<MethodInfo> {
+            last found: List<MethodInfo> = new;
             for (let item in methods) {
                 if (item.name == label) {
-                    return item;
+                    found.append(item);
                 }
             }
-            return nil;
+            return found;
         };
 
         /// @brief The first attribute named `tag`, or nil.
@@ -498,13 +509,26 @@ export let Model = module (
         export let invoke = func(index: int, arguments: List<Variant>) -> Variant =>
             wrap(intrinsics.invoke(raw, ordinal, index, raws(arguments)));
 
-        /// @brief Calls the first method named `label`.
+        /// @brief Calls the method named `label`. When the name has several exported alternatives, the one the
+        /// arguments select (see `select_method`) runs; no fitting alternative, or more than one with no best,
+        /// traps.
         export let invoke_named = func(label: string, arguments: List<Variant>) -> Variant {
-            last method = descriptor().method(label);
-            if (method == nil) {
+            last found = descriptor().methods_named(label);
+            if (found.length == 0) {
                 trap_with_message("reflection: " + descriptor().name + " has no method " + label);
             }
-            return invoke(method.index, arguments);
+            return invoke(select_method(descriptor(), label, found, arguments, -1).index, arguments);
+        };
+
+        /// @brief Calls the method named `label` whose result type is `T`, as `invoke_named` does among the
+        /// alternatives of that result type. The alternatives of a class's `convert` differ by result alone, so
+        /// this is the call that reaches each of them by name; `invoke_named` of such a name is ambiguous.
+        export let invoke_named_to = func<T>(label: string, arguments: List<Variant>) -> Variant {
+            last found = descriptor().methods_named(label);
+            if (found.length == 0) {
+                trap_with_message("reflection: " + descriptor().name + " has no method " + label);
+            }
+            return invoke(select_method(descriptor(), label, found, arguments, intrinsics.ordinal_of<T>()).index, arguments);
         };
 
         let field_index = func(label: string) -> int {
@@ -608,6 +632,151 @@ export let Model = module (
     export let is_standard_optional = func(type: TypeDescriptor) -> bool =>
         type.standard_optional && type.kind == kinds.TypeKind.Enum && type.variants.length == 2 &&
         type.variants[0].payloads.length == 0 && type.variants[1].payloads.length == 1;
+
+    /// @brief How well a dynamic argument fits a parameter, as the ranks of overload resolution
+    /// (docs/lang/CoreLanguage.md, Function overloads) read for a value that has a type at run time: 1 the same
+    /// type, 2 a class or interface it derives from or `any`, 4 nil for an optional parameter, 5 a lift into an
+    /// optional parameter; 0 does not fit. A conversion never fits, as at a call. Whatever fits here is accepted
+    /// by `invoke`, whose own check is the same.
+    let fit = func(argument: Variant, parameter: int) -> int {
+        if (parameter == -2) {
+            return if (argument.ordinal == 0) 0 else 2;
+        }
+        if (argument.ordinal == parameter) {
+            return 1;
+        }
+        last wanted = descriptor(parameter);
+        if (is_standard_optional(wanted)) {
+            if (argument.ordinal == 0) {
+                return 4;
+            }
+            last payload = wanted.variants[1].payloads[0].type_ordinal;
+            if (payload < 0) {
+                return 0;
+            }
+            last inner = descriptor(payload);
+            if (argument.ordinal == payload && ((payload >= 1 && payload <= 14) || inner.kind == kinds.TypeKind.Char)) {
+                return 5;
+            }
+            if ((inner.kind == kinds.TypeKind.Class || inner.kind == kinds.TypeKind.Interface) &&
+                argument.descriptor().derives_from(inner)) {
+                return 5;
+            }
+            return 0;
+        }
+        if (argument.ordinal == 0) {
+            return 0;
+        }
+        if ((wanted.kind == kinds.TypeKind.Class || wanted.kind == kinds.TypeKind.Interface) &&
+            argument.descriptor().derives_from(wanted)) {
+            return 2;
+        }
+        return 0;
+    };
+
+    /// @brief 1 when `first` is a better match for the arguments than `second` (no worse on every argument and
+    /// better on one; between two assignable parameters the more specific type is better), -1 when `second` is
+    /// better than `first`, 0 otherwise.
+    let prefer = func(arguments: List<Variant>, first: MethodInfo, second: MethodInfo) -> int {
+        let better = false;
+        let worse = false;
+        for (let i in 0 .. arguments.length) {
+            last a = first.parameters[i].type_ordinal;
+            last b = second.parameters[i].type_ordinal;
+            last x = fit(arguments[i], a);
+            last y = fit(arguments[i], b);
+            if (x < y) {
+                better = true;
+            } else if (x > y) {
+                worse = true;
+            } else if (x == 2 && a != b) {
+                if (b == -2 || (a != -2 && descriptor(a).derives_from(descriptor(b)))) {
+                    better = true;
+                } else if (a == -2 || descriptor(b).derives_from(descriptor(a))) {
+                    worse = true;
+                }
+            }
+        }
+        if (better && !worse) {
+            return 1;
+        }
+        return if (worse && !better) -1 else 0;
+    };
+
+    let argument_types = func(arguments: List<Variant>) -> string {
+        let text = "(";
+        for (let i in 0 .. arguments.length) {
+            text += (if (i == 0) "" else ", ") + (if (arguments[i].ordinal == 0) "nil" else arguments[i].descriptor().name);
+        }
+        return text + ")";
+    };
+
+    /// @brief The method of `all`, the methods named `label`, that a dynamic call with `arguments` runs; a
+    /// `result` of 0 or more keeps the alternatives of that result type and traps when there is none. Without
+    /// exported methods the first is returned, and calling it fails as before; with one exported method that one
+    /// is, whatever the arguments, and calling it fails as a wrong call of a method without alternatives does.
+    /// Among several exported alternatives the candidates are the invocable ones whose parameter count is the
+    /// argument count and that every argument fits (see `fit`); the call runs the one no other candidate beats
+    /// (see `prefer`), and traps when there is no candidate or the best is not one.
+    let select_method = func(type: TypeDescriptor, label: string, all: List<MethodInfo>,
+        arguments: List<Variant>, result: int) -> MethodInfo {
+        last exported: List<MethodInfo> = new;
+        for (let item in all) {
+            if (item.exported && (result < 0 || item.result_ordinal == result)) {
+                exported.append(item);
+            }
+        }
+        if (exported.length == 0 && result >= 0) {
+            trap_with_message("reflection: no method " + label + " of " + type.name + " returns " + name_of(result));
+        }
+        if (exported.length == 0) {
+            return all[0];
+        }
+        if (exported.length == 1) {
+            return exported[0];
+        }
+        last fits: List<MethodInfo> = new;
+        for (let item in exported) {
+            let all_fit = item.invocable && item.parameters.length == arguments.length;
+            if (all_fit) {
+                for (let i in 0 .. arguments.length) {
+                    if (fit(arguments[i], item.parameters[i].type_ordinal) == 0) {
+                        all_fit = false;
+                    }
+                }
+            }
+            if (all_fit) {
+                fits.append(item);
+            }
+        }
+        if (fits.length == 0) {
+            trap_with_message("reflection: no method " + label + " of " + type.name + " accepts the arguments " +
+                argument_types(arguments));
+        }
+        last best: List<MethodInfo> = new;
+        for (let item in fits) {
+            let beaten = false;
+            for (let other in fits) {
+                if (other.index != item.index && prefer(arguments, other, item) == 1) {
+                    beaten = true;
+                }
+            }
+            if (!beaten) {
+                best.append(item);
+            }
+        }
+        if (best.length == 1) {
+            return best[0];
+        }
+        last tied = if (best.length == 0) fits else best;
+        let text = "";
+        for (let item in tied) {
+            text += (if (text == "") "" else "; ") + item.to_string();
+        }
+        trap_with_message("reflection: the call of " + type.name + "." + label + " with the arguments " +
+            argument_types(arguments) + " is ambiguous between " + text);
+        return fits[0];
+    };
 
     /// @brief The constant default of parameter `index` of constructor `selector` of the class at `ordinal`, which
     /// `ParamInfo.has_default` lists. A parameter without one traps.

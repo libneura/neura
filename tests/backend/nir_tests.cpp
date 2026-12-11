@@ -8935,6 +8935,127 @@ export const f = func(xs: P[], c: C, flag: bool) {
     fs::remove_all(directory);
 }
 
+// A borrow rooted at an element of an array or a list passes the checks of
+// any other root on its path from the element (review F1): every component
+// on the way is `let`, and no tuple's element is on it. The record view
+// `&R` and the scalar view `&int` alike. An element of a `const` list
+// binding is borrowed: a list is a reference.
+NEURA_TEST(nir, element_rooted_view_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-element-rooted";
+    fs::create_directories(directory);
+    const auto source = directory / "elements.nra";
+    std::ofstream(source) << R"(const Q = record (let n: int, m: int);
+const R = record (let w: int, v: int);
+const P = record (let x: int, z: int, let q: Q, ql: Q, let rs: List<R>);
+const k = func(v: &int) { };
+const h = func(q: &Q) { };
+export const f = func(xs: List<P>, ar: P[], ts: List<(P, int)>) {
+    const cs = xs;
+    k(&xs[0].x);
+    k(&ar[0].x);
+    k(&xs[0].q.n);
+    h(&xs[0].q);
+    k(&xs[0].rs[1].w);
+    k(&cs[0].x);
+    h(&ar[0].q);
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "elements.nir")).empty(), "the honest program verifies after .nir");
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind,
+                          std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto unscoped = [](IrNode& node) -> IrNode& {
+        auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    };
+    const auto f = named(honest, "f", SymbolKind::Function);
+    const auto views = [&](IrProgram& program) {
+        std::vector<IrNode*> found;
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol && node.operands.size() == 1)
+                found.push_back(&node);
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            if (body.owner == f)
+                for (auto& node : body.instructions) walk(walk, node);
+        return found;
+    };
+    {
+        auto counted = honest;
+        check(views(counted).size() == 7, "the program has the seven element-rooted borrows written");
+    }
+    std::vector<std::string> problems;
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        if (std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+                return issue.message.find(expected) != std::string::npos;
+            }))
+            return;
+        std::string reported;
+        for (const auto& issue : issues) reported += "\n    " + issue.message;
+        problems.push_back(std::string(label) + ": the verifier reports '" + std::string(expected) + "', but " +
+                           (issues.empty() ? std::string("it reports nothing") : "it reports:" + reported));
+    };
+    const auto z = named(honest, "z", SymbolKind::Field, "P");
+    const auto ql = named(honest, "ql", SymbolKind::Field, "P");
+    const auto v = named(honest, "v", SymbolKind::Field, "R");
+    const std::string last = "reached through the 'last' component";
+    // The `last` component itself, of a list element and of an array element.
+    for (const std::size_t at : {0U, 1U}) {
+        auto forged = honest;
+        unscoped(views(forged)[at]->operands.front()).symbol = z;
+        refused(forged, at == 0 ? "&xs[0].z" : "&ar[0].z", last);
+    }
+    // Through a `last` component: the scalar view and the record view.
+    for (const std::size_t at : {2U, 3U, 6U}) {
+        auto forged = honest;
+        auto& place = unscoped(views(forged)[at]->operands.front());
+        auto& through = at == 2 ? unscoped(place.operands.front()) : place;
+        through.symbol = ql;
+        refused(forged, at == 2 ? "&xs[0].ql.n" : at == 3 ? "&xs[0].ql (an &Q)" : "&ar[0].ql (an &Q)", last);
+    }
+    // A `last` component under a nested element: `&xs[0].rs[1].v`.
+    {
+        auto forged = honest;
+        unscoped(views(forged)[4]->operands.front()).symbol = v;
+        refused(forged, "&xs[0].rs[1].v", last);
+    }
+    // A tuple's element inside an element: `&ts[0][0].x`.
+    {
+        auto forged = honest;
+        auto& place = unscoped(views(forged)[0]->operands.front());
+        const auto ts = named(forged, "ts", SymbolKind::Parameter, "f");
+        auto element = place.operands.front();
+        element.operands.front().symbol = ts;
+        element.operands.front().type = forged.symbols[ts].type;
+        element.type = forged.symbols[ts].type.arguments.front();
+        IrNode project{};
+        project.op = IrOp::Project;
+        project.text = "0";
+        project.type = element.type.arguments.front();
+        project.span = element.span;
+        project.operands = {element};
+        place.operands = {project};
+        refused(forged, "&ts[0][0].x", "takes a place whose record cannot be changed");
+    }
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused as expected:" + listed);
+    fs::remove_all(directory);
+}
+
 // The forms in which a record is declared and built, forged: lowering
 // builds a record only by its header constructor (Allocate of the record
 // type, naming its `init`), and specialization erases records into tuples

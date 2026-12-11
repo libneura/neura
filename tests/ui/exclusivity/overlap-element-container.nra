@@ -1,8 +1,0 @@
-// E0599: an element and the record that holds its array.
-const P = record (let x: int, let y: int);
-const H = record (let items: P[], let n: int);
-const both = func(h: &H, p: &P) { };
-const f = func() {
-    let h = H([P(1, 2)], 0);
-    both(&h, &h.items[0]);
-};

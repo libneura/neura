@@ -1713,6 +1713,12 @@ private:
                 return refuse("takes an element whose type is not its container's element type");
             if (root->operands[1].type.kind != TypeKind::Integer)
                 return refuse("takes an element at an index that is not an integer");
+            // The path from the element to the borrowed place passes the
+            // checks of any other root: `let` components only, no tuple's
+            // element (Types.md, Records).
+            if (!program_.records_erased)
+                if (const auto reason = unwritable_record_place(place, function))
+                    return refuse("takes a place whose record cannot be changed: " + *reason);
             return;
         }
         if (root == &place) return refuse("is neither an element nor a component of a record");

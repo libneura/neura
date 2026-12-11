@@ -1,7 +1,7 @@
 // An equality operator with an optional operand tests absence first: two
 // absent operands are equal, one absent and one present are not, and only
 // two present operands are compared with the operator itself, so
-// `x === nil` never calls `equals` (Types.md, Optional types).
+// `x == nil` never calls `equals` (Types.md, Optional types).
 import Std.Io.Console as console;
 import Std.Program as program;
 

@@ -1,6 +1,6 @@
 // Deep recursive values: a 100,000-element list and a 20,000-deep tree. Building, walking, copying and dropping
 // them adds no frames and no native recursion, because a box is filled with words that already exist and the
-// collector marks with a work list. The generated ===, hash_code and to_string walk the list's spine, its last
+// collector marks with a work list. The generated equals, hash_code and to_string walk the list's spine, its last
 // payload of its own type, with a loop, so they cost no frames either. Recursion through the program's own
 // functions, or through a payload of the enum's type that is not the last, is bounded by the frame limit as
 // always; recursive-enum-depth.nra and value-member-location.nra in tests/backend/traps show that trap.

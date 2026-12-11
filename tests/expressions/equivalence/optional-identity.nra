@@ -1,4 +1,4 @@
-// '===' with an optional operand on either side: two absent operands are
+// '==' with an optional operand on either side: two absent operands are
 // equal, one absent is unequal to a present one, and two present ones are
 // compared with 'equals', which an absent operand never calls (Types.md,
 // Optional types).

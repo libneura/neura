@@ -1,6 +1,7 @@
-// `a !== b` (docs/design/Expressions030.md, Value inequality, edge case 46),
-// built against value-inequality.expanded.nra, the same program written with
-// `!(a === b)`.
+// `a != b` on a class, the 0.3.1 spelling of the `a !== b` of
+// docs/design/Expressions030.md (Value inequality, edge case 46), built
+// against value-inequality.expanded.nra, the same program written with
+// `!(a == b)`.
 import Std.Io.Console as console;
 import Std.Program as program;
 

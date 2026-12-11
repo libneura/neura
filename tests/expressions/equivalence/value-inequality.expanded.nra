@@ -1,4 +1,4 @@
-// The program of value-inequality.operator.nra written with `!(a === b)`.
+// The program of value-inequality.operator.nra written with `!(a == b)`.
 import Std.Io.Console as console;
 import Std.Program as program;
 

@@ -1,4 +1,4 @@
-// '===' and '!==' with an optional operand on either side test absence
+// '==' and '!=' with an optional operand on either side test absence
 // first, and a test that proves an operand present narrows it inside them
 // (Types.md, Optional types; Narrowing).
 let Box = class ( export let n: int = 1; );

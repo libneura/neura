@@ -85,7 +85,7 @@ Aliases use the companion of their resolved type. Built-in members take preceden
 
 ### Primitive references
 
-Prefix a Boolean, integer, float, character, or string type with `&` to declare a non-null alias to mutable storage of that exact type. An ordinary read through the alias yields the stored primitive value. Assigning through the alias changes the stored value and leaves the alias pointing at the same storage.
+Prefix a Boolean, integer, float, character, or string type with `&` to declare a non-null alias to mutable storage of that exact type. An ordinary read through the alias yields the stored primitive value. Assigning through the alias changes the stored value and leaves the alias pointing at the same storage. A record is borrowed too, as `&R`, by a parameter only ([Records](#records)). In generic code `&T` takes the type that its instance gives `T`, which must be one of these types or a record; such a `&T` is the type of a parameter or a binding, not of a field or a result (E0428).
 
 <!-- example: check -->
 ```neura
@@ -719,6 +719,7 @@ A pattern is one of:
 | `Enum.Variant`, `Enum.Variant(p, ...)`, `Enum.Variant { field: p, label }` | that variant, whose payloads match their sub-patterns | what the sub-patterns bind |
 | `(p, q)`, `(p,)` | a tuple whose elements match the sub-patterns | what the sub-patterns bind |
 | `Record { component: p, label }`, `Record(p, q)` | a record whose components match the sub-patterns; the braced form names the components it tests, the positional form lists all of them in the order of the header | what the sub-patterns bind |
+| `record { field: p, label }` | an [anonymous record](#anonymous-records) whose named fields match the sub-patterns; only the braced form, since its fields have no written order | what the sub-patterns bind |
 | `name: Type` | a value of type `Type`, the subject's own type or a type derived from it | `name`, a constant of type `Type` |
 | `Type`, `_: Type` | a value of type `Type` | nothing |
 
@@ -877,124 +878,113 @@ Write instead:
 
 Images built by 0.3.0 that use class hooks still run ([NVR](NVR#class-hooks-18)).
 
-### Anonymous classes
+### Anonymous records
 
-A class body can be written wherever a type is expected: in the annotation of a binding or field, a parameter or result type, a tuple element, a collection element, and a type argument.
+`record (x: int, y: int)` written where a type is expected is an anonymous record type, and `record { x: 1, y: 2 }` is a value of it. It is a [record](#records) without a name: a value stored in its words wherever it is held, compared field by field with `==`, copied with `with`, never `nil` (its optional is `record (x: int)?`).
 
 ```text
-anonymous-class := "class" [":" base] ["implements" interface ("," interface)*] "(" member* ")"
+anonymous-record-type  := "record" "(" field ("," field)* [","] ")"
+field                  := tag* name ":" type
+anonymous-record-value := "record" "{" name ":" expression ("," name ":" expression)* [","] "}"
 ```
-
-The members use the grammar of a class declaration's body, and each ends with `;`. In a type position, `class` begins a body only when it is followed by `(` and then `)` or a member (`export`, `static`, `let`, `const`, or `last` and a name, or the `#` of a member's tags), by `implements`, or by `: Base` and then `implements` or `(` and a member. Anything else after `class` leaves it the [umbrella type](#umbrella-class-and-nil), so `x as class`, `x is class`, `<T: class>`, and `if (c) x as class else y` keep their meaning. A body with a base and no members, `class : Base ()`, is therefore not recognized; write a member, or use `Base`. After `new`, `class()` followed by anything but `(` is the umbrella type with no arguments, as before, and `new class()()` constructs the empty anonymous class. The rule against an annotation on a definition, `let X: T = class (...)` ([E0208](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0208.md)), is unrelated: an anonymous class is a type, not a definition.
 
 <!-- example: check -->
 ```neura
-const describe = func(point: class (export let x: int; export let y: int;)) -> string {
-    return point.x.to_string() + "," + point.y.to_string();
+const point = func(x: int, y: int) -> record (x: int, y: int) => record { y: y, x: x };
+
+const total = func(p: record (y: int, x: int)) -> int => p.x + p.y;
+
+const moved = func() -> int {
+    let p = point(1, 2);
+    let q = with(p) { x: 10 };
+    return total(q);
 };
-
-let origin: class (
-    export let x: int = 0;
-    export let y: int = 0;
-) = new;
-origin.x = 3;
-let text = describe(origin);
 ```
 
-**Identity.** A body whose members are all `let` instance fields without accessor clauses or [tags](Tags) is *fields-only*. Its class is identified by its fields: their order, names, and types. Two fields-only bodies with the same fields, anywhere in the program or in the prebuilt modules it links, are the same class, so the parameter of `describe` above and the annotation of `origin` name one type. Field initializers are not part of the identity. Every field of a fields-only body is exported (otherwise nothing could use it, [E0532](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0532.md)) and has a type annotation ([E0534](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0534.md)), so exportedness and mutability are part of the identity only in that they are always the same. Any other body is a class of its own at each place it is written: one with a method, an `init` or `deinit`, a static member, a cast, a base, or interfaces, and also one with a `const` or `last` field, a field with [accessors](#accessors), or a member with a tag, because each of these gives the class behaviour or attributes that its fields alone do not describe. A tag such as `#Deprecated` or `#Unit("px")` is an attribute of the field's declaration, which a structural identity shared across the program could not keep apart: two bodies whose fields differ only in their tags would otherwise be one class with one set of tags. Two such bodies are different types even when their text is the same. A class of its own accepts every member that a declared class accepts, including unexported fields and fields whose type is inferred from their initializer.
+**Identity.** An anonymous record type is the set of its fields, each a name and a type: two anonymous record types with the same fields are one type, whatever order the fields are written in, in every module and in the prebuilt modules a program links. Above, `record (x: int, y: int)` and `record (y: int, x: int)` are one type. A named record is a different type from the anonymous record with the same components. The fields' canonical order is by name; it is the order of the record's components, so `to_string`, `hash_code`, `equals` and reflection visit the fields in it.
 
-**Construction.** A class of its own behaves like a declared class: its field initializers run when it is constructed, wherever `new` names it. A fields-only class takes its field initializers from one body: the body in the annotation of the `let`, `const`, or `last` binding (local, file-level, or field) that a `new` initializes, or the body written after `new` itself, as in `new class (export let x: int = 1;)()`. `new` allocates the object and then runs that body's initializers in field order, at the `new`, with the names visible there. Fields without an initializer start uninitialized, as in any class. Initializers written in any other occurrence, such as a parameter or result type or a collection element type, would never run and are [E0530](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0530.md). A target-typed `new` whose type arrives without a body, such as the value of an assignment to a binding whose body has initializers, cannot tell which initializers to run ([E0533](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0533.md)); a `new` for a parameter or result type whose body has no initializers constructs the object with every field uninitialized.
+**Values.** A value lists every field once, `name: value`, in any order. The values are evaluated in the order they are written. Its type is the anonymous record type of the values' types; where the value is expected to have an anonymous record type with the same field names, each value takes its field's type as its expected type, so `let wide: record (n: int64) = record { n: 1 };` holds an `int64`. A field may have any type a record component may have: not a reference type such as `&int` ([E0571](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0571.md)), and an array only as far as an array may be stored ([E0451](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0451.md)). A field's type may use a type parameter of the enclosing generic declaration: `record (item: T)`.
 
-**Accessors and `last` fields.** A field of an anonymous class can have `| get:` and `| set:` clauses. The rules of [accessors](#accessors) apply with the body as the declaring class: inside the body a bare field name is the storage, and every access from outside it, such as `my_data.data = text` or `let v = my_data.code;`, calls the accessors. Writing a get-only field from outside is [E0510](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0510.md). A `last` field follows the rules of [`last` fields](ObjectLifecycle#last-fields), so one declared without a value needs an `init` in the body that assigns it ([E0446](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0446.md)).
+**Patterns.** `record { x: 0, y }` in a `match` arm matches an anonymous record whose field `x` is 0 and binds `y`; it names only fields of the subject's type ([E0427](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0427.md)), and on a value that is no anonymous record it is [E0490](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0490.md). A generic record's bare name, `Box(v, n)`, matches each of its instances.
 
-<!-- example: check -->
-```neura
-import Std.Core.Failure as failure;
+**Fields.** Every field is `last`: an anonymous record has no `let` field and no default value ([E0570](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0570.md)); `with(p) { x: 3 }` is the copy with a field replaced. A field is never named `init`, `deinit`, `equals`, `hash_code`, `to_string` or `instance`, an anonymous record needs at least one field, and a field is written once ([E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md)). A field may carry a documentation tag, such as `.Note("...")`, which is kept nowhere. Any other tag on a field is [E0570](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0570.md): every anonymous record with the same fields is one type, so a field keeps no tag of one occurrence, and a tag that reflection or a codec reads needs a named record.
 
-let my_data: class (
-    export let data: string = "";
-        | set: data = value;
-        | get: data;
+**Names.** An anonymous record type's text is its type syntax with the fields in canonical order and each type spelled as `typeof` spells it, such as `record (x: int32, y: int32)`, the same in every build. Diagnostics and `typeof` name the type by it, and so does the default `to_string`, as it names a named record: `record (x: int32, y: int32)(x: 1, y: 2)`.
 
-    export let code = "XY729H08";
-        | get: code;
+**Separate compilation.** Each set of field names has one generic record, declared in a generated file of its own named after the names ([NeuraIR format](NirFormat#anonymous-records)); an anonymous record type is its instance at the fields' types. Every module that writes those field names declares the same file, and linking pairs it like any file two artifacts share.
 
-    export let non_zero = 18000;
-        | get: non_zero;
-        | set: {
-            if (value == 0) {
-                failure.trap("non_zero must not be zero");
-            }
-            non_zero = value;
-        };
-) = new;
-
-my_data.data = "payload";
-let v = my_data.code;
-my_data.non_zero += 1;
-```
-
-The body has accessors, so it is a class of its own: `code` and `non_zero` take their types from their initializers, and `new` runs the body's own initializers. See [anonymous-accessors.nra](https://github.com/libneura/neura/blob/main/examples/types/anonymous-accessors.nra).
-
-**Scope.** Names in the body resolve in the module or file that encloses it, as for a class declared there. A field type cannot use a type parameter of an enclosing generic function or class ([E0531](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0531.md)): an anonymous class is not generic. Unexported members of a class of its own are visible only in its body, as for any class.
-
-**Names.** Diagnostics, `to_string`, and the names an image keeps for tools describe a fields-only class by its fields, as in `class(x: int32, y: int32)`, with each type spelled as diagnostics spell it. A `const` or `last` field is marked with its keyword, and a field whose type is inferred appears by its name alone. A class of its own adds where it is written, as in `class(count: int32)@counter.nra:3:12`; its runtime name is qualified by its enclosing module like any class's. `neura docs` prints the fields with the types as written and the accessors they have, as in `class(x: int, y: int)` or `class(data: string { get; set }, code { get })`.
-
-**Separate compilation.** A fields-only class is the same class in every module that writes its fields, including prebuilt NeuraIR modules compiled separately: a program can pass an object that one module created to a function of another module whose parameter writes the same fields. In NeuraIR the class is declared in a generated file of its own, named after a hash of its fields, so every module that writes those fields declares the same file and linking coalesces it ([NeuraIR format](NirFormat#anonymous-classes)). A class of its own belongs to the source file where it is written. Every anonymous class carries the [`class.anonymous`](NirFormat#symbol-attributes) attribute.
+The anonymous class, a class body written where a type is expected, is retired ([E0298](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0298.md)). Its fix writes an anonymous record for a body of exported `let` fields; any other body becomes a named class.
 
 ### Records
 
-*Status: proposed in [the 0.3.0 records note](https://github.com/libneura/neura/blob/main/docs/design/Records030.md); implemented, including copy construction and eligible payload-enum fields.*
+*Status: implemented. Records became value types in 0.3.1; see [language status](Status).*
 
-A record is a nominal class that is final and deeply immutable, with a generated constructor and generated value members. It is declared by its components, written where `class` is: `let User = record (id: int64, name: string);`.
+A record is a nominal value type declared by its components: `const User = record (id: int64, name: string);`. It is stored in its words wherever it is held, as a tuple of its components is, and copying it copies those words. It is never `nil` and never allocated.
 
 ```text
-record    := "record" ["implements" type ("," type)*] "(" component ("," component)* [","] ")"
-component := tag* name ":" type
+record    := "record" [generics] "(" component ("," component)* [","] ")"
+             ["implements" type ("," type)*] ["(" member* ")"]
+component := tag* ["let"] name ":" type ["=" expression]
 ```
 
-`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, and only when `implements`, or `(` followed by any tags and then a name and `:`, follows it; everywhere else `record` is a [reserved word](CoreLanguage#reserved-words) that names only a member, so `names.record()`, `names.record("B")` and `names.record < limit` keep their meaning, and a member named `record` called with a named argument is a call: `let x = names.record(count: limit);`.
+`record` is a contextual word. It begins a record only as the first token of the initializer of a `let` or `const` declaration without a type annotation, when `<`, `implements`, or `(` followed by any tags and then a name and `:`, follows it; elsewhere `record` is a [reserved word](CoreLanguage#reserved-words) that names only a member, so `names.record("B")` keeps its meaning.
 
-Each component becomes an `export last` field, in order, and the record has exactly one constructor, the one its header declares, as for a [class header](#class-headers), which evaluates the arguments and stores the components in order, so a record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, or with [named arguments](CoreLanguage#named-arguments) whose labels are the field names. A component takes no default, no modifier and no grouping ([E0570](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0570.md)); a record needs at least one component, and its body holds components only: no methods, constructors, accessors, nested types or static members. A record is not generic and has no base class.
+The header is the record's one constructor. Each component becomes an exported field and a parameter, in order, and may have a default. A record is constructed by calling it by name, with the arguments in order, by [name](CoreLanguage#named-arguments), or left to their defaults: `User(7, "Ada")`, `User(name: "Ada", id: 7)`. `new` before a record is [E0585](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0585.md), which `neura check --fix` removes. A generic record takes its type arguments where it is constructed, or from the expected type: `Box<int?>(nil)`.
 
-A record behaves as a class declared [`const`](CoreLanguage#closed-and-open-declarations) and tagged [`#Immutable`](#immutable-classes): extending it is [E0912](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0912.md), its instances are shared between tasks, and writing the tag changes nothing. It is a reference type: `nil` is a value of every record type, `==` compares identity, `is` and `as` work as for classes, and `destroy` of a record is [E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md), since copies share their children. A record may implement interfaces whose requirements its fields, its generated members or interface defaults satisfy.
+The optional body after the header holds methods and static members. A record has no other instance fields: its components are its fields ([E0570](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0570.md)). A component is `last` unless written `let`; a `last` component is never assigned after construction. A record cannot be extended ([E0503](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0503.md)) and cannot be destroyed ([E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md)).
 
-A field's type must be one a record can hold ([E0571](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0571.md)): `bool`, the integer and floating-point types, `char`, `string`, a record (including the record being declared), a tuple of eligible values, or an enum whose payloads are all eligible. This includes `Optional<Node>` when `Node` is a record.
+**Changing a record in place.** A `let` component is assigned through a writable place: `p.x = 1.0`, `p.x += d`, `p.x++` and `p.start.x = 0.0` on a `let` local, a parameter, a `let` global or static, a `let` field of a class instance, or an array or list element, `xs[i].x = 1.0`. Every component on the path is `let`. Through a `const` or `last` binding or field, a captured binding, a field with accessors, a call's result or another value that is not a place, and through a `last` component, it is [E0402](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0402.md). The store writes the whole record back into its place: the place's receivers and indices are evaluated once, left to right, then the value, then the place's other components are read and the record is stored, with nothing evaluated between. So `h.p.x = f()` keeps a write that `f` makes to `h.p.y`, and `xs[i].x = g()` traps at the store when `g` removes element `i`. A compound assignment reads the old component before its right operand, as for any place. A list's version is unchanged.
 
-Lowering generates three members, ordinary exported methods with bodies:
+A method receives a copy of its record, taken at the call, and cannot assign its components. A method written `mut`, `export mut const translate = func(dx: float64) { x += dx; };`, receives the caller's place instead, borrowed for the call: its writes reach the place at once, and a read of the place through another path during the call, such as a class reference to the object that holds it, sees them. A `mut` method is called on a writable place: a `let` local, parameter, global or static, a `let` field of a class instance, an element of an array or a list, a record's component reached through `let` components of a writable place, an `&R` parameter, or `instance` and its components in another `mut` method; on anything else it is E0402. A generic record has `mut` methods too. A `mut` method cannot assign `instance` as a whole, cannot be a generator ([E0477](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0477.md)), does not take labelled arguments out of order ([E0484](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0484.md)), and does not implement an interface's requirement, since an interface has no `mut` requirement in this release ([E0274](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0274.md)). A lambda in a `mut` method does not use `instance`, its components or its methods: copy what it needs into a local first, `const s = scale;` ([E0452](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0452.md)).
+
+A parameter `p: &R` borrows a record in the same way, written `&place` at the call, on the same places as a `mut` call; in a `mut` method, `&instance` passes on the caller's place that the method borrows. Through a borrow a function assigns the record's `let` components; the owner of the place replaces the record, so assigning `p` as a whole is E0402, and so is `x = v` through `x: &T` in generic code at an instance whose `T` is a record. A borrow of an element is the element in place: the borrow records the list and the index, and the index is checked against the bounds when the borrow is taken. While it lasts, the callee may read and assign the list's elements, but after an append or a removal through any path, the next access through the borrow traps with the reason a for-each loop has for the same event ([Collections](Collections#iteration)). An array cannot change length, so an array element's borrow needs no further check. A borrow of a component is the component of its record's place. `&` takes a primitive or a record: an element or a component of another type is [E0428](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0428.md), and `&R` is the type of a parameter only, never of a field, a binding or a result (E0428). A lambda, a `new func` or a nested function does not capture an `&R` parameter, even one it only calls within the borrow's call (E0428): copy the record into a local first, or give the lambda an `&R` parameter of its own. A bound method value takes a copy of the record, and a spawned call is not given a borrow ([E0602](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0602.md)).
+
+Two borrows of one call conflict when they name the same place or one inside the other ([E0599](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0599.md)), for records and primitive references alike. The places are compared as written: paths from one binding, or from `instance` in a `mut` method, where different fields or components do not overlap (`&instance` overlaps `&instance.c`, `&c` and the receiver of a `mut` call on `instance`), and elements of one array or list, which always overlap because two indices cannot be shown distinct. Borrows through two bindings are not compared even when they hold one object: `swap(&a.count, &b.count)` is accepted, and the two borrows are then one place.
+
+A component holds any value but a primitive reference such as `&int` ([E0571](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0571.md)): a number, a `char`, a string, a tuple, an enum, `T?`, another record, a list or an array, or a class or interface reference. A record that holds itself inline, through its components, tuples, other records or `T?`, has no finite size and is [E0448](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0448.md), reported at the declaration of the record that holds itself: a generic record whose own declaration holds itself, as `R<T>` holding `R<T>?` or `R<(T, T)>?`, is refused whatever its type arguments and whether or not it is used, and a cycle that a type argument closes, `Box<Node>` holding `Node?`, is refused at the record that writes that argument; link it through a list, a class, or an enum, whose recursive payload is boxed. A record of more than 64 value words is [E0449](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0449.md). Neither is ever boxed to fit.
+
+A record implements interfaces, written after its components, with its own methods. It gets the default methods of its interfaces as a class does, the most specific default of a name replacing its ancestor's and the record's own method replacing a default, each as a copy whose receiver is the record: a default may call members on its receiver, but one that uses the receiver as a value of the interface, by returning it, passing it on or capturing it in a lambda, is [E0596](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0596.md) where the record calls it, labelled at the use of the receiver, at the call and, for a call in generic code, where that code is instantiated. A default that nothing calls on a record is not checked. A default whose lambda calls a member of its receiver is refused on a record in this release. An interface it implements is a bound that a type parameter can take, and generic code bound by it calls the record's own method or its copy of the default. A record is not converted to `class`, a class or an interface ([E0596](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0596.md)), and `any` does not hold one ([E0492](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0492.md)).
+
+Every record has three value members, which it does not declare and which cannot be redeclared:
 
 | Member | Result |
 | --- | --- |
-| `equals(other: class) -> bool` | False when `other` is nil or not this record type; otherwise the fields compared in declaration order with the value equality of each field's type, stopping at the first unequal pair. An absent optional field equals only an absent one. |
-| `hash_code() -> uint32` | Start with 1; for each field in declaration order, 31 times the hash plus the field's hash, wrapping. A nil record field hashes to 0. |
-| `to_string() -> string` | The qualified name, `(`, each field as `name: text` separated by `, `, `)`, such as `App.User(id: 7, name: Ada)`. A nil record field prints `nil`. |
+| `equals(other: R) -> bool` | The components compared in declaration order, each with its own `equals`: a float by its bit pattern, so every NaN equals itself and `0.0` differs from `-0.0`; a class component with its `equals`; an absent optional equals only an absent one. |
+| `hash_code() -> uint32` | Start with 1; for each component in declaration order, 31 times the hash plus the component's hash, wrapping. |
+| `to_string() -> string` | The qualified name, `(`, each component as `name: text` separated by `, `, `)`, such as `App.User(id: 7, name: Ada)`. |
 
-Field equality, hashing and text are those of [the standard library](Stdlib-Design#52-equality-hashing-and-text): a float is equal by bit pattern with every NaN equal to every NaN. The text and hash use no identity number and no image-local name, so they are the same in every build and without the `NAME` and `SMAP` sections.
+`==` and `!=` compare the components, each as `==` compares its type: a float by IEEE 754, so `0.0 == -0.0` and NaN is unequal to itself; a class or interface component by identity; an optional by its absence first. `==` on a record with a list, array, `any`, function or type-parameter component is [E0413](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0413.md) in this release, a temporary limit: `equals` and `hash_code` compare and hash such a record. A record has no identity, so `===` and `!==` on a record or an optional record are [E0597](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0597.md). Generic code that compares a type parameter with `===` calls `equals`, records included, so a record works as a map key, in a set, and in the search of a list. The text and hash use no identity number and no image-local name, so they are the same in every build and without the `NAME` and `SMAP` sections.
 
 <!-- example: check -->
 ```neura
-const Point = record (x: int, y: int);
-const Path = record (start: Point, end: Point, label: string);
+const Point = record (x: int, y: int = 0);
+const Path = record (start: Point, end: Point, label: string) (
+    export const length_squared = func() -> int {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        return dx * dx + dy * dy;
+    };
+);
 
-let a = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
-let b = new Path(new Point(1, 2), new Point(3, 4), "diagonal");
-let same = a === b;
-let identical = a == b;
+let a = Path(Point(1, 2), Point(4, 6), "diagonal");
+let b = Path(label: "diagonal", start: Point(1, 2), end: Point(4, 6));
+let same = a == b;
 let text = a.to_string();
+let size = a.length_squared();
 ```
 
-`same` is true and `identical` false. See [records.nra](https://github.com/libneura/neura/blob/main/examples/types/records.nra).
+`same` is true, and `size` is 25.
 
 #### Copy construction
 
-`with(source) { field: value, ... }` copies a record with some fields replaced. Its type is the type of `source`, which must be a record type ([E0572](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0572.md)); the form is never target-typed. The copy constructs a record of that type, so the type is held to what `new` holds it to ([E0911](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0911.md), [E0525](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0525.md)). Each replacement names a field of that record once ([E0305](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0305.md), [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md)) with a value assignable to it ([E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a record `===` to `user` and not `==` to it. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0283.md), and `neura check --fix` removes `new`.
+`with(source) { field: value, ... }` copies a record with some components replaced. Its type is the type of `source`, which must be a record type ([E0572](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0572.md)); the form is never target-typed. Each replacement names a component of that record once ([E0305](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0305.md), [E0303](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0303.md)) with a value assignable to it ([E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md)). The braces are required and may be empty: `with(user) { }` is a copy of `user`. `with` is a reserved word: before `(` or a name it always begins a copy, and it names only a member. The spelling with `new`, `new with(source) { ... }`, is retired: it is [E0283](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0283.md), and `neura check --fix` removes `new`.
 
-The source is evaluated once. A nil source traps as a field read through nil does, before any replacement runs, even when every field is replaced. The replacements are then evaluated in written order, the fields without a replacement are read from the source, and the generated constructor receives the values in declaration order. The copy is exactly one allocation, made by the constructor; nothing is cloned, so the copy shares every child with its source.
+The source is evaluated once, then the replacements in written order; the components without a replacement are read from the source, and the record is constructed from the values in declaration order.
 
 <!-- example: check -->
 ```neura
 const User = record (id: int64, name: string, active: bool);
-let user = new User(7, "Ada", true);
+let user = User(7, "Ada", true);
 let renamed = with(user) { name: "Grace" };
 let unchanged = with(user) { };
 ```
@@ -1133,7 +1123,7 @@ still rejects it ([E0590](https://github.com/libneura/neura/blob/main/docs/diagn
 
 ## The type any
 
-`any` is a built-in value type that holds one value of a fixed set of types together with which type it is ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented on the milestone branch, proposed). It holds a `bool`, each sized integer, `float16`, `bfloat16`, `float32` and `float64`, a `string`, and a class or interface reference including `class`. It is never absent: `any?` is its optional. It does not hold an array, a list, a tuple, an enum (`Optional` and `Result` included), a function value, a primitive reference or a [scope-bound](#scope-bound-types) value ([E0492](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0492.md)); a class that wraps such a value can be held as a reference.
+`any` is a built-in value type that holds one value of a fixed set of types together with which type it is ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented on the milestone branch, proposed). It holds a `bool`, each sized integer, `float16`, `bfloat16`, `float32` and `float64`, a `string`, and a class or interface reference including `class`. It is never absent: `any?` is its optional. It does not hold an array, a list, a tuple, a [record](#records), an enum (`Optional` and `Result` included), a function value, a primitive reference or a [scope-bound](#scope-bound-types) value ([E0492](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0492.md)); a class that wraps such a value can be held as a reference.
 
 A value is packed where an `any` is expected: a binding, field or parameter of type `any`, an assignment to one, a `return` from a function that returns `any`, an element of a collection of `any`, each argument of a variadic `...any`, and each result of a conditional or `match` whose expected type is `any`. `value as any` packs anywhere. Nothing else produces an `any`: inference never solves a type parameter to `any` unless an argument is one, and packing ranks below every other match in overload selection. Packing an `any` gives the same `any`, and packing keeps a scalar's bits, width and signedness, a string's text and a reference's identity. An optional, `C?`, `V?` or `any?`, is not packed into an `any`, and neither is `nil`: an optional where an `any` is expected is [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md), with the fixes `??`, a test that proves it present, or an expected `any?`, and `nil` is [E0425](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0425.md). Where `any?` is expected, a value is packed and lifted, an absent `C?` or `V?` becomes the absent `any?` and a present one packs its value, and `nil` is the absent `any?`; a `C??` there is E0403, since its two layers would become one. An argument of an untyped variadic parameter (`args: ...`) that is a class or interface `C?` is packed as `Argument.Object` with its absence, since that payload is a `class?`; any other optional argument there is E0403. A bare `nil` argument, of `...any` or of an untyped variadic, has no type and is E0425: give it one, as `let missing: Label? = nil;`, and pass `missing`.
 
@@ -1175,7 +1165,7 @@ let AccountJson = derive json.Codec<Account> {
 };
 ```
 
-Encoding `new Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A record is never absent, so it is never JSON null. A field of type `T?` omits the member when it is absent, and a missing member and `null` both decode to `nil`. A field of type `T??` omits the member when the outer layer is absent and writes `null` for `Some(nil)`, and a missing member decodes to `nil` and `null` to `Some(nil)`. A field whose type is not optional fails to decode when its member is missing or `null`, with the `json.codec.missing` error: a record's components take no default, so every such member is required. `Std.Reflect.Codec.JsonBridge` writes and reads absence the same way, and lets a member be missing where its field has a default ([Stdlib](Stdlib-Design#22-stdreflect)). An optional anywhere else in a schema, or a field with more than two optional layers, is rejected ([E0590](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0590.md)). Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
+Encoding `Account(7, "Ada")` with this codec produces `{"id":7,"display_name":"Ada"}`. Fields are read once in declaration order. A record is never absent, so it is never JSON null. A field of type `T?` omits the member when it is absent, and a missing member and `null` both decode to `nil`. A field of type `T??` omits the member when the outer layer is absent and writes `null` for `Some(nil)`, and a missing member decodes to `nil` and `null` to `Some(nil)`. A field whose type is not optional fails to decode when its member is missing or `null`, with the `json.codec.missing` error: a record's components take no default, so every such member is required. `Std.Reflect.Codec.JsonBridge` writes and reads absence the same way, and lets a member be missing where its field has a default ([Stdlib](Stdlib-Design#22-stdreflect)). An optional anywhere else in a schema, or a field with more than two optional layers, is rejected ([E0590](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0590.md)). Tuples use arrays of the declared length. An enum uses an object with a `variant` string and, for a variant with fields, a `payload` array or named object.
 
 The decoder scans for repeated known names before decoding fields in declaration order. Unknown members are ignored. Integers retain their full width and require an integer-form JSON number. A `char` is a JSON string of that one character; decoding refuses a string of any other length in scalar values, and any other JSON value, with `json.codec.type`. Float encoding and decoding return an error for nonfinite values. Syntax errors retain the JSON parser's category and byte offset. A codec error carries a `json.codec.*` code and a message beginning with the affected path. Input text is limited to 16 MiB. [All wire and failure rules](https://github.com/libneura/neura/blob/main/docs/design/Records030.md#the-json-codec)
 
@@ -1205,6 +1195,7 @@ A value given to another task through `spawn` (the callee value, a method's rece
 | A fieldless enum | Yes |
 | An enum with payloads | When every payload of every variant is transferable. `Optional<int>` is; `Result<int>` is not, because the `Custom` variant of `Std.Core.Error` holds an object. |
 | A tuple | When every element is |
+| A [record](#records) | When every component is, as the tuple of its components is: its words are copied, and a reference component shares its object as the reference in a tuple does |
 | A function value | When every closure of its type that the program creates has transferable captures. A named function has no captures. A closure that captures an object, array, or list is not transferable, because a copy of a closure shares what it captured. |
 | A `Std.Concurrent` handle: `Sender<T>`, `Receiver<T>`, `Closer<T>`, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>` | Yes, and its fields are transferable |
 | An instance of a class marked `#Immutable` ([below](#immutable-classes)) | When its fields are, which a specialization with mutable type arguments may not be; tasks share the instance |

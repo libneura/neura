@@ -161,13 +161,13 @@ const make = func() -> Point {
 };
 ```
 
-[Anonymous classes](Types#anonymous-classes) describe which field initializers `new` runs for a class written in a type position.
+An [anonymous record](Types#anonymous-records) is a value written `record { x: 1 }`, never with `new`.
 
 ## Destruction
 
 A class may declare a zero-argument `deinit` function returning `void`. The `destroy object;` statement ends the object's lifetime and invokes cleanup from the most-derived class toward its bases, regardless of the static type of the reference. Each class's `deinit` runs at most once; base cleanup is automatic and must not be called explicitly. A class without `deinit` has no cleanup body of its own. Cleanup should release resources owned by that class, not resources it merely borrows.
 
-A [record](Types#records) cannot be destroyed ([E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md)): a [copy](Types#copy-construction) shares its source's children, so the collector owns every record. Destruction invalidates the object for every alias. The VM traps with `invalid reference handle` if an operation subsequently dereferences the invalid handle. The example uses `destroy` only after the last use of its object. The compiler performs no ownership or alias check, and nothing in the language specifies cleanup on errors, destructor visibility, the behavior of failing cleanup, or calls to overridable methods during cleanup.
+A [record](Types#records) cannot be destroyed ([E0514](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0514.md)): it is a value, stored in the words of the place that holds it, and is not an object. Destruction invalidates the object for every alias. The VM traps with `invalid reference handle` if an operation subsequently dereferences the invalid handle. The example uses `destroy` only after the last use of its object. The compiler performs no ownership or alias check, and nothing in the language specifies cleanup on errors, destructor visibility, the behavior of failing cleanup, or calls to overridable methods during cleanup.
 
 The VM automatically reclaims unreachable heap storage, including cyclic object graphs. Reclamation can occur at allocation and list growth. It does not run `deinit`, and leaving a source scope does not schedule cleanup. Use explicit `destroy` for cleanup with program-visible effects. [Garbage collection in NVM](NVM#garbage-collection) describes which references retain an object and how reclamation interacts with runtime limits.
 

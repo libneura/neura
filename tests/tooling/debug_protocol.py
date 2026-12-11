@@ -246,10 +246,11 @@ let App = module:program.Entry (
         subprocess.run([str(NEURA), 'build', '--no-optimize', str(path), '-o', str(image)], check=True,
                        capture_output=True)
         data = image.read_bytes()
-        # NVR 1.18 marks char words in NAME; 1.17 is reserved for another
-        # step of the revision and refused, so the older image declares 1.16.
+        # NVR 1.18 marks char words in NAME; 1.10 to 1.17 were never
+        # released and are refused, so the older image declares 1.9, the
+        # last version 0.3.0 released, which the rest of this image fits.
         self.assertEqual(int.from_bytes(data[6:8], 'little'), 18)
-        image.write_bytes(data[:6] + (16).to_bytes(2, 'little') + data[8:])
+        image.write_bytes(data[:6] + (9).to_bytes(2, 'little') + data[8:])
         self.launch(image)
         line = source.splitlines().index('        let code = letter as uint32;') + 1
         points = self.client.request('setBreakpoints', {'source': {'path': str(path)},

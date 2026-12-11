@@ -142,8 +142,9 @@ foreach(name IN LISTS fixtures)
     # ExitCode, which every program's main returns), or 1.9 when it holds a concat-text state operation:
     # since the 0.3.0 modernization the standard library builds its messages with string chains
     # (Std.Core.Error.message and io_text), which every program that reports an error links. A program
-    # that starts a host request is 1.14.
-    if(NOT assembly MATCHES "\nnvr 1\\.([579]|14) profile 1\n" OR NOT assembly MATCHES "exit scheduler scope-enter" OR
+    # that starts a host request needs 1.14 and is written as 1.18, the newest minor (docs/runtime/NVR.md,
+    # Released versions).
+    if(NOT assembly MATCHES "\nnvr 1\\.([579]|18) profile 1\n" OR NOT assembly MATCHES "exit scheduler scope-enter" OR
        NOT assembly MATCHES "exit scheduler spawn" OR NOT assembly MATCHES "transferable-layouts \\[")
         message(FATAL_ERROR "${name}: the assembly does not show a 1.5 task image")
     endif()

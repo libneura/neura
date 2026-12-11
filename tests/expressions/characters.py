@@ -257,7 +257,7 @@ class CharacterTests(unittest.TestCase):
     def test_image_version(self):
         # An image whose NAME section marks a char word declares NVR 1.18;
         # one without the section, or without a char, keeps its lower
-        # version. A reader runs the marked image declared at 1.16 too:
+        # version. A reader runs the marked image declared at 1.9 too:
         # NAME is not read by execution.
         def minor(path):
             data = (self.root / path).read_bytes()
@@ -275,9 +275,9 @@ class CharacterTests(unittest.TestCase):
         self.neura('build', plain, '-o', 'plain.nvr')
         self.assertLess(minor('plain.nvr'), CHAR_NVR_MINOR)
         data = (self.root / 'marked.nvr').read_bytes()
-        # 1.17 is reserved by another step of the revision and refused by the
-        # loader, so the older version is the one before it.
-        (self.root / 'older.nvr').write_bytes(data[:6] + (CHAR_NVR_MINOR - 2).to_bytes(2, 'little') + data[8:])
+        # 1.10 to 1.17 were never released and are refused by the loader, so
+        # the older version is 1.9, the last one 0.3.0 released.
+        (self.root / 'older.nvr').write_bytes(data[:6] + (9).to_bytes(2, 'little') + data[8:])
         for image in ('marked.nvr', 'unmarked.nvr', 'older.nvr'):
             self.assertEqual(self.neura('run', image).stdout.replace('\r\n', '\n'), 'A\n', image)
 

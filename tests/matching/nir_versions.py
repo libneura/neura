@@ -9,6 +9,7 @@ rejected by the reader.
 
 Usage: nir_versions.py <neura> <directory of programs>
 """
+import re
 import pathlib
 import subprocess
 import sys
@@ -18,14 +19,16 @@ NEURA = pathlib.Path(sys.argv[1]).resolve()
 PROGRAMS = pathlib.Path(sys.argv[2]).resolve()
 EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
-NARROWING_MINOR = 16
 # A class, interface or any type is never absent from NeuraIR 1.21 on, so a
-# file that names one is written as 1.22 (the version without class hooks),
-# and an older one naming it is read with those types as optionals, or
-# refused by name where that cannot be done.
-NON_NULL_MINOR = 21
-WRITTEN_NON_NULL_MINOR = 22
+# file that names one is written as 1.24, the newest minor (1.16 to 1.23 were
+# never released, docs/NirFormat.md, Released versions), and a file of 1.15,
+# the last minor 0.3.0 released, naming it is read with those types as
+# optionals, or refused by name where that cannot be done.
+RELEASED_MINOR = 15
+WRITTEN_NON_NULL_MINOR = 24
 NON_NULL_REFUSAL = 'NeuraIR before 1.21'
+# What a reader of 1.15 says of a construct of 1.16 to 1.20 in such a file.
+LATER_REFUSAL = re.compile(r'requires? NeuraIR format 1\.(1[6-9]|20)\b')
 
 SCOPED = '''import Std.Program as program;
 import * from Std.Core.Result;
@@ -91,28 +94,15 @@ def main():
                 minimum = maximum = EXPRESSIONS_MINOR
             if minor == WRITTEN_NON_NULL_MINOR:
                 downgraded = bytearray(data)
-                downgraded[6:8] = (NON_NULL_MINOR - 1).to_bytes(2, 'little')
+                downgraded[6:8] = RELEASED_MINOR.to_bytes(2, 'little')
                 older = scratch / (name + '.older.nir')
                 older.write_bytes(downgraded)
                 result = run('emit-ir', '--no-optimize', str(older))
                 if result.returncode == 0:
                     if result.stdout == listing.stdout:
-                        failures.append(f'{name}: a 1.20 copy was read with its class types never absent')
-                elif NON_NULL_REFUSAL not in result.stderr:
-                    failures.append(f'{name}: expected a 1.20 copy read as optionals or refused by name, '
-                                    f'got status {result.returncode}\n{result.stderr}')
-            elif minor == NARROWING_MINOR:
-                # The prior feature version still represents the older program features. A reader
-                # rejection naming the nil tables establishes why this artifact needs the new version.
-                downgraded = bytearray(data)
-                downgraded[6:8] = maximum.to_bytes(2, 'little')
-                without_nil_version = scratch / (name + '.older.nir')
-                without_nil_version.write_bytes(downgraded)
-                result = run('emit-ir', '--no-optimize', str(without_nil_version))
-                expected = ('nil summaries require NeuraIR format 1.16',
-                            'nil-narrowing facts require NeuraIR format 1.16')
-                if result.returncode != 1 or not any(message in result.stderr for message in expected):
-                    failures.append(f'{name}: expected nil metadata to require NeuraIR 1.{minor}, '
+                        failures.append(f'{name}: a 1.15 copy was read with its class types never absent')
+                elif NON_NULL_REFUSAL not in result.stderr and not LATER_REFUSAL.search(result.stderr):
+                    failures.append(f'{name}: expected a 1.15 copy read as optionals or refused by name, '
                                     f'got status {result.returncode}\n{result.stderr}')
             elif not minimum <= minor <= maximum:
                 failures.append(f'{name}: NeuraIR 1.{minor}, expected 1.{minimum} to 1.{maximum}')

@@ -529,6 +529,7 @@ A pull request that changes observable behavior adds a line to **Unreleased** un
 - OpenSSL 4.1.0 DTLS can drop outstanding post-handshake retransmissions on KeyUpdate ([#32878](https://github.com/openssl/openssl/issues/32878)), misclassify listener read or write errors ([#33277](https://github.com/openssl/openssl/issues/33277), [#33278](https://github.com/openssl/openssl/issues/33278)), or abort a handshake on an early acknowledgment ([#33242](https://github.com/openssl/openssl/issues/33242)). [DTLS 1.3 limitations](docs/lang/Neura0.3.1.md#dtls-13-limitations)
 - HTTP/3 transport, QPACK and MASQUE operations return typed `Unsupported`. The available QUIC provider carries DNS over QUIC.
 - Limited by the pinned QUIC stack (OpenSSL 4.1), and typed `Unsupported`: RFC 9221 datagrams, application-directed connection migration (a peer's NAT rebinding is not survived either), congestion controllers other than NewReno, 0-RTT early data, and stream limits other than the stack's 100. [Limited by the pinned QUIC stack](docs/lang/Neura0.3.1.md#limited-by-the-pinned-quic-stack)
+- E0286's fix is not applied by `neura check --fix` where the `&` it writes would make the call E0452, but only when lowering reached the end of the program: when it stopped at another error first, the fix stays machine-applicable. A borrow of a record's component lasts only as long as the function that makes it, a global's included (E0452). [Exclusivity](docs/lang/Types.md#exclusivity)
 
 ## [0.3.0] - 2026-11-20
 

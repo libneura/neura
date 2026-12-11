@@ -1,0 +1,11 @@
+error[E0452]: a borrow of a record's component lasts only as long as the function that makes it
+ --> $DIR/component-escape-field.nra:9:18
+  |
+9 |     const read = keep(&h.p.x);
+  |                  ^^^^^^^^^^^^
+  |                        ----- borrow starts here
+  |
+  = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
+  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

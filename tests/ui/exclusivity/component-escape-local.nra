@@ -1,0 +1,9 @@
+// E0452: a borrow of a component of a local record, kept by a call that may
+// outlive it.
+const P = record (let x: int, let y: int);
+const keep = func(v: &int) -> func() -> int => new func() -> int => v;
+const f = func() -> int {
+    let p = P(1, 2);
+    const read = keep(&p.x);
+    return read();
+};

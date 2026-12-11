@@ -1,0 +1,11 @@
+// E0452: a borrow of a component of a record in a class field is the box of
+// the function that makes it, so a call that keeps it may outlive it.
+const P = record (let x: int, let y: int);
+let Holder = class (
+    export let p: P = P(1, 2);
+);
+const keep = func(v: &int) -> func() -> int => new func() -> int => v;
+const f = func(h: Holder) -> int {
+    const read = keep(&h.p.x);
+    return read();
+};

@@ -1708,6 +1708,11 @@ void check_storage(const IrProgram& program, StorageStage stage) {
     for (const auto& escape : escapes) {
         if (auto diagnostic = library_escape(program, escape)) throw *diagnostic;
         auto message = std::string(describe_escape_kind(escape.kind));
+        // A borrow of a component whose record no local or parameter holds,
+        // such as a global's or a field's, borrows no local: it is the
+        // function's own box (Types.md, Exclusivity).
+        if (escape.view && escape.symbol == no_symbol)
+            message = "a borrow of a record's component lasts only as long as the function that makes it";
         // A value that holds a borrow, rather than one, is named.
         if (reference_escape(escape.kind) && escape.value_type.kind != TypeKind::Void &&
             !is_primitive_reference(escape.value_type))

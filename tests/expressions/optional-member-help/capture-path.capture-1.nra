@@ -1,0 +1,11 @@
+let Box = class (
+    export last next: Box? = nil;
+    export let size: int = 1;
+);
+const run = func(box: Box) -> int {
+    const size = func() -> int {
+        if (box.next != nil) { return box.next.size; }
+        return 0;
+    };
+    return size();
+};

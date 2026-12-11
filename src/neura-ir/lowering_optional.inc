@@ -231,13 +231,83 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
         .label(operand.span, "this has type " + describe(optional) + ", which may be absent");
     const auto written = source_text(operand.span);
     const auto named = describe(payload);
-    if (target && payload.kind == TypeKind::Record) {
+    // Whether `x`, the receiver, is a binding that the enclosing lambda or
+    // generator captured: a test outside it does not narrow the copy.
+    const auto captured = [&] {
+        for (const auto* at = &receiver; at; at = at->operands.empty() ? nullptr : &at->operands.front()) {
+            if (at->op == IrOp::Field && at->symbol != no_symbol && symbol(at->symbol).kind == SymbolKind::Field &&
+                symbol(at->symbol).name.starts_with("$capture"))
+                return true;
+            if (at->op != IrOp::Field && at->op != IrOp::EnumProject) return false;
+        }
+        return false;
+    }();
+    // Whether the `&` of an argument or initializer marks this member's
+    // path (`&p.x`), which is a place in the optional's record (E0402).
+    const bool borrowed = [&] {
+        for (const auto* at = lowering_mark_; at; at = at->operands.empty() ? nullptr : &at->operands.front()) {
+            if (at == &member) return true;
+            if (at->kind != ExprKind::Member && at->kind != ExprKind::Index) return false;
+        }
+        return false;
+    }();
+    // How a replacement of the whole optional reaches its place: a local or
+    // a parameter is assigned by name; a `let` field, a `let` global and an
+    // element are read into a local first, since a test does not narrow them.
+    const bool assigned_by_name = !captured && receiver.op == IrOp::Load && receiver.symbol != no_symbol &&
+                                  receiver.operands.empty() && !symbol(receiver.symbol).constant &&
+                                  (symbol(receiver.symbol).kind == SymbolKind::Local ||
+                                   symbol(receiver.symbol).kind == SymbolKind::Parameter);
+    const bool assigned_by_copy = !captured && !assigned_by_name &&
+                                  ((receiver.op == IrOp::Field && receiver.symbol != no_symbol &&
+                                    !symbol(receiver.symbol).constant) ||
+                                   (receiver.op == IrOp::Load && receiver.symbol != no_symbol &&
+                                    receiver.operands.empty() && symbol(receiver.symbol).kind == SymbolKind::Global &&
+                                    !symbol(receiver.symbol).constant) ||
+                                   receiver.op == IrOp::Index);
+    const auto shown = written.value_or("x");
+    // A `mut` method of the record changes it in place, as a component
+    // assigned or borrowed does.
+    const bool mutating = !target && !borrowed && payload.kind == TypeKind::Record && payload.symbol != no_symbol &&
+                          [&] {
+                              const auto method = own_member(payload.symbol, member.text);
+                              return method != no_symbol && mut_method(method);
+                          }();
+    if ((target || borrowed || mutating) && payload.kind == TypeKind::Record) {
         // A test narrows a read, which is a copy of the record: an assignment
-        // writes into the optional itself, which has no place for the payload.
-        const auto shown = written.value_or("x");
-        error.help("a test does not make this assignable: it narrows reads of " + shown + ", and an assignment "
-                   "to a component writes into the optional itself; replace the record instead, as in 'if (" +
-                   shown + " != nil) { " + shown + " = with(" + shown + ") { " + member.text + ": ... }; }'");
+        // to a component, a borrow of one or a `mut` call reaches the
+        // optional itself, which has no place for the payload.
+        const auto what = target ? "assignable" : borrowed ? "borrowable" : "callable";
+        const auto reason = target ? "an assignment to a component writes into the optional itself"
+                            : borrowed ? "a borrow of a component reaches the optional itself"
+                                       : "a 'mut' method changes the optional itself";
+        if (target && assigned_by_name)
+            error.help("a test does not make this " + std::string(what) + ": it narrows reads of " + shown + ", and " + reason +
+                       "; replace the record instead, as in 'if (" + shown + " != nil) { " + shown + " = with(" +
+                       shown + ") { " + member.text + ": ... }; }'");
+        else if (target && assigned_by_copy)
+            error.help("a test does not make this " + std::string(what) + ": it does not narrow " + shown + ", and " + reason +
+                       "; read it into a local and replace the record from that, as in 'const value = " + shown +
+                       "; if (value != nil) { " + shown + " = with(value) { " + member.text + ": ... }; }'");
+        else if (assigned_by_name)
+            error.help("a test does not make this " + std::string(what) + ": it narrows reads of " + shown + ", and " + reason +
+                       "; " + (mutating ? "call it on a copy" : "borrow a copy") + " and assign it back, as in 'if (" + shown + " != nil) { let copy = " + shown +
+                       "; ...; " + shown + " = copy; }'");
+        else if (assigned_by_copy)
+            error.help("a test does not make this " + std::string(what) + ": it does not narrow " + shown + ", and " + reason +
+                       "; read it into a local, " + (mutating ? "call it on a copy" : "borrow a copy") + " and assign it back, as in 'const value = " + shown +
+                       "; if (value != nil) { let copy = value; ...; " + shown + " = copy; }'");
+    } else if (captured && !target) {
+        // Inside a lambda a captured binding is narrowed by a test inside it
+        // only (Types.md, Narrowing); a copy of the tested payload made
+        // before the lambda is captured as a value that is never absent.
+        if (unique_owner(payload))
+            error.help("a test outside a lambda or generator does not narrow what it captures: test it inside, as in 'if (" +
+                       shown + " != nil) { ... }'");
+        else
+            error.help("a test outside a lambda or generator does not narrow what it captures: test it inside, as in "
+                       "'if (" + shown + " != nil) { ... }', or capture a copy made under the test, as in 'const "
+                       "kept = " + shown + ";'");
     } else if (stable_place(receiver, true)) {
         const bool vowel = !named.empty() &&
                            std::string_view("aeio").find(static_cast<char>(std::tolower(static_cast<unsigned char>(
@@ -262,7 +332,7 @@ Diagnostic Lowering::member_through_optional(const Expr& member, const IrType& o
     optional_chain_note_ = false;
     if (const auto dot = member_dot(member)) {
         optional_chain_ = &member;
-        if (!target) {
+        if (!target && !borrowed && !mutating) {
             error.suggest(std::string(optional_access_fix), *dot, "?.", Applicability::MaybeIncorrect);
             optional_chain_note_ = operand.kind == ExprKind::Member || operand.kind == ExprKind::OptionalMember;
         }

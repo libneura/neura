@@ -1,0 +1,13 @@
+// The same through a `last` field that is read through the captured
+// binding.
+let Box = class (
+    export last next: Box? = nil;
+    export let size: int = 1;
+);
+const run = func(box: Box) -> int {
+    if (box.next != nil) {
+        const size = func() -> int => box.next.size;
+        return size();
+    }
+    return 0;
+};

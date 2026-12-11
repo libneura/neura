@@ -1,0 +1,3 @@
+// '===' on a type parameter (E0597): the fix writes '.equals()', which
+// compares as '===' did for every type argument.
+const same = func<T>(items: T[], i: int, wanted: T) -> bool => !(items[i].equals(wanted));

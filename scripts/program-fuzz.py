@@ -1156,8 +1156,8 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
 
 def section_expressions(p, k):
     """The 0.3.0 expression forms (docs/design/Expressions030.md): string chains and `..=` over runtime text,
-    escapes and a byte literal, a stepped inclusive range, `!`, `!is`, a narrowing `if`, `!==`,
-    `typeof`, `return if` and `return unless`; on the fault path, a chain whose middle operand indexes past
+    escapes and a byte literal, a stepped inclusive range, `!`, `!is`, a narrowing `if`, `!=` on
+    `typeof` results, `return if` and `return unless`; on the fault path, a chain whose middle operand indexes past
     its array, so the operands after it never run."""
     p.feature("expressions", "text")
     bit = p.fault("chain-operand")

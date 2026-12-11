@@ -521,6 +521,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/ir_print.cpp
     src/neura-ir/integer.cpp
     src/neura-ir/float.cpp
+    src/neura-ir/equality_sites.cpp
     src/neura-ir/control_flow.cpp
     src/neura-ir/lifetime.cpp
     src/neura-ir/ownership.cpp
@@ -1981,6 +1982,14 @@ if(BUILD_TESTING AND NEURA_SDK)
     # printed by the decompiler, ignored by the runtime, stripped and tampered.
     add_test(NAME nvr-nullability COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nvr-nullability.py" "$<TARGET_FILE:neura>")
+    # How scripts/check-equality-swap.py carries an operator's place between
+    # two trees: code operators only, commit by commit.
+    add_test(NAME equality-swap-check-self-test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-equality-swap.py" --self-test)
+    # check --swap-equality, the one-shot migration of class '==' and '==='
+    # (docs/lang/Neura0.3.1.md, Equality).
+    add_test(NAME equality-swap-command COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/equality-swap-command.py" "$<TARGET_FILE:neura>")
     add_test(NAME nir-core-roundtrip COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-core-roundtrip.py" "$<TARGET_FILE:neura>")
     # When the compiler's thread cannot reserve its stack (an address-space
@@ -2116,6 +2125,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
     set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    # Equality (docs/lang/Types.md, Equality): each row of the table, in
+    # every tier, with the JIT on and off, optimized or not, and from a .nir
+    # module, including an 'equals' with an effect, one false for the same
+    # object and one that traps, and map and set keys.
+    add_test(NAME equality-equivalence COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/equality" --every-mode)
+    set_tests_properties(equality-equivalence PROPERTIES TIMEOUT 300)
     # Building, lookup, iteration and removal grow linearly, by step counts.
     add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")

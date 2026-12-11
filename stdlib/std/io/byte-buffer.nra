@@ -41,7 +41,7 @@ export let ByteBuffer = module (
             if (other !is buffer: ByteBuffer) {
                 return false;
             }
-            return data === buffer.data;
+            return data.equals(buffer.data);
         };
 
         /// @brief Hashes the current byte sequence.

@@ -24,7 +24,7 @@ const run = func(flag: bool, holder: Holder) -> int64 {
     (owner as UniquePointer<Point>).with_mut(func(point: Point) {
         point.x = 2;
     });
-    if (owner == owner && owner != nil) {
+    if (owner === owner && owner != nil) {
         x += 1;
     }
     if (flag) {

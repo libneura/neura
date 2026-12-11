@@ -28,9 +28,9 @@ let Classes = module:program.Entry (
         let xyz: class = new Integer(10);
         let equal: class = new Integer(10);
         let marker: class = new Marker();
-        test.assert(xyz != equal && xyz.equals(equal));
+        test.assert(xyz !== equal && xyz.equals(equal));
         test.assert(xyz.hash_code() == 10 && same<class?>(xyz, equal));
-        test.assert(!xyz.equals(marker) && xyz != marker);
+        test.assert(!xyz.equals(marker) && xyz !== marker);
         test.assert(xyz is Integer && !(xyz is Marker));
         test.assert((xyz as Integer).value == 10);
         test.assert(empty == nil && !((nil as class?) is Integer) && (empty as Integer?) == nil);
@@ -40,14 +40,14 @@ let Classes = module:program.Entry (
         let node = new Node();
         test.assert(node.next == nil);
         node.next = node;
-        test.assert(node == node.next);
+        test.assert(node === node.next);
         node.next = nil;
         test.assert(nil == node.next);
         let items: List<class?> = new([xyz, nil, marker]);
         test.assert(items[1] == nil);
         let version = items.version;
         items[1] = xyz;
-        test.assert(items[0] == items[1] && items.version == version);
+        test.assert(items[0] === items[1] && items.version == version);
         items.append(nil);
         test.assert(items.version == version + 1);
 

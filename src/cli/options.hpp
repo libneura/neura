@@ -56,6 +56,17 @@ neura::nvm::Capabilities granted_capabilities();
 struct Options {
     Command command = Command::Check;
     bool optimize = true;
+    // emit-ir --equality-sites: print the program's equality sites for the
+    // equality migration instead of the listing (neura-ir/equality_sites.hpp).
+    bool equality_sites = false;
+    // emit-ir --equality-sites-library: the same, with the library's sites.
+    bool equality_sites_library = false;
+    // emit-ir --equality-sites-0.3.0: the same, typed as check
+    // --swap-equality types (neura::type_equality_as_030).
+    bool equality_sites_030 = false;
+    // check --swap-equality: the one-shot migration of class `==` and `===`
+    // to 0.3.1 (docs/lang/Neura0.3.1.md, Equality).
+    bool swap_equality = false;
     bool elide_nil_checks = true;
     bool source_map = true;
     // build: emit the optional LIFT section (--no-lift-hints omits it).

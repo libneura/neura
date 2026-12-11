@@ -430,8 +430,9 @@ const char* usage_text() {
            "  --warn-library           also report warnings in the standard library\n"
            "  --fix                    (check) apply machine-applicable suggestions to the source files\n"
            "  --fix-only=CODE,...      (check --fix) apply only the suggestions of these codes\n"
-           "  --dry-run                (check --fix) print the edits instead of writing them\n"
-           "  --fix-library            (check --fix) also edit this source tree's own stdlib/\n";
+           "  --dry-run                (check --fix, --swap-equality) print the edits instead of writing them\n"
+           "  --fix-library            (check --fix) also edit this source tree's own stdlib/\n"
+           "  --swap-equality          (check) swap class '==' and '===' in files written for 0.3.0\n";
 }
 
 } // namespace neura::tool

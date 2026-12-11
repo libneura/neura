@@ -1563,9 +1563,9 @@ let App = module:program.Entry (
         let flat = Flat.Pair(2, 3);
         let pair: (int, string) = (4, "x");
         let items = [tree, tree];
-        console.print_line(tree.to_string() + " " + (tree === tree).to_string() + " " + (tree.hash_code() == tree.hash_code()).to_string());
-        console.print_line(show(flat) + " " + (flat === flat).to_string());
-        console.print_line(pair.to_string() + " " + (pair === pair).to_string());
+        console.print_line(tree.to_string() + " " + (tree.equals(tree)).to_string() + " " + (tree.hash_code() == tree.hash_code()).to_string());
+        console.print_line(show(flat) + " " + (flat.equals(flat)).to_string());
+        console.print_line(pair.to_string() + " " + (pair.equals(pair)).to_string());
         console.print_line(items.to_string());
         let both = sum(tree) + sum(tree);
         for (let i in 0 .. 3) {
@@ -1597,7 +1597,7 @@ let App = module:program.Entry (
 
     def test_a_line_stops_once_per_visit_through_value_members(self):
         # A breakpoint stops once each time a frame of user code reaches its
-        # line. The generated ===, hash_code and to_string of an enum, a
+        # line. The generated equals, hash_code and to_string of an enum, a
         # recursive enum, a tuple and a list (line 16 to 19), and the user
         # calls the line makes (line 20), are not new visits of it; a loop body
         # is visited once per iteration (line 22). Flat's generated members are

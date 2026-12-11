@@ -1141,7 +1141,7 @@ export let Ui = module (
         /// Reports whether `child` was dropped earlier in this turn, and takes it off that list.
         export const moved = func(child: Component) -> bool {
             for (let i = 0; i < removed.length; i++) {
-                if (removed[i] == child) {
+                if (removed[i] === child) {
                     removed.remove_at(i);
                     return true;
                 }
@@ -1314,7 +1314,7 @@ export let Ui = module (
             if (coalesce) {
                 for (let i = 0; i < queue.length; i++) {
                     last queued = queue[i];
-                    if (queued.coalesce && queued.listener == listener && queued.target == target) {
+                    if (queued.coalesce && queued.listener == listener && queued.target === target) {
                         queued.deliver = deliver;
                         return true;
                     }
@@ -1382,7 +1382,7 @@ export let Ui = module (
                 flush();
                 return !closed;
             }
-            if (event.target != nil && ((event.target as Component).owner != instance || (event.target as Component).generation() != event.generation)) {
+            if (event.target != nil && ((event.target as Component).owner !== instance || (event.target as Component).generation() != event.generation)) {
                 discarded_total += 1;
                 return true;
             }
@@ -1741,7 +1741,7 @@ export let Ui = module (
                 while (i < rendered.length) {
                     let later = false;
                     for (let j = i + 1; j < rendered.length; j++) {
-                        if (rendered[j].component == rendered[i].component) {
+                        if (rendered[j].component === rendered[i].component) {
                             later = true;
                         }
                     }
@@ -1803,7 +1803,7 @@ export let Ui = module (
                         if (child.owner == nil) {
                             child.attach_to(instance);
                             journal.attached.append(child);
-                        } else if (child.owner == instance && journal.moved(child)) {
+                        } else if (child.owner === instance && journal.moved(child)) {
                             // Dropped by a parent rendered earlier in this turn: the child moves.
                         } else {
                             trap_with_message("a component is mounted twice");
@@ -1828,7 +1828,7 @@ export let Ui = module (
 
     let contains_component = func(items: List<Component>, item: Component) -> bool {
         for (let i = 0; i < items.length; i++) {
-            if (items[i] == item) {
+            if (items[i] === item) {
                 return true;
             }
         }

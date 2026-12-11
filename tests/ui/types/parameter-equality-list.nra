@@ -1,0 +1,5 @@
+// '==' on a type parameter compares as '==' on the type argument does, and
+// a list has no '==' (E0413), so an argument that holds one is refused.
+const same = func<T>(a: T, b: T) -> bool => a == b;
+let items: List<int> = new;
+let result = same((items, 1), (items, 1));

@@ -48,7 +48,7 @@ const work = func() -> Result<int64> {
         let total = stream.size() + stream.id + reads(stream);
         console.print_line(describe(stream) + " " + stream.to_string());
         kept = new Stat(stream.size());
-        if (stream == stream && total > 1) {
+        if (stream === stream && total > 1) {
             return Result<int64>.Ok(total);
         }
     }

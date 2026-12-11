@@ -1676,9 +1676,9 @@ let Box = class (
         let boxes: Pointer<Box> = new(cell.of<Box>(first));
         boxes.read().count = 5;
         let alias = boxes.clone();
-        console.println("{} {}", first.count, alias.read() == first);
+        console.println("{} {}", first.count, alias.read() === first);
         alias.write(new Box());
-        console.println("{} {}", boxes.read() == first, boxes.read().count);
+        console.println("{} {}", boxes.read() === first, boxes.read().count);
         let words: Pointer<string> = new(cell.of<string>("tea"));
         let copy = words.read();
         words.write(copy + " and cake");

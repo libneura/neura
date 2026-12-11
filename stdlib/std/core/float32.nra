@@ -153,7 +153,7 @@ export let Float32 = module implements Additive<float32>, Multiplicative<float32
 
     /// @brief Same bit pattern, except that every NaN equals every NaN; 0.0 and -0.0 differ (section 5.2).
     .[Pure, ThreadSafe]
-    export let equals = func(a: float32, b: float32) -> bool => a === b;
+    export let equals = func(a: float32, b: float32) -> bool => a.equals(b);
 
     /// @brief Returns the primitive hash consistent with canonical-NaN and signed-zero equality.
     .[Pure, ThreadSafe]

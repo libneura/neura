@@ -29,10 +29,10 @@ let Main = module:program.Entry (
         parts.append(variants.of(0 as int32));
         parts.append(variants.of(list));
         last made = variants.construct(ints, 1, parts).get<Ints>();
-        console.print_line("made " + made.to_string() + " " + (made === Ints.Cons(0, list)).to_string());
+        console.print_line("made " + made.to_string() + " " + (made == Ints.Cons(0, list)).to_string());
         last text = bridge.encode(value);
         console.print_line(text);
-        console.print_line("decoded " + (bridge.decode_as<Ints>(text) === list).to_string());
+        console.print_line("decoded " + (bridge.decode_as<Ints>(text) == list).to_string());
         last node = Tree.Node { left: Tree.Leaf(1), right: Tree.Node { left: Tree.Leaf(2), right: Tree.Leaf(3) } };
         console.print_line(bridge.encode(variants.of(node)));
         return program.ExitCode.Ok;

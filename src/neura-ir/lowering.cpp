@@ -32,6 +32,7 @@
 #include "init_safety.hpp"
 #include "scoped_resources.hpp"
 #include "event_guard.hpp"
+#include "equality_sites.hpp"
 #include "static_initialization.hpp"
 #include "tags.hpp"
 #include "visibility.hpp"
@@ -629,7 +630,6 @@ private:
     IrNode value(const Expr& expr, Context& context, const IrType* expected = nullptr,
                  bool call_argument = false, ValueUse use = ValueUse::Ordinary);
     IrNode condition_value(const Expr& expr, Context& context);
-    IrNode nil_test(IrNode reference, const Span& span, bool negated);
     bool optional_reference(const IrType& type) const;
     IrNode reference(SymbolId id, const Span& span, Context& context, bool implicit_receiver = true);
     IrNode select(const Expr& expr, Context& context, bool for_call = false);
@@ -659,6 +659,20 @@ private:
     void check_constructed(SymbolId cls, const Span& span, const Context& context, const ExpectedOrigin* origin);
     void check_base_constructor(SymbolId constructor, const Span& span, SymbolId scope) const;
     IrNode binary(const Expr& expr, Context& context, const IrType* expected);
+    IrNode equals_comparison(const Expr& expr, IrNode left, Context& context, bool negated);
+    IrNode identity_comparison(const Expr& expr, IrNode left, Context& context);
+    std::optional<std::string> comparison_problem(const IrType& type);
+    IrNode aggregate_equality(IrNode left, IrNode right, const Span& span, bool equal);
+    IrNode value_comparison(IrNode left, IrNode right, const Span& span, bool equal, bool structural);
+    bool class_bounded(const IrType& type) const;
+    void reject_value_identity(const Expr& expr, const IrType& type, bool against_nil = false);
+    // The `===` or `!==` that became `== nil` (`!= nil`), whose operand is
+    // checked for identity once it is lowered (E0597).
+    const Expr* identity_against_nil_ = nullptr;
+    // The `==` or `!=` whose E0466 is offered the identity fix
+    // (owner_identity_fix).
+    const Expr* owner_equality_ = nullptr;
+    void owner_identity_fix(const Expr& expr, Context& context, Diagnostic& error);
     IrNode comparison_chain(const Expr& expr, Context& context);
     void note_chain_fix(const Expr& expr, const IrNode& subject, const std::vector<IrNode>& alternatives,
                         const Context& context) const;
@@ -1187,8 +1201,6 @@ private:
     void check_closed_declarations(const Declaration& decl, const Declaration* owner);
     void check_record(SymbolId id);
     IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
-    void reject_record_identity(const Expr& expr, const IrType& type);
-    std::optional<std::string> record_comparison_problem(const IrType& type);
     void resolve_records(const IrType& type, std::set<std::string>& seen);
     bool value_members_supported(const IrType& type);
     IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);
@@ -4556,6 +4568,28 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     auto instantiated = call_type_arguments(target, expr, replacements, context, expected);
     for (auto generic : generics) result.type_arguments.push_back(instantiated.at(generic));
     replacements.merge(std::move(instantiated));
+    // `equals` of the root class on a type parameter is the value member,
+    // as on an unbounded one: an instance of an interface bound may be a
+    // value (a float64 is Additive), which has no virtual `equals`, and on a
+    // class ValueEquals calls the class's `equals` (Types.md, Equality).
+    if (!callee.operands.empty() && callee.operands.front().type.kind == TypeKind::TypeParameter &&
+        symbol(target).owner == root_class_ && symbol(target).name == "equals" && expr.operands.size() == 2 &&
+        expr.type_arguments.empty()) {
+        // An argument of another type keeps the call of the root's
+        // `equals(other: class)`.
+        std::optional<IrNode> argument;
+        try {
+            argument = value(expr.operands[1], context, &callee.operands.front().type);
+        } catch (const Diagnostic&) {
+        }
+        if (argument && argument->type == callee.operands.front().type) {
+            result.op = IrOp::ValueEquals;
+            result.type = bool_type;
+            result.operands.push_back(std::move(callee.operands.front()));
+            result.operands.push_back(std::move(*argument));
+            return result;
+        }
+    }
     if (symbol(target).external) {
         result.op = IrOp::ExternalCall;
     } else if (!callee.operands.empty()) {
@@ -5200,6 +5234,36 @@ IrNode arithmetic(std::string op, const Span& span, IrNode left, IrNode right) {
 
 IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expected) {
     const auto& op = expr.text;
+    // A written equality operator, for the equality migration's site list
+    // (equality_sites.hpp): recorded only while that list is asked for, and
+    // without effect on what is lowered.
+    const bool site = (op == "==" || op == "!=" || op == "===") && expr.operator_span && recording_equality_sites();
+    const auto note_site = [&](const char* path, const IrType& left_type, const IrType* right_type) {
+        if (!site) return;
+        add_equality_site({*expr.operator_span, expr.span, path, describe_equality_type(program_, left_type),
+                           right_type ? describe_equality_type(program_, *right_type) : std::string("nil"),
+                           has_type_parameter(left_type) || (right_type && has_type_parameter(*right_type))});
+    };
+    // The equality of 0.3.0, for `check --swap-equality` only
+    // (equality_sites.hpp): class `==` compares identity and `===` calls
+    // `equals` on any operand.
+    const bool before_031 = (op == "==" || op == "!=" || op == "===") && equality_as_030(expr.span.file);
+    // An owner compared with `==` is E0466; the fix is `===`.
+    if ((op == "==" || op == "!=") && expr.operator_span && owner_equality_ != &expr && !before_031) {
+        const auto outer = std::exchange(owner_equality_, &expr);
+        try {
+            auto result = binary(expr, context, expected);
+            owner_equality_ = outer;
+            return result;
+        } catch (Diagnostic& error) {
+            owner_equality_ = outer;
+            if (error.code() == "E0466") owner_identity_fix(expr, context, error);
+            throw;
+        } catch (...) {
+            owner_equality_ = outer;
+            throw;
+        }
+    }
     // `a !== b` arrives here as `!(a === b)`.
     if (op == "===" && (expr.operands[0].kind == ExprKind::Nil || expr.operands[1].kind == ExprKind::Nil)) {
         // `x === nil` is a presence test, as `x == nil` is: no `equals` call.
@@ -5207,66 +5271,50 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         equal.text = "==";
         PresentMirror mirror(*this);
         mirror_present_reads(expr, equal, mirror);
-        return binary(equal, context, expected);
+        const auto outer = std::exchange(identity_against_nil_, before_031 ? nullptr : &equal);
+        try {
+            auto result = binary(equal, context, expected);
+            identity_against_nil_ = outer;
+            return result;
+        } catch (...) {
+            identity_against_nil_ = outer;
+            throw;
+        }
     }
     if (op == "===") {
-        // An optional operand tests absence first (optional_equality).
-        // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
-        // checks of an explicit call, on the operand already evaluated.
+        // Identity (docs/lang/Types.md, Equality): a class or interface
+        // reference, or an optional of one, as itself. An optional tests
+        // absence first (optional_equality), and compares two present
+        // references by identity.
         auto left = value(expr.operands[0], context);
-        reject_record_identity(expr, left.type);
-        if (optional_payload(left.type)) {
+        const auto identity = [&](const IrType& type) {
+            return type.kind != TypeKind::TypeParameter && class_reference(type);
+        };
+        if (const auto* payload = optional_payload(left.type)) {
+            // Every layer: `C??` compares its present payloads as `C?`
+            // does, through optional_equality.
+            const auto* inner = payload;
+            while (const auto* next = optional_payload(*inner)) inner = next;
+            if (!identity(*inner) && !before_031) reject_value_identity(expr, left.type);
             IrNode right;
             try {
                 right = value(expr.operands[1], context, &left.type);
             } catch (Diagnostic& error) {
                 if (error.code() == "E0403") {
                     auto written = value(expr.operands[1], context);
-                    if (const auto* inner = optional_payload(written.type); inner && *inner == left.type)
+                    if (const auto* inner = optional_payload(written.type); inner && *inner == left.type) {
+                        note_site("optional", left.type, &written.type);
                         return optional_equality(expr, std::move(left), std::move(written), context);
+                    }
                 }
                 throw;
             }
+            note_site("optional", left.type, &right.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
-        const auto saved = hidden_local("$operand", left.type, expr.operands[0].span, context);
-        context.scopes.emplace_back();
-        context.scopes.back().emplace("$operand", saved);
-        Expr receiver{ExprKind::Name, expr.operands[0].span, "$operand", {}, {}, {}};
-        Expr member{ExprKind::Member, expr.span, "equals", {std::move(receiver)}, {}, {}};
-        Expr invocation{ExprKind::Call, expr.span, {}, {std::move(member), expr.operands[1]}, {}, {}};
-        // The argument is a copy of the right operand: a test that proved it
-        // present proves the copy.
-        PresentMirror mirror(*this);
-        mirror_present_reads(expr.operands[1], invocation.operands[1], mirror);
-        IrNode result;
-        try {
-            result = call(invocation, context);
-        } catch (Diagnostic&) {
-            context.scopes.pop_back();
-            // An optional right operand: `a === b` with `b: C?` tests its
-            // absence first, as with an optional left one.
-            std::optional<IrNode> written;
-            try {
-                written = value(expr.operands[1], context);
-            } catch (Diagnostic&) {
-            }
-            if (written && optional_payload(written->type))
-                return optional_equality(expr, std::move(left), std::move(*written), context);
-            throw;
-        } catch (...) {
-            context.scopes.pop_back();
-            throw;
-        }
-        context.scopes.pop_back();
-        require_type(result.type, bool_type, expr.span);
-        auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
-        auto save = node(IrOp::Initialize, expr.operands[0].span);
-        save.symbol = saved;
-        save.operands.push_back(std::move(left));
-        scoped.body.push_back(std::move(save));
-        scoped.body.push_back(std::move(result));
-        return scoped;
+        if (before_031) return equals_comparison(expr, std::move(left), context, false);
+        if (identity(left.type)) return identity_comparison(expr, std::move(left), context);
+        reject_value_identity(expr, left.type);
     }
     if (op == "&&" || op == "||") {
         auto result = node(IrOp::ShortCircuit, expr.span, bool_type);
@@ -5320,29 +5368,51 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             if (tested.type.kind == TypeKind::Char) error.note(character_value_note);
             throw error;
         }
+        // `x === nil` on an optional value (E0597): `x == nil` tests absence.
+        if (identity_against_nil_ == &expr) {
+            identity_against_nil_ = nullptr;
+            const auto* payload = optional_payload(tested.type);
+            while (const auto* next = optional_payload(*payload)) payload = next;
+            if (payload->kind == TypeKind::TypeParameter || !class_reference(*payload))
+                reject_value_identity(expr, tested.type, true);
+        }
+        note_site("nil", tested.type, nullptr);
         return presence_test(std::move(tested), expr.span, op == "==");
     } else {
         left = value(lhs, context, comparison ? nullptr : expected);
         if (equality && optional_payload(left.type)) {
             right = against(rhs, left.type);
+            note_site("optional", left.type, &right.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
-        if (equality && class_reference(left.type)) {
-            if (rhs.kind == ExprKind::Nil) return nil_test(std::move(left), expr.span, op == "==");
-            // An owner is compared as itself, not converted to `class`
-            // (E0466): comparing does not copy it.
-            // An optional right operand is compared as one (optional_equality).
-            const auto root = symbol(root_class()).type;
-            right = value(rhs, context);
-            if (optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
-            if (!unique_owner(left.type)) require_type(right.type, root, rhs.span);
-            if (unique_owner(left.type) && !class_reference(right.type))
-                throw Diagnostic(rhs.span, "expected a class or interface reference, got " + describe(right.type))
-                    .with_code("E0403").label("compared with a " + describe(left.type));
+        // A type parameter bounded by an interface may stand for a value
+        // (a float64 is Additive): its `==` compares as the argument's `==`
+        // does, below, and calls `equals` at a class argument.
+        const bool parameter_value = equality && !before_031 && left.type.kind == TypeKind::TypeParameter &&
+                                     !class_bounded(left.type);
+        if (equality && class_reference(left.type) && !parameter_value) {
+            // `a == b` on a class or interface reference calls `a.equals(b)`
+            // (docs/lang/Types.md, Equality); it compared identity in 0.3.0.
+            if (before_031) return identity_comparison(expr, std::move(left), context);
+            return equals_comparison(expr, std::move(left), context, op == "!=");
         } else {
-            right = value(rhs, context, &left.type);
+            // Against another type, such as the interface bound itself, an
+            // interface-bounded T keeps the call of `equals`, which takes
+            // any class (the right operand is lowered again there).
+            const bool interface_bound = parameter_value && class_reference(left.type);
+            try {
+                right = value(rhs, context, &left.type);
+            } catch (const Diagnostic& error) {
+                if (!interface_bound || error.code() != "E0403") throw;
+                return equals_comparison(expr, std::move(left), context, op == "!=");
+            }
+            if (interface_bound && !optional_payload(right.type) && !assignable(right.type, left.type))
+                return equals_comparison(expr, std::move(left), context, op == "!=");
         }
-        if (equality && optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
+        if (equality && optional_payload(right.type)) {
+            note_site("optional", left.type, &right.type);
+            return optional_equality(expr, std::move(left), std::move(right), context);
+        }
     }
     if (!comparison) {
         // Checked as a binary operation, then a string `+` joins as one
@@ -5354,14 +5424,124 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     // `==` of two records compares their components (record_equality).
     if (equality && left.type.kind == TypeKind::Record) {
         require_type(right.type, left.type, rhs.span);
+        note_site("value", left.type, &right.type);
         return record_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
-    if (!comparable(program_, receiver_type(left.type), op))
-        throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
-            .with_code("E0413");
+    if (equality && (left.type.kind == TypeKind::Tuple ||
+                     (left.type.kind == TypeKind::Enum && has_enum_payload(program_, left.type.symbol)))) {
+        note_site("value", left.type, &right.type);
+        return aggregate_equality(std::move(left), std::move(right), expr.span, op == "==");
+    }
+    // `==` on a type parameter without a class bound compares as `==` on
+    // the type argument does (Types.md, Equality): a structural ValueEquals,
+    // which specialization gives the argument's type. 0.3.0 had no such `==`.
+    if (equality && left.type.kind == TypeKind::TypeParameter && !before_031 && !class_bounded(left.type)) {
+        require_type(right.type, left.type, rhs.span);
+        note_site("value", left.type, &right.type);
+        return value_comparison(std::move(left), std::move(right), expr.span, op == "==", true);
+    }
+    if (!comparable(program_, receiver_type(left.type), op)) {
+        auto error = Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
+                         .with_code("E0413");
+        // Read as 0.3.0 code, a type parameter has no `==`.
+        if (equality && left.type.kind == TypeKind::TypeParameter)
+            error.help(std::string("compare with '") + (op == "!=" ? "!" : "") +
+                       "a.equals(b)', which compares as the type argument's 'equals' does");
+        throw error;
+    }
+    if (equality) note_site(class_reference(left.type) ? "identity" : "value", left.type, &right.type);
     const auto op_kind = equality && left.type.kind == TypeKind::String ? IrOp::TextEqual : IrOp::Binary;
     auto result = node(op_kind, expr.span, bool_type);
     result.text = op;
+    result.operands.push_back(std::move(left));
+    result.operands.push_back(std::move(right));
+    return result;
+}
+
+// `a.equals(b)` for `a == b` on a class or interface reference, and for
+// `a === b` on a value: the lookup, dispatch and argument checks of an
+// explicit call, on the left operand already evaluated. An optional right
+// operand tests its absence first (optional_equality).
+IrNode Lowering::equals_comparison(const Expr& expr, IrNode left, Context& context, bool negated) {
+    const bool site = expr.operator_span && recording_equality_sites();
+    const auto note_site = [&](const char* path, const IrType* right_type) {
+        if (!site) return;
+        add_equality_site({*expr.operator_span, expr.span, path, describe_equality_type(program_, left.type),
+                           right_type ? describe_equality_type(program_, *right_type) : std::string("nil"),
+                           has_type_parameter(left.type) || (right_type && has_type_parameter(*right_type))});
+    };
+    const auto saved = hidden_local("$operand", left.type, expr.operands[0].span, context);
+    context.scopes.emplace_back();
+    context.scopes.back().emplace("$operand", saved);
+    Expr receiver{ExprKind::Name, expr.operands[0].span, "$operand", {}, {}, {}};
+    Expr member{ExprKind::Member, expr.span, "equals", {std::move(receiver)}, {}, {}};
+    Expr invocation{ExprKind::Call, expr.span, {}, {std::move(member), expr.operands[1]}, {}, {}};
+    // The argument is a copy of the right operand: a test that proved it
+    // present proves the copy.
+    PresentMirror mirror(*this);
+    mirror_present_reads(expr.operands[1], invocation.operands[1], mirror);
+    IrNode result;
+    try {
+        result = call(invocation, context);
+    } catch (Diagnostic&) {
+        context.scopes.pop_back();
+        std::optional<IrNode> written;
+        try {
+            written = value(expr.operands[1], context);
+        } catch (Diagnostic&) {
+        }
+        if (written && optional_payload(written->type)) {
+            note_site("optional", &written->type);
+            return optional_equality(expr, std::move(left), std::move(*written), context);
+        }
+        throw;
+    } catch (...) {
+        context.scopes.pop_back();
+        throw;
+    }
+    context.scopes.pop_back();
+    require_type(result.type, bool_type, expr.span);
+    note_site("equals", result.operands.size() >= 2 ? &result.operands.back().type : nullptr);
+    auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
+    auto save = node(IrOp::Initialize, expr.operands[0].span);
+    save.symbol = saved;
+    save.operands.push_back(std::move(left));
+    scoped.body.push_back(std::move(save));
+    scoped.body.push_back(std::move(result));
+    if (!negated) return scoped;
+    auto negation = node(IrOp::Unary, expr.span, bool_type);
+    negation.text = "!";
+    negation.operands.push_back(std::move(scoped));
+    return negation;
+}
+
+// `a === b` on two class or interface references: identity. An owner is
+// compared as itself, not converted to `class` (E0466): comparing does not
+// copy it. An optional right operand is compared as one
+// (optional_equality). `!==` arrives as `!(a === b)`.
+IrNode Lowering::identity_comparison(const Expr& expr, IrNode left, Context& context) {
+    const bool site = expr.operator_span && recording_equality_sites();
+    const auto note_site = [&](const char* path, const IrType& right_type) {
+        if (!site) return;
+        add_equality_site({*expr.operator_span, expr.span, path, describe_equality_type(program_, left.type),
+                           describe_equality_type(program_, right_type),
+                           has_type_parameter(left.type) || has_type_parameter(right_type)});
+    };
+    const auto& rhs = expr.operands[1];
+    const auto root = symbol(root_class()).type;
+    auto right = value(rhs, context);
+    if (optional_payload(right.type)) {
+        note_site("optional", right.type);
+        return optional_equality(expr, std::move(left), std::move(right), context);
+    }
+    if (!unique_owner(left.type)) require_type(right.type, root, rhs.span);
+    if (unique_owner(left.type) && !class_reference(right.type))
+        throw Diagnostic(rhs.span, "expected a class or interface reference, got " + describe(right.type))
+            .with_code("E0403").label("compared with a " + describe(left.type));
+    note_site("identity", right.type);
+    auto result = node(IrOp::Binary, expr.span, bool_type);
+    // `!=` only in the typing of 0.3.0 (equality_as_030).
+    result.text = expr.text == "!=" ? "!=" : "==";
     result.operands.push_back(std::move(left));
     result.operands.push_back(std::move(right));
     return result;
@@ -6576,15 +6756,6 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (lifted_payload) result = fit_optional(std::move(result), *expected, expr.span, context);
     if (expected) require_type(result.type, *expected, expr.span, origin ? &*origin : nullptr);
-    return result;
-}
-
-IrNode Lowering::nil_test(IrNode reference, const Span& span, bool negated) {
-    auto result = node(IrOp::Binary, span, bool_type);
-    result.text = negated ? "==" : "!=";
-    // Anchor the sentinel at the comparison, independent of the source spelling.
-    result.operands.push_back(std::move(reference));
-    result.operands.push_back(node(IrOp::Nil, span, symbol(root_class()).type));
     return result;
 }
 
@@ -8943,6 +9114,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_accessors.inc"
 #include "lowering_records.inc"
 #include "lowering_record_places.inc"
+#include "lowering_equality.inc"
 #include "lowering_derive.inc"
 #include "lowering_properties.inc"
 #include "lowering_static.inc"

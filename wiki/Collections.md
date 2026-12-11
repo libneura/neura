@@ -202,10 +202,10 @@ washer
 | Member | Meaning |
 | --- | --- |
 | `frozen.copy_of<T>(array)`, `frozen.copy_of_list<T>(list)`, `frozen.of<T>(items...)`, `frozen.empty<T>()` | Copy the elements into new private storage. Nothing freezes a list in place, so a later change to the source is not seen. |
-| `length()`, `is_empty()`, `get(index)`, `first_or_none()`, `last_or_none()`, `contains(value)`, `index_of(value)`, `for_each(action)`, for-each | Reads. `get` with an index out of range traps as a list index does. `contains` and `index_of` compare with `===`. |
+| `length()`, `is_empty()`, `get(index)`, `first_or_none()`, `last_or_none()`, `contains(value)`, `index_of(value)`, `for_each(action)`, for-each | Reads. `get` with an index out of range traps as a list index does. `contains` and `index_of` compare with `.equals()`. |
 | `slice(start, end)`, `appended(value)`, `replaced(index, value)`, `removed(index)`, `concat(other)` | Return a new list and leave this one unchanged. They copy; no storage is shared between lists. |
 | `to_list()` | A fresh built-in list; changing it changes nothing in the `FrozenList`. |
-| `equals`, `hash_code`, `to_string` | Compare elements by value (`===`) at each index, fold the element hashes as a list does, and print `[a, b]`. `==` stays reference identity. |
+| `equals`, `hash_code`, `to_string` | Compare elements with `.equals()` at each index, fold the element hashes as a list does, and print `[a, b]`. `==` calls `equals`, and `===` compares the references. |
 
 The storage is a `last` list field tagged [`#Frozen`](Tags#frozen), which only the standard library may write. The compiler checks that the constructor assigns it once, from a list the constructor created and only filled, and that the class reads it only by index and length (`E0581`); with that, the `#Immutable` check accepts the field. `ImmutableList`, `ImmutableSet` and `ImmutableMap` keep their meaning, read-only views of a shallow copy: they are not deeply immutable and are rejected where a deeply immutable type is required.
 

@@ -234,7 +234,7 @@ let PathTests = module (
         let a = path.of("a//b");
         let b = path.of("a/b/");
         test.assert(a.equals(b));
-        test.assert(a != b);
+        test.assert(a !== b);
         test.assert_equal_uint64("a/b".hash_code() as uint64, a.hash_code() as uint64);
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
         test.assert(!a.equals(path.of("a/c")));

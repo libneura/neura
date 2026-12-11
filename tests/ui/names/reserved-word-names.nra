@@ -41,7 +41,7 @@ const head = func(p: Pair) -> int {
 
 const known = func(value: any) -> bool {
     if (value is sealed: Shape) {
-        return sealed === sealed;
+        return sealed == sealed;
     }
     return false;
 };

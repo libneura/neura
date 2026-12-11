@@ -1,6 +1,6 @@
 // Deep recursive values: a 100,000-element list and a 20,000-deep tree. Building, walking, copying and dropping
 // them adds no frames and no native recursion, because a box is filled with words that already exist and the
-// collector marks with a work list. The generated ===, hash_code and to_string walk the list's spine, its last
+// collector marks with a work list. The generated equals, hash_code and to_string walk the list's spine, its last
 // payload of its own type, with a loop, so they cost no frames either. Recursion through the program's own
 // functions, or through a payload of the enum's type that is not the last, is bounded by the frame limit as
 // always; recursive-enum-depth.nra and value-member-location.nra in tests/backend/traps show that trap.
@@ -114,8 +114,8 @@ let Main = module:program.Entry (
             }
         }
         console.print_line("still " + total(list).to_string());
-        console.print_line("equal " + (list === build(100000)).to_string() + " " + (list === reversed).to_string() +
-            " " + (list === build_ending(100000, -1)).to_string());
+        console.print_line("equal " + (list == build(100000)).to_string() + " " + (list == reversed).to_string() +
+            " " + (list == build_ending(100000, -1)).to_string());
         console.print_line("hash " + list.hash_code().to_string() + " " + (list.hash_code() == copy.hash_code()).to_string());
         console.print_line("text " + list.to_string().byte_length.to_string());
         // The spine of a generic enum's instance.
@@ -123,7 +123,7 @@ let Main = module:program.Entry (
         for (let i in 0 .. 20000) {
             chain = Chain<int>.Link(i, chain);
         }
-        console.print_line("chain " + chain.to_string().byte_length.to_string() + " " + (chain === chain).to_string());
+        console.print_line("chain " + chain.to_string().byte_length.to_string() + " " + (chain == chain).to_string());
         let tree = spine(20000);
         console.print_line("depth " + left_depth(tree).to_string());
         return program.ExitCode.Ok;

@@ -133,7 +133,7 @@ const either_sufficient = func(entry: Entry?) -> bool {
 };
 
 const comparison_chain = func(entry: Entry?, distinct_from: Entry) -> bool {
-    if (entry != nil && entry != distinct_from) {
+    if (entry != nil && entry !== distinct_from) {
         return entry.ready;  // non-nil entry
     }
     return false;

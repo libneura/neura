@@ -1,0 +1,3 @@
+// '==' on a tuple with a part '==' does not compare (E0413): the help
+// names '.equals()'.
+const same = func(a: (int, List<int>), b: (int, List<int>)) -> bool => a == b;

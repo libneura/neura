@@ -6,8 +6,8 @@ let Box = class (
 );
 const absent = func(box: Box?) -> bool => box == nil;
 const present = func(box: Box?) -> bool => nil != box;
-const identical = func(box: Box?) -> bool => box === nil;
-const same = func(a: Box?, b: Box) -> bool => a == b && b == a;
+const identical = func(box: Box?) -> bool => box == nil;
+const same = func(a: Box?, b: Box) -> bool => a === b && b === a;
 const equal = func(a: int?, b: int) -> bool => a == b && a != 3;
 const layered = func(a: int??, b: int?) -> bool => a == b;
 // A value of the one-layer type is lifted once to compare with an `int??`.

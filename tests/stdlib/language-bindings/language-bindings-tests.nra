@@ -78,7 +78,7 @@ let BindingTests = module (
 
     export let test_singleton_state = func {
         let alias: counter = counter;
-        assert(alias == counter);
+        assert(alias === counter);
         assert_equal_int32(10, counter.next());
         assert_equal_int32(11, alias.next());
     };

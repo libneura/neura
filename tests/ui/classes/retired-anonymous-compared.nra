@@ -1,5 +1,5 @@
 // A fields-only anonymous class that the file compares with '==' is retired
 // (E0298) without a fix: the anonymous record compares its fields, where the
 // class compared identity, so the author makes that change by hand.
-const same = func(a: class (export let x: int;), b: class (export let x: int;)) -> bool => a == b;
+const same = func(a: class (export let x: int;), b: class (export let x: int;)) -> bool => a === b;
 let origin: class (export let x: int = 0;) = new;

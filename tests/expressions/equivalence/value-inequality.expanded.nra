@@ -1,4 +1,4 @@
-// The program of value-inequality.operator.nra written with `!(a === b)`.
+// The program of value-inequality.operator.nra written with `!(a == b)`.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -13,11 +13,11 @@ let Box = class (
 );
 
 const differ = func(a: Point, b: Point, c: bool) -> string {
-    let parts = (!(a === b)).to_string();
-    parts = parts + " " + (!(a === b) && c).to_string();
-    parts = parts + " " + (c || !(a === b)).to_string();
-    parts = parts + " " + (!(a === b) == c).to_string();
-    parts = parts + " " + (!(a === b)).to_string();
+    let parts = (!(a == b)).to_string();
+    parts = parts + " " + (!(a == b) && c).to_string();
+    parts = parts + " " + (c || !(a == b)).to_string();
+    parts = parts + " " + (!(a == b) == c).to_string();
+    parts = parts + " " + (!(a == b)).to_string();
     return parts;
 };
 
@@ -28,10 +28,10 @@ export let Main = module : program.Entry (
         let box = new Box();
         let other = new Box();
         other.size = 3;
-        if (!(box === other)) {
+        if (!(box == other)) {
             console.print_line("boxes differ");
         }
-        console.print_line((!(box === box)).to_string());
+        console.print_line((!(box == box)).to_string());
         return program.ExitCode.Ok;
     };
 );

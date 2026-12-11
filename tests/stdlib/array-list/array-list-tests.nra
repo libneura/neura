@@ -327,7 +327,7 @@ let ArrayListTests = module (
         let a = array_list.of<int>(new([1, 2]));
         let b = array_list.of<int>(new([1, 2]));
         test.assert(a.equals(b));
-        test.assert(a != b);
+        test.assert(a !== b);
         test.assert_equal_int32(994, a.hash_code() as int);
         test.assert_equal_int32(994, b.hash_code() as int);
         test.assert(!a.equals(array_list.of<int>(new([1, 2, 3]))));

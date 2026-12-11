@@ -118,9 +118,9 @@ let Main = module:program.Entry (
         let copy = tree;
         copy = Tree.Node(copy, Tree.Leaf(10));
         console.print_line("copy " + sum(copy).to_string() + " original " + sum(tree).to_string());
-        console.print_line("same " + (tree === mirror(mirror(tree))).to_string());
+        console.print_line("same " + (tree == mirror(mirror(tree))).to_string());
         console.print_line("hash " + (tree.hash_code() == mirror(mirror(tree)).hash_code()).to_string());
-        console.print_line("differs " + (tree === mirror(tree)).to_string());
+        console.print_line("differs " + (tree == mirror(tree)).to_string());
 
         // A list built in a loop, and walked by a loop.
         let list = Ints.Nil;
@@ -180,8 +180,8 @@ let Main = module:program.Entry (
         let mixed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
         let same = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
         let changed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(4, Mixed.End) });
-        console.print_line(mixed.to_string() + " " + (mixed === same).to_string() + " " +
-            (mixed.hash_code() == same.hash_code()).to_string() + " " + (mixed === changed).to_string() + " " +
+        console.print_line(mixed.to_string() + " " + (mixed == same).to_string() + " " +
+            (mixed.hash_code() == same.hash_code()).to_string() + " " + (mixed == changed).to_string() + " " +
             (mixed.hash_code() == changed.hash_code()).to_string());
         // The recursive hash: a node is h * 31 + hash(tail), h = (variant index + 1) * 31 + value, End is 1:
         // Plain(3, End) 2016, Named{2, ...} 95 * 31 + 2016 = 4961, Plain(1, ...) 63 * 31 + 4961 = 6914.

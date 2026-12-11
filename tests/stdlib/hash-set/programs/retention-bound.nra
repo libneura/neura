@@ -41,7 +41,7 @@ export let Main = module:program.Entry (
                 } else {
                     let target = previous;
                     set.remove_if(func(item: Blob) -> bool {
-                        return item == target;
+                        return item === target;
                     });
                 }
             }

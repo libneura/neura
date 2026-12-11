@@ -335,6 +335,10 @@ LawTerm Lowering::law_proposition(const PropositionSyntax& syntax, LawEnvironmen
     using Kind = PropositionSyntax::Kind;
     switch (syntax.kind) {
     case Kind::Equality: {
+        // A law's equation, for the equality migration's site list
+        // (equality_sites.hpp): not an operator, so never rewritten.
+        if (syntax.operator_span && recording_equality_sites())
+            add_equality_site({*syntax.operator_span, syntax.span, "law", "law", "law", false});
         auto expected = syntax.type ? std::optional{type(*syntax.type, env.context)} : std::nullopt;
         law_binder_side(syntax.expressions[0], env, expected ? &*expected : nullptr);
         auto left = law_term(syntax.expressions[0], env, expected ? &*expected : nullptr);

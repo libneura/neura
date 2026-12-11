@@ -55,7 +55,7 @@ export let Main = module : program.Entry (
         console.print_line((outer.field(1).get<int?>() ?? -1).to_string());
         let maybe: Point? = Point(5, "q");
         console.print_line(variants.of(maybe).descriptor().name + " " + (variants.of(maybe).get<Point?>() ?? Point(0)).to_string());
-        console.print_line((types.of<Point>() == v.descriptor()).to_string() + " " + typeof(p).name);
+        console.print_line((types.of<Point>() === v.descriptor()).to_string() + " " + typeof(p).name);
         return program.ExitCode.Ok;
     };
 );

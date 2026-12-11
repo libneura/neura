@@ -429,6 +429,9 @@ struct PropositionSyntax {
     std::vector<PropositionSyntax> propositions;
     std::optional<Token> trap_class;
     std::vector<Parameter> parameters;
+    // The `==` of an Equality, which the equality migration lists as a law's
+    // equation, not an operator.
+    std::optional<Span> operator_span{};
 };
 
 struct LawItemSyntax {

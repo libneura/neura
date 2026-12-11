@@ -1,0 +1,13 @@
+error[E0597]: '!==' is not defined for float64
+ --> $DIR/value-identity-float.nra:4:66
+  |
+4 | const differ = func(a: float64, b: float64) -> bool => (a + 1.0) !== b;
+  |                                                                  ^^^ float64 is a value and has no identity
+  |
+  = note: '==' compares a float by IEEE 754 and '.equals()' by its bits
+help: compare with '!a.equals(b)', as '!==' did
+  |
+4 | const differ = func(a: float64, b: float64) -> bool => !(a + 1.0).equals(b);
+  |                                                        ~~~~~~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0597`.

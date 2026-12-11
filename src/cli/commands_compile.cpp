@@ -15,6 +15,7 @@
 #include "neura-ir/scoped_resources.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/equality_sites.hpp"
 #include "neura-ir/nir_format.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
@@ -247,7 +248,35 @@ neura::IrProgram load_program(const Options& options) {
     return program;
 }
 
+// emit-ir --equality-sites: the sites lowering records, then the comparisons
+// each instance of a generic makes at a generic site, read after
+// specialization with every optional still written as one. A program that
+// stops at an error prints the sites lowered before it and fails. With
+// --equality-sites-0.3.0 its files without the marker are typed with the
+// equality of 0.3.0, as check --swap-equality types them.
+int emit_equality_sites(const Options& options) {
+    neura::record_equality_sites(true);
+    neura::type_equality_as_030(options.equality_sites_030);
+    neura::IrProgram program;
+    try {
+        program = load_program(options);
+        neura::require_valid_lowered_ir(program, "before specialization");
+        neura::SpecializationLimits limits;
+        limits.one_word_optionals = false;
+        neura::specialize(program, limits);
+    } catch (...) {
+        neura::print_equality_sites(std::cout, nullptr, "failed", options.equality_sites_library);
+        throw;
+    }
+    neura::print_equality_sites(std::cout, &program, "ok", options.equality_sites_library);
+    return 0;
+}
+
 int emit_ir(const Options& options) {
+    if (options.equality_sites) {
+        if (options.output) throw std::runtime_error("--equality-sites prints alone, without -o");
+        return emit_equality_sites(options);
+    }
     auto program = load_program(options);
     if (options.output) {
         // .nir holds NeuraIR as lowered, before optimization.
@@ -881,7 +910,156 @@ int prove(const Options& options) {
     return 0;
 }
 
+namespace {
+
+using neura::equality_marker;
+
+// check --swap-equality (docs/lang/Neura0.3.1.md, Equality): before 0.3.1,
+// `==` on class and interface references compared identity and `===`
+// called `equals`; now `==` calls `equals` and `===` is identity. The text
+// is valid either way, so no diagnostic finds it: this swaps the operator of
+// every comparison of class or interface references, or of optionals of
+// them, in the files given, by the typing of 0.3.0 (equality_as_030), which
+// the swap does not change: an owner compared with `==`, E0466 now, is
+// swapped too. `x === nil` and `x !== nil` on a reference become `==` and
+// `!=` (the same presence test). It is not idempotent, so each file it
+// rewrites gets the marker line first; a file with the marker is typed and
+// left as 0.3.1 code, so a project migrated in part, a marked module
+// importing an unmarked one or the reverse, checks and finishes. A file
+// swapped by hand without the marker cannot be told from 0.3.0 code: it is
+// typed as 0.3.0, and swapped back where it still checks. `==` on a type
+// parameter bounded by a class was identity and now calls `equals`, and
+// `===` on a type parameter is E0597, so such a site is listed for a hand:
+// identity is `===` on the operands held as the bound type. Nothing is
+// written unless every file can be.
+int swap_equality(const Options& options) {
+    neura::record_equality_sites(true);
+    neura::type_equality_as_030(true);
+    int status = 0;
+    try {
+        status = check_program(load_source_program(options));
+    } catch (neura::Diagnostic& error) {
+        // A file swapped by hand is read as 0.3.0 code without the marker.
+        error.note("check --swap-equality reads a file without the line '" + std::string(equality_marker) +
+                   "' with the equality of 0.3.0; a file migrated by hand needs that line first");
+        throw;
+    }
+    if (status != 0) {
+        std::cerr << "neura: check --swap-equality: the program must check with the equality of 0.3.0 in its "
+                     "files without the line '" << equality_marker << "'; it swaps nothing (a file migrated by "
+                     "hand needs that line first)\n";
+        return status;
+    }
+    auto& sources = neura::SourceMap::global();
+    std::set<fs::path> inputs;
+    for (const auto& file : options.files) inputs.insert(fs::weakly_canonical(file));
+    const auto payload = [](std::string_view type) {
+        while (type.starts_with("opt(") && type.ends_with(")")) type = type.substr(4, type.size() - 5);
+        return type;
+    };
+    const auto class_kind = [](std::string_view type) {
+        return type.starts_with("class:") || type.starts_with("interface:") || type.starts_with("owner:");
+    };
+    const auto class_bound = [&](std::string_view type) {
+        const auto bound = type.find("<:");
+        return type.starts_with("tparam:") && bound != std::string_view::npos && class_kind(type.substr(bound + 2));
+    };
+    const std::map<std::string, std::string> swapped{{"==", "==="}, {"!=", "!=="}, {"===", "=="}, {"!==", "!="}};
+    struct Edit {
+        std::size_t length, line, column;
+        std::string old_text, new_text;
+    };
+    std::map<std::string, std::map<std::size_t, Edit>> edits;
+    std::set<std::string> marked;
+    std::map<std::string, std::string> refused;
+    std::vector<std::string> hands;
+    for (const auto& site : neura::recorded_equality_sites()) {
+        if (!inputs.contains(fs::weakly_canonical(site.op.file)) || site.path == "value" || site.path == "law")
+            continue;
+        // Library, generated and marked files are 0.3.1 code already.
+        if (!neura::equality_as_030(site.op.file)) continue;
+        const auto written = neura::source_text(site.op).value_or("");
+        const auto found = swapped.find(written);
+        if (found == swapped.end()) continue;
+        const auto left = payload(site.left), right = payload(site.right);
+        const auto file = sources.find(site.op.file);
+        if (!file) continue;
+        const bool identity = written == "===" || written == "!==";
+        bool swap = false;
+        if (site.path == "nil") {
+            swap = identity && (class_kind(left) || class_kind(right));
+        } else if (class_bound(left) || class_bound(right)) {
+            hands.push_back(site.op.file + ":" + std::to_string(site.op.line) + ":" + std::to_string(site.op.column) +
+                            " '" + written + "' on a type parameter bounded by a class compared references before "
+                            "0.3.1 and now calls 'equals'; for identity, hold the operands as the bound type "
+                            "('const left: Bound = a;') and compare them with '" + found->second + "'");
+            marked.insert(file->name());
+            continue;
+        } else {
+            swap = class_kind(left) || class_kind(right);
+        }
+        if (!swap) continue;
+        edits[file->name()][site.op.offset] = {site.op.length, site.op.line, site.op.column, written, found->second};
+        marked.insert(file->name());
+    }
+    const auto has_marker = [](const std::string& text) {
+        return text.starts_with(equality_marker) ||
+               text.find("\n" + std::string(equality_marker)) != std::string::npos;
+    };
+    std::map<std::string, std::string> texts;
+    for (const auto& name : marked) {
+        const auto& checked = sources.find(name)->text();
+        std::ifstream in(name, std::ios::binary);
+        const std::string disk((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (disk != checked) {
+            refused.emplace(name, "it changed on disk while it was checked");
+            continue;
+        }
+        if (has_marker(checked)) continue;
+        auto text = checked;
+        if (const auto at = edits.find(name); at != edits.end())
+            for (auto it = at->second.rbegin(); it != at->second.rend(); ++it)
+                text.replace(it->first, it->second.length, it->second.new_text);
+        texts[name] = std::string(equality_marker) + "\n" + text;
+    }
+    for (const auto& input : options.files) {
+        std::ifstream in(input, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (has_marker(text))
+            std::cout << "marked " << platform::native_utf8_path(input) << " is 0.3.1 code already; it is left as "
+                      << "it is\n";
+    }
+    for (const auto& hand : hands) std::cout << "hand " << hand << "\n";
+    for (const auto& [name, reason] : refused) std::cout << "refused " << name << " " << reason << "\n";
+    if (!refused.empty()) {
+        std::cerr << "neura: check --swap-equality: " << refused.size()
+                  << (refused.size() == 1 ? " file is" : " files are") << " refused; it swaps nothing\n";
+        return 1;
+    }
+    std::size_t count = 0;
+    for (const auto& [name, items] : edits)
+        for (const auto& [offset, edit] : items) {
+            std::cout << "swap " << name << ":" << edit.line << ":" << edit.column << " " << edit.old_text << " -> "
+                      << edit.new_text << "\n";
+            ++count;
+        }
+    if (!options.fix_dry_run)
+        for (const auto& [name, text] : texts) {
+            std::ofstream out(name, std::ios::binary | std::ios::trunc);
+            out << text;
+            if (!out) throw std::runtime_error("cannot write " + name);
+        }
+    std::cerr << "neura: check --swap-equality " << (options.fix_dry_run ? "would swap " : "swapped ") << count
+              << " operators in " << edits.size() << " files";
+    if (!hands.empty()) std::cerr << "; " << hands.size() << " need a hand";
+    std::cerr << "\n";
+    return hands.empty() ? 0 : 1;
+}
+
+} // namespace
+
 int check(const Options& options) {
+    if (options.swap_equality) return swap_equality(options);
     if (options.fix) return check_fix(options);
     auto program = load_source_program(options);
     if (options.task_safety) return task_safety_report(std::move(program));

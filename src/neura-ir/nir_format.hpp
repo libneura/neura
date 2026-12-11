@@ -59,7 +59,11 @@ inline constexpr std::uint16_t nir_no_hooks_minor = 22;
 // NeuraIR 1.23 (Types.md, Records): the type kind Record, a value record
 // named by its declaration, a class symbol with class.record. Before it a
 // class.record class was a reference class; a reader of an older file
-// reads it as the ordinary final class it was (no class.record).
+// reads it as the ordinary final class it was (no class.record). It also
+// gives ValueEquals the text "==", a structural `==` that compares a float
+// by IEEE 754 and a class reference with its `equals`, written for a
+// record, and for a tuple, payload enum or type parameter whose `==`
+// differs from `equals`; an older file with that text is refused.
 inline constexpr std::uint16_t nir_value_records_minor = 23;
 // This minor adds the primitive type kind `char`, a Unicode scalar value
 // (docs/lang/Types.md, Characters). No new node operation.

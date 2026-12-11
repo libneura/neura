@@ -393,6 +393,8 @@ Options read_options(int argc, char** argv) {
         } else if (arg == "--fix") {
             if (options.command != Command::Check) throw std::runtime_error("--fix applies only to check");
             options.fix = true;
+        } else if (options.command == Command::Check && arg == "--swap-equality") {
+            options.swap_equality = true;
         } else if (options.command == Command::Check && arg == "--dry-run") {
             options.fix_dry_run = true;
         } else if (options.command == Command::Check && arg.starts_with("--fix-only=")) {
@@ -424,6 +426,11 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("--no-optimize applies only to emit-ir, build, and test");
             }
             options.optimize = false;
+        } else if (arg == "--equality-sites" || arg == "--equality-sites-library" || arg == "--equality-sites-0.3.0") {
+            if (options.command != Command::EmitIr) throw std::runtime_error(std::string(arg) + " applies only to emit-ir");
+            options.equality_sites = true;
+            options.equality_sites_library = arg == "--equality-sites-library";
+            options.equality_sites_030 = arg == "--equality-sites-0.3.0";
         } else if (arg == "--no-nil-check-elision") {
             if (options.command != Command::Build && options.command != Command::Test) {
                 throw std::runtime_error("--no-nil-check-elision applies only to build and test");
@@ -637,9 +644,13 @@ Options read_options(int argc, char** argv) {
     if (first_policy_flag && !options.native_executable) {
         throw std::runtime_error(std::string(*first_policy_flag) + " applies only with --native");
     }
-    if ((options.fix_dry_run || !options.fix_only.empty() || options.fix_library || options.syntax_only) &&
-        !options.fix)
+    if (options.swap_equality && (options.fix || options.task_safety || options.show_derived))
+        throw std::runtime_error("--swap-equality is a command of its own: it cannot be combined with --fix, "
+                                 "--task-safety or --show-derived");
+    if ((!options.fix_only.empty() || options.fix_library || options.syntax_only) && !options.fix)
         throw std::runtime_error("--dry-run, --fix-only, --fix-library and --syntax-only apply only with --fix");
+    if (options.fix_dry_run && !options.fix && !options.swap_equality)
+        throw std::runtime_error("--dry-run applies only with --fix or --swap-equality");
     if (options.syntax_only != options.stdin_filepath.has_value())
         throw std::runtime_error("--syntax-only and --stdin-filepath <name> are given together");
     if (options.syntax_only) {

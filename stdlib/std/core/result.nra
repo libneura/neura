@@ -82,7 +82,7 @@ export let Result = module (
         match (a) {
             Result.Ok(value) => {
                 return match (b) {
-                    Result.Ok(other) => value === other,
+                    Result.Ok(other) => value.equals(other),
                     Result.Err(_) => false,
                 };
             },

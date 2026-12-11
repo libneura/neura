@@ -228,15 +228,15 @@ let CoreTests = module (
     export let test_registry_lookups = func() -> void {
         test.assert(registry.count() > 15);
         last point = types.of<Point>();
-        test.assert(registry.find_name("Point") == point);
-        test.assert(registry.find_id(point.id) == point);
-        test.assert(registry.at(point.ordinal) == point);
+        test.assert(registry.find_name("Point") === point);
+        test.assert(registry.find_id(point.id) === point);
+        test.assert(registry.at(point.ordinal) === point);
         test.assert(registry.find_name("NoSuchType") == nil);
-        test.assert(types.of_info(typeof(Point(0, 0))) == point);
+        test.assert(types.of_info(typeof(Point(0, 0))) === point);
     };
 
     export let test_reflectable = func() -> void {
-        test.assert(reflectables.descriptor<Point>() == types.of<Point>());
+        test.assert(reflectables.descriptor<Point>() === types.of<Point>());
         test.assert_equal_string("Circle", reflectables.descriptor_of(new Circle() as Shape).name);
         test.assert_equal_int32(2, reflectables.cursor(Point(1, 2)).child(1).value().get<int32>());
     };

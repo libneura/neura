@@ -2,7 +2,7 @@ error[E0413]: operator '==' is not defined for P
  --> $DIR/field-optional-list.nra:4:12
   |
 4 | let same = P(nil) == P(nil);
-  |            ^^^^^^^^^^^^^^^^ '==' does not compare a component of type List<int32>
+  |            ^^^^^^^^^^^^^^^^ '==' does not compare a part of type List<int32>
   |
   = help: compare with 'a.equals(b)', which compares every component
 

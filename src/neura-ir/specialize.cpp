@@ -2027,6 +2027,51 @@ void require_concrete_value_members(const IrProgram& program) {
         return false;
     };
     const DispatchTargets dispatch(program);
+    // A part, at any depth of tuples, records and payload enums, that `==`
+    // does not compare (Types.md, Equality): a list, an array, `any` or a
+    // function value, as Lowering::comparison_problem says. Lowering refuses
+    // such a `==` when it sees the type; a type parameter's `==` (ValueEquals
+    // "==") is refused here, at the argument that has one.
+    const auto uncompared = [&](const IrType& root) -> std::optional<std::string> {
+        std::vector<IrType> seen;
+        const auto search = [&](const auto& self, const IrType& type) -> std::optional<std::string> {
+            switch (type.kind) {
+            case TypeKind::List: return std::string("a list");
+            case TypeKind::Array: return std::string("an array");
+            case TypeKind::Any: return std::string("'any'");
+            case TypeKind::Callable: return std::string("a function value");
+            case TypeKind::Object:
+                if (valid(type.symbol) && program.symbols[type.symbol].name.starts_with("$signature"))
+                    return std::string("a function value");
+                return std::nullopt;
+            case TypeKind::Tuple:
+                for (const auto& part : type.arguments)
+                    if (auto found = self(self, part)) return found;
+                return std::nullopt;
+            case TypeKind::Record:
+            case TypeKind::Enum: {
+                if (!valid(type.symbol)) return std::nullopt;
+                if (std::ranges::find(seen, type) != seen.end()) return std::nullopt;
+                seen.push_back(type);
+                if (type.kind == TypeKind::Record) {
+                    for (const auto& part : record_component_types(program, type))
+                        if (auto found = self(self, part)) return found;
+                    return std::nullopt;
+                }
+                const auto& generics = program.symbols[type.symbol].generics;
+                for (const auto& item : program.symbols)
+                    if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
+                        for (const auto& payload : item.payload_types)
+                            if (auto found = self(self, substitute_type(payload, generics, type.arguments)))
+                                return found;
+                return std::nullopt;
+            }
+            default:
+                return std::nullopt;
+            }
+        };
+        return search(search, root);
+    };
     const auto visit = [&](const auto& self, const std::vector<IrNode>& nodes) -> void {
         for (const auto& node : nodes) {
             if ((node.op == IrOp::ValueText || node.op == IrOp::ValueEquals || node.op == IrOp::ValueHash) &&
@@ -2037,6 +2082,13 @@ void require_concrete_value_members(const IrProgram& program) {
                     throw Diagnostic(node.span, "a value member of a type parameter remains after specialization")
                         .with_code("E0899");
                 }
+                if (node.op == IrOp::ValueEquals && node.text == "==")
+                    if (const auto part = uncompared(node.operands.front().type))
+                        throw Diagnostic(node.span, "operator '==' is not defined for a type argument that holds " +
+                                                        *part)
+                            .with_code("E0413")
+                            .label("compared here as '==' on the type argument, and '==' does not compare " + *part)
+                            .help("compare with 'a.equals(b)' in the generic code");
             }
             self(self, node.operands);
             self(self, node.body);

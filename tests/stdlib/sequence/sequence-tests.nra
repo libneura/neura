@@ -267,8 +267,8 @@ let SequenceTests = module (
         let s = sequence.range(0, 2);
         let t = sequence.range(0, 2);
         test.assert_equal_string("Sequence", s.to_string());
-        test.assert(s === s);
-        test.assert(!(s === t));
+        test.assert(s == s);
+        test.assert(!(s == t));
         let hash = s.hash_code();
         test.assert_equal_int32(2, s.count());
         test.assert(hash == s.hash_code());

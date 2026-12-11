@@ -1,7 +1,7 @@
 error[E0403]: expected a class or interface reference, got int32
-  --> $DIR/compared-with-a-number.nra:18:21
+  --> $DIR/compared-with-a-number.nra:18:22
    |
-18 |     return owner == 1;
-   |                     ^ compared with a UniquePointer<Point>
+18 |     return owner === 1;
+   |                      ^ compared with a UniquePointer<Point>
 
 For more information about this error, try `neura explain E0403`.

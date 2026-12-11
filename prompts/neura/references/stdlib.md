@@ -276,7 +276,7 @@ set size 1
 ```
 
 - Comparators are `func(T, T) -> Std.Core.Ordering.Ordering` (`Less`, `Equal`, `Greater`). Companion `compare` functions fit directly as function values: `int32.compare`, `int64.compare`, `Std.Text.Strings.compare`. `Std.Core.Comparators` has `reversed`, `by_key`, and `then`.
-- Keys and set elements use `===`/`equals` and `hash_code`, so primitives, strings, and classes that override both work as keys. `maps.with_keys<K, V>(hash, same)` supplies custom functions.
+- Keys and set elements use `.equals()` and `hash_code`, so primitives, strings, and classes that override both work as keys. `maps.with_keys<K, V>(hash, same)` supplies custom functions.
 - Iterating a map yields `(K, V)` tuples; read them with `entry[0]` and `entry[1]` (the loop variable cannot be destructured). `keys()`, `values()`, and `entries()` return lists.
 - Modifying a collection while iterating it traps. Collect changes, then apply them, or use `remove_if`.
 - Others: `ArrayDeque`, `LinkedList`, `PriorityQueue` (`create<T>(comparator)`), `TreeSet`, `BitSet`, `IntMap`, `StringMap`, `OrdinalMap`, `ImmutableList`/`Set`/`Map` (`of(...)`), and `Sequence` for lazy `map`/`filter`/`fold` pipelines (`array_list.sequence()`).

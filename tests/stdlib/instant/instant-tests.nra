@@ -216,7 +216,7 @@ let InstantTests = module (
         let b = instant.of_epoch_millis(5000).plus(duration.of_nanos(1));
         let c = instant.of_epoch_seconds(5, 2);
         let d = instant.of_epoch_seconds(-5, 999999999);
-        test.assert(a.equals(b) && a != b && !a.equals(c));
+        test.assert(a.equals(b) && a !== b && !a.equals(c));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(a.compare_to(c) == ordering.Ordering.Less);
         test.assert(c.compare_to(a) == ordering.Ordering.Greater);

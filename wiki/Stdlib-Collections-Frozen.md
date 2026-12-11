@@ -30,9 +30,9 @@ The following public declarations are taken from the module source; each links t
 - **Frozen.FrozenList** · [`export const last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L51)
   Returns the last element as `Some`, or `None` when empty.
 - **Frozen.FrozenList** · [`export const contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L59)
-  Tests membership by value equality (`===`).
+  Tests membership with `value.equals(element)`.
 - **Frozen.FrozenList** · [`export const index_of = func(value: T) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L62)
-  Returns the lowest index of an element equal to `value` by `===`, or -1 when absent.
+  Returns the lowest index of an element equal to `value` by `.equals()`, or -1 when absent.
 - **Frozen.FrozenList** · [`export const for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L75)
   Calls `action` once for each element in index order. `action` is not retained.
 - **Frozen.FrozenList** · [`export const slice = func(start: int, end: int) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L86)
@@ -50,7 +50,7 @@ The following public declarations are taken from the module source; each links t
 - **Frozen.FrozenList** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L145)
   Returns an iterator over the elements in index order.
 - **Frozen.FrozenList** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L149)
-  Another FrozenList of the same element type with equal elements (`===`) at each index. `==` stays reference identity.
+  Another FrozenList of the same element type with equal elements (`.equals()`) at each index. `==` calls this; `===` compares the references.
 - **Frozen.FrozenList** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L168)
   Folds the element hashes in index order, as a built-in list's `hash_code` does.
 - **Frozen.FrozenList** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L171)

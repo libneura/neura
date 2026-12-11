@@ -274,7 +274,7 @@ export let BigInteger = module (
             if (other !is value: BigInteger) {
                 return false;
             }
-            return signum == value.signum && magnitude === value.magnitude;
+            return signum == value.signum && magnitude.equals(value.magnitude);
         };
 
         /// @brief Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a

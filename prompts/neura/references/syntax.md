@@ -270,8 +270,8 @@ Precedence, tightest first:
 
 | Expression | Meaning |
 | --- | --- |
-| `a == b`, `a != b` | Numbers and booleans by value; strings by bytes; fieldless enums by variant; **class and interface references by identity** (two `nil`s are equal). Not available on payload enums. |
-| `a === b` | Calls `a.equals(b)` with normal method selection and dispatch, and requires a `bool` result. Built-in values (numbers, strings, tuples, arrays, lists) have value-semantics `equals`; classes use identity unless they override `equals`. |
+| `a == b`, `a != b` | Values: numbers and booleans by value (floats by IEEE 754), strings by bytes, enums, tuples and payload enums part by part. **Class and interface references: calls `a.equals(b)`**, whose default is identity. An optional operand is tested for absence first; `x == nil` never calls `equals`. On a type parameter it compares as on the type argument. Not available on a list or an array (E0413): use `.equals()`. |
+| `a === b`, `a !== b` | **Identity of class and interface references** (two absent `C?` are identical). On a value it is E0597: a value has no identity. |
 
 <!-- example: check -->
 ```neura
@@ -297,10 +297,10 @@ let Point = class (
 
 let a = new Point(1, 2);
 let b = new Point(1, 2);
-let same_object = a == b;      // false: different instances
-let same_value = a === b;      // true: Point.equals
-let lists_equal = [1, 2] === [1, 2];
-let text_equal = "ab" === "ab";
+let same_object = a === b;      // false: different instances
+let same_value = a == b;        // true: Point.equals
+let lists_equal = ([1, 2]).equals([1, 2]);
+let text_equal = "ab" == "ab";
 ```
 
 Override `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string` together; `equals` must return false for `nil` and agree with `hash_code`. The standard library's hash maps and sets use these.
@@ -704,7 +704,7 @@ let box: Box<int> = new(7);
 
 - Type arguments are never inferred: `identity(7)` fails with `expected 1 type argument(s)`.
 - Bounds: `<T: Shape>`, several parameters `<K, V>`, intersections `<T: [Comparable<T>, Iterable<int>]>`. A bound gives the body access to the bound's interface.
-- An unbounded `T` supports only what every type supports (assignment, passing, `equals` via `===`, `to_string`, `hash_code`). `new T()` is invalid.
+- An unbounded `T` supports only what every type supports (assignment, passing, `==` as on the type argument, `.equals()`, `to_string`, `hash_code`); `===` on it is E0597. `new T()` is invalid.
 - Every instantiation is specialized at build time. `Box<Alert>` is not a subtype of `Box<Renderable>` (no variance).
 - Primitive references cannot be type arguments.
 

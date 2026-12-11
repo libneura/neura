@@ -854,9 +854,7 @@ let Circle = class : Shape ( export let radius: int = 1; );
 const plain = func(shape: Shape, ready: bool) -> bool => shape !is Circle && !ready;
 ```
 
-`a === b` calls `a.equals(b)` and requires its result to be Boolean. This uses the normal method selection and dispatch rules, including class overrides and value members on built-in types.
-
-`a !== b` is `!(a === b)` ([design](https://github.com/libneura/neura/blob/main/docs/design/Expressions030.md#value-inequality), implemented, proposed): the same `equals` call, the same diagnostics, and the same program. `!==` is one token.
+`a == b` compares values, and on class and interface references calls `a.equals(b)`, by the normal method selection and dispatch rules, including class overrides. `a === b` compares the identity of two class or interface references, and is [E0597](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0597.md) on a value, which has none. `a != b` is `!(a == b)` and `a !== b` is `!(a === b)`; `!==` is one token. [Equality](Types#equality) gives each kind of operand.
 
 A [record](Types#records) has no identity, so `===` and `!==` on a record or a `T?` of one are [E0597](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0597.md); `==` and `!=` compare its components, and `.equals()` does too, with floats compared by bit pattern.
 
@@ -864,7 +862,7 @@ A [record](Types#records) has no identity, so `===` and `!==` on a record or a `
 ```neura
 let Point = class (export x: int, export y: int);
 
-const moved = func(from: Point, to: Point) -> bool => from !== to;
+const moved = func(from: Point, to: Point) -> bool => from != to;
 ```
 
 ### Conditional values

@@ -482,7 +482,7 @@ export let LinkedList = module (
             let node = head;
             let i = 0;
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     return i;
                 }
                 node = node.next;
@@ -496,7 +496,7 @@ export let LinkedList = module (
             let node = tail;
             let i = count - 1;
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     return i;
                 }
                 node = node.previous;
@@ -509,7 +509,7 @@ export let LinkedList = module (
         export let remove = func(value: T) -> bool {
             let node = head;
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     unlink(node);
                     return true;
                 }
@@ -534,7 +534,7 @@ export let LinkedList = module (
             let previous: Node<T>? = nil;
             let node = head;
             while (node != nil) {
-                if (node.previous != previous) {
+                if (node.previous !== previous) {
                     trap_with_message("invalid state: linked list reciprocal links");
                 }
                 walked += 1;
@@ -544,7 +544,7 @@ export let LinkedList = module (
                 previous = node;
                 node = node.next;
             }
-            if (previous != tail || walked != count) {
+            if (previous !== tail || walked != count) {
                 trap_with_message("invalid state: linked list count");
             }
         };

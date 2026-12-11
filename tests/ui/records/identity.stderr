@@ -1,10 +1,10 @@
-error[E0597]: '===' is not defined for a record
+error[E0597]: '===' is not defined for P
  --> $DIR/identity.nra:3:41
   |
 3 | const f = func(a: P, b: P) -> bool => a === b;
   |                                         ^^^ P is a value and has no identity
   |
-help: compare the components with '=='
+help: compare the values with '=='
   |
 3 | const f = func(a: P, b: P) -> bool => a == b;
   |                                         ~~

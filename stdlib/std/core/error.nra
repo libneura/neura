@@ -264,7 +264,7 @@ export let Error = module (
             Error.Custom(detail) => {
                 match (b) {
                     Error.Custom(other_detail) => {
-                        return detail === other_detail;
+                        return detail == other_detail;
                     },
                     _ => {
                         return false;

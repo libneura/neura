@@ -12,7 +12,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **TypeInfo** · [`export const TypeInfo = record (kind: kinds.TypeKind, name: string, qualified_name: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/core/type-info.nra#L12)
-  A described type. As a record it compares, hashes and prints by value: `typeof(a) === typeof(b)` compares types, `==` compares identity. Since 0.3.0.
+  A described type. As a record it compares, hashes and prints by value: `typeof(a) == typeof(b)` compares types; a record has no identity, so `===` is E0597. Since 0.3.0.
 - **TypeInfo** · [`export let from_parts = func(parts: (int, string, string)) -> TypeInfo`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/core/type-info.nra#L18)
   The record for the parts the compiler passes for one `typeof`: the kind's ordinal, the name and the qualified name. Programs call `typeof` instead. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
 <!-- END SOURCE API -->

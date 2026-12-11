@@ -1,0 +1,63 @@
+// A type parameter is compared as its argument is (Types.md, Equality).
+// '==' compares as '==' on the argument does, a float by IEEE 754, and
+// '.equals()' as the argument's 'equals' does, a float by its bits; at
+// 'T = U?' both test absence first: two absent values are equal and an
+// absent one never calls 'equals'. '==' on a type parameter bounded by a
+// class calls 'equals' through the bound. Bounded by an interface, an
+// argument may be a value, which '==' compares as '==' on it does.
+import * from Std.Core.Arithmetic;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Calls = class ( export static let count: int = 0; );
+
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool {
+        Calls.count = Calls.count + 1;
+        if (other is Key) {
+            return (other as Key).id == id;
+        }
+        return false;
+    };
+);
+
+let Labelled = interface ();
+
+let Tag = class (export id: int) implements Labelled (
+    export override let equals = func(other: class) -> bool {
+        Calls.count = Calls.count + 1;
+        return other is Tag && (other as Tag).id == id;
+    };
+);
+
+const same = func<T>(a: T, b: T) -> bool => a.equals(b);
+const same_labelled = func<T: Labelled>(a: T, b: T) -> bool => a == b;
+const same_value = func<T>(a: T, b: T) -> bool => a == b;
+const differ_value = func<T>(a: T, b: T) -> bool => a != b;
+const same_key = func<T: Key>(a: T, b: T) -> bool => a == b;
+const differ_key = func<T: Key>(a: T, b: T) -> bool => a != b;
+const same_sum = func<T: Additive<T>>(a: T, b: T) -> bool => a == b;
+const equal_sum = func<T: Additive<T>>(a: T, b: T) -> bool => a.equals(b);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{same(1, 1)} {same("a", "b")} {same(0.0, -0.0)} {same(0.0 / 0.0, 0.0 / 0.0)}");
+        console.print_line($"{same(new Key(1), new Key(1))} {Calls.count}");
+        let none: Key? = nil;
+        let other: Key? = nil;
+        let one: Key? = new Key(1);
+        Calls.count = 0;
+        console.print_line($"{same(none, other)} {same(none, one)} {same(one, none)} {same(one, one)} {Calls.count}");
+        Calls.count = 0;
+        console.print_line($"{same_key(new Key(1), new Key(1))} {differ_key(new Key(1), new Key(2))} {Calls.count}");
+        let zero = 0.0;
+        let nan = zero / zero;
+        console.print_line($"{same_sum(0.0, -0.0)} {same_sum(nan, nan)} {equal_sum(0.0, -0.0)} {same_sum(2, 2)} {same_sum(2, 3)}");
+        console.print_line($"{same_value(0.0, -0.0)} {same_value(nan, nan)} {differ_value(nan, nan)} {same_value(2, 2)} {same_value("a", "b")}");
+        Calls.count = 0;
+        console.print_line($"{same_value(new Key(1), new Key(1))} {same_value(none, other)} {same_value(none, one)} {same_value(one, one)} {Calls.count}");
+        Calls.count = 0;
+        console.print_line($"{same_labelled(new Tag(3), new Tag(3))} {same_labelled(new Tag(3), new Tag(4))} {Calls.count}");
+        return program.ExitCode.Ok;
+    };
+);

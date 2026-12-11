@@ -644,21 +644,15 @@ void Lowering::retired_record_new(const Expr& expr, const IrType* expected) {
 // text it is the value member `equals`, which compares floats by bit
 // pattern and class references with `equals`.
 IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bool equal) {
-    if (const auto problem = record_comparison_problem(left.type))
+    if (const auto problem = comparison_problem(left.type))
         throw Diagnostic(span, std::string("operator '") + (equal ? "==" : "!=") + "' is not defined for " +
                                    describe(left.type))
             .with_code("E0413")
             .label(*problem)
-            .help("compare with 'a.equals(b)', which compares every component");
-    auto result = node(IrOp::ValueEquals, span, bool_type);
-    result.text = "==";
-    result.operands.push_back(std::move(left));
-    result.operands.push_back(std::move(right));
-    if (equal) return result;
-    auto negated = node(IrOp::Unary, span, bool_type);
-    negated.text = "!";
-    negated.operands.push_back(std::move(result));
-    return negated;
+            .help(supports_value_members(program_, left.type)
+                      ? "compare with 'a.equals(b)', which compares every component"
+                      : "compare the components '==' compares: " + describe(left.type) + " has no 'equals' either");
+    return value_comparison(std::move(left), std::move(right), span, equal, true);
 }
 
 // A search of the inline parts of a type, a record's components, a tuple's
@@ -736,77 +730,17 @@ private:
 };
 
 // Whether `==` and `.equals()` can differ on values of `type`: a float
-// (IEEE 754 against bit patterns) or a class or interface reference
-// (identity against `equals`) at any depth of its inline parts, a record's
-// components, a tuple's elements, an optional's payload and an enum's
-// payloads.
+// (IEEE 754 against bit patterns) at any depth of its inline parts, a
+// record's components, a tuple's elements, an optional's payload and an
+// enum's payloads. A class or interface reference does not make them
+// differ: `==` calls its `equals` (Types.md, Equality).
 static bool equality_differs(const IrProgram& program, const IrType& type) {
     InlineSearch search(program, [](const IrType& part) -> std::optional<std::optional<std::string>> {
-        if (part.kind == TypeKind::Float || (part.kind == TypeKind::Object && !is_primitive_reference(part)))
+        if (part.kind == TypeKind::Float)
             return std::optional<std::string>("differs");
         return std::nullopt;
     });
     return search.find(type).has_value();
-}
-
-// `===` or `!==` with a record operand, or an optional of one (E0597): a
-// record has no identity. The fix writes `==` (`!=`), which compares the
-// same components the same way, when no float and no class or interface
-// reference occurs at any depth of the type; otherwise `==` and `.equals()`
-// differ there, so the help names both and nothing is rewritten. A component
-// that `==` cannot compare (a list, an array, `any`, a function) leaves no
-// `==` to write: the help names it and recommends `equals`.
-void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
-    const auto* payload = optional_payload(type);
-    const auto& value = payload ? *payload : type;
-    if (value.kind != TypeKind::Record) return;
-    const bool negated = expr.operator_span && source_text(*expr.operator_span) == std::optional<std::string>("!==");
-    const std::string written = negated ? "!==" : "===";
-    auto error = Diagnostic(expr.operator_span.value_or(expr.span), "'" + written + "' is not defined for a record")
-                     .with_code("E0597")
-                     .label(describe(type) + " is a value and has no identity");
-    std::set<std::string> seen;
-    resolve_records(value, seen);
-    if (const auto problem = record_comparison_problem(value)) {
-        error.note(*problem + ", so '" + (negated ? "!=" : "==") + "' is not defined for this record either")
-            .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)', which compares every component");
-        throw error;
-    }
-    if (equality_differs(program_, value)) {
-        error.note("'==' compares a float component by IEEE 754 and a class component by identity; "
-                   "'.equals()' compares a float by its bits and a class component with its 'equals'")
-            .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)' to keep this comparison, or "
-                  "with '" + (negated ? "!=" : "==") + "'");
-    } else if (expr.operator_span) {
-        error.suggest(std::string("compare the components with '") + (negated ? "!=" : "==") + "'",
-                      *expr.operator_span, negated ? "!=" : "==", Applicability::MachineApplicable);
-    }
-    throw error;
-}
-
-// Why `==` cannot compare records of `type`, or nothing: a component, at any
-// depth of records, tuples, optionals and payload enums, whose type `==`
-// does not compare (a list, an array, `any`, a function value, or a type
-// parameter, whose argument is not known here).
-std::optional<std::string> Lowering::record_comparison_problem(const IrType& type) {
-    std::set<std::string> seen;
-    resolve_records(type, seen);
-    InlineSearch search(program_, [&](const IrType& part) -> std::optional<std::optional<std::string>> {
-        switch (part.kind) {
-        case TypeKind::Integer:
-        case TypeKind::Float:
-        case TypeKind::Bool:
-        case TypeKind::String:
-            return std::nullopt;
-        case TypeKind::Object:
-            if (class_reference(part)) return std::nullopt;
-            break;
-        default:
-            break;
-        }
-        return std::optional<std::string>("'==' does not compare a component of type " + describe(part));
-    });
-    return search.find(type);
 }
 
 // The record type that `R<A>(...)` constructs: the record with the call's

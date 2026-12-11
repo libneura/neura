@@ -136,7 +136,7 @@ export let StringBuilder = module (
             if (other !is builder: StringBuilder) {
                 return false;
             }
-            return bytes === builder.bytes;
+            return bytes.equals(builder.bytes);
         };
 
         /// @brief Hashes the current text contents.

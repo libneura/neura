@@ -886,7 +886,7 @@ export let Model = module (
             _ => false,
         },
         x: class => match (b) {
-            y: class => x == y,
+            y: class => x === y,
             _ => false,
         },
         _ => false,

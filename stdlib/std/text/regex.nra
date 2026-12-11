@@ -99,7 +99,7 @@ export let Regex = module (
             if (other !is found: RegexMatch) {
                 return false;
             }
-            return input == found.input && slots === found.slots && names === found.names;
+            return input == found.input && slots.equals(found.slots) && names.equals(found.names);
         };
 
         /// @brief Combines the hashes of the input, capture offsets, and group names.

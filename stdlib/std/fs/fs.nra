@@ -43,7 +43,7 @@ export let Fs = module (
                 return false;
             }
             return kind == metadata.kind && size == metadata.size &&
-                (if (modified == nil) metadata.modified == nil else modified === metadata.modified);
+                (if (modified == nil) metadata.modified == nil else modified == metadata.modified);
         };
 
         /// @brief Combines the hashes of the kind, size, and modification time.

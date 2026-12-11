@@ -151,8 +151,8 @@ let PriorityQueueTests = module (
     export let test_identity_and_text = func {
         let a = priority_queue.from_list<int>(new([1]), compare);
         let b = priority_queue.from_list<int>(new([1]), compare);
-        test.assert(a === a);
-        test.assert(!(a === b));
+        test.assert(a == a);
+        test.assert(!(a == b));
         let hash = a.hash_code();
         test.assert_equal_string("[1]", a.to_string());
         a.enqueue(2);

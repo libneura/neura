@@ -1,0 +1,16 @@
+fields 3 3
+components P(x: 4, y: 2) P(x: 3, y: 8)
+receiver Q(inner: P(x: 4, y: 2), other: P(x: 3, y: 5), n: 5)
+two bindings 7
+reference 8 8
+class receiver 116
+nested 4 4
+returned 21
+binding 9
+passed on 11 3
+passed on alias 23
+element 3 P(x: 3, y: 2) P(x: 50, y: 4)
+function value 41 21
+variadic 47 7 21
+generic 7 47
+base constructor 62 21

@@ -2021,7 +2021,13 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME parameters-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence")
-    set_tests_properties(parameters-equivalence PROPERTIES TIMEOUT 180)
+    # Its borrow-* programs run at every tier and with native code on and off.
+    set_tests_properties(parameters-equivalence PROPERTIES TIMEOUT 600)
+    # One place passed to two borrows of one call through a forged .nir
+    # (Types.md, Exclusivity): accepted, and the same values in every mode.
+    add_test(NAME parameters-borrow-forgery COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/borrow-forgery.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(parameters-borrow-forgery PROPERTIES TIMEOUT 300)
     # Programs of the matching milestone (docs/design/Matching030.md), each
     # run in every build route at the default tier and at tier 0.
     add_test(NAME matching-programs COMMAND "${Python3_EXECUTABLE}"

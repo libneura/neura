@@ -1,0 +1,11 @@
+// E0599: two elements of one array; the help writes the exchange as a
+// multiple assignment, which borrows nothing.
+const P = record (let x: int, let y: int);
+const swap = func(a: &P, b: &P) {
+    const t = a.x;
+    a.x = b.x;
+    b.x = t;
+};
+const f = func(xs: P[]) {
+    swap(&xs[0], &xs[1]);
+};

@@ -492,12 +492,15 @@ void Lowering::check_exclusive_borrows(const IrNode& call) const {
                 continue;
             const auto first_text = borrowed_text(*first.place);
             const auto second_text = borrowed_text(*second.place);
-            const bool same = first.path == second.path && first_text == second_text;
+            // One storage written twice, or written two ways (`c.s` and `C.s`
+            // for a static); two elements of one list are not known to be one.
+            const bool same = first.path == second.path && (first_text == second_text || !elements);
             const std::string role = first.receiver ? "the 'mut' receiver " : "";
             auto error = Diagnostic(second.place->span, "two borrows of one call overlap").with_code("E0599");
             if (same) {
                 error.label(first.place->span, role + "'" + first_text + "' is borrowed here")
-                    .label("'" + second_text + "' is borrowed again here")
+                    .label(first_text == second_text ? "'" + second_text + "' is borrowed again here"
+                                                     : "'" + second_text + "' is the same place, borrowed again here")
                     .note("each borrow is the place itself for the call, so a write through one changes what "
                           "the other holds");
             } else if (elements) {

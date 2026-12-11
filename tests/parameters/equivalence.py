@@ -123,7 +123,9 @@ class EquivalenceTests(unittest.TestCase):
                     # record program; their native-code modes form regions at once (eager),
                     # so that these short programs, borrows and `mut` methods among them,
                     # run in regions and in native code.
-                    records = DIRECTORY.parent.name == 'records' or source.name.startswith('record-')
+                    # Borrow programs (Types.md, Exclusivity) run the same matrix:
+                    # two borrows of one storage must give one result everywhere.
+                    records = DIRECTORY.parent.name == 'records' or source.name.startswith(('record-', 'borrow-'))
                     if records or source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-',
                                                           'static-store-reentry', 'tiers-', 'header-')) or EVERY_MODE:
                         eager = {'NEURA_TIER_EAGER': '1'} if records else {}

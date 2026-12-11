@@ -1,0 +1,9 @@
+// E0599: a 'mut' receiver that is a component of the record an argument borrows.
+const P = record (let x: int, let y: int) (
+    export mut const absorb = func(o: &Q) { x += o.n; };
+);
+const Q = record (let inner: P, let n: int);
+const f = func() {
+    let q = Q(P(1, 2), 3);
+    q.inner.absorb(&q);
+};

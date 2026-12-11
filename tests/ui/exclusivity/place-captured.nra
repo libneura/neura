@@ -1,0 +1,10 @@
+// A lambda's captured binding is a copy, not a place (E0293): a borrow in a lambda
+// never names the enclosing local, so it is not compared with one.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    let n = 1;
+    const l = func() {
+        add(&n, &n);
+    };
+    l();
+};

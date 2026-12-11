@@ -1,0 +1,9 @@
+// E0599: the arguments of 'super.init'.
+let C = class (
+    export const init = func(a: &int, b: &int) { a += b; };
+);
+const D = class : C (
+    export const init = func(a: &int) {
+        super.init(&a, &a);
+    };
+);

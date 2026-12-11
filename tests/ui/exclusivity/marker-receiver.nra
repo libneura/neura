@@ -1,0 +1,9 @@
+// A 'mut' receiver takes no '&': a mark before the call's receiver is not a
+// place that the call binds as a reference.
+const P = record (let x: int, let y: int) (
+    export mut const shift = func(by: int) { x += by; };
+);
+const f = func() {
+    let p = P(1, 2);
+    (&p).shift(1);
+};

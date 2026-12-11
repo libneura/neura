@@ -1,0 +1,10 @@
+// A field with accessors has no storage that '&' reaches (E0524).
+let C = class (
+    export let v: int = 0;
+        | get: v;
+        | set: v = value;
+);
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func(c: C) {
+    add(&c.v, &c.v);
+};

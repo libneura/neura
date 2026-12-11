@@ -148,6 +148,9 @@ export let Main = module:program.Entry (
 
         // A function called last, and one called like the helper of last_.
         console.print_line(c.last_(1).to_string() + " " + c.neura_call_last__(2).to_string());
+
+        // A function declared without a prototype takes no argument.
+        console.print_line(c.without_prototype().to_string());
         arena.close();
         return program.ExitCode.Ok;
     };

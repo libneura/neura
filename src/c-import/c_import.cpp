@@ -1493,15 +1493,15 @@ private:
         if (functions_seen_.contains(c_name)) return;
         functions_seen_.insert(c_name);
         const auto type = lib_.clang_getCursorType(cursor);
-        if (type.kind == CXType_FunctionNoProto) {
-            unsupported_.emplace(name, "a function declared without a prototype");
-            return;
-        }
         if (lib_.clang_Cursor_getStorageClass(cursor) == CX_SC_Static && !lib_.clang_Cursor_isFunctionInlined(cursor)) {
             unsupported_.emplace(name, "a static function, which has no symbol outside its header");
             return;
         }
-        const bool variadic = lib_.clang_isFunctionTypeVariadic(type) != 0;
+        // `int f();` declares a function of no parameters, as C23 reads it.
+        // Before C23 it left the parameters unstated, and libclang then
+        // reports the type as variadic; a call that passes no argument is
+        // the only one both readings allow, and it is not a variadic call.
+        const bool variadic = type.kind != CXType_FunctionNoProto && lib_.clang_isFunctionTypeVariadic(type) != 0;
         auto result = map(lib_.clang_getResultType(type));
         qualify(result, cursor, c_name);
         if (result.kind == Mapped::Kind::Unsupported) {

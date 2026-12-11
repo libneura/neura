@@ -82,3 +82,5 @@ int32_t tag_sum(const struct early *e, const struct late *l) {
 }
 
 int32_t get_counter(void) { return counter * 10; }
+
+int32_t without_prototype(void) { return 4242; }

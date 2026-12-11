@@ -120,6 +120,7 @@ Only declarations written in the imported header itself are imported, not those 
 | An object-like macro that is an integer, floating, or string constant | An `export const` |
 | A global variable | `name_segment()`, `get_name()`, and `set_name(value)` unless it is `const` |
 | A variadic function | A function whose further arguments are untyped: an integer passes as an `int` when it fits and a `long long` otherwise, a float as a `double`, a bool as an `int`, and a string or segment as an address |
+| A function declared without a prototype (`int f();`) | A function of no parameters, as C23 reads the declaration. It is not variadic. |
 | A `static inline` function | A call to an exported wrapper compiled into the image's native library |
 
 C names are kept, spelled as in C, except those [Names](#names) renames. A declaration with no mapping is left out of the module, and using it is a compile error that names the reason. This covers function-like macros, bit-fields, unions passed by value, `long double`, `_Complex`, 128-bit integers, packed or explicitly aligned structs, flexible array members, and block pointers (a block is not a code address, so an upcall stub cannot stand in for one). A declaration is imported when it is in the imported header itself, or in a header that the imported header includes, directly or through other such headers, whose file name begins with an underscore. C libraries use such files to hold the declarations of a public header: Apple's `stdlib.h` consists of `_stdlib.h` and similar files. A function declared in any other included header is not part of the import; using it names the file that declares it. The compiler follows the `#include` directives that libclang reports, so a name with a directory part, such as `bits/types/__FILE.h` in glibc's `stdio.h`, counts when its file name begins with an underscore. The nullability qualifier `_Nonnull` makes a pointer parameter or result never absent, and `_Nullable` on a `const char*` parameter makes its `string` overload take `string?`; a pointer member of a struct or a pointer global is always `MemorySegment?`. The generated module lists every such declaration in a comment at its top.
@@ -137,7 +138,6 @@ A use of a declaration the import leaves out is a compile error that names it an
 | A global whose type is a union, an array, or another type with no mapping | `get_x` and `set_x`: a global whose type is that type, and only `x_segment` is imported |
 | A thread-local global, or a `static` global | the same reason for `x_segment`, `get_x` and `set_x`: it has no symbol to bind to |
 | A `static` function that is not `inline` | a static function, which has no symbol outside its header |
-| A function declared without a prototype (`int f();`) | a function declared without a prototype |
 | A function-like or variadic macro, a macro that is not a constant | a function-like macro, a macro that is not an integer, floating, or string constant |
 | A macro with no value (an include guard) | a macro with no value |
 | `long double`, `_Complex`, a 128-bit integer, a block pointer, a vector type | `its result is` or `parameter p is` the type |

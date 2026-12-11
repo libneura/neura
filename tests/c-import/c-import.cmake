@@ -310,7 +310,6 @@ set(unmapped_uses
     "global_thread_local_segment|a thread-local global"
     "global_static_segment|a static global, which has no symbol outside its header"
     "static_function|a static function, which has no symbol outside its header"
-    "without_prototype|a function declared without a prototype"
     "handler_t|a typedef of int .*, which is written as that type"
     "wide_t|a typedef of long long, which is written as that type"
     "color|an enumeration, whose enumerators are imported as constants of its integer type"

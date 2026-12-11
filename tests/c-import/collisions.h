@@ -169,4 +169,7 @@ int32_t tag_sum(const struct early *e, const struct late *l);
 extern int32_t counter;
 int32_t get_counter(void);
 
+/* A function declared without a prototype: one of no parameters. */
+int32_t without_prototype();
+
 #endif

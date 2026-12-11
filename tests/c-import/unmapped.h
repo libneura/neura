@@ -34,7 +34,6 @@ extern int global_array[3];
 extern _Thread_local int global_thread_local;
 static int global_static = 1;
 static int static_function(int x) { return x; }
-int without_prototype();
 typedef int (*handler_t)(int);
 typedef long long wide_t;
 enum color { RED, GREEN };

@@ -1982,6 +1982,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     # printed by the decompiler, ignored by the runtime, stripped and tampered.
     add_test(NAME nvr-nullability COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nvr-nullability.py" "$<TARGET_FILE:neura>")
+    # How scripts/check-equality-swap.py carries an operator's place between
+    # two trees: code operators only, commit by commit.
+    add_test(NAME equality-swap-check-self-test COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-equality-swap.py" --self-test)
     add_test(NAME nir-core-roundtrip COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-core-roundtrip.py" "$<TARGET_FILE:neura>")
     # When the compiler's thread cannot reserve its stack (an address-space

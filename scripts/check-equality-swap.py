@@ -8,11 +8,19 @@ the change on the tree REV --old (the tree the swap ran on); NEW_SITES is the
 same command run with the compiler built after the change on the tree REV
 --new (after the swap, its hand commit and the change). Both list every
 equality operator the compilers lowered, with its operand types, and every
-operator the lexer found. A file's operators are compared at the same place
-of its text: a position of --old is carried to --new through the difference
-of the two texts (unchanged lines move by whole lines; a changed line is
-aligned character by character), and an operator whose place the two texts
-do not share (new tests, rewritten expressions) is not compared.
+operator the lexer found in code, never text in a string or a comment (an
+operator lowering reached counts as code as well, as in a template). A
+file's operators are compared at the same place of its text: an operator of
+--old is carried to an operator of --new through the difference of the two
+texts. An unchanged line moves whole. A changed line pairs its operators
+with those of the line it became in order when both have as many, and
+otherwise by the character alignment of the two lines, kept only when it
+lands on an operator. An operator whose place the two texts do not share
+(new tests, rewritten expressions) is not compared.
+
+    check-equality-swap.py --self-test
+
+checks the carrying of places on texts written for it, without a compiler.
 
 It checks, at every shared place:
   1. the old compiler's class `==`/`!=` (identity then, `nil` aside) are
@@ -75,9 +83,12 @@ def show(root: Path, rev: str, file: str, cache: dict) -> bytes | None:
 
 
 class Mapper:
-    """Carries byte offsets of one text to the other where both share the text around them."""
+    """Carries the operators of one text to the other where both share the text around them.
+    `old_tokens` and `new_tokens` are the offsets of the operators the lexer
+    found in code, where a place inside a string or a comment is never one,
+    or None for a text between the two trees, which nothing lexed."""
 
-    def __init__(self, old: bytes, new: bytes):
+    def __init__(self, old: bytes, new: bytes, old_tokens=None, new_tokens=None):
         self.new = new
         self.old_lines = old.splitlines(keepends=True)
         self.new_lines = new.splitlines(keepends=True)
@@ -85,6 +96,15 @@ class Mapper:
         self.new_starts = self.starts(self.new_lines)
         self.line_map: dict[int, int] = {}
         self.changed: dict[int, int] = {}
+        self.new_tokens = None if new_tokens is None else set(new_tokens)
+        self.old_by_line: dict[int, list[int]] | None = None
+        self.new_by_line: dict[int, list[int]] | None = None
+        if old_tokens is not None and new_tokens is not None:
+            self.old_by_line, self.new_by_line = collections.defaultdict(list), collections.defaultdict(list)
+            for offset in sorted(set(old_tokens)):
+                self.old_by_line[self.line_in(self.old_starts, offset)].append(offset)
+            for offset in sorted(self.new_tokens):
+                self.new_by_line[self.line_in(self.new_starts, offset)].append(offset)
         matcher = difflib.SequenceMatcher(None, self.old_lines, self.new_lines, autojunk=False)
         for tag, i1, i2, j1, j2 in matcher.get_opcodes():
             if tag == "equal":
@@ -102,15 +122,19 @@ class Mapper:
             at += len(line)
         return out
 
-    def line_of(self, offset: int) -> int:
-        lo, hi = 0, len(self.old_starts) - 1
+    @staticmethod
+    def line_in(starts: list[int], offset: int) -> int:
+        lo, hi = 0, max(len(starts) - 1, 0)
         while lo < hi:
             mid = (lo + hi + 1) // 2
-            if self.old_starts[mid] <= offset:
+            if starts[mid] <= offset:
                 lo = mid
             else:
                 hi = mid - 1
         return lo
+
+    def line_of(self, offset: int) -> int:
+        return self.line_in(self.old_starts, offset)
 
     def map(self, offset: int) -> int | None:
         if not self.old_lines:
@@ -129,11 +153,33 @@ class Mapper:
         return None
 
     def map_operator(self, offset: int) -> int | None:
-        """The start of the operator at `offset` in the other text. The swap
-        changes an operator's length, so the character alignment can leave
-        its first character without a partner or pair it with a later one:
-        the place is carried from the text before it, then moved to the start
-        of the operator there."""
+        """The operator of the other text that the operator at `offset` became,
+        or None: by the whole line when the line is unchanged, by order among
+        the code operators of a changed line when both lines have as many, and
+        otherwise by the character alignment, kept only on a code operator."""
+        if not self.old_lines:
+            return None
+        line = self.line_of(offset)
+        if line in self.line_map:
+            target = self.new_starts[self.line_map[line]] + offset - self.old_starts[line]
+            return self.code(target)
+        if line in self.changed and self.old_by_line is not None:
+            olds, news = self.old_by_line.get(line, []), self.new_by_line.get(self.changed[line], [])
+            if offset in olds and len(olds) == len(news):
+                return news[olds.index(offset)]
+        return self.code(self.aligned_operator(offset))
+
+    def code(self, target: int | None) -> int | None:
+        if target is None or self.new_tokens is None:
+            return target
+        return target if target in self.new_tokens else None
+
+    def aligned_operator(self, offset: int) -> int | None:
+        """The start of the operator at `offset` in the other text by the
+        character alignment. The swap changes an operator's length, so the
+        alignment can leave its first character without a partner or pair it
+        with a later one: the place is carried from the text before it, then
+        moved to the start of the operator there."""
         target = self.map(offset)
         if target is None:
             for back in range(1, 16):
@@ -152,6 +198,26 @@ class Mapper:
         return target if self.new[target:target + 1] in (b"=", b"!") else None
 
 
+class Chain:
+    """Carries an operator of --old to --new through each commit between them
+    that changed the file, one Mapper a step, so that a line one commit
+    rewrites is never taken for a line another commit left equal to it (the
+    swap turns `a == b` into `a === b`, and a later commit may write a line
+    that reads as the old one). Only the two ends were lexed."""
+
+    def __init__(self, texts: list[bytes], old_tokens, new_tokens):
+        last = len(texts) - 2
+        self.steps = [Mapper(texts[i], texts[i + 1], old_tokens if i == 0 else None,
+                             new_tokens if i == last else None) for i in range(len(texts) - 1)]
+
+    def map_operator(self, offset: int) -> int | None:
+        for step in self.steps:
+            offset = step.map_operator(offset)
+            if offset is None:
+                return None
+        return offset
+
+
 def new_class(site: dict) -> str | None:
     """'identity', 'equals' or 'nil' for a class site of the new compiler, else None."""
     for path, left, right in site["typings"]:
@@ -164,7 +230,88 @@ def new_class(site: dict) -> str | None:
     return None
 
 
+def self_test() -> int:
+    """Places carried between texts written for the test, with the operators
+    a lexer finds in their code listed by hand."""
+    failures = 0
+
+    def operators(text: bytes, *code: int) -> list[int]:
+        """The offsets of the `code`-th operators (counted from 0) among every
+        run of '=' and '!=' in `text`, strings and comments included."""
+        found, at = [], 0
+        while at < len(text):
+            if text[at:at + 1] in (b"=", b"!") and text[at + 1:at + 2] == b"=":
+                found.append(at)
+                at += 2
+                while text[at:at + 1] == b"=":
+                    at += 1
+            else:
+                at += 1
+        return [found[index] for index in code]
+
+    def expect(name: str, old: bytes, new: bytes, old_code, new_code, pairs) -> None:
+        nonlocal failures
+        mapper = Mapper(old, new, old_code, new_code)
+        for source, target in pairs:
+            got = mapper.map_operator(source)
+            if got != target:
+                failures += 1
+                print(f"FAIL self-test {name}: {source} -> {got}, expected {target}")
+
+    # A string label and the code operator change on one line: the label's
+    # '==' is not code, and the code operator is carried to the code one.
+    old = b'let a = 1;\nconsole.print_line("same == " + str(a == b));\n'
+    new = b'let a = 1;\nconsole.print_line("same === " + str(a === b));\n'
+    old_ops, new_ops = operators(old, 1), operators(new, 1)
+    expect("label and operator", old, new, old_ops, new_ops, [(old_ops[0], new_ops[0])])
+    # Labels that name the operator, swapped with it (as in
+    # tests/records/equivalence/values.nra): each code operator is carried to
+    # the code operator of its line, never into the label.
+    old = (b'say("new P(1, 2) == new P(1, 2):", new P(1, 2) == new P(1, 2));\n'
+           b'say("p === named:", p === named);\n')
+    new = (b'say("new P(1, 2) === new P(1, 2):", new P(1, 2) === new P(1, 2));\n'
+           b'say("p == named:", p == named);\n')
+    old_ops, new_ops = operators(old, 1, 3), operators(new, 1, 3)
+    expect("swapped labels", old, new, old_ops, new_ops, list(zip(old_ops, new_ops)))
+    # Only the label changes: the operator keeps its place on the line, and
+    # the label's operator is no place at all.
+    old = b'console.print_line($"{x == y} == equals");\n'
+    new = b'console.print_line($"{x == y} === identity");\n'
+    old_ops, new_ops = operators(old, 0), operators(new, 0)
+    expect("label only", old, new, old_ops, new_ops, [(old_ops[0], new_ops[0])])
+    # An unchanged line moves whole, past lines added above it; a comment
+    # holding an operator is not one.
+    old = b'// a == b\nlet same = a == b;\n'
+    new = b'// added\n// a === b\nlet same = a == b;\n'
+    expect("moved line", old, new, operators(old, 1), operators(new, 1),
+           [(operators(old, 1)[0], operators(new, 1)[0])])
+    # A line whose operators differ in number (one became `.equals()`): the
+    # alignment carries the other, and the rewritten one has no place.
+    old = b'let r = x === y && a == b;\n'
+    new = b'let r = x.equals(y) && a === b;\n'
+    expect("rewritten operator", old, new, operators(old, 0, 1), operators(new, 0),
+           [(operators(old, 1)[0], operators(new, 0)[0]), (operators(old, 0)[0], None)])
+    # The swap, then labels that name the operators: after both, the first
+    # line reads as the second line did before. Carried in one step, the
+    # first line would be taken for the second; carried commit by commit, it
+    # stays the first.
+    texts = [b'say("x == y:", x == y);\nsay("x === y:", x === y);\n',
+             b'say("x == y:", x === y);\nsay("x === y:", x == y);\n',
+             b'say("x === y:", x === y);\nsay("x == y:", x == y);\n']
+    first, second = operators(texts[0], 1, 3), operators(texts[2], 1, 3)
+    chain = Chain(texts, first, second)
+    for source, target in zip(first, second):
+        got = chain.map_operator(source)
+        if got != target:
+            failures += 1
+            print(f"FAIL self-test swapped lines: {source} -> {got}, expected {target}")
+    print("self-test: " + ("ok" if not failures else f"{failures} failures"))
+    return 1 if failures else 0
+
+
 def main() -> int:
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("old_sites", type=Path)
     parser.add_argument("new_sites", type=Path)
@@ -173,17 +320,44 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     options = parser.parse_args()
     root = options.root.resolve()
-    old_sites, _ = read_sites(options.old_sites)
-    new_sites, _ = read_sites(options.new_sites)
+    old_sites, old_tokens = read_sites(options.old_sites)
+    new_sites, new_tokens = read_sites(options.new_sites)
+    tokens_of = collections.defaultdict(lambda: (set(), set()))
+    for (file, offset) in old_tokens:
+        tokens_of[file][0].add(offset)
+    for (file, offset) in new_tokens:
+        tokens_of[file][1].add(offset)
+    # An operator lowering reached is code too, where the lexer's list has
+    # none (an expression inside a markup template).
+    for (file, offset) in old_sites:
+        tokens_of[file][0].add(offset)
+    for (file, offset) in new_sites:
+        tokens_of[file][1].add(offset)
     cache: dict = {}
-    mappers: dict[str, Mapper | None] = {}
+    mappers: dict[str, Chain | None] = {}
+    # The commits from --old to --new, each with the files it changed.
+    chain = subprocess.run(["git", "rev-list", "--reverse", "--first-parent", f"{options.old}..{options.new}"],
+                           cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    changed_by = [(commit, set(subprocess.run(["git", "diff", "--name-only", f"{commit}^", commit], cwd=root,
+                                              capture_output=True, text=True, check=True).stdout.split()))
+                  for commit in chain]
     failures, hands, notes = [], [], collections.Counter()
     claimed: set[tuple[str, int]] = set()
 
     def mapper(file: str) -> Mapper | None:
         if file not in mappers:
             old, new = show(root, options.old, file, cache), show(root, options.new, file, cache)
-            mappers[file] = Mapper(old, new) if old is not None and new is not None else None
+            if old is None or new is None:
+                mappers[file] = None
+            else:
+                texts = [old] + [show(root, commit, file, cache) for commit, files in changed_by if file in files]
+                if texts[-1] != new:
+                    texts.append(new)
+                if any(text is None for text in texts):
+                    texts = [old, new]
+                if len(texts) == 1:
+                    texts.append(new)
+                mappers[file] = Chain(texts, *tokens_of[file])
         return mappers[file]
 
     def text_at(rev: str, file: str, offset: int, length: int) -> str:

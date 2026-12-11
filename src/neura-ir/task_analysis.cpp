@@ -11,6 +11,7 @@
 #include "tags.hpp"
 #include "value_record.hpp"
 #include "optional_layout.hpp"
+#include "reference_storage.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -121,13 +122,34 @@ TaskAnalysis::TaskAnalysis(const IrProgram& program) : program_(program), dispat
 
 // The fields that reference materialization will keep in a primitive
 // reference box: the referent of every '&' in every body, reachable or not,
-// as materialize_reference_storage collects them.
+// as materialize_reference_storage collects them. A borrow of a record's
+// component (a reference_place without a symbol, value_record.hpp) keeps
+// the field at the root of its path in the record's box, as
+// Materialization::collect_view does, unless the root is a component of a
+// record that an '&R' parameter or a 'mut' receiver already borrows, or an
+// element of an array or a list, whose container keeps the view.
 void TaskAnalysis::find_borrowed_fields() {
+    const auto unscoped = [](const IrNode& node) -> const IrNode& {
+        const auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    };
     for (const auto& body : program_.bodies) {
         each_node(body.instructions, [&](const IrNode& node) {
-            if (node.op == IrOp::ReferencePlace && valid(node.symbol) &&
-                symbol(node.symbol).kind == SymbolKind::Field)
-                borrowed_fields_.try_emplace(node.symbol, node.span);
+            if (node.op != IrOp::ReferencePlace) return;
+            if (valid(node.symbol)) {
+                if (symbol(node.symbol).kind == SymbolKind::Field) borrowed_fields_.try_emplace(node.symbol, node.span);
+                return;
+            }
+            if (node.operands.empty()) return;
+            const auto* root = &unscoped(node.operands.front());
+            while ((root->op == IrOp::Field || root->op == IrOp::Project) && root->operands.size() == 1 &&
+                   (root->operands.front().type.kind == TypeKind::Record ||
+                    root->operands.front().type.kind == TypeKind::Tuple))
+                root = &unscoped(root->operands.front());
+            if (root->op == IrOp::Field && root->operands.size() == 1 && valid(root->symbol) &&
+                symbol(root->symbol).kind == SymbolKind::Field && !is_primitive_reference(root->operands.front().type))
+                borrowed_fields_.try_emplace(root->symbol, node.span);
         });
     }
 }

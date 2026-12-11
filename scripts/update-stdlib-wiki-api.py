@@ -7,8 +7,8 @@ The numbered sections under a page's "Detailed contracts" heading are copies of 
 sections of docs/lang/Stdlib.md with the same number; they are refreshed too, with links
 rewritten as scripts/generate-wiki.py rewrites them (a same-page link points at the
 Stdlib-Design page). Every other part of a page is maintained by hand. Internal modules, members of non-exported classes, and declarations
-tagged `#Hidden` or `#Internal` (which a program cannot use) are omitted; `#Deprecated` and `#Since` tags, and the tags that
-constrain callers, such as `#NoDiscard` and `#Immutable`, are shown in the notes.
+tagged `.Hidden` or `.Internal` (which a program cannot use) are omitted; `.Deprecated` and `.Since` tags, and the tags that
+constrain callers, such as `.NoDiscard` and `.Immutable`, are shown in the notes.
 """
 
 import argparse

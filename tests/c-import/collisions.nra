@@ -100,6 +100,54 @@ export let Main = module:program.Entry (
         console.print_line(c.get_counter().to_string() + " " + c.get_counter_().to_string());
         c.set_counter(8);
         console.print_line(c.get_counter().to_string() + " " + c.get_counter_().to_string());
+
+        // Read back by name what C wrote: the renamed fields of the structs above.
+        c.first_fill(first);
+        console.print_line(c.first.read(first).read_.to_string() + " " + c.first.read(first).extra.to_string());
+        c.second_fill(second);
+        console.print_line(c.second.read(second).read_.to_string() + " " + c.second.read(second).tag.to_string());
+        c.words_fill(words);
+        let words_back = c.words.read(words);
+        console.print_line(words_back.record__.to_string() + " " + words_back.record_.to_string() + " "
+            + words_back.last_.to_string());
+
+        // A field for every import alias of the module.
+        let aliases = arena.allocate(c.aliases.layout());
+        c.aliases.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12).write_to(aliases);
+        let aliased = "";
+        for (let k: int32 = 0; k < 12; k++) {
+            aliased = aliased + c.aliases_get(aliases, k).to_string() + " ";
+        }
+        console.print_line(aliased);
+        c.aliases_fill(aliases);
+        let aliases_back = c.aliases.read(aliases);
+        console.print_line(aliases_back.c_arena_.to_string() + " " + aliases_back.c_descriptor_.to_string() + " "
+            + aliases_back.c_float32_.to_string() + " " + aliases_back.c_float64_.to_string() + " "
+            + aliases_back.c_layout_.to_string() + " " + aliases_back.c_linker_.to_string() + " "
+            + aliases_back.c_lookup_.to_string() + " " + aliases_back.c_method_.to_string() + " "
+            + aliases_back.c_segment_.to_string() + " " + aliases_back.c_value_.to_string() + " "
+            + aliases_back.c_value_layout_.to_string() + " " + aliases_back.c_variadic_.to_string());
+
+        // A field called x beside one called x_value, which names a parameter of of.
+        let suffixed = arena.allocate(c.suffixed.layout());
+        c.suffixed.of(61, 62).write_to(suffixed);
+        console.print_line(c.suffixed_get(suffixed, 0).to_string() + " " + c.suffixed_get(suffixed, 1).to_string());
+        c.suffixed_fill(suffixed);
+        let suffixed_back = c.suffixed.read(suffixed);
+        console.print_line(suffixed_back.x.to_string() + " " + suffixed_back.x_value.to_string());
+
+        // Structs called value and segment, which the generated code uses as locals, as fields of a struct.
+        let holder = arena.allocate(c.holder.layout());
+        c.holder.of(c.value_.of(71), c.segment_.of(72), 73).write_to(holder);
+        console.print_line(c.holder_get(holder, 0).to_string() + " " + c.holder_get(holder, 1).to_string() + " "
+            + c.holder_get(holder, 2).to_string());
+        c.holder_fill(holder);
+        let holder_back = c.holder.read(holder);
+        console.print_line(holder_back.v.x.to_string() + " " + holder_back.s.s.to_string() + " "
+            + holder_back.y.to_string());
+
+        // A function called last, and one called like the helper of last_.
+        console.print_line(c.last_(1).to_string() + " " + c.neura_call_last__(2).to_string());
         arena.close();
         return program.ExitCode.Ok;
     };

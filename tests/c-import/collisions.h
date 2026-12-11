@@ -28,6 +28,27 @@ struct members {
     int32_t i;
 };
 
+/* A field for each import alias of the module, and fields of which one is the
+   other's name followed by _value, as the parameters of of are. */
+struct aliases {
+    int32_t c_arena;
+    int32_t c_descriptor;
+    int32_t c_float32;
+    int32_t c_float64;
+    int32_t c_layout;
+    int32_t c_linker;
+    int32_t c_lookup;
+    int32_t c_method;
+    int32_t c_segment;
+    int32_t c_value;
+    int32_t c_value_layout;
+    int32_t c_variadic;
+};
+struct suffixed {
+    int32_t x;
+    int32_t x_value;
+};
+
 /* An array field called read, a field called i, and one called neura_index. */
 struct grid {
     int32_t i;
@@ -67,6 +88,13 @@ struct words {
     int32_t last;
 };
 
+int32_t aliases_get(const struct aliases *value, int32_t index);
+void aliases_fill(struct aliases *value);
+int32_t suffixed_get(const struct suffixed *value, int32_t index);
+void suffixed_fill(struct suffixed *value);
+void first_fill(struct first *value);
+void second_fill(struct second *value);
+void words_fill(struct words *value);
 int32_t members_get(const struct members *value, int32_t index);
 void members_fill(struct members *value);
 int32_t grid_get(const struct grid *value, int32_t index);
@@ -82,7 +110,11 @@ int32_t words_get(const struct words *value, int32_t index);
 enum helpers { neura_present = 3, c_value = 4, neura_library = 5, plain_helper = 6 };
 enum direction { read = 1, write = 2 };
 
-/* Functions called like the module's own names. */
+/* Functions called like the module's own names, and like the helper of a
+   function whose name has an underscore added: last is a reserved word, and
+   neura_call_last would be the module's own helper of last_. */
+int32_t last(int32_t x);
+int32_t neura_call_last(int32_t x);
 int32_t neura_lookup(int32_t x);
 int32_t c_segment_twice(int32_t x);
 int32_t neura_call_early(int32_t x);
@@ -106,6 +138,16 @@ struct neura_arena {
 struct segment {
     int32_t s;
 };
+struct value {
+    int32_t x;
+};
+struct holder {
+    struct value v;
+    struct segment s;
+    int32_t y;
+};
+int32_t holder_get(const struct holder *value, int32_t index);
+void holder_fill(struct holder *value);
 int32_t arena_k(struct neura_arena a);
 struct segment segment_make(int32_t s);
 

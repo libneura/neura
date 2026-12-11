@@ -99,8 +99,9 @@ bool module_alias(const std::string& name) { return std::ranges::find(module_ali
 // `neura_handle_` and one `neura_call_` for each function. A C name that
 // begins with either prefix is renamed (`appended` is false); a name that
 // has had underscores appended only needs to differ from the helpers of the
-// functions that the header declares, which `functions` names, so that the
-// search for a free name ends.
+// functions that the header declares, which `functions` names (as the
+// functions are spelled in the module), so that the search for a free name
+// ends.
 bool module_helper(const std::string& name, const std::set<std::string>& functions, bool appended = false) {
     if (module_alias(name) || name == "neura_lookup" || name == "neura_library" || name == "neura_pointer" ||
         name == "neura_present")
@@ -602,6 +603,15 @@ public:
         // the declarations come in.
         for (const auto& [id, name] : typedef_names_) ordinary_.insert(name);
         visit(root, [&](CXCursor cursor) { collect_ordinary(cursor); });
+        // The functions as the module spells them, apart from the names that
+        // have the prefix of a helper: a reserved word has underscores added.
+        for (const auto& raw : function_raws_) {
+            function_names_.insert(raw);
+            if (!reserved_word(raw)) continue;
+            auto name = raw + "_";
+            while (ordinary_.contains(name)) name += "_";
+            function_names_.insert(name);
+        }
         visit(root, [&](CXCursor cursor) { declaration(cursor); });
         macros();
         lib_.clang_disposeTranslationUnit(unit_);
@@ -773,7 +783,12 @@ private:
     void collect_ordinary(CXCursor cursor) {
         if (!in_header(cursor)) return;
         switch (lib_.clang_getCursorKind(cursor)) {
-        case CXCursor_FunctionDecl: ordinary_.insert(text(lib_.clang_getCursorSpelling(cursor))); break;
+        case CXCursor_FunctionDecl: {
+            const auto name = text(lib_.clang_getCursorSpelling(cursor));
+            ordinary_.insert(name);
+            function_raws_.insert(name);
+            break;
+        }
         case CXCursor_VarDecl:
             if (lib_.clang_Cursor_getStorageClass(cursor) != CX_SC_Static)
                 ordinary_.insert(text(lib_.clang_getCursorSpelling(cursor)));
@@ -798,9 +813,9 @@ private:
     // word or a name the generated module defines, which gets underscores
     // until it is neither, nor another C name of the header.
     std::string ordinary_name(const std::string& raw) const {
-        if (!reserved_word(raw) && !module_helper(raw, ordinary_)) return raw;
+        if (!reserved_word(raw) && !module_helper(raw, function_names_)) return raw;
         auto name = raw + "_";
-        while (module_helper(name, ordinary_, true) || ordinary_.contains(name)) name += "_";
+        while (module_helper(name, function_names_, true) || ordinary_.contains(name)) name += "_";
         return name;
     }
 
@@ -810,7 +825,7 @@ private:
         if (raw == name) return;
         renames_.push_back(raw + " as " + name + " (" + what + ": " +
                            (reserved_word(raw)  ? "a Neura reserved word"
-                            : module_helper(raw, ordinary_) ? "the generated module uses this name"
+                            : module_helper(raw, function_names_) ? "the generated module uses this name"
                                                  : "another name of the module is spelled like this") +
                            ")");
     }
@@ -818,7 +833,7 @@ private:
     // The name of a name the module derives from a C name (`x_segment`,
     // `get_x`, `set_x`), which keeps every C name of the header its spelling.
     std::string derived_name(std::string name) {
-        while (module_helper(name, ordinary_, true) || ordinary_.contains(name) || names_.contains(name)) name += "_";
+        while (module_helper(name, function_names_, true) || ordinary_.contains(name) || names_.contains(name)) name += "_";
         names_.insert(name);
         return name;
     }
@@ -830,9 +845,9 @@ private:
     std::string class_name(const std::string& raw, bool typedef_name, std::string& note) {
         const bool taken = !typedef_name && ordinary_.contains(raw);
         auto name = raw;
-        if (reserved_word(raw) || module_helper(raw, ordinary_) || generated_local(raw) || taken) {
+        if (reserved_word(raw) || module_helper(raw, function_names_) || generated_local(raw) || taken) {
             name += "_";
-            while (module_helper(name, ordinary_, true) || generated_local(name) || ordinary_.contains(name) ||
+            while (module_helper(name, function_names_, true) || generated_local(name) || ordinary_.contains(name) ||
                    names_.contains(name))
                 name += "_";
         } else {
@@ -1031,7 +1046,6 @@ private:
         const auto type = lib_.clang_getCursorType(cursor);
         result.size = lib_.clang_Type_getSizeOf(type);
         std::vector<Field> fields;
-        std::vector<std::string> c_names;
         std::string reason;
         long long position = 0;
         long long alignment = 1;
@@ -1435,7 +1449,7 @@ private:
                 classes.insert("neura_" + spelled + "_");
             }
             const auto names = scope_names(parameter_names, "a parameter of " + c_name, [&](const std::string& n) {
-                return module_helper(n, ordinary_, n.back() == '_') || body_local(n) || classes.contains(n) ||
+                return module_helper(n, function_names_, n.back() == '_') || body_local(n) || classes.contains(n) ||
                        (n.starts_with("neura_") && n.back() != '_');
             });
             for (std::size_t i = 0; i < parameters.size(); ++i) parameters[i].first = names[i];
@@ -1791,6 +1805,8 @@ private:
     std::set<std::string> names_;
     // The C names of the ordinary namespace that the header spells.
     std::set<std::string> ordinary_;
+    std::set<std::string> function_raws_;
+    std::set<std::string> function_names_;
     std::set<std::string> globals_seen_;
     // One line for each name that the module spells differently from C.
     std::vector<std::string> renames_;

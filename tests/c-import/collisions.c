@@ -23,6 +23,36 @@ void outer_fill(struct outer *value) {
 }
 int32_t words_get(const struct words *value, int32_t index) { return ((const int32_t *)value)[index]; }
 
+int32_t aliases_get(const struct aliases *value, int32_t index) { return ((const int32_t *)value)[index]; }
+void aliases_fill(struct aliases *value) {
+    for (int32_t k = 0; k < 12; k++) ((int32_t *)value)[k] = 300 + k;
+}
+int32_t suffixed_get(const struct suffixed *value, int32_t index) { return index == 0 ? value->x : value->x_value; }
+void suffixed_fill(struct suffixed *value) {
+    value->x = 400;
+    value->x_value = 401;
+}
+void first_fill(struct first *value) {
+    value->read = 41;
+    value->extra = 42;
+}
+void second_fill(struct second *value) {
+    value->read = 4.5;
+    value->tag = 6;
+}
+void words_fill(struct words *value) {
+    value->record = 51;
+    value->record_ = 52;
+    value->last = 53;
+}
+int32_t holder_get(const struct holder *value, int32_t index) { return ((const int32_t *)value)[index]; }
+void holder_fill(struct holder *value) {
+    value->v.x = 500;
+    value->s.s = 501;
+    value->y = 502;
+}
+int32_t last(int32_t x) { return x + 7; }
+int32_t neura_call_last(int32_t x) { return x + 9; }
 int32_t neura_lookup(int32_t x) { return x + 1; }
 int32_t c_segment_twice(int32_t x) { return x * 2; }
 int32_t neura_call_early(int32_t x) { return x + 3; }

@@ -3,7 +3,7 @@
 
 [Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-`Std.Ui` keeps application state in `ui.State<T>` values, renders it with components built by `ui.component`, and runs a root's event loop over a host: a browser document, a desktop window, or the model host that tests use. A component's view comes from an [HTML factory](HtmlFactories). `Std.Ui.Commands` runs work that waits, `Std.Ui.Routing` maps paths to components, and `Std.Ui.Forms` and `Std.Ui.Controls` provide validated fields and controls over the platform's own elements. This page states what Neura 0.3.0 implements; [the design note](https://github.com/libneura/neura/blob/main/docs/design/Components030.md) holds the full contract and the rows that remain open.
+`Std.Ui` keeps application state in `ui.State<T>` values, renders it with components built by `ui.component`, and runs a root's event loop over a host: a browser document, a desktop window, or the model host that tests use. A component's view comes from an [HTML factory](HtmlFactories). `Std.Ui.Commands` runs work that waits, `Std.Ui.Routing` maps paths to components, and `Std.Ui.Forms` and `Std.Ui.Controls` provide validated fields and controls over the platform's own elements. This page states what Neura 0.3.1 implements; [the design note](https://github.com/libneura/neura/blob/main/docs/design/Components030.md) holds the full contract and the rows that remain open.
 
 <!-- example: run -->
 ```neura

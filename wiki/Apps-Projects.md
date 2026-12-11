@@ -3,7 +3,7 @@
 
 [Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This page is the reference for Neura projects as implemented in 0.3.0: the manifest `neura.toml`, the lock `neura.lock`, the bundle each target builds to, and the commands that build, run, create, serve and package a project. The [project design](https://github.com/libneura/neura/blob/main/docs/design/Projects030.md) keeps the full rules, the rows not implemented yet, and the reasons.
+This page is the reference for Neura projects as implemented in 0.3.1: the manifest `neura.toml`, the lock `neura.lock`, the bundle each target builds to, and the commands that build, run, create, serve and package a project. The [project design](https://github.com/libneura/neura/blob/main/docs/design/Projects030.md) keeps the full rules, the rows not implemented yet, and the reasons.
 
 A directory is a project when it holds `neura.toml`. Without one, every command behaves as in 0.2: a single-file `neura build app.nra -o app.nvr` is a single-file build even in a project directory.
 
@@ -57,7 +57,7 @@ The compiler is given the import roots of the target's package and of the packag
 
 ## The lock
 
-`neura.lock` records the language version, each external dependency's digest and the components each target resolves to: `browser-runtime` for a web target, `server-host` and each provider for a server target, `desktop-engine` and each provider for a desktop target. `neura build` compares it with the project and changes nothing; a missing lock or a difference is [E1022](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1022.md), and `neura build --update-lock` writes it. In 0.3.0 a component's version is the SDK's version (the desktop engine's is 45.3.3), and its digest is the SHA-256 of its kind, name and version (`neura-component-v1`), because target components carry no installed metadata yet; the files a bundle holds are pinned by the bundle itself. A lock therefore names the SDK it was written with: after an SDK update, `neura build` reports `E1022` until `neura build --update-lock` records the new versions. For this reason `examples/apps/stock` is committed without its lock.
+`neura.lock` records the language version, each external dependency's digest and the components each target resolves to: `browser-runtime` for a web target, `server-host` and each provider for a server target, `desktop-engine` and each provider for a desktop target. `neura build` compares it with the project and changes nothing; a missing lock or a difference is [E1022](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1022.md), and `neura build --update-lock` writes it. In 0.3.1 a component's version is the SDK's version (the desktop engine's is 45.3.3), and its digest is the SHA-256 of its kind, name and version (`neura-component-v1`), because target components carry no installed metadata yet; the files a bundle holds are pinned by the bundle itself. A lock therefore names the SDK it was written with: after an SDK update, `neura build` reports `E1022` until `neura build --update-lock` records the new versions. For this reason `examples/apps/stock` is committed without its lock.
 
 ## Building a target
 
@@ -67,7 +67,7 @@ neura build --target server            # neura.toml of the current directory
 neura build --target desktop --out /tmp/desktop
 ```
 
-`neura build` takes a project when it has `--project`, or `--target` without `--native` (where `--target` names a native triple). The bundle is written to `dist/<target>` of the project, or to `--out`. `--update-lock`, `--no-optimize` and `--no-lift-hints` apply; `--web-runtime <directory>` names the browser runtime. `--source-map` is refused for a project in 0.3.0. The image is compiled without a source map, with the source named relative to the project, so the same sources, manifest, lock and components give the same bundle bytes from any directory.
+`neura build` takes a project when it has `--project`, or `--target` without `--native` (where `--target` names a native triple). The bundle is written to `dist/<target>` of the project, or to `--out`. `--update-lock`, `--no-optimize` and `--no-lift-hints` apply; `--web-runtime <directory>` names the browser runtime. `--source-map` is refused for a project in 0.3.1. The image is compiled without a source map, with the source named relative to the project, so the same sources, manifest, lock and components give the same bundle bytes from any directory.
 
 After compiling a web or server target, the build reads the image's host imports (a desktop target's native child is not checked). A service whose capability group the target does not list, or that its kind cannot have, is [E1027](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1027.md) at the `entry`: a web target that reaches `neura.fs.*`, or a server that serves requests without listing `app`. The console, clock, entropy and process exit services are always available. A provider the SDK does not define or install is [E1031](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1031.md). A file over `W-1` (64 MiB unless the target sets it) is [E1029](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1029.md).
 

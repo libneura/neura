@@ -653,7 +653,7 @@ A local, `let` or `const`, and a parameter can be assigned only by its own funct
 ```neura
 let Endpoint = class ( export let port: int = 443; );
 let Config = class ( export let endpoint: Endpoint? = nil; );
-let port = func(config: Config) -> int {
+const port = func(config: Config) -> int {
     if (config.endpoint != nil) {
         return config.endpoint.port;
     }

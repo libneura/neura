@@ -296,7 +296,7 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
 ## 6. Tags
 
 - Write [tags](Tags) on their own lines directly above the declaration, after its documentation comment, at the declaration's indentation.
-- Put several short tags in one `#[...]` group, and give a tag with long arguments a line of its own:
+- Put several short tags in one `.[...]` group, and give a tag with long arguments a line of its own:
   <!-- example: check -->
   ```neura
   let Shapes = module (

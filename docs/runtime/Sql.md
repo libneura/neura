@@ -1,6 +1,6 @@
 # SQL
 
-`Std.Data.Sql` reaches SQLite and PostgreSQL through connection pools that live in the host. Under [`neura-server-host`](ServerHost.md) the host owns every connection: a request's worker holds only numbered leases, and when the request ends the host rolls back whatever the request left open and returns its connections to their pools. `neura run` and `neura test` serve the same calls in process with `--sql-pool`, so repository code is tested the way it runs. The contract is the SQL section of [the backend design note](../design/Backend030.md#sql); this page describes what 0.3.0 does.
+`Std.Data.Sql` reaches SQLite and PostgreSQL through connection pools that live in the host. Under [`neura-server-host`](ServerHost.md) the host owns every connection: a request's worker holds only numbered leases, and when the request ends the host rolls back whatever the request left open and returns its connections to their pools. `neura run` and `neura test` serve the same calls in process with `--sql-pool`, so repository code is tested the way it runs. The contract is the SQL section of [the backend design note](../design/Backend030.md#sql); this page describes what 0.3.1 does.
 
 Windows includes SQLite. PostgreSQL on Windows is a limit of 0.3.1: configuring a PostgreSQL pool there reports `this build has no PostgreSQL adapter (a Windows limit of 0.3.1)`.
 

@@ -1,6 +1,6 @@
 # Neura language overview
 
-This documentation describes Neura 0.3.0. `neura --version` prints the installed version ([Install](../Install.md), [Tooling](Tooling.md#version-install-and-update)); a build from a checkout reports the version in the repository's `VERSION` file with `-dev` added. The [changelog](../../CHANGELOG.md) lists what changed in each version.
+This documentation describes Neura 0.3.1. `neura --version` prints the installed version ([Install](../Install.md), [Tooling](Tooling.md#version-install-and-update)); a build from a checkout reports the version in the repository's `VERSION` file with `-dev` added. The [changelog](../../CHANGELOG.md) lists what changed in each version.
 
 Neura is a statically typed language organized around modules, classes, and explicit interfaces. The [toolchain](Tooling.md) compiles Neura programs to standalone `.nvr` images and runs them in the Neura Virtual Machine. It can also package the image and its runtime in a native executable. [Status](Status.md) lists what this release supports and the language decisions that remain open.
 

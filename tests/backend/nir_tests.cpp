@@ -8731,4 +8731,284 @@ export const f = func(xs: List<P>, flag: bool) {
     fs::remove_all(directory);
 }
 
+// The forms in which a record is declared and built, forged: lowering
+// builds a record only by its header constructor (Allocate of the record
+// type, naming its `init`), and specialization erases records into tuples
+// (value_record.hpp), after which a record is built as a tuple and its
+// components are read by projection. A class's `last` field is stored once
+// in its constructor, never in a loop. Each forgery is refused with its
+// reason: those of declared programs after a .nir round trip, those of
+// erased programs (which no .nir carries) in process after specialize.
+NEURA_TEST(nir, record_construction_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-construction";
+    fs::create_directories(directory);
+    const auto source = directory / "construction.nra";
+    std::ofstream(source) << R"(const P = record (x: int, let y: int);
+const C = class (
+    export last k: int;
+    export const init = func(v: int) {
+        k = v;
+    };
+);
+export const run = func() -> int {
+    let p = P(1, 2);
+    let c = new C(3);
+    let t = (4, 5);
+    return p.x + p.y + c.k + t[0];
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "construction.nir")).empty(), "the honest program verifies after .nir");
+    const auto find = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    // Changes the first node, in any body, that `change` accepts.
+    const auto edit = [](IrProgram& program, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& items) {
+            for (auto& node : items) {
+                if (changed) return;
+                if (change(node)) {
+                    changed = true;
+                    return;
+                }
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        for (auto& body : program.bodies) walk(body.instructions);
+        return changed;
+    };
+    const auto reports = [](const std::vector<VerificationIssue>& issues, std::string_view label,
+                            std::string_view expected) {
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+        reports(verify_ir(read_nir(write_nir(forged), "forged.nir")), label, expected);
+    };
+    const auto P = find(honest, "P", SymbolKind::Class);
+    const auto C = find(honest, "C", SymbolKind::Class);
+    const auto px = find(honest, "x", SymbolKind::Field, "P");
+    const auto ck = find(honest, "k", SymbolKind::Field, "C");
+    const auto c_init = find(honest, "init", SymbolKind::Function, "C");
+    check(P != no_symbol && C != no_symbol && px != no_symbol && ck != no_symbol && c_init != no_symbol,
+          "the program's declarations were found");
+    const auto builds_p = [&](const IrNode& node) {
+        return node.op == IrOp::Allocate && node.type.kind == TypeKind::Record && node.type.symbol == P;
+    };
+
+    {   // A record declared with another type kind than Record.
+        auto forged = honest;
+        forged.symbols[P].type.kind = TypeKind::Object;
+        refused(forged, "a record of the class kind", "does not have the record type kind");
+    }
+    {   // A class's `last` field stored inside a loop of its constructor.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != ck)
+                      return false;
+                  IrNode loop{};
+                  loop.op = IrOp::Loop;
+                  loop.span = node.span;
+                  IrNode condition{};
+                  condition.op = IrOp::Boolean;
+                  condition.type = {TypeKind::Bool, "bool", no_symbol, {}};
+                  condition.text = "false";
+                  condition.span = node.span;
+                  loop.operands.push_back(std::move(condition));
+                  loop.body.push_back(std::move(node));
+                  node = std::move(loop);
+                  return true;
+              }),
+              "C's store of k was found");
+        refused(forged, "a last field stored in a loop", "is stored inside a loop");
+    }
+    {   // A construction whose type names a class, not a record.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_p(node)) return false;
+                  node.type.symbol = C;
+                  return true;
+              }),
+              "P's construction was found");
+        refused(forged, "a construction of a class as a record", "which is not a record");
+    }
+    {   // A record's construction that names another constructor.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_p(node)) return false;
+                  node.symbol = c_init;
+                  return true;
+              }),
+              "P's construction was found");
+        refused(forged, "a record built by another constructor", "names its record's constructor");
+    }
+    {   // A tuple construction of a type that is no tuple.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (node.op != IrOp::Tuple || node.type.kind != TypeKind::Tuple) return false;
+                  node.type = {TypeKind::Integer, "int32", no_symbol, {}};
+                  return true;
+              }),
+              "the tuple's construction was found");
+        refused(forged, "a tuple built as an int32", "tuple construction needs a tuple type");
+    }
+
+    // After specialization, in process.
+    auto erased = honest;
+    specialize(erased);
+    check(erased.records_erased, "specialization erases the records");
+    check(verify_ir(erased).empty(), "the erased program verifies");
+    const auto builds_erased_p = [&](const IrNode& node) {
+        return node.op == IrOp::Tuple && node.type.kind == TypeKind::Record && node.type.symbol == P;
+    };
+    {   // A component read by field, not by projection.
+        auto forged = erased;
+        check(edit(forged, [&](IrNode& node) {
+                  if (node.op != IrOp::Project || node.operands.size() != 1 ||
+                      node.operands.front().type.kind != TypeKind::Record || node.operands.front().type.symbol != P)
+                      return false;
+                  node.op = IrOp::Field;
+                  node.symbol = px;
+                  node.text.clear();
+                  return true;
+              }),
+              "a projection of p was found");
+        reports(verify_ir(forged), "a component read by field once erased", "is read by projection once records are erased");
+    }
+    {   // A record's tuple construction whose type names a class.
+        auto forged = erased;
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_erased_p(node)) return false;
+                  node.type.symbol = C;
+                  return true;
+              }),
+              "P's tuple construction was found");
+        reports(verify_ir(forged), "a record tuple naming a class", "tuple construction of a record type that names no record");
+    }
+    {   // A record built by its constructor once erased.
+        auto forged = erased;
+        const auto p_init = find(erased, "init", SymbolKind::Function, "P");
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_erased_p(node)) return false;
+                  node.op = IrOp::Allocate;
+                  node.symbol = p_init;
+                  return true;
+              }),
+              "P's tuple construction was found");
+        reports(verify_ir(forged), "a record allocated once erased", "a record is built as a tuple once records are erased");
+    }
+    fs::remove_all(directory);
+}
+
+// A borrow's path through a record's components is read by value, as the
+// verifier reads a projection (aggregate_index). The path exists only after
+// specialization has erased the records into tuples, which no .nir file
+// carries, so the test respells it in process, between specialization and
+// reference storage: the component index `1` respelled `01` materializes the
+// clean program at both places that read the path (reference_storage.cpp,
+// the view and its rewrite), and `1x`, which std::stoul read as 1, is E0899.
+NEURA_TEST(nir, record_borrow_paths_are_read_by_value) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-borrow-paths";
+    fs::create_directories(directory);
+    const auto source = directory / "paths.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+const In = record (let a: int, let b: int);
+const Out = record (let x: int, let inner: In);
+
+const bump = func(v: &In) {
+    v.b = v.b + 10;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let o = Out(1, In(2, 3));
+        bump(&o.inner);
+        let xs: List<Out> = new;
+        xs.append(Out(4, In(5, 6)));
+        bump(&xs[0].inner);
+        console.print_line(o.x.to_string() + " " + o.inner.a.to_string() + " " + o.inner.b.to_string() + " " +
+            xs[0].x.to_string() + " " + xs[0].inner.a.to_string() + " " + xs[0].inner.b.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    auto honest = lower_files({source});
+    specialize(honest);
+    const auto projections = [](IrProgram& program) {
+        std::vector<IrNode*> found;
+        const auto under = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::Project && node.text == "1" && node.operands.size() == 1) found.push_back(&node);
+            for (auto& child : node.operands) self(self, child);
+            for (auto& child : node.body) self(self, child);
+        };
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol) {
+                under(under, node);
+                return;
+            }
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) walk(walk, node);
+        return found;
+    };
+    // After materialization, every projection spelled `01` is read back as
+    // `1`, so that the forged program can be compared with the clean one.
+    const auto canonical = [](IrProgram& program) {
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::Project && node.text == "01") node.text = "1";
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) walk(walk, node);
+    };
+    auto counted = honest;
+    check_equal(projections(counted).size(), std::size_t{2}, "two borrows go through the component 'inner'");
+    auto clean = honest;
+    materialize_reference_storage(clean);
+    for (std::size_t which = 0; which < 2; ++which) {
+        {
+            auto forged = honest;
+            projections(forged)[which]->text = "01";
+            materialize_reference_storage(forged);
+            canonical(forged);
+            check(same_program(forged, clean), "borrow " + std::to_string(which) +
+                                                   " with its index spelled 01 materializes the clean program: " +
+                                                   mismatch);
+        }
+        auto forged = honest;
+        projections(forged)[which]->text = "1x";
+        bool refused = false;
+        try {
+            materialize_reference_storage(forged);
+        } catch (const Diagnostic& diagnostic) {
+            refused = std::string(diagnostic.code()) == "E0899";
+        }
+        check(refused, "borrow " + std::to_string(which) + " with its index spelled 1x is E0899");
+    }
+    for (const bool optimize : {true, false}) {
+        const auto ran = run_program(lower_files({source}), optimize);
+        check(ran.result.completed, "the program completes");
+        check_equal(ran.output, std::string("1 2 13 4 5 16\n"), optimize ? "optimized output" : "unoptimized output");
+    }
+    fs::remove_all(directory);
+}
+
 } // namespace neura::testing

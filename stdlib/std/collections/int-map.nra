@@ -306,7 +306,7 @@ export let IntMap = module (
             last length = live.length;
             let entry = 0;
             while (entry < length) {
-                if (live[entry] && value === stored_values[entry]) {
+                if (live[entry] && value.equals(stored_values[entry])) {
                     return true;
                 }
                 entry += 1;
@@ -351,7 +351,7 @@ export let IntMap = module (
             while (i < count) {
                 let (key, value) = items[i];
                 last slot = find(key, spread(key.hash_code()));
-                if (slot < 0 || !(stored_values[core.index[slot]] === value)) {
+                if (slot < 0 || !(stored_values[core.index[slot]].equals(value))) {
                     return false;
                 }
                 i += 1;

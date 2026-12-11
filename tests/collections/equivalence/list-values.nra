@@ -85,7 +85,7 @@ export let Main = module : program.Entry (
         let a: List<int> = new([1, 2, 3]);
         let b: List<int> = new([1, 2, 3]);
         let c: List<int> = new([1, 2]);
-        console.print_line((a === b).to_string() + " " + (a === c).to_string() + " " + a.equals(b).to_string() + " " +
+        console.print_line((a.equals(b)).to_string() + " " + (a.equals(c)).to_string() + " " + a.equals(b).to_string() + " " +
                            (a.hash_code() == b.hash_code()).to_string());
 
         // Generic code, a closure and a class field.

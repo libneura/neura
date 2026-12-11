@@ -78,7 +78,7 @@ export let ImmutableList = module (
             last count = storage.length;
             let i = 0;
             while (i < count) {
-                if (value === storage[i]) {
+                if (value.equals(storage[i])) {
                     return i;
                 }
                 i += 1;
@@ -90,7 +90,7 @@ export let ImmutableList = module (
         export const last_index_of = func(value: T) -> int {
             let i = storage.length - 1;
             while (i >= 0) {
-                if (value === storage[i]) {
+                if (value.equals(storage[i])) {
                     return i;
                 }
                 i -= 1;
@@ -168,7 +168,7 @@ export let ImmutableList = module (
                 return false;
             }
             for (let i = 0; i < count; i++) {
-                if (!(storage[i] === that.get(i))) {
+                if (!(storage[i].equals(that.get(i)))) {
                     return false;
                 }
             }

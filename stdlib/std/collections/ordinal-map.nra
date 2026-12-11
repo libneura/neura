@@ -223,7 +223,7 @@ export let OrdinalMap = module (
         /// @brief Tests whether `value.equals(held_value)` is true for any entry.
         export let contains_value = func(value: V) -> bool {
             for (let element in dense_values) {
-                if (value === element) {
+                if (value.equals(element)) {
                     return true;
                 }
             }

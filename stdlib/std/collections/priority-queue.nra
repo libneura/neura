@@ -160,7 +160,7 @@ export let PriorityQueue = module (
         /// @brief Tests membership with `value.equals(element)`.
         export let contains = func(value: T) -> bool {
             for (let element in heap) {
-                if (value === element) {
+                if (value.equals(element)) {
                     return true;
                 }
             }

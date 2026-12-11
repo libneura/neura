@@ -422,7 +422,7 @@ export let Set = module (
 
     /// @brief Builds a callback that tests value equality.
     let universal_same = func<T> -> func(T, T) -> bool {
-        return func(a: T, b: T) -> bool => a === b;
+        return func(a: T, b: T) -> bool => a.equals(b);
     };
 
     /// @brief Mixes the upper 16 hash bits into the lower 16 before the table masks them.

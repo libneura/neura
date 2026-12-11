@@ -306,7 +306,7 @@ export let TreeMap = module (
         export let contains_value = func(value: V) -> bool {
             let node = leftmost(root);
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     return true;
                 }
                 node = successor(node);

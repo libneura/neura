@@ -114,8 +114,8 @@ let Main = module:program.Entry (
             }
         }
         console.print_line("still " + total(list).to_string());
-        console.print_line("equal " + (list === build(100000)).to_string() + " " + (list === reversed).to_string() +
-            " " + (list === build_ending(100000, -1)).to_string());
+        console.print_line("equal " + (list == build(100000)).to_string() + " " + (list == reversed).to_string() +
+            " " + (list == build_ending(100000, -1)).to_string());
         console.print_line("hash " + list.hash_code().to_string() + " " + (list.hash_code() == copy.hash_code()).to_string());
         console.print_line("text " + list.to_string().byte_length.to_string());
         // The spine of a generic enum's instance.
@@ -123,7 +123,7 @@ let Main = module:program.Entry (
         for (let i in 0 .. 20000) {
             chain = Chain<int>.Link(i, chain);
         }
-        console.print_line("chain " + chain.to_string().byte_length.to_string() + " " + (chain === chain).to_string());
+        console.print_line("chain " + chain.to_string().byte_length.to_string() + " " + (chain == chain).to_string());
         let tree = spine(20000);
         console.print_line("depth " + left_depth(tree).to_string());
         return program.ExitCode.Ok;

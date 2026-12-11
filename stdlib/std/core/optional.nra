@@ -96,7 +96,7 @@ export let Optional = module (
             Optional.Some(value) => {
                 return match (b) {
                     Optional.None => false,
-                    Optional.Some(other) => value === other,
+                    Optional.Some(other) => value.equals(other),
                 };
             },
         }

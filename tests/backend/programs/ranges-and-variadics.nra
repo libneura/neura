@@ -33,19 +33,19 @@ let Main = module:program.Entry (
 
         let history = [0];
         let dynamic: List<int> = new({touch(history, 0) .. touch(history, 7) : touch(history, 0)});
-        test.assert(dynamic === new([0, 2, 4, 6]));
+        test.assert(dynamic.equals(new([0, 2, 4, 6])));
         test.assert_equal_int32(3, history[0]);
         test.assert(dynamic.version == 0);
-        test.assert((5 .. -2 : -3) === [5, 2, -1]);
+        test.assert((5 .. -2 : -3).equals([5, 2, -1]));
         test.assert_equal_int32(0, (0 .. 5 : -1).length);
         test.assert_equal_int32(0, (if (true) 3 .. 3 else 0 .. 8 : 2).length);
 
         let extremes: int64[] = {-9223372036854775808 .. 9223372036854775807 : 9223372036854775807};
-        test.assert(extremes === [-9223372036854775808, -1, 9223372036854775806]);
+        test.assert(extremes.equals([-9223372036854775808, -1, 9223372036854775806]));
         let reverse: int64[] = {9223372036854775807 .. -9223372036854775808 : -9223372036854775808};
-        test.assert(reverse === [9223372036854775807, -1]);
+        test.assert(reverse.equals([9223372036854775807, -1]));
         let near_max: uint64[] = {18446744073709551614 .. 18446744073709551615 : 2};
-        test.assert(near_max === [18446744073709551614]);
+        test.assert(near_max.equals([18446744073709551614]));
         return program.ExitCode.Ok;
     };
 );

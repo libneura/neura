@@ -2509,7 +2509,7 @@ let Box = class implements Shape (
 const by_class = func<T: Box>(x: T) -> T => x;
 const by_interface = func<T: Shape>(x: T) -> T => x;
 const unbounded = func<T>(x: T) -> T => x;
-const same = func<T: Box>(x: T, y: T) -> bool => x === y;
+const same = func<T: Box>(x: T, y: T) -> bool => x.equals(y);
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

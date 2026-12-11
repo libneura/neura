@@ -299,8 +299,8 @@ let a = new Point(1, 2);
 let b = new Point(1, 2);
 let same_object = a === b;      // false: different instances
 let same_value = a == b;      // true: Point.equals
-let lists_equal = [1, 2] === [1, 2];
-let text_equal = "ab" === "ab";
+let lists_equal = ([1, 2]).equals([1, 2]);
+let text_equal = "ab" == "ab";
 ```
 
 Override `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string` together; `equals` must return false for `nil` and agree with `hash_code`. The standard library's hash maps and sets use these.

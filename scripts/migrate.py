@@ -508,6 +508,22 @@ CATEGORIES = {
         # From the body's 'class' to the 'new' that constructs it.
         spelling=r"\bclass\s*\([\s\S]*?\)(?:\s*=\s*new\b|\s*\(\s*\))?",
     ),
+    # '===' or '!==' on a value (E0597): a value has no identity. The typed
+    # fix writes '==' ('!='), or 'a.equals(b)' ('!a.equals(b)') where only
+    # it compares what '===' did (a float at any depth, a type parameter, a
+    # list). An optional value with a float or a type parameter in it has no
+    # fix: its '.equals()' cannot be written (E0592). Its own tests keep the
+    # old text. The class '===' that was 'equals' is not this category: the
+    # one-shot swap (scripts/equality-swap.py) rewrote it with the typing
+    # before the change.
+    "identity": Category(
+        codes=("E0597",),
+        skip=HISTORY + ("tests/ui/types/value-identity*", "docs/diagnostics/E0597.md"),
+        prose=r"`[^`\n]*(?:===|!==)[^`\n]*`",
+        # The comparison from the start of its left operand: what stands
+        # before the operator up to an opening bracket, a ';' or '&&'/'||'.
+        spelling=r"[^;{}()\n&|]*(?:===|!==)[^;{}\n&|]*",
+    ),
 }
 
 def combined(names: list[str]) -> Category:

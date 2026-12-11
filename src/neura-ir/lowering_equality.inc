@@ -1,15 +1,85 @@
 // Equality of values (docs/lang/Types.md, Equality; DESIGN-types section 10).
 // Included in lowering.cpp after lowering_records.inc.
 
+namespace {
+
 // The search of a type's inline parts (InlineSearch) and whether `==` and
 // `.equals()` differ on it (equality_differs) are lowering_records.inc's,
 // which see a record's components as well.
+
+// Whether `text`, an operand as written, can be the receiver of
+// `.equals(...)` without parentheses: names, member reads, calls and
+// indexes, with nothing else outside brackets.
+bool plain_receiver(std::string_view text) {
+    if (text.size() >= 2 && text.front() == '(' && text.back() == ')') {
+        // Parenthesized as a whole: its first '(' closes at its end.
+        int depth = 0;
+        for (std::size_t at = 0; at < text.size(); ++at) {
+            depth += text[at] == '(' ? 1 : text[at] == ')' ? -1 : 0;
+            if (depth == 0) return at + 1 == text.size();
+        }
+        return false;
+    }
+    if (text.empty() || !(std::isalpha(static_cast<unsigned char>(text.front())) || text.front() == '_'))
+        return false;
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        const char c = text[at];
+        if (quote) {
+            if (c == '\\') ++at;
+            else if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            if (depth == 0) return false;
+            quote = c;
+        } else if (c == '(' || c == '[') {
+            ++depth;
+        } else if (c == ')' || c == ']') {
+            if (--depth < 0) return false;
+        } else if (depth == 0 && !(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.')) {
+            return false;
+        }
+    }
+    return depth == 0;
+}
+
+// Whether the brackets and quotes of `text` close within it.
+bool balanced(std::string_view text) {
+    int depth = 0;
+    char quote = 0;
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        const char c = text[at];
+        if (quote) {
+            if (c == '\\') ++at;
+            else if (c == quote) quote = 0;
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+        } else if (c == '(' || c == '[' || c == '{') {
+            ++depth;
+        } else if ((c == ')' || c == ']' || c == '}') && --depth < 0) {
+            return false;
+        }
+    }
+    return depth == 0 && !quote;
+}
+
+std::string_view trimmed(std::string_view text) {
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.remove_prefix(1);
+    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.remove_suffix(1);
+    return text;
+}
+
+}  // namespace
 
 // Why `==` cannot compare values of `type`, or nothing: a part, at any depth
 // of tuples, optionals and payload enums, whose type `==` does not compare (a
 // list, an array, `any`, a function value, or a type parameter, whose
 // argument is not known here); a record's components are searched too.
 std::optional<std::string> Lowering::comparison_problem(const IrType& type) {
+    std::set<std::string> seen;
+    resolve_records(type, seen);
     InlineSearch search(program_, [&](const IrType& part) -> std::optional<std::optional<std::string>> {
         switch (part.kind) {
         case TypeKind::Integer:
@@ -55,4 +125,116 @@ IrNode Lowering::aggregate_equality(IrNode left, IrNode right, const Span& span,
     negated.text = "!";
     negated.operands.push_back(std::move(result));
     return negated;
+}
+
+// `===` or `!==` with an operand that is not a class or interface reference
+// (E0597): a value has no identity. `type` is the left operand's. The fix
+// writes `==` (`!=`) where that compares what `===` compared, `.equals()`
+// where only it does (a float at any depth, a type parameter, or a part
+// `==` does not compare), and nothing for an optional of such a type, whose
+// `.equals()` cannot be written (E0592): the help says what to write.
+void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool against_nil) {
+    const auto written_op = expr.operator_span ? source_text(*expr.operator_span) : std::nullopt;
+    const bool negated = written_op == std::optional<std::string>("!==");
+    const std::string written = negated ? "!==" : "===";
+    const std::string plain = negated ? "!=" : "==";
+    const auto* payload = optional_payload(type);
+    const auto& value = payload ? *payload : type;
+    const bool parameter = has_type_parameter(value);
+    auto error = Diagnostic(expr.operator_span.value_or(expr.span), "'" + written + "' is not defined for " +
+                                                                        describe(type))
+                     .with_code("E0597")
+                     .label(describe(type) + " is " + (parameter && value.kind == TypeKind::TypeParameter
+                                                           ? "a type parameter, compared as its argument is"
+                                                           : "a value and has no identity"));
+    const auto replace_operator = [&](const std::string& message) {
+        if (expr.operator_span)
+            error.suggest(message, *expr.operator_span, plain, Applicability::MachineApplicable);
+    };
+    if (against_nil) {
+        replace_operator("test absence with '" + plain + "'");
+        throw error;
+    }
+    auto problem = parameter ? std::nullopt : comparison_problem(value);
+    // A record's `==` (record_equality) refuses a char component too, which
+    // a tuple's does not (NOTES, the char cell): the fix must check.
+    if (!problem && !parameter && value.kind == TypeKind::Record) problem = record_comparison_problem(value);
+    const bool exact = !parameter && !problem && !equality_differs(program_, value);
+    if (exact) {
+        replace_operator("compare the values with '" + plain + "'");
+        throw error;
+    }
+    if (payload) {
+        error.note("'" + plain + "' tests absence first and compares two present values as '==' compares " +
+                   describe(value) + ", which differs from '.equals()'" +
+                   (parameter ? " for some type arguments" : problem ? "" : " for a float"))
+            .help("write '" + plain + "', or test presence and compare the present values with '.equals()'");
+        throw error;
+    }
+    // `a.equals(b)`, with the operands as written: from the start of the
+    // left operand to the end of the right one, taking in the parentheses
+    // of an operand whose span leaves them out.
+    std::optional<Span> written_span;
+    std::optional<std::string> left_text;
+    std::optional<std::string> right_text;
+    const auto& first = expr.operands[0].span;
+    const auto& second = expr.operands[1].span;
+    if (expr.operator_span && first.file == expr.operator_span->file && second.file == first.file &&
+        first.offset <= expr.operator_span->offset &&
+        expr.operator_span->offset + expr.operator_span->length <= second.offset) {
+        const auto& file = first.file;
+        const auto text_of = [&](std::size_t from, std::size_t to) -> std::optional<std::string> {
+            if (to < from) return std::nullopt;
+            const auto span = source_span(file, from, to - from);
+            return span ? source_text(*span) : std::nullopt;
+        };
+        const auto excess = [](std::string_view text, char open, char close) {
+            int count = 0;
+            for (const char c : text) count += c == open ? 1 : c == close ? -1 : 0;
+            return count;
+        };
+        auto from = first.offset;
+        auto to = second.offset + second.length;
+        const auto op_end = expr.operator_span->offset + expr.operator_span->length;
+        for (int guard = 0; guard < 16; ++guard) {
+            const auto left = text_of(from, expr.operator_span->offset);
+            if (!left || excess(*left, '(', ')') >= 0 || from == 0) break;
+            const auto before = text_of(from - 1, from);
+            if (!before || (*before != "(" && !std::isspace(static_cast<unsigned char>((*before)[0])))) break;
+            --from;
+        }
+        for (int guard = 0; guard < 16; ++guard) {
+            const auto right = text_of(op_end, to);
+            if (!right || excess(*right, '(', ')') <= 0) break;
+            const auto after = text_of(to, to + 1);
+            if (!after || (*after != ")" && !std::isspace(static_cast<unsigned char>((*after)[0])))) break;
+            ++to;
+        }
+        left_text = text_of(from, expr.operator_span->offset);
+        right_text = text_of(op_end, to);
+        written_span = source_span(file, from, to - from);
+    }
+    const bool aggregate = value.kind == TypeKind::Tuple || value.kind == TypeKind::Enum;
+    error.note(parameter && class_reference(value)
+                   ? "'==' and '.equals()' both call the type argument's 'equals'"
+               : parameter && value.kind == TypeKind::TypeParameter
+                   ? "'==' is not defined for " + describe(value) + ", which has no class bound; '.equals()' "
+                     "compares as the type argument's 'equals' does"
+               : parameter ? "'==' on " + describe(value) + " depends on the type argument; '.equals()' compares as "
+                             "its 'equals' does"
+               : problem && aggregate ? *problem + ", so '" + plain + "' is not defined here"
+               : problem ? "'" + plain + "' is not defined for " + describe(value)
+                         : "'==' compares a float by IEEE 754 and '.equals()' by its bits");
+    if (written_span && left_text && right_text && balanced(*left_text) && balanced(*right_text)) {
+        const auto left = std::string(trimmed(*left_text));
+        const auto right = std::string(trimmed(*right_text));
+        const auto receiver = plain_receiver(left) ? left : "(" + left + ")";
+        error.suggest(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)', as '" + written +
+                          "' did",
+                      *written_span, (negated ? "!" : "") + receiver + ".equals(" + right + ")",
+                      Applicability::MachineApplicable);
+    } else {
+        error.help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)'");
+    }
+    throw error;
 }

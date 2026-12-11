@@ -663,6 +663,10 @@ private:
     IrNode identity_comparison(const Expr& expr, IrNode left, Context& context);
     std::optional<std::string> comparison_problem(const IrType& type);
     IrNode aggregate_equality(IrNode left, IrNode right, const Span& span, bool equal);
+    void reject_value_identity(const Expr& expr, const IrType& type, bool against_nil = false);
+    // The `===` or `!==` that became `== nil` (`!= nil`), whose operand is
+    // checked for identity once it is lowered (E0597).
+    const Expr* identity_against_nil_ = nullptr;
     IrNode comparison_chain(const Expr& expr, Context& context);
     void note_chain_fix(const Expr& expr, const IrNode& subject, const std::vector<IrNode>& alternatives,
                         const Context& context) const;
@@ -1190,7 +1194,6 @@ private:
     void check_closed_declarations(const Declaration& decl, const Declaration* owner);
     void check_record(SymbolId id);
     IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
-    void reject_record_identity(const Expr& expr, const IrType& type);
     std::optional<std::string> record_comparison_problem(const IrType& type);
     void resolve_records(const IrType& type, std::set<std::string>& seen);
     bool value_members_supported(const IrType& type);
@@ -5247,7 +5250,15 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         equal.text = "==";
         PresentMirror mirror(*this);
         mirror_present_reads(expr, equal, mirror);
-        return binary(equal, context, expected);
+        const auto outer = std::exchange(identity_against_nil_, &equal);
+        try {
+            auto result = binary(equal, context, expected);
+            identity_against_nil_ = outer;
+            return result;
+        } catch (...) {
+            identity_against_nil_ = outer;
+            throw;
+        }
     }
     if (op == "===") {
         // Identity (docs/lang/Types.md, Equality): a class or interface
@@ -5255,11 +5266,15 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // absence first (optional_equality), and compares two present
         // references by identity.
         auto left = value(expr.operands[0], context);
-        reject_record_identity(expr, left.type);
         const auto identity = [&](const IrType& type) {
             return type.kind != TypeKind::TypeParameter && class_reference(type);
         };
-        if (optional_payload(left.type)) {
+        if (const auto* payload = optional_payload(left.type)) {
+            // Every layer: `C??` compares its present payloads as `C?`
+            // does, through optional_equality.
+            const auto* inner = payload;
+            while (const auto* next = optional_payload(*inner)) inner = next;
+            if (!identity(*inner)) reject_value_identity(expr, left.type);
             IrNode right;
             try {
                 right = value(expr.operands[1], context, &left.type);
@@ -5277,8 +5292,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
         if (identity(left.type)) return identity_comparison(expr, std::move(left), context);
-        // A value: `a.equals(b)`.
-        return equals_comparison(expr, std::move(left), context, false);
+        reject_value_identity(expr, left.type);
     }
     if (op == "&&" || op == "||") {
         auto result = node(IrOp::ShortCircuit, expr.span, bool_type);
@@ -5332,6 +5346,14 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             if (tested.type.kind == TypeKind::Char) error.note(character_value_note);
             throw error;
         }
+        // `x === nil` on an optional value (E0597): `x == nil` tests absence.
+        if (identity_against_nil_ == &expr) {
+            identity_against_nil_ = nullptr;
+            const auto* payload = optional_payload(tested.type);
+            while (const auto* next = optional_payload(*payload)) payload = next;
+            if (payload->kind == TypeKind::TypeParameter || !class_reference(*payload))
+                reject_value_identity(expr, tested.type, true);
+        }
         note_site("nil", tested.type, nullptr);
         return presence_test(std::move(tested), expr.span, op == "==");
     } else {
@@ -5371,9 +5393,16 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         note_site("value", left.type, &right.type);
         return aggregate_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
-    if (!comparable(program_, receiver_type(left.type), op))
-        throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
-            .with_code("E0413");
+    if (!comparable(program_, receiver_type(left.type), op)) {
+        auto error = Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
+                         .with_code("E0413");
+        // A type parameter would be compared as its argument is, which
+        // has no NeuraIR operation for every argument (NOTES Q1).
+        if (equality && left.type.kind == TypeKind::TypeParameter)
+            error.help(std::string("compare with '") + (op == "!=" ? "!" : "") +
+                       "a.equals(b)', which compares as the type argument's 'equals' does");
+        throw error;
+    }
     if (equality) note_site(class_reference(left.type) ? "identity" : "value", left.type, &right.type);
     const auto op_kind = equality && left.type.kind == TypeKind::String ? IrOp::TextEqual : IrOp::Binary;
     auto result = node(op_kind, expr.span, bool_type);

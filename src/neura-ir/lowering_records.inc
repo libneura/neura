@@ -749,41 +749,6 @@ static bool equality_differs(const IrProgram& program, const IrType& type) {
     return search.find(type).has_value();
 }
 
-// `===` or `!==` with a record operand, or an optional of one (E0597): a
-// record has no identity. The fix writes `==` (`!=`), which compares the
-// same components the same way, when no float and no class or interface
-// reference occurs at any depth of the type; otherwise `==` and `.equals()`
-// differ there, so the help names both and nothing is rewritten. A component
-// that `==` cannot compare (a list, an array, `any`, a function) leaves no
-// `==` to write: the help names it and recommends `equals`.
-void Lowering::reject_record_identity(const Expr& expr, const IrType& type) {
-    const auto* payload = optional_payload(type);
-    const auto& value = payload ? *payload : type;
-    if (value.kind != TypeKind::Record) return;
-    const bool negated = expr.operator_span && source_text(*expr.operator_span) == std::optional<std::string>("!==");
-    const std::string written = negated ? "!==" : "===";
-    auto error = Diagnostic(expr.operator_span.value_or(expr.span), "'" + written + "' is not defined for a record")
-                     .with_code("E0597")
-                     .label(describe(type) + " is a value and has no identity");
-    std::set<std::string> seen;
-    resolve_records(value, seen);
-    if (const auto problem = record_comparison_problem(value)) {
-        error.note(*problem + ", so '" + (negated ? "!=" : "==") + "' is not defined for this record either")
-            .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)', which compares every component");
-        throw error;
-    }
-    if (equality_differs(program_, value)) {
-        error.note("'==' compares a float component by IEEE 754 and a class component by identity; "
-                   "'.equals()' compares a float by its bits and a class component with its 'equals'")
-            .help(std::string("compare with '") + (negated ? "!" : "") + "a.equals(b)' to keep this comparison, or "
-                  "with '" + (negated ? "!=" : "==") + "'");
-    } else if (expr.operator_span) {
-        error.suggest(std::string("compare the components with '") + (negated ? "!=" : "==") + "'",
-                      *expr.operator_span, negated ? "!=" : "==", Applicability::MachineApplicable);
-    }
-    throw error;
-}
-
 // Why `==` cannot compare records of `type`, or nothing: a component, at any
 // depth of records, tuples, optionals and payload enums, whose type `==`
 // does not compare (a list, an array, `any`, a function value, or a type

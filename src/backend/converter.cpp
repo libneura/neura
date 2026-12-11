@@ -303,7 +303,6 @@ private:
     std::vector<Operand> boxed_operands(const IrNode& node);
     Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
                          bool compare = false);
-    Operand class_identity(const Values& operands);
     Values external_call(const IrNode& node);
     Values bound_host_call(const IrNode& node);
     Values kernel_call(const IrNode& node);
@@ -3709,7 +3708,7 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::ValueEquals:
     case IrOp::ValueHash:
     case IrOp::ValueText:
-        // A ValueEquals whose text is "==" is a record's `==`.
+        // A ValueEquals whose text is "==" is a structural `==` (a record's).
         return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span,
                             node.op == IrOp::ValueEquals && node.text == "==");
     case IrOp::Nil:
@@ -4534,21 +4533,11 @@ std::string describe_value_type(const IrType& type) {
     return type.name;
 }
 
-// The one place a record's `==` compares a class or interface reference
-// (or an optional one, nil being its absent form): by identity, the handles'
-// lanes, as class `==` compares them. Each operand is one word.
-Operand FunctionCompiler::class_identity(const Values& operands) {
-    const auto& left = operands.front();
-    const auto& right = operands[operands.size() / 2];
-    const auto boolean = c_.scalar(nvr::TypeKind::Bool);
-    return described(bits(boolean, {equal(current().synth.circuit(), lanes(left), lanes(right))}),
-                     binary_form("==", boolean, left, right));
-}
-
 Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
                                        bool compare) {
     const bool equality = op == IrOp::ValueEquals;
-    if (compare && type.kind == TypeKind::Object) return class_identity(operands);
+    // A class or interface reference in a structural `==` (`compare`) calls
+    // its `equals`, as class `==` does (Types.md, Equality): the path below.
     if (compare && type.kind == TypeKind::Float) {
         const auto boolean = c_.scalar(nvr::TypeKind::Bool);
         return described(bits(boolean, {float_compare(current().synth.circuit(), lanes(operands[0]), lanes(operands[1]),

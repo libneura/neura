@@ -140,7 +140,7 @@ export let Wire = module (
         export override const to_string = func -> string {
             last known = strings.trim(methods);
             // Concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the
-            // task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608).
+            // task-safety check of this .ThreadSafe class reach every `to_string` in the program (E0608).
             return "Limits{head=" + max_head_bytes.to_string() + ", fields=" + max_header_fields.to_string()
                 + ", body=" + max_body_bytes.to_string() + ", chunk_line=" + max_chunk_line_bytes.to_string()
                 + ", trailer=" + max_trailer_bytes.to_string() + ", bare_lf=" + allow_bare_lf.to_string()

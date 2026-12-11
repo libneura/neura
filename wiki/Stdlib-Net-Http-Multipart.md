@@ -35,7 +35,7 @@ The following public declarations are taken from the module source; each links t
 - **Multipart.MultipartLimits** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L79)
   Combines every limit.
 - **Multipart.MultipartLimits** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L88)
-  The limits as text. Built by concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the task-safety check of this #ThreadSafe class reach every `to_string` in the program (E0608 once the reflect model is linked).
+  The limits as text. Built by concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the task-safety check of this .ThreadSafe class reach every `to_string` in the program (E0608 once the reflect model is linked).
 - **Multipart** · [`export const Part = class`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L95)
   One complete part: its header fields and body bytes. Tagged `.NotThreadSafe`.
 - **Multipart.Part** · [`export last headers: http_headers.Headers`](https://github.com/libneura/neura/blob/main/stdlib/std/net/http/multipart.nra#L97)

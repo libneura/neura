@@ -12,7 +12,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
 - **JsonBridge** · [`export const Redacted: string = "<redacted>"`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/codec/json-bridge.nra#L57)
-  The placeholder written for a `#Sensitive` field. Since 0.3.0.
+  The placeholder written for a `.Sensitive` field. Since 0.3.0.
 - **JsonBridge** · [`export let to_json = func(value: model.Variant) -> JsonValue`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/codec/json-bridge.nra#L61)
   The value as a JSON tree. A NaN or infinite float and a reference cycle trap. Since 0.3.0.
 - **JsonBridge** · [`export let encode = func(value: model.Variant) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/reflect/codec/json-bridge.nra#L68)

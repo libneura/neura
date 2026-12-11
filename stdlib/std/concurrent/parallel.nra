@@ -5,7 +5,7 @@
 .Since("0.1.0")
 export let Parallel = module (
     // ItemLimits keeps identity equality: an `equals(other: class)` reads `other`, which can run any class's
-    // getter (docs/design/Hooks030.md, Events), so this #ThreadSafe class would fail E0608 in every program
+    // getter (docs/design/Hooks030.md, Events), so this .ThreadSafe class would fail E0608 in every program
     // that declares a getter that is not task-safe.
 
     /// @brief The limits each item of a map runs under, the same under any number of workers. An item that

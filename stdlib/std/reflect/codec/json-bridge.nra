@@ -28,9 +28,9 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// string of that one character (decoding refuses any other string with `reflect.json.type`), a class or
 /// record as an object with one member per field in declaration order, a list or tuple as an array, the optional
 /// `T?` as its present value, any other enum as `{"variant": name, "payload": [...]}` (no `payload` for a
-/// fieldless variant). Field tags: `#SerialName("wire")` renames a member, `#Skip` leaves it out, and
-/// `#Sensitive` writes `"<redacted>"`, as does every value of a type tagged `#Sensitive`; a variant's
-/// `#SerialName` renames it; unexported fields and fields a Variant cannot hold (arrays, scope-bound values,
+/// fieldless variant). Field tags: `.SerialName("wire")` renames a member, `.Skip` leaves it out, and
+/// `.Sensitive` writes `"<redacted>"`, as does every value of a type tagged `.Sensitive`; a variant's
+/// `.SerialName` renames it; unexported fields and fields a Variant cannot hold (arrays, scope-bound values,
 /// primitive references) are left out.
 ///
 /// Absence (docs/lang/Types.md, Deriving a JSON codec): the member of an absent optional field is left out, and the
@@ -46,13 +46,13 @@ import Std.Reflect.Type.TypeKind as kinds;
 ///
 /// Decoding builds a record or class with `Attributes.decoding_constructor`, the first exported constructor whose
 /// parameters all name fields (a record's, a header's or a written `init`'s), or with a constructor that takes no
-/// arguments; then it sets each other writable exported field that has a member. A `#Sensitive` or
-/// `#Skip` field keeps the value that the constructor gave it, and a record with such a component cannot be
+/// arguments; then it sets each other writable exported field that has a member. A `.Sensitive` or
+/// `.Skip` field keeps the value that the constructor gave it, and a record with such a component cannot be
 /// decoded (`reflect.json.missing`). A reference cycle traps.
 /// @see [Std.Reflect.Codec.JsonBridge](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Codec-JsonBridge)
 .Since("0.3.0")
 export let JsonBridge = module (
-    /// @brief The placeholder written for a `#Sensitive` field.
+    /// @brief The placeholder written for a `.Sensitive` field.
     .Since("0.3.0")
     export const Redacted: string = "<redacted>";
 

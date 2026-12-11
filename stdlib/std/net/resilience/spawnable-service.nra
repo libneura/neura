@@ -6,7 +6,7 @@ import * from Std.Net.Service;
 /// A filter receives its next service as a `Service` interface value, an ordinary object that cannot be given to a
 /// spawned task (Concurrency.md section 5.1). `SpawnableService` keeps the function itself, so a filter can spawn
 /// it. The program must keep the function spawnable: a named function, or a closure that captures only
-/// transferable values (numbers, text, `#Immutable` objects, monitors, `Std.Concurrent` handles), whose body
+/// transferable values (numbers, text, `.Immutable` objects, monitors, `Std.Concurrent` handles), whose body
 /// is task-safe (section 5.2), with a transferable request type. Transferability is decided per function type over
 /// the whole program: if any closure of the type `func(Req) -> Result<Resp>` that the program creates captures an
 /// object, array, or list, no function of that type can be spawned, even one that captures nothing. The compiler

@@ -1087,8 +1087,9 @@ private:
     IrType type(std::size_t depth) {
         enter(depth);
         IrType value;
-        const auto max_kind = minor_ >= nir_char_minor          ? TypeKind::Char
-                              : minor_ >= nir_value_records_minor ? TypeKind::Record
+        // Char (1.24) precedes Record (1.23) in kind order; type_minor
+        // refuses either in a file older than its own minor.
+        const auto max_kind = minor_ >= nir_value_records_minor ? TypeKind::Record
                               : minor_ >= nir_any_minor           ? TypeKind::Any
                               : aggregates_                       ? TypeKind::Tuple
                                                                   : TypeKind::Callable;

@@ -27,19 +27,20 @@ enum class TypeKind {
     // NeuraIR 1.12 (docs/design/Matching030.md): one value of a fixed set
     // of types together with which type it is (any.hpp).
     Any,
+    // NeuraIR minor nir_char_minor (docs/lang/Types.md, Characters): one Unicode scalar
+    // value, a code point in 0..0x10FFFF that is not a surrogate. It is not
+    // an integer: no arithmetic, and `as` converts it only to and from
+    // uint32. The converter gives it one uint32 word.
+    Char,
     // NeuraIR nir_value_records_minor (value_record.hpp): a value record,
     // a nominal value type whose words are its components'. `symbol` is the
     // record's declaration (a class symbol carrying class.record) and
     // `arguments` its type arguments (none after specialization, which
     // names the record's instance). Its words are laid out as the tuple of
     // its components' types.
-    Record,
-    // NeuraIR minor nir_char_minor (docs/lang/Types.md, Characters): one Unicode scalar
-    // value, a code point in 0..0x10FFFF that is not a surrogate. It is not
-    // an integer: no arithmetic, and `as` converts it only to and from
-    // uint32. The converter gives it one uint32 word. The kinds are in the
-    // order of their minors, so a reader's highest kind follows its minor.
-    Char
+    // Its kind follows Char so that a file without records keeps its bytes;
+    // the reader checks each kind against its own minor (type_minor).
+    Record
 };
 
 struct IrType {

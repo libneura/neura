@@ -7,6 +7,6 @@ error[E0452]: reference to a local retained by a call
   |                  ^^^^^^^^^^
   |
   = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
-  = help: pass the class instance or the global that holds the record and reach the component through it, or give the callee a parameter that is not '&'
+  = help: give the callee a parameter that is not '&', or hold the record in a class instance's field and pass the callee the instance
 
 For more information about this error, try `neura explain E0452`.

@@ -453,7 +453,7 @@ namespace {
 
 // Whether the path `inner` is `outer` or lies inside it: a component below
 // it through inline storage only. A place does not contain what lies behind
-// a class, interface, array or list reference ("->") below it (Types.md,
+// a class or list reference ("->") below it (Types.md,
 // Exclusivity: a reference is not the storage), though two places behind
 // one reference are compared.
 bool place_contains(const std::string& outer, const std::string& inner) {

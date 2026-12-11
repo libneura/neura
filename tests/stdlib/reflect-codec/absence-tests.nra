@@ -73,7 +73,8 @@ let FedHead = class (export tag: string, export count: int = 4, export note: str
 // A payload of an enum, where there is no member to leave out.
 const Slot = enum (Empty, Full(int??));
 
-const Node = record (name: string, next: Node?);
+// A record cannot hold itself (E0448): a chain links through a class.
+let Node = class (export name: string, export next: Node?);
 
 let Lists = class (
     export let items: List<int?> = new;
@@ -213,11 +214,11 @@ let AbsenceTests = module (
     };
 
     export let test_linked_nodes = func() -> void {
-        last chain = Node("a", Node("b", nil));
+        last chain = new Node("a", new Node("b", nil));
         last text = bridge.encode(variants.of(chain));
         test.assert_equal_string("{\"name\":\"a\",\"next\":{\"name\":\"b\"}}", text);
         last back: Node = bridge.decode_as<Node>(text);
-        test.assert(back == chain);
+        test.assert(back.name == chain.name && back !== chain);
         test.assert_equal_string("b", (back.next ?? chain).name);
         test.assert(bridge.decode_as<Node>("{\"name\":\"a\",\"next\":null}").next == nil);
         test.assert(decode_error("{\"next\":null}", types.of<Node>()).contains("$.name"));

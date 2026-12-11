@@ -2195,7 +2195,7 @@ class LanguageServerTests(unittest.TestCase):
         'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (E.A) { E.A => { }, E.B => { } }',
         'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { let v = inbox().receive() => { } }',
         'defer': 'defer work();',
-        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new C(1);',
+        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new Cell(1);',
         'with': 'with (P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
         'export': 'export let z = 1;', 'static': 'static const z = func() -> int => 1;',
         'override': 'export override let value = func() -> bool => true;', 'sealed': 'sealed let Z = class ( );',
@@ -2204,7 +2204,7 @@ class LanguageServerTests(unittest.TestCase):
         'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
     }
     WORD_VALUES = {
-        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new C(1)',
+        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new Cell(1)',
         'with': 'with (P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil as P?',
         'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
         'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
@@ -2215,7 +2215,7 @@ class LanguageServerTests(unittest.TestCase):
     # Typed places: what the word is written as there.
     WORD_IN_CONDITION = {
         'if': 'if (true) true else false', 'match': 'match (E.A) { E.A => true, E.B => false }',
-        'new': 'new C(1).x == 1', 'with': 'with (P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
+        'new': 'new Cell(1).x == 1', 'with': 'with (P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
         'nameof': 'nameof(work) == "work"',
     }
     WORD_PLACES = (
@@ -2269,7 +2269,7 @@ class LanguageServerTests(unittest.TestCase):
          True, {'using', 'defer', 'return'}, {'return': 'return Result<Unit>.Ok(Unit.Value);'}),
         ('function initializer', 'const f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
         ('after return', 'const f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
-         {'new': 'new C(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
+         {'new': 'new Cell(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
           'nameof': 'nameof(work).byte_length', 'nil': None,
           'unless': 'unless (false) 1;\n    return 0', 'true': None, 'false': None, 'func': None,
           'iterator': None}),
@@ -2280,7 +2280,7 @@ class LanguageServerTests(unittest.TestCase):
         ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
         ('match arm value', 'const f = func() -> int {\n    return match (E.A) {\n        E.A => §,\n        E.B => 2,\n    };\n};\n',
          False, {'if', 'match', 'new'},
-         {'new': 'new C(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
+         {'new': 'new Cell(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
           'true': None, 'false': None, 'func': None, 'iterator': None}),
         ('iterable', 'const f = func() {\n    for (let i in §) { }\n};\n', False, {'if', 'match'},
          {'if': 'if (true) [1] else [2]', 'match': 'match (E.A) { E.A => [1], E.B => [2] }', 'new': None,
@@ -2294,7 +2294,7 @@ class LanguageServerTests(unittest.TestCase):
                  'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
                  'let Resource = class implements closeable.Closeable (\n'
                  '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
-                 'const P = record (x: int);\nlet C = class (export x: int);\nconst work = func() { };\n'
+                 'const P = record (x: int);\nlet Cell = class (export x: int);\nconst work = func() { };\n'
                  'const inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
                  '    return i;\n};\n'
                  'const make = func() -> int => 1;\nconst keep = func<T>(v: T) { };\nconst E = enum (A, B);\n'

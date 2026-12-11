@@ -5196,6 +5196,29 @@ NEURA_TEST(nir, program_bodies_reach_the_library_only_as_source_can) {
             // before the rule.
             refused(program, "write of a fixed library field", field.name, false);
         }
+        // A write of a `let` field the library does not export, of a value
+        // the program holds: valid NeuraIR, refused by the rule itself.
+        const auto s0 = fixture.symbol_named(random_file, "Random", "s0");
+        const auto seeded = fixture.find("", [&](const IrNode& node) {
+            return (node.op == IrOp::Call || node.op == IrOp::VirtualCall) && in_range(honest, node.symbol) &&
+                   honest.symbols[node.symbol].name == "seeded";
+        });
+        check(s0 != no_symbol && !honest.symbols[s0].exported && !honest.symbols[s0].constant &&
+                  !find_attribute(honest.symbols[s0], AttributeId::BindingLast) && seeded.has_value(),
+              "Random has the unexported let field s0, and main calls seeded");
+        if (s0 != no_symbol && seeded) {
+            const auto& field = honest.symbols[s0];
+            IrNode destination = literal(IrOp::Field, field.type, "", span);
+            destination.symbol = s0;
+            destination.operands.push_back(*seeded);
+            IrNode store = literal(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, "", span);
+            store.operands.push_back(std::move(destination));
+            store.operands.push_back(literal(IrOp::Integer, field.type, "0", span));
+            auto program = honest;
+            for (auto& body : program.bodies)
+                if (body.owner == fixture.main) body.instructions.insert(body.instructions.begin(), store);
+            refused(program, "write of an unexported let library field", "s0");
+        }
         {
             auto program = honest;
             IrSymbol holder{};

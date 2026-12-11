@@ -1,0 +1,73 @@
+// Records compare component by component (Types.md, Records and Equality):
+// '==' compares each component as '==' compares its type, in declaration
+// order, and stops at the first that differs; a class component calls its
+// 'equals', an optional component is absent or compared as its payload,
+// and a float component compares by IEEE 754. '.equals()' compares a float
+// by its bits, and a record is a map or set key through '.equals()' and
+// 'hash_code()'. A record has no identity: generic code compares it with
+// '.equals()'.
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Log = class ( export static let text: string = ""; );
+
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool {
+        Log.text = Log.text + "e";
+        return other is Key && (other as Key).id == id;
+    };
+    export override let hash_code = func() -> uint32 {
+        Log.text = Log.text + "h";
+        return id as uint32;
+    };
+);
+
+const Holder = record (key: Key, n: int);
+const Counted = record (n: int, key: Key);
+const Link = record (next: Key?, label: string?);
+const Sample = record (value: float64);
+const Box = record <T> (item: T);
+
+const same = func<T>(a: T, b: T) -> bool => a.equals(b);
+const same_box = func<T>(a: Box<T>, b: Box<T>) -> bool => a == b;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // 1. A class component calls its 'equals', in component order.
+        let holder = Holder(new Key(1), 2);
+        let other = Holder(new Key(1), 2);
+        Log.text = "";
+        console.print_line($"{holder == other} {Log.text}");
+        Log.text = "";
+        console.print_line($"{holder != Holder(new Key(1), 3)} {Log.text}");
+        Log.text = "";
+        console.print_line($"{Counted(1, new Key(1)) != Counted(2, new Key(1))} [{Log.text}]");
+        Log.text = "";
+        console.print_line($"{holder.equals(other)} {Log.text}");
+        // 2. Optional components: absent first, then the payload.
+        Log.text = "";
+        console.print_line($"{Link(nil, nil) == Link(nil, nil)} {Link(new Key(1), nil) == Link(nil, nil)} [{Log.text}]");
+        Log.text = "";
+        console.print_line($"{Link(new Key(1), "a") == Link(new Key(1), "a")} {Log.text}");
+        console.print_line($"{Link(nil, nil).hash_code() == Link(nil, nil).hash_code()}");
+        // 3. A float component: '==' by IEEE 754, '.equals()' by the bits.
+        let zero = 0.0;
+        let nan = zero / zero;
+        console.print_line($"{Sample(0.0) == Sample(-0.0)} {Sample(0.0).equals(Sample(-0.0))} {Sample(nan) == Sample(nan)} {Sample(nan).equals(Sample(nan))} {Sample(nan).hash_code() == Sample(nan).hash_code()}");
+        // 4. Records as map and set keys: one hash, then 'equals' per candidate.
+        let counts = hash_map.create<Holder, int>();
+        counts.set(Holder(new Key(5), 1), 10);
+        let links = hash_set.create<Link>();
+        links.add(Link(new Key(6), "x"));
+        Log.text = "";
+        console.print_line($"{counts.get(Holder(new Key(5), 1))} {Log.text}");
+        Log.text = "";
+        console.print_line($"{links.contains(Link(new Key(6), "x"))} {links.contains(Link(nil, "x"))} {Log.text}");
+        // 5. Generic code compares a record with '.equals()', and '==' on
+        // a generic record compares its type argument as '==' does.
+        console.print_line($"{same(holder, other)} {same(Sample(0.0), Sample(-0.0))} {same_box(Box<float64>(0.0), Box<float64>(-0.0))} {same_box(Box<string>("a"), Box<string>("b"))}");
+        return program.ExitCode.Ok;
+    };
+);

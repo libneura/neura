@@ -663,6 +663,8 @@ private:
     IrNode identity_comparison(const Expr& expr, IrNode left, Context& context);
     std::optional<std::string> comparison_problem(const IrType& type);
     IrNode aggregate_equality(IrNode left, IrNode right, const Span& span, bool equal);
+    IrNode value_comparison(IrNode left, IrNode right, const Span& span, bool equal, bool structural);
+    bool class_bounded(const IrType& type) const;
     void reject_value_identity(const Expr& expr, const IrType& type, bool against_nil = false);
     // The `===` or `!==` that became `== nil` (`!= nil`), whose operand is
     // checked for identity once it is lowered (E0597).
@@ -5388,7 +5390,12 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             note_site("optional", left.type, &right.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
-        if (equality && class_reference(left.type)) {
+        // A type parameter bounded by an interface may stand for a value
+        // (a float64 is Additive): its `==` compares as the argument's `==`
+        // does, below, and calls `equals` at a class argument.
+        const bool parameter_value = equality && !before_031 && left.type.kind == TypeKind::TypeParameter &&
+                                     !class_bounded(left.type);
+        if (equality && class_reference(left.type) && !parameter_value) {
             // `a == b` on a class or interface reference calls `a.equals(b)`
             // (docs/lang/Types.md, Equality); it compared identity in 0.3.0.
             if (before_031) return identity_comparison(expr, std::move(left), context);
@@ -5419,11 +5426,18 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         note_site("value", left.type, &right.type);
         return aggregate_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
+    // `==` on a type parameter without a class bound compares as `==` on
+    // the type argument does (Types.md, Equality): a structural ValueEquals,
+    // which specialization gives the argument's type. 0.3.0 had no such `==`.
+    if (equality && left.type.kind == TypeKind::TypeParameter && !before_031 && !class_bounded(left.type)) {
+        require_type(right.type, left.type, rhs.span);
+        note_site("value", left.type, &right.type);
+        return value_comparison(std::move(left), std::move(right), expr.span, op == "==", true);
+    }
     if (!comparable(program_, receiver_type(left.type), op)) {
         auto error = Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
                          .with_code("E0413");
-        // A type parameter would be compared as its argument is, which
-        // has no NeuraIR operation for every argument (NOTES Q1).
+        // Read as 0.3.0 code, a type parameter has no `==`.
         if (equality && left.type.kind == TypeKind::TypeParameter)
             error.help(std::string("compare with '") + (op == "!=" ? "!" : "") +
                        "a.equals(b)', which compares as the type argument's 'equals' does");

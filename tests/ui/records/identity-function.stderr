@@ -1,10 +1,10 @@
-error[E0597]: '===' is not defined for a record
+error[E0597]: '===' is not defined for R
  --> $DIR/identity-function.nra:3:44
   |
 3 | const same = func(a: R, b: R) -> bool => a === b;
   |                                            ^^^ R is a value and has no identity
   |
-  = note: '==' does not compare a component of type func<int32>, so '==' is not defined for this record either
-  = help: compare with 'a.equals(b)', which compares every component
+  = note: '==' does not compare a part of type func<int32>, and R has no 'equals', so neither '==' nor '.equals()' compares it
+  = help: compare the parts that have '=='
 
 For more information about this error, try `neura explain E0597`.

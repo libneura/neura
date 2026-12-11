@@ -649,16 +649,10 @@ IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bo
                                    describe(left.type))
             .with_code("E0413")
             .label(*problem)
-            .help("compare with 'a.equals(b)', which compares every component");
-    auto result = node(IrOp::ValueEquals, span, bool_type);
-    result.text = "==";
-    result.operands.push_back(std::move(left));
-    result.operands.push_back(std::move(right));
-    if (equal) return result;
-    auto negated = node(IrOp::Unary, span, bool_type);
-    negated.text = "!";
-    negated.operands.push_back(std::move(result));
-    return negated;
+            .help(supports_value_members(program_, left.type)
+                      ? "compare with 'a.equals(b)', which compares every component"
+                      : "compare the components '==' compares: " + describe(left.type) + " has no 'equals' either");
+    return value_comparison(std::move(left), std::move(right), span, equal, true);
 }
 
 // A search of the inline parts of a type, a record's components, a tuple's
@@ -751,8 +745,9 @@ static bool equality_differs(const IrProgram& program, const IrType& type) {
 
 // Why `==` cannot compare records of `type`, or nothing: a component, at any
 // depth of records, tuples, optionals and payload enums, whose type `==`
-// does not compare (a list, an array, `any`, a function value, or a type
-// parameter, whose argument is not known here).
+// does not compare (a list, an array, `any`, a function value, or a
+// character, NOTES stack6). A type parameter compares as its argument does,
+// and specialization refuses an argument that `==` does not compare.
 std::optional<std::string> Lowering::record_comparison_problem(const IrType& type) {
     std::set<std::string> seen;
     resolve_records(type, seen);
@@ -762,6 +757,7 @@ std::optional<std::string> Lowering::record_comparison_problem(const IrType& typ
         case TypeKind::Float:
         case TypeKind::Bool:
         case TypeKind::String:
+        case TypeKind::TypeParameter:
             return std::nullopt;
         case TypeKind::Object:
             if (class_reference(part)) return std::nullopt;

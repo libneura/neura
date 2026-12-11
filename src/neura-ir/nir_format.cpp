@@ -219,6 +219,10 @@ std::uint16_t required_minor(const std::vector<IrNode>& nodes) {
         if (node.op == IrOp::ConcatText || node.op == IrOp::TypeOf)
             version = std::max(version, nir_expressions_minor);
         if (node.op == IrOp::ConformanceCall) version = std::max(version, nir_records_minor);
+        // A structural `==` (ValueEquals "==") of a record, tuple, payload
+        // enum or type parameter.
+        if (node.op == IrOp::ValueEquals && node.text == "==")
+            version = std::max(version, nir_value_records_minor);
         if (is_deferred_initialize(node)) {
             version = std::max(version, attribute_minor);
         } else if (op > max_op_1_7 || node.poll) {
@@ -1301,6 +1305,8 @@ private:
         value.span = span();
         value.symbol = reference();
         value.text = text();
+        if (minor_ < nir_value_records_minor && value.op == IrOp::ValueEquals && value.text == "==")
+            fail("a structural '==' requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
         if (minor_ < nir_pointer_minor && value.op == IrOp::Fail && value.text != "iteration")
             fail("collection view failures require NeuraIR format 1." + std::to_string(nir_pointer_minor));
         if (value.op == IrOp::Field && value.text == retained_cell_field)

@@ -298,7 +298,7 @@ One `match` takes every pattern: integer, character, string and Boolean literals
 
 ## Equality
 
-`==` and `!=` compare values, and `===` and `!==` compare the identity of class and interface references ([Equality](Types.md#equality)). On a class or interface reference, `==` calls `equals`, whose default is identity, and `===` compares the references; before 0.3.1 it was the other way round. On a value, `===` and `!==` are [E0597](../diagnostics/E0597.md), since a value has no identity. `==` now compares tuples and payload enums part by part, where it was [E0413](../diagnostics/E0413.md), except where a float occurs at any depth, which stays E0413 for now.
+`==` and `!=` compare values, and `===` and `!==` compare the identity of class and interface references ([Equality](Types.md#equality)). On a class or interface reference, `==` calls `equals`, whose default is identity, and `===` compares the references; before 0.3.1 it was the other way round. On a value, `===` and `!==` are [E0597](../diagnostics/E0597.md), since a value has no identity. `==` now compares tuples and payload enums part by part, where it was [E0413](../diagnostics/E0413.md), a float at any depth by IEEE 754, and `==` on a type parameter compares as `==` on its argument does.
 
 A program written for 0.3.0 is migrated in two steps, in this order:
 

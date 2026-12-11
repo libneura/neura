@@ -75,8 +75,9 @@ std::string_view trimmed(std::string_view text) {
 
 // Why `==` cannot compare values of `type`, or nothing: a part, at any depth
 // of tuples, optionals and payload enums, whose type `==` does not compare (a
-// list, an array, `any`, a function value, or a type parameter, whose
-// argument is not known here); a record's components are searched too.
+// list, an array, `any` or a function value); a record's components are
+// searched too. A type parameter part compares as its argument does, and
+// specialization refuses an argument that `==` does not compare.
 std::optional<std::string> Lowering::comparison_problem(const IrType& type) {
     std::set<std::string> seen;
     resolve_records(type, seen);
@@ -87,6 +88,7 @@ std::optional<std::string> Lowering::comparison_problem(const IrType& type) {
         case TypeKind::Bool:
         case TypeKind::String:
         case TypeKind::Char:
+        case TypeKind::TypeParameter:
             return std::nullopt;
         case TypeKind::Object:
             if (class_reference(part)) return std::nullopt;
@@ -100,24 +102,31 @@ std::optional<std::string> Lowering::comparison_problem(const IrType& type) {
 }
 
 // `a == b` on two tuples, or two values of one payload enum: their parts
-// compared in order, each as `==` compares its type, which is what the value
-// member `equals` (ValueEquals) does when no float occurs at any depth. With
-// a float there `==` compares it by IEEE 754 and `equals` by its bits; that
-// comparison has no NeuraIR operation of its own, so it is refused for now
-// (NOTES Q1).
+// compared in order, each as `==` compares its type. That is what the value
+// member `equals` (ValueEquals) does when no float and no type parameter
+// occurs at any depth; otherwise the structural form (ValueEquals "==",
+// NeuraIR 1.23) compares a float by IEEE 754 where `equals` compares its
+// bits, so a tuple of integers stays readable by an older reader.
 IrNode Lowering::aggregate_equality(IrNode left, IrNode right, const Span& span, bool equal) {
     const std::string op = equal ? "==" : "!=";
     if (const auto problem = comparison_problem(left.type))
         throw Diagnostic(span, "operator '" + op + "' is not defined for " + describe(left.type))
             .with_code("E0413")
             .label(*problem)
-            .help("compare with 'a.equals(b)', which compares every part");
-    if (equality_differs(program_, left.type))
-        throw Diagnostic(span, "operator '" + op + "' is not defined for " + describe(left.type))
-            .with_code("E0413")
-            .label("it holds a float, which '==' would compare by IEEE 754")
-            .help("compare with 'a.equals(b)', which compares a float by its bits");
+            .help(supports_value_members(program_, left.type)
+                      ? "compare with 'a.equals(b)', which compares every part"
+                      : "compare the parts '==' compares: " + describe(left.type) + " has no 'equals' either");
+    const bool structural = has_type_parameter(left.type) || equality_differs(program_, left.type);
+    return value_comparison(std::move(left), std::move(right), span, equal, structural);
+}
+
+// `left == right` (`!=` when not `equal`) as a ValueEquals: with the text
+// "==" when `structural`, which compares a float by IEEE 754 and a class
+// reference with its `equals` at any depth (Types.md, Equality); without it
+// the value member `equals`, which compares a float by its bits.
+IrNode Lowering::value_comparison(IrNode left, IrNode right, const Span& span, bool equal, bool structural) {
     auto result = node(IrOp::ValueEquals, span, bool_type);
+    if (structural) result.text = "==";
     result.operands.push_back(std::move(left));
     result.operands.push_back(std::move(right));
     if (equal) return result;
@@ -125,6 +134,20 @@ IrNode Lowering::aggregate_equality(IrNode left, IrNode right, const Span& span,
     negated.text = "!";
     negated.operands.push_back(std::move(result));
     return negated;
+}
+
+// Whether a type parameter is bounded by a class, so that every argument is
+// a class reference (and `==` calls `equals`); an interface bound admits a
+// value argument.
+bool Lowering::class_bounded(const IrType& type) const {
+    if (type.kind != TypeKind::TypeParameter || type.symbol >= program_.symbols.size()) return false;
+    const auto& parameter = program_.symbols[type.symbol];
+    const auto is_class = [&](const IrType& bound) {
+        return bound.kind == TypeKind::Object && bound.symbol < program_.symbols.size() &&
+               program_.symbols[bound.symbol].kind == SymbolKind::Class;
+    };
+    return (parameter.bound && is_class(*parameter.bound)) ||
+           std::ranges::any_of(parameter.additional_bounds, is_class);
 }
 
 // `===` or `!==` with an operand that is not a class or interface reference
@@ -162,6 +185,14 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
     const bool exact = !parameter && !problem && !equality_differs(program_, value);
     if (exact) {
         replace_operator("compare the values with '" + plain + "'");
+        throw error;
+    }
+    // A function value or `any` at any depth: no `equals` either (E0305 on
+    // `.equals()`), so there is no comparison to offer.
+    if (!parameter && !supports_value_members(program_, value)) {
+        error.note((problem ? *problem + ", and " : std::string()) + describe(value) +
+                   " has no 'equals', so neither '" + plain + "' nor '.equals()' compares it")
+            .help("compare the parts that have '=='");
         throw error;
     }
     if (payload) {
@@ -214,12 +245,13 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
         right_text = text_of(op_end, to);
         written_span = source_span(file, from, to - from);
     }
-    const bool aggregate = value.kind == TypeKind::Tuple || value.kind == TypeKind::Enum;
+    const bool aggregate =
+        value.kind == TypeKind::Tuple || value.kind == TypeKind::Enum || value.kind == TypeKind::Record;
     error.note(parameter && class_reference(value)
                    ? "'==' and '.equals()' both call the type argument's 'equals'"
                : parameter && value.kind == TypeKind::TypeParameter
-                   ? "'==' is not defined for " + describe(value) + ", which has no class bound; '.equals()' "
-                     "compares as the type argument's 'equals' does"
+                   ? "'==' compares as '==' on the type argument does, a float by IEEE 754; '.equals()' as its "
+                     "'equals' does, a float by its bits"
                : parameter ? "'==' on " + describe(value) + " depends on the type argument; '.equals()' compares as "
                              "its 'equals' does"
                : problem && aggregate ? *problem + ", so '" + plain + "' is not defined here"

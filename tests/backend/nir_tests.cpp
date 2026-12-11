@@ -9347,6 +9347,26 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
         expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
                          "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
     }
+    {   // A structural `==` (ValueEquals "==") without a record: a float in a
+        // tuple, and a type parameter. `.equals()` and a tuple of integers
+        // keep the older version.
+        for (const auto* body : {"(0.5, 1) == (0.5, 1);\n",
+                                 "same(1, 1);\nconst same = func<T>(a: T, b: T) -> bool => a == b;\n"}) {
+            const auto source = directory / "structural.nra";
+            std::ofstream(source) << "export const run = func() -> bool => " << body;
+            const auto bytes = write_nir(lower_files({source}));
+            check_equal(minor_of(bytes), static_cast<int>(nir_value_records_minor),
+                        std::string(body) + " is 1." + std::to_string(nir_value_records_minor));
+            expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+                             "a structural '==' requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
+        }
+        for (const auto* body : {"(0.5, 1).equals((0.5, 1))", "(2, 1) == (2, 1)"}) {
+            const auto source = directory / "member.nra";
+            std::ofstream(source) << "export const run = func() -> bool => " << body << ";\n";
+            check(minor_of(write_nir(lower_files({source}))) < nir_value_records_minor,
+                  std::string(body) + " is older than 1." + std::to_string(nir_value_records_minor));
+        }
+    }
     fs::remove_all(directory);
 }
 

@@ -4,7 +4,7 @@ error[E0597]: '===' is not defined for T
 3 | const same = func<T>(items: T[], i: int, wanted: T) -> bool => !(items[i] === wanted);
   |                                                                           ^^^ T is a type parameter, compared as its argument is
   |
-  = note: '==' is not defined for T, which has no class bound; '.equals()' compares as the type argument's 'equals' does
+  = note: '==' compares as '==' on the type argument does, a float by IEEE 754; '.equals()' as its 'equals' does, a float by its bits
 help: compare with 'a.equals(b)', as '===' did
   |
 3 | const same = func<T>(items: T[], i: int, wanted: T) -> bool => !(items[i].equals(wanted));

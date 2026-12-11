@@ -270,7 +270,7 @@ Precedence, tightest first:
 
 | Expression | Meaning |
 | --- | --- |
-| `a == b`, `a != b` | Values: numbers and booleans by value (floats by IEEE 754), strings by bytes, enums, tuples and payload enums part by part. **Class and interface references: calls `a.equals(b)`**, whose default is identity. An optional operand is tested for absence first; `x == nil` never calls `equals`. Not available on a list or an array, on a tuple or payload enum holding a float, or on a type parameter without a class bound (E0413): use `.equals()`. |
+| `a == b`, `a != b` | Values: numbers and booleans by value (floats by IEEE 754), strings by bytes, enums, tuples and payload enums part by part. **Class and interface references: calls `a.equals(b)`**, whose default is identity. An optional operand is tested for absence first; `x == nil` never calls `equals`. On a type parameter it compares as on the type argument. Not available on a list or an array (E0413): use `.equals()`. |
 | `a === b`, `a !== b` | **Identity of class and interface references** (two absent `C?` are identical). On a value it is E0597: a value has no identity. |
 
 <!-- example: check -->

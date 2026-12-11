@@ -4,6 +4,6 @@ error[E0413]: operator '==' is not defined for P
 4 | let same = P(one) == P(one);
   |            ^^^^^^^^^^^^^^^^ '==' does not compare a component of type func<int32>
   |
-  = help: compare with 'a.equals(b)', which compares every component
+  = help: compare the components '==' compares: P has no 'equals' either
 
 For more information about this error, try `neura explain E0413`.

@@ -380,6 +380,9 @@ private:
         return node;
     }
 
+    // A caller that wraps a value in the optional of its own type names that
+    // type before the call: the order in which a call's arguments are made
+    // is the compiler's choice, and `value` may be moved from first.
     IrNode present(IrNode value, const IrType& type) const {
         auto node = make(IrOp::EnumConstruct, type, value.span);
         node.symbol = some_;
@@ -488,7 +491,10 @@ private:
     // A condition that tests a reference tests its presence.
     void condition(IrNode& value) {
         if (value.type.kind == TypeKind::Bool) return;
-        if (nullable(value.type)) value = present(std::move(value), optional_of(value.type));
+        if (nullable(value.type)) {
+            const auto wrapped = optional_of(value.type);
+            value = present(std::move(value), wrapped);
+        }
         if (optional(value.type) && nullable(value.type.arguments.front())) {
             value = presence(std::move(value), false);
             return;
@@ -546,7 +552,8 @@ private:
             value(other);
             if (!optional(other.type)) {
                 if (!nullable(other.type)) refuse("a comparison with nil of type " + other.type.name);
-                other = present(std::move(other), optional_of(other.type));
+                const auto wrapped = optional_of(other.type);
+                other = present(std::move(other), wrapped);
             }
             node = presence(std::move(other), !negated);
             return true;
@@ -558,7 +565,9 @@ private:
         if (!optional(left) && !optional(right)) return true;
         const auto span = node.span;
         for (auto& operand : node.operands) {
-            if (!optional(operand.type)) operand = present(std::move(operand), optional_of(operand.type));
+            if (optional(operand.type)) continue;
+            const auto wrapped = optional_of(operand.type);
+            operand = present(std::move(operand), wrapped);
         }
         const auto saved_left = hidden("$left", node.operands[0].type, span);
         const auto saved_right = hidden("$right", node.operands[1].type, span);

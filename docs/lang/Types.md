@@ -716,6 +716,7 @@ A pattern is one of:
 | `Enum.Variant`, `Enum.Variant(p, ...)`, `Enum.Variant { field: p, label }` | that variant, whose payloads match their sub-patterns | what the sub-patterns bind |
 | `(p, q)`, `(p,)` | a tuple whose elements match the sub-patterns | what the sub-patterns bind |
 | `Record { component: p, label }`, `Record(p, q)` | a record whose components match the sub-patterns; the braced form names the components it tests, the positional form lists all of them in the order of the header | what the sub-patterns bind |
+| `record { field: p, label }` | an [anonymous record](#anonymous-records) whose named fields match the sub-patterns; only the braced form, since its fields have no written order | what the sub-patterns bind |
 | `name: Type` | a value of type `Type`, the subject's own type or a type derived from it | `name`, a constant of type `Type` |
 | `Type`, `_: Type` | a value of type `Type` | nothing |
 
@@ -900,6 +901,8 @@ const moved = func() -> int {
 **Identity.** An anonymous record type is the set of its fields, each a name and a type: two anonymous record types with the same fields are one type, whatever order the fields are written in, in every module and in the prebuilt modules a program links. Above, `record (x: int, y: int)` and `record (y: int, x: int)` are one type. A named record is a different type from the anonymous record with the same components. The fields' canonical order is by name; it is the order of the record's components, so `to_string`, `hash_code`, `equals` and reflection visit the fields in it.
 
 **Values.** A value lists every field once, `name: value`, in any order. The values are evaluated in the order they are written. Its type is the anonymous record type of the values' types; where the value is expected to have an anonymous record type with the same field names, each value takes its field's type as its expected type, so `let wide: record (n: int64) = record { n: 1 };` holds an `int64`. A field may have any type a record component may have: not a reference type such as `&int` ([E0571](../diagnostics/E0571.md)), and an array only as far as an array may be stored ([E0451](../diagnostics/E0451.md)). A field's type may use a type parameter of the enclosing generic declaration: `record (item: T)`.
+
+**Patterns.** `record { x: 0, y }` in a `match` arm matches an anonymous record whose field `x` is 0 and binds `y`; it names only fields of the subject's type ([E0427](../diagnostics/E0427.md)), and on a value that is no anonymous record it is [E0490](../diagnostics/E0490.md). A generic record's bare name, `Box(v, n)`, matches each of its instances.
 
 **Fields.** Every field is `last`: an anonymous record has no `let` field and no default value ([E0570](../diagnostics/E0570.md)); `with(p) { x: 3 }` is the copy with a field replaced. A field is never named `init`, `deinit`, `equals`, `hash_code`, `to_string` or `instance`, an anonymous record needs at least one field, and a field is written once ([E0303](../diagnostics/E0303.md)). A field may carry a documentation tag, such as `.Note("...")`, which is kept nowhere. Any other tag on a field is [E0570](../diagnostics/E0570.md): every anonymous record with the same fields is one type, so a field keeps no tag of one occurrence, and a tag that reflection or a codec reads needs a named record.
 

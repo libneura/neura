@@ -3944,6 +3944,7 @@ private:
         if (at("(")) return parenthesized_pattern(proof, true);
         if (!proof) {
             if (at("nil")) return nil_pattern();
+            if (at_contextual("record") && next_is(1, "{")) return anonymous_record_pattern(proof);
             if (literal_start()) return literal_pattern();
             if (type_start()) return type_pattern();
             if (current().kind == TokenKind::Identifier && next_is(1, ":")) return typed_binding();
@@ -3970,6 +3971,7 @@ private:
         if (at("(")) return parenthesized_pattern(proof, false);
         if (!proof) {
             if (at("nil")) return nil_pattern();
+            if (at_contextual("record") && next_is(1, "{")) return anonymous_record_pattern(proof);
             if (literal_start()) return literal_pattern();
             if (type_start()) return type_pattern();
             if (current().kind == TokenKind::Identifier && next_is(1, ":")) return typed_binding();
@@ -4120,6 +4122,28 @@ private:
         PatternSyntax result{};
         result.kind = PatternSyntax::Kind::Variant;
         result.name = qualified_name();
+        payload_pattern(result, proof);
+        result.span = span_from(start);
+        return result;
+    }
+
+    // `record { name: p, label }`: an anonymous record's destructuring by
+    // its fields' names (Types.md, Anonymous records); the braced form only,
+    // since an anonymous record's fields have no order.
+    PatternSyntax anonymous_record_pattern(bool proof) {
+        const auto start = cursor_;
+        advance();
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Variant;
+        result.anonymous_record = true;
+        payload_pattern(result, proof);
+        result.span = span_from(start);
+        return result;
+    }
+
+    // A variant's or record's payload, `(p, q)` or `{ name: p, label }`,
+    // when one follows.
+    void payload_pattern(PatternSyntax& result, bool proof) {
         const bool positional = match("(");
         result.named = !positional && match("{");
         result.payload = positional || result.named;
@@ -4150,8 +4174,6 @@ private:
             }
             expect(close);
         }
-        result.span = span_from(start);
-        return result;
     }
 
     // The retired `[p, q]` (E0276), read as `(p, q)`.

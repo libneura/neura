@@ -1,0 +1,5 @@
+// A record's arms cover its components: the witness names the record.
+const P = record (x: int, y: string);
+const f = func(p: P) -> int => match (p) {
+    P(0, _) => 0,
+};

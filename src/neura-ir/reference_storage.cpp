@@ -1,5 +1,6 @@
 #include "reference_storage.hpp"
 
+#include "aggregate.hpp"
 #include "pointer_safety.hpp"
 #include "value_record.hpp"
 #include "inline_limit.hpp"
@@ -180,7 +181,10 @@ void Materialization::collect_view(const IrNode& reference) {
     std::vector<std::size_t> path;
     const auto* root = &place;
     while (root->op == IrOp::Project && root->operands.size() == 1) {
-        path.insert(path.begin(), std::stoul(root->text));
+        // The index by value, as the verifier reads it (aggregate_index).
+        const auto index = aggregate_index(root->text);
+        if (!index) throw Diagnostic(root->span, "invalid record borrow layout").with_code("E0899");
+        path.insert(path.begin(), *index);
         root = &root->operands.front();
     }
     root = &unscoped(*root);
@@ -322,7 +326,9 @@ IrNode Materialization::view_box(IrNode reference, SymbolId owner) {
         std::vector<std::size_t> path;
         auto* root = &place;
         while (root->op == IrOp::Project && root->operands.size() == 1) {
-            path.insert(path.begin(), std::stoul(root->text));
+            const auto index = aggregate_index(root->text);
+            if (!index) throw Diagnostic(root->span, "invalid record borrow layout").with_code("E0899");
+            path.insert(path.begin(), *index);
             root = &root->operands.front();
         }
         // A static's read runs its initialization first.

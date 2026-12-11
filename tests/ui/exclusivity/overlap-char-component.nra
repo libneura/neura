@@ -1,0 +1,7 @@
+// E0599: one 'char' component of a record borrowed twice in one call.
+const P = record (let c: char, let d: char);
+const swap = func(x: &char, y: &char) { };
+const f = func(p: P) {
+    let q = p;
+    swap(&q.c, &q.c);
+};

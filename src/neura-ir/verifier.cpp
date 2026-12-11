@@ -1691,7 +1691,8 @@ private:
             : place.op == IrOp::Field && place.operands.size() == 1 &&
                   place.operands.front().type.kind == TypeKind::Record;
         const bool scalar = boxed && (((boxed->kind == TypeKind::Bool || boxed->kind == TypeKind::Integer ||
-                                        boxed->kind == TypeKind::Float || boxed->kind == TypeKind::String) &&
+                                        boxed->kind == TypeKind::Float || boxed->kind == TypeKind::String ||
+                                        boxed->kind == TypeKind::Char) &&
                                        node.type.name == "&" + boxed->name) ||
                                       boxed->kind == TypeKind::TypeParameter);
         if (!boxed || (boxed->kind != TypeKind::Record && boxed->kind != TypeKind::Tuple && !(component && scalar)))

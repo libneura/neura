@@ -1,4 +1,4 @@
-// '&T' borrows a Boolean, numeric, string or record type at each instance.
+// '&T' borrows a Boolean, numeric, character, string or record type at each instance.
 const set = func<T>(x: &T, v: T) { x = v; };
 const replace = func<U>(value: U) {
     let held = value;

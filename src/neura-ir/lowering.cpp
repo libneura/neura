@@ -3981,7 +3981,9 @@ IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, c
     return result;
 }
 
-bool has_type_parameter(const IrType& type);
+bool has_type_parameter(const IrType& type) {
+    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, has_type_parameter);
+}
 
 // An optional argument of a variadic parameter (Types.md, Optional types):
 // a class or interface reference `C?` packs into `Argument.Object` when that

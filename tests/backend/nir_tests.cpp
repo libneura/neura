@@ -1049,19 +1049,15 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     clean.bodies.front().instructions.front().poll = false;
     check_equal(read_nir(write_nir(clean), "clean").bodies.size(), std::size_t{1}, "a plain node reads");
 
-    // The minor after the newest is newer than this reader, and the
-    // reserved minor (another step's, not landed here) is refused too.
-    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_reserved_minor - 1) + " and 1." +
-                          std::to_string(nir_reserved_minor + 1) + " through 1." + std::to_string(nir_minor_version);
+    // The minor after the newest is newer than this reader, which accepts
+    // every minor up to its own.
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
     expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
                                 accepted);
     newer[6] = 200;
     expect_nir_error(newer, accepted);
-    newer[6] = static_cast<std::uint8_t>(nir_reserved_minor);
-    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_reserved_minor) + " is not supported; " +
-                                accepted);
 
     // An operation tag above the newest one. Operations after the 1.9 set
     // are those of 1.12 (docs/design/Matching030.md) and, after them, those
@@ -8258,11 +8254,6 @@ export const run = func(i: I, b: Base, c: C, p: P) -> int {
         auto forged = honest;
         check(replace_base_call(forged, IrOp::ConformanceCall), "b.m(2) was found a third time");
         refused(forged, "a conformance call of init", "which is not a static requirement of an interface");
-    }
-    {
-        auto forged = honest;
-        forged.symbols[init].user_cast = true;
-        refused(forged, "init as a user-defined cast", "invalid user-defined cast");
     }
     {
         auto forged = honest;

@@ -963,11 +963,11 @@ Expr record_value(std::size_t start) {
 // Whether an anonymous class body holds only exported, typed `let` instance
 // fields: the body an anonymous record replaces (E0298).
 static bool fields_only_body(const Declaration& body) {
-    if (body.base || !body.interfaces.empty() || !body.hooks.empty() || body.members.empty()) return false;
+    if (body.base || !body.interfaces.empty() || body.members.empty()) return false;
     return std::ranges::all_of(body.members, [](const Declaration& member) {
         return member.kind == Declaration::Kind::Binding && !member.static_member && !member.override_member &&
                !member.constant && !member.last && member.exported && member.type && member.accessors.empty() &&
-               member.tags.empty() && !member.promote_import && !member.cast_target && member.overloads.empty() &&
+               member.tags.empty() && !member.promote_import && member.overloads.empty() &&
                !member.component && member.name != "_" &&
                !(member.initializer && member.initializer->kind == Expr::Kind::Import);
     });

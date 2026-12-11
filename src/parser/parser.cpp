@@ -3204,7 +3204,7 @@ private:
             if (startup_member(result)) continue;
             Declaration member;
             try {
-                record_member_ = outside && std::string_view(outside) == "a record";
+                record_member_ = kind && std::string_view(kind) == "a record";
                 member = tagged_declaration(result.kind);
             } catch (const Diagnostic& error) {
                 record_member_ = false;

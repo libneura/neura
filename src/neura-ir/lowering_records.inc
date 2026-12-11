@@ -649,9 +649,7 @@ IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bo
                                    describe(left.type))
             .with_code("E0413")
             .label(*problem)
-            .help(supports_value_members(program_, left.type)
-                      ? "compare with 'a.equals(b)', which compares every component"
-                      : "compare the components '==' compares: " + describe(left.type) + " has no 'equals' either");
+            .help(uncompared_help(left.type, span));
     return value_comparison(std::move(left), std::move(right), span, equal, true);
 }
 

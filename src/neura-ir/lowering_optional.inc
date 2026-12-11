@@ -494,12 +494,15 @@ IrNode Lowering::optional_equality(const Expr& expr, IrNode left, IrNode right, 
     compared.operands.push_back(Expr{ExprKind::Name, expr.operands[0].span, "$present_left", {}, {}, {}});
     compared.operands.push_back(Expr{ExprKind::Name, expr.operands[1].span, "$present_right", {}, {}, {}});
     IrNode both;
+    const auto outer = std::exchange(present_comparison_, expr.span);
     try {
         both = binary(compared, context, nullptr);
     } catch (...) {
+        present_comparison_ = outer;
         context.scopes.pop_back();
         throw;
     }
+    present_comparison_ = outer;
     context.scopes.pop_back();
     const auto project = [&](SymbolId local, const IrType& type, const IrType& payload, SymbolId into) {
         auto item = node(IrOp::EnumProject, expr.span, payload);

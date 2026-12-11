@@ -2033,6 +2033,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME optional-member-help COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-member-help.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/optional-member-help")
+    # What E0597 and E0413 offer at an equality checks once applied or
+    # written out; E0413 at an instance names its instantiation; an operand
+    # on an `equals` fallback is lowered once.
+    add_test(NAME equality-help COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/equality-help.py" "$<TARGET_FILE:neura>")
 
     # Grouped parameters and the constructor shorthand build the image of
     # their written-out form (docs/design/Parameters030.md).

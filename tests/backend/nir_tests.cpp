@@ -9397,6 +9397,93 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
     fs::remove_all(directory);
 }
 
+// A structural `==` (ValueEquals "==") read from a .nir compares only the
+// parts `==` compares (Types.md, Equality): the verifier refuses one whose
+// operand holds a list, an array, `any` or a function value, at any depth of
+// tuples, records, enums and optionals, or whose operands' types differ, in
+// generic and non-generic code alike, before specialization. A type
+// parameter operand is checked where specialization gives it its argument.
+NEURA_TEST(nir, structural_equality_of_uncompared_parts_is_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-structural-equality";
+    fs::create_directories(directory);
+    const auto source = directory / "structural.nra";
+    std::ofstream(source) << R"(const Bag = record (items: List<int>, n: int);
+const Wrapped = enum ( Some(List<int>), Empty );
+export const shapes = func(l: List<int>, a: int[], x: any, f: func(int) -> int, r: Bag, t: (int, List<int>),
+                           e: Wrapped, o: List<int>?, n: (int, (float64, any)), d: (int, int)) -> int => 0;
+export const plain = func(a: (int, float64), b: (int, float64)) -> bool => a == b;
+const same = func<T>(a: T, b: T) -> bool => a == b;
+export const generic = func() -> bool => same(1, 2);
+)";
+    const auto honest = read_nir(write_nir(lower_files({source})), "structural.nir");
+    check(verify_ir(honest).empty(), "the honest program is valid NeuraIR");
+    // The parameter types of `shapes`, by name.
+    std::map<std::string, IrType> types;
+    SymbolId shapes = no_symbol;
+    for (SymbolId id = 0; id < honest.symbols.size(); ++id)
+        if (honest.symbols[id].kind == SymbolKind::Function && honest.symbols[id].name == "shapes") shapes = id;
+    for (const auto& item : honest.symbols)
+        if (item.kind == SymbolKind::Parameter && item.owner == shapes) types.emplace(item.name, item.type);
+    check_equal(types.size(), std::size_t{10}, "the parameters of shapes");
+    // The first structural `==` in the body of the function named `owner`.
+    const auto structural = [](IrProgram& program, const std::string& owner) -> IrNode* {
+        IrNode* found = nullptr;
+        const std::function<void(IrNode&)> visit = [&](IrNode& node) {
+            if (found) return;
+            if (node.op == IrOp::ValueEquals && node.text == "==") {
+                found = &node;
+                return;
+            }
+            for (auto* part : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *part) visit(child);
+        };
+        for (auto& body : program.bodies)
+            if (body.owner < program.symbols.size() && program.symbols[body.owner].name == owner)
+                for (auto& node : body.instructions) visit(node);
+        return found;
+    };
+    for (const auto* owner : {"plain", "same"}) {
+        for (const auto& name : {"l", "a", "x", "f", "r", "t", "e", "o", "n"}) {
+            auto forged = honest;
+            auto* node = structural(forged, owner);
+            check(node != nullptr, std::string(owner) + " has a structural ==");
+            if (!node || types.find(name) == types.end()) continue;
+            for (auto& operand : node->operands) operand.type = types.at(name);
+            // Through the file format, as a forged .nir arrives.
+            const auto read = read_nir(write_nir(forged), "forged.nir");
+            const auto issues = verify_ir(read);
+            const bool refused = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+                return issue.message.find("a structural '==' compares") != std::string::npos &&
+                       issue.message.find("that '==' does not compare") != std::string::npos;
+            });
+            check(refused, std::string(owner) + ": a structural == on parameter " + name + " is refused" +
+                               (issues.empty() ? std::string(": accepted") : ": " + issues.front().message));
+        }
+        // Operands of two types.
+        auto forged = honest;
+        auto* node = structural(forged, owner);
+        if (!node) continue;
+        node->operands[0].type = types.at("d");
+        node->operands[1].type = types.at("r");
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        check(!issues.empty(), std::string(owner) + ": a structural == of two types is refused");
+    }
+    // A tuple of integers is a part '==' compares.
+    {
+        auto forged = honest;
+        auto* node = structural(forged, "plain");
+        if (node) {
+            for (auto& operand : node->operands) operand.type = types.at("d");
+            const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+            check(std::ranges::none_of(issues, [](const VerificationIssue& issue) {
+                      return issue.message.find("a structural '==' compares") != std::string::npos;
+                  }),
+                  "a structural == of a tuple of integers is not refused for its parts");
+        }
+    }
+    fs::remove_all(directory);
+}
+
 // A record's Convertible<T> conformances (docs/lang/Types.md, Conversions):
 // specialization calls the record's own `convert` alternative for T, which
 // it selects by the call's result type, so a .nir whose record conforms to

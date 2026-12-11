@@ -5,6 +5,6 @@ error[E0597]: '!==' is not defined for P?
   |                                           ^^^ P? is a value and has no identity
   |
   = note: '!=' tests absence first and compares two present values as '==' compares P, which differs from '.equals()' for a float
-  = help: write '!=', or test presence and compare the present values with '.equals()'
+  = help: write '!=', or test both for absence and compare the present values with '.equals()'
 
 For more information about this error, try `neura explain E0597`.

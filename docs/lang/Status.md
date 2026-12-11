@@ -73,7 +73,7 @@ These are not decided. For most of them the compiler rejects or does not offer t
 | --- | --- |
 | Core | Whether shadowing stays allowed, Unicode identifiers |
 | Types | Type inference beyond local bindings and the arguments of a call, nested enum patterns, match guards, value members of payload enums (and so records holding them), compiler-owned derivation of JSON codecs |
-| Collections | Equality of the built-in list under the 0.3.1 equality rules (today `==` on a list is E0413, `===` on it is E0597, and `equals` and `hash_code` compare elements), lists of value records and their element borrows, and whether a built-in list may stand where a `Std.Collections` interface is expected (today it is E0403, and `ArrayList.wrap` adopts it) |
+| Collections | Equality of the built-in list under the 0.3.1 equality rules (today `==` on a list is E0413, `===` on it is E0597, and `equals` and `hash_code` compare elements); an identity comparison of arrays and lists, which assignment aliases, is not in the language (`===` compares class and interface values only), lists of value records and their element borrows, and whether a built-in list may stand where a `Std.Collections` interface is expected (today it is E0403, and `ArrayList.wrap` adopts it) |
 | Generics | Inference of the type arguments of `new` and of enum constructors, which stay written or target-typed; generic class inheritance, variance |
 | Modules | Package-level resolution, and with it the boundary of `#Internal`, which is a directory tree until packages exist |
 | Lifecycle | Ownership, alias safety beyond the shared-object rule below, definite initialization of `let` fields (`last` fields are checked), failure cleanup |

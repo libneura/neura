@@ -262,6 +262,7 @@ ui-calls 13  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 app-html-styles 12  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nil-conditions 12  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 optional-member-help 6  # estimate: twelve small checks, like nil-conditions
+equality-help 6  # estimate: twenty-six small checks, like optional-member-help
 stdlib-crypto-random 12  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-desktop 12  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 stdlib-int-range 12  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

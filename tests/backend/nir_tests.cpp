@@ -8935,125 +8935,187 @@ export const f = func(xs: P[], c: C, flag: bool) {
     fs::remove_all(directory);
 }
 
+namespace {
+
+// One forge of an element-rooted view: which written borrow (in source
+// order) it changes, how, and the verifier's expected message.
+struct ElementForge {
+    std::string label;
+    std::size_t view;
+    std::function<void(IrProgram&, IrNode&)> change;
+    std::string expected;
+};
+
 // A borrow rooted at an element of an array or a list passes the checks of
 // any other root on its path from the element (review F1): every component
-// on the way is `let`, and no tuple's element is on it. The record view
-// `&R` and the scalar view `&int` alike. An element of a `const` list
-// binding is borrowed: a list is a reference.
-NEURA_TEST(nir, element_rooted_view_forgeries_are_refused) {
-    const auto directory = fs::temp_directory_path() / "neura-nir-element-rooted";
+// on the way is `let`, and no tuple's element is on it. Each forge changes
+// one honest view of `f` in `source`, which has `views` of them.
+std::vector<std::string> element_forges_refused(std::string_view name, std::string_view source, std::size_t views,
+                                                const std::vector<ElementForge>& forges) {
+    const auto directory = fs::temp_directory_path() / ("neura-nir-" + std::string(name));
     fs::create_directories(directory);
-    const auto source = directory / "elements.nra";
-    std::ofstream(source) << R"(const Q = record (let n: int, m: int);
-const R = record (let w: int, v: int);
-const P = record (let x: int, z: int, let q: Q, ql: Q, let rs: List<R>);
-const k = func(v: &int) { };
-const h = func(q: &Q) { };
-export const f = func(xs: List<P>, ar: P[], ts: List<(P, int)>) {
-    const cs = xs;
-    k(&xs[0].x);
-    k(&ar[0].x);
-    k(&xs[0].q.n);
-    h(&xs[0].q);
-    k(&xs[0].rs[1].w);
-    k(&cs[0].x);
-    h(&ar[0].q);
-};
-)";
-    const auto honest = lower_files({source});
-    check(verify_ir(read_nir(write_nir(honest), "elements.nir")).empty(), "the honest program verifies after .nir");
-    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind,
-                          std::string_view owner = {}) {
-        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
-            const auto& item = program.symbols[id];
-            if (item.name != name || item.kind != kind) continue;
-            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
-                continue;
-            return id;
-        }
-        return no_symbol;
-    };
-    const auto unscoped = [](IrNode& node) -> IrNode& {
-        auto* place = &node;
-        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
-        return *place;
-    };
-    const auto f = named(honest, "f", SymbolKind::Function);
-    const auto views = [&](IrProgram& program) {
-        std::vector<IrNode*> found;
+    const auto file = directory / "elements.nra";
+    std::ofstream(file) << source;
+    const auto honest = lower_files({file});
+    std::vector<std::string> problems;
+    if (!verify_ir(read_nir(write_nir(honest), "elements.nir")).empty())
+        problems.push_back("the honest program does not verify after .nir");
+    SymbolId f = no_symbol;
+    for (SymbolId id = 0; id < honest.symbols.size(); ++id)
+        if (honest.symbols[id].name == "f" && honest.symbols[id].kind == SymbolKind::Function) f = id;
+    const auto found = [&](IrProgram& program) {
+        std::vector<IrNode*> result;
         const auto walk = [&](const auto& self, IrNode& node) -> void {
             if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol && node.operands.size() == 1)
-                found.push_back(&node);
+                result.push_back(&node);
             for (auto* region : {&node.operands, &node.body, &node.alternative})
                 for (auto& child : *region) self(self, child);
         };
         for (auto& body : program.bodies)
             if (body.owner == f)
                 for (auto& node : body.instructions) walk(walk, node);
-        return found;
+        return result;
     };
     {
         auto counted = honest;
-        check(views(counted).size() == 7, "the program has the seven element-rooted borrows written");
+        if (found(counted).size() != views)
+            problems.push_back("the program has " + std::to_string(found(counted).size()) + " element-rooted borrows, not " +
+                               std::to_string(views));
     }
-    std::vector<std::string> problems;
-    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+    if (!problems.empty()) return problems;
+    for (const auto& forge : forges) {
+        auto forged = honest;
+        forge.change(forged, *found(forged)[forge.view]);
         const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
         if (std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
-                return issue.message.find(expected) != std::string::npos;
+                return issue.message.find(forge.expected) != std::string::npos;
             }))
-            return;
+            continue;
         std::string reported;
         for (const auto& issue : issues) reported += "\n    " + issue.message;
-        problems.push_back(std::string(label) + ": the verifier reports '" + std::string(expected) + "', but " +
+        problems.push_back(forge.label + ": the verifier reports '" + forge.expected + "', but " +
                            (issues.empty() ? std::string("it reports nothing") : "it reports:" + reported));
+    }
+    fs::remove_all(directory);
+    return problems;
+}
+
+SymbolId named_symbol(const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner) {
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& item = program.symbols[id];
+        if (item.name == name && item.kind == kind && item.owner < program.symbols.size() &&
+            program.symbols[item.owner].name == owner)
+            return id;
+    }
+    return no_symbol;
+}
+
+IrNode& unscoped_place(IrNode& node) {
+    auto* place = &node;
+    while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+    return *place;
+}
+
+// The view's place, or the component `depth` levels above it, names `field`.
+std::function<void(IrProgram&, IrNode&)> rename_component(std::string field, std::string owner, std::size_t depth = 0) {
+    return [=](IrProgram& program, IrNode& view) {
+        auto* place = &unscoped_place(view.operands.front());
+        for (std::size_t i = 0; i < depth; ++i) place = &unscoped_place(place->operands.front());
+        place->symbol = named_symbol(program, field, SymbolKind::Field, owner);
     };
-    const auto z = named(honest, "z", SymbolKind::Field, "P");
-    const auto ql = named(honest, "ql", SymbolKind::Field, "P");
-    const auto v = named(honest, "v", SymbolKind::Field, "R");
-    const std::string last = "reached through the 'last' component";
-    // The `last` component itself, of a list element and of an array element.
-    for (const std::size_t at : {0U, 1U}) {
-        auto forged = honest;
-        unscoped(views(forged)[at]->operands.front()).symbol = z;
-        refused(forged, at == 0 ? "&xs[0].z" : "&ar[0].z", last);
-    }
-    // Through a `last` component: the scalar view and the record view.
-    for (const std::size_t at : {2U, 3U, 6U}) {
-        auto forged = honest;
-        auto& place = unscoped(views(forged)[at]->operands.front());
-        auto& through = at == 2 ? unscoped(place.operands.front()) : place;
-        through.symbol = ql;
-        refused(forged, at == 2 ? "&xs[0].ql.n" : at == 3 ? "&xs[0].ql (an &Q)" : "&ar[0].ql (an &Q)", last);
-    }
-    // A `last` component under a nested element: `&xs[0].rs[1].v`.
-    {
-        auto forged = honest;
-        unscoped(views(forged)[4]->operands.front()).symbol = v;
-        refused(forged, "&xs[0].rs[1].v", last);
-    }
-    // A tuple's element inside an element: `&ts[0][0].x`.
-    {
-        auto forged = honest;
-        auto& place = unscoped(views(forged)[0]->operands.front());
-        const auto ts = named(forged, "ts", SymbolKind::Parameter, "f");
-        auto element = place.operands.front();
-        element.operands.front().symbol = ts;
-        element.operands.front().type = forged.symbols[ts].type;
-        element.type = forged.symbols[ts].type.arguments.front();
+}
+
+// The element under the view's place, `depth` components below it, becomes
+// the first element of the tuple at the same index of `tuples`, a parameter
+// of `f`: `&ts[i][0]...`.
+std::function<void(IrProgram&, IrNode&)> through_tuple(std::size_t depth) {
+    return [=](IrProgram& program, IrNode& view) {
+        auto* above = &view;
+        for (std::size_t i = 0; i < depth; ++i) above = &unscoped_place(above->operands.front());
+        auto& element = unscoped_place(above->operands.front());
+        const auto ts = named_symbol(program, "ts", SymbolKind::Parameter, "f");
+        auto container = element.operands.front();
+        container.op = IrOp::Load;
+        container.operands.clear();
+        container.symbol = ts;
+        container.type = program.symbols[ts].type;
+        IrNode tuple = element;
+        tuple.operands = {container, element.operands[1]};
+        tuple.type = container.type.arguments.front();
         IrNode project{};
         project.op = IrOp::Project;
         project.text = "0";
-        project.type = element.type.arguments.front();
+        project.type = tuple.type.arguments.front();
         project.span = element.span;
-        project.operands = {element};
-        place.operands = {project};
-        refused(forged, "&ts[0][0].x", "takes a place whose record cannot be changed");
-    }
+        project.operands = {tuple};
+        above->operands.front() = project;
+    };
+}
+
+} // namespace
+
+// Element-rooted views of an array (review F1): the record view `&R` and
+// the scalar view `&int` alike.
+NEURA_TEST(nir, element_rooted_view_forgeries_are_refused) {
+    const std::string last = "reached through the 'last' component";
+    const auto problems = element_forges_refused("element-rooted", R"(const Q = record (let n: int, m: int);
+const P = record (let x: int, z: int, let q: Q, ql: Q);
+const k = func(v: &int) { };
+const h = func(q: &Q) { };
+const g = func(p: &P) { };
+export const f = func(ar: P[], ts: (P, int)[]) {
+    k(&ar[0].x);
+    k(&ar[0].q.n);
+    h(&ar[0].q);
+    g(&ar[0]);
+};
+)", 4, {
+        {"&ar[0].z: a 'last' component", 0, rename_component("z", "P"), last},
+        {"&ar[0].ql.n: through a 'last' component", 1, rename_component("ql", "P", 1), last},
+        {"&ar[0].ql, an &Q: through a 'last' component", 2, rename_component("ql", "P"), last},
+        {"&ar[0].q.m: a 'last' component of a component", 1, rename_component("m", "Q"), last},
+        {"&ts[0][0].x: a tuple's element under an element", 0, through_tuple(1),
+         "takes a place whose record cannot be changed"},
+        {"&ts[0][0].q, an &Q: a tuple's element under an element", 2, through_tuple(1),
+         "takes a place whose record cannot be changed"},
+        {"&ts[0][0], an &P: a tuple's element", 3, through_tuple(0),
+         "takes a place whose record cannot be changed"},
+    });
     std::string listed;
     for (const auto& problem : problems) listed += "\n  " + problem;
     check(problems.empty(), "forges not refused as expected:" + listed);
-    fs::remove_all(directory);
+}
+
+// Port to the collections of 0.3.1 (List<P>): element-rooted views of a
+// list, a nested element, and an element of a `const` list binding, which
+// is borrowed: a list is a reference.
+NEURA_TEST(nir, element_rooted_view_forgeries_are_refused_list) {
+    const std::string last = "reached through the 'last' component";
+    const auto problems = element_forges_refused("element-rooted-list", R"(const Q = record (let n: int, m: int);
+const R = record (let w: int, v: int);
+const P = record (let x: int, z: int, let q: Q, ql: Q, let rs: List<R>);
+const k = func(v: &int) { };
+const h = func(q: &Q) { };
+export const f = func(xs: List<P>, ts: List<(P, int)>) {
+    const cs = xs;
+    k(&xs[0].x);
+    k(&xs[0].q.n);
+    h(&xs[0].q);
+    k(&xs[0].rs[1].w);
+    k(&cs[0].x);
+};
+)", 5, {
+        {"&xs[0].z: a 'last' component", 0, rename_component("z", "P"), last},
+        {"&xs[0].ql.n: through a 'last' component", 1, rename_component("ql", "P", 1), last},
+        {"&xs[0].ql, an &Q: through a 'last' component", 2, rename_component("ql", "P"), last},
+        {"&xs[0].rs[1].v: a 'last' component under a nested element", 3, rename_component("v", "R"), last},
+        {"&cs[0].z: a 'last' component under a const list's element", 4, rename_component("z", "P"), last},
+        {"&ts[0][0].x: a tuple's element under an element", 0, through_tuple(1),
+         "takes a place whose record cannot be changed"},
+    });
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused as expected:" + listed);
 }
 
 // The forms in which a record is declared and built, forged: lowering

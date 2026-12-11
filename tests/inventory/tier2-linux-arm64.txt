@@ -16,6 +16,7 @@ backend-capabilities
 backend-boundary
 backend-circuits
 backend-cli
+backend-peak-bound
 backend-concurrency
 backend-conversion
 backend-each
@@ -85,6 +86,7 @@ decompiler-lossless
 diagnostics-fix-choose
 diagnostics-fix-library
 diagnostics-fix-options
+diagnostics-fix-endings
 diagnostics-fix-report
 diagnostics-fix-retired
 diagnostics-fix-scale
@@ -95,10 +97,12 @@ diagnostics-unit-sink
 diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
+tooling-format-tree
 prompts-stdlib-api
 expressions-characters
 expressions-equivalence
 collections-equivalence
+equality-equivalence
 collections-scale
 expressions-nil-elision
 expressions-nil-loop-scaling
@@ -226,6 +230,8 @@ nir-link
 nir-library-identity
 nvr-nullability
 released-format-versions
+equality-swap-check-self-test
+equality-swap-command
 nir-core-roundtrip
 migration-listings
 nir-corpus-subset
@@ -237,6 +243,8 @@ nvm-wait-source
 nvm-wait-source-epoll
 nvm-wait-source-io-uring
 parameters-equivalence
+parameters-borrow-forgery
+parameters-borrow-component-nir
 parser-css-stylesheets
 parser-dot-tags
 parser-html-templates
@@ -264,6 +272,7 @@ project-package
 project-resolve
 project-toml
 records-boundary
+records-forged-initializer-order
 records-codecs
 records-equivalence
 reflect-boundary
@@ -482,6 +491,7 @@ ui-classes
 ui-components
 ui-concurrency
 ui-copies
+ui-exclusivity
 ui-expressions
 ui-frozen
 ui-kernels

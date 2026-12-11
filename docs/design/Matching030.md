@@ -4,6 +4,8 @@ This note fixes the design of the 0.3.0 matching milestone before it is implemen
 
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the same day for steps 2 to 8 and 10 of the [order of work](#order-of-work). The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; a row marked "implemented, proposed" is in the compiler and still awaits it. Step 7 implements the executable representation. Step 8 displays named `any` values in the debugger. Step 11 derives the selected pattern-binding hook events. The remaining qualification includes the full step 9 mode matrix. Later changes to a row are made here, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Types](../lang/Types.md) states the current form.
+
 Only `any` adds to NeuraIR: one type kind and three operations. Nothing is added to NVR, NVM or the tiers: an `any` uses the runtime’s existing word types. A program that uses no feature of this note builds the image it builds today, byte for byte.
 
 A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events) in 0.3.0; class hooks were removed in 0.3.1, and it runs none.

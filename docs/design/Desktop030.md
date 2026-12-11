@@ -1,5 +1,7 @@
 # Neura 0.3.0: desktop
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Desktop applications](../apps/Desktop.md) states the current form.
+
 This note fixes the desktop contracts before they are implemented: the window host, the renderer that shows the web target's bundle, the native Neura child, the typed bridge between them, windows, menus, dialogs and granted files, and packages for Windows, macOS and Linux. It is one of the notes of [the application platform](Apps030.md), which owns the matrix, the limits (`D-1` and the like), budgets and code ranges referred to here. Rows move to `docs/apps/Desktop.md` and `docs/runtime/Providers.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A5. Later changes to a row are made here, with the reason.

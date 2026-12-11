@@ -1,5 +1,7 @@
 # Neura 0.3.0: state, components and contracts
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Components](../apps/Components.md) states the current form.
+
 This note fixes the library and generation contracts that sit on [HTML factories](Html030.md): `Std.Ui` roots, state, components, events, commands and routing; `Std.Collections.Frozen.FrozenList<T>`; and typed contracts with their generated HTTP clients, server adapters and desktop bridges. It is one of the notes of [the application platform](Apps030.md), which owns the limits and code ranges referred to here. Rows move to `docs/apps/Components.md` and `docs/apps/Contracts.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A3. Later changes to a row are made here, with the reason.

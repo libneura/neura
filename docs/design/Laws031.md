@@ -3,6 +3,7 @@
 > **Status:** design for Neura 0.3.1. Phase 1 of [the rollout](#7-phased-rollout-plan) ships in 0.3.1. Phases 2 to 4 are on the roadmap and are not implemented. The six design questions the proposal left open are settled in [Decisions](#8-decisions).
 > **Syntax fence note:** every syntax illustration uses a `text` fence, so `doc-examples` does not compile this page. The page holds no compiler implementation code. It specifies the surface grammar, the semantics, the scoping and inheritance model, the proof theory, and the contracts of the compiler pipeline.
 > **Registries:** the proposal was written against earlier registries. This page uses the current ones: law records require NeuraIR 1.16, `SymbolKind::Law` takes ordinal 14, and the diagnostics take `E1401` to `E1421`, because `E1100` already belongs to expressions. Tags in the examples use the dot spelling of [the 0.3.1 specification](../lang/Neura0.3.1.md#dot-tags); prose names a tag as `#Name`, as diagnostics print it.
+> **Design record:** the illustrations on this page keep the syntax of the time it was written, including the `#` tag sigil, which is retired; [Laws](../lang/Laws.md) states the current form.
 
 ---
 

@@ -1,5 +1,7 @@
 # Neura 0.3.0: application platform, targets and budgets
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Projects](../apps/Projects.md) states the current form.
+
 This note freezes the contracts of the 0.3.0 application platform before its first implementation change, as [the 0.3.0 baseline](Release030.md) requires: one Neura program model for a browser frontend, a packaged desktop application and a backend server. It is the overview of six notes and the single owner of the target matrix, the version axes, the diagnostic codes, the finite limits, the measured budgets, the code inventory and the statement of what the development machine can qualify.
 
 | Note | Owns |

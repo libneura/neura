@@ -1,5 +1,7 @@
 # Neura 0.3.0: semantic facts and representations
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Tags](../lang/Tags.md) states the current form.
+
 This note records the design of the 0.3.0 milestone that gives NeuraIR the facts later stages need: finite aggregate shapes, effect and retention summaries, and storage and owner facts. It also records the order in which those land. It is a design note in the sense of [the 0.3.0 baseline](Release030.md): the language pages, [NeuraIR format](../NirFormat.md) and [IR optimization](../IrOptimization.md) stay authoritative, and a row becomes a rule only when the page that owns it says so. The owner signed off every row marked *frozen* on 2026-11-16.
 
 The milestone changes no executable image. Its acceptance evidence is that every image built from the repository's programs is byte for byte the image rc.3 builds, except where a row below says otherwise and explains the difference in steps and heap cells.

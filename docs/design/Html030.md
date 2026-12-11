@@ -1,5 +1,7 @@
 # Neura 0.3.0: HTML factories and CSS
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [HTML factories](../apps/Html.md) states the current form.
+
 This note fixes the grammar and rules of the `html` and `css` forms before they are implemented, as [the 0.3.0 baseline](Release030.md) requires: HTML factories with bindings, conditions and keyed lists, external template files, ordinary stylesheets and CSS modules, the evaluation order of a render, and what a commit does. It is one of the notes of [the application platform](Apps030.md), which owns the limits (`U-1` and the like), the budgets and the code ranges this note refers to. Rows move to `docs/apps/Html.md` and `docs/apps/Css.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A1. Later changes to a row are made here, with the reason.

@@ -8183,7 +8183,9 @@ export const run = func(i: I, b: Base, c: C, p: P) -> int {
                   return true;
               }),
               "the borrow of c.n was found again");
-        refused(forged, "&int of a last component", "an element or component borrow must have a record's borrow type");
+        // A component borrow names no binding; one of a `last` component
+        // without it is refused in component_borrow_forgeries_are_refused.
+        refused(forged, "&int of a last component", "an element or component borrow names no binding");
     }
 
     // A2a. Override links from and to a constructor.
@@ -8694,7 +8696,7 @@ export const f = func(xs: List<P>, flag: bool) {
     {   // The borrow's type holds another record than its place.
         auto forged = honest;
         views(forged)[0]->type = views(forged)[1]->type;
-        refused(forged, "a borrow type of another record", "must hold the record its borrow type names");
+        refused(forged, "a borrow type of another record", "must hold the type its borrow type names");
     }
     {   // The borrow names a binding as well as its place.
         auto forged = honest;
@@ -8728,6 +8730,208 @@ export const f = func(xs: List<P>, flag: bool) {
         element.operands.front() = flag;
         refused(forged, "an element of a bool", "takes an element of something that is not an array or a list");
     }
+    fs::remove_all(directory);
+}
+
+// A borrow of a record's scalar component (Types.md, Exclusivity) is the
+// form of a record's component view: a reference with no symbol whose
+// place is a Field of a `let` component on a chain of `let` components over
+// a writable place, and whose borrow type holds the component's type. The
+// verifier admits each form lowering emits and refuses each forged variant
+// with its reason.
+NEURA_TEST(nir, component_borrow_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-component-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "components.nra";
+    std::ofstream(source) << R"(const Q = record (let n: int, m: int);
+const P = record (let x: int, y: int, let inner: Q, other: Q, let f: float) (
+    export mut const bump = func() {
+        k(&x);
+        k(&instance.inner.n);
+    };
+    export const look = func() -> int => x;
+);
+const B = record<T> (let v: T);
+const k = func(v: &int) { };
+const kf = func(v: &float) { };
+const kt = func<T>(v: &T) { };
+const g = func(p: &P) {
+    k(&p.x);
+    k(&p.inner.n);
+};
+const gen = func<T>(b: B<T>) {
+    let c = b;
+    kt(&c.v);
+};
+let gp: P = P(1, 2, Q(3, 4), Q(5, 6), 1.0);
+let C = class (
+    export let p: P = P(1, 2, Q(3, 4), Q(5, 6), 1.0);
+);
+export const f = func(xs: P[], c: C, flag: bool) {
+    let p = P(1, 2, Q(3, 4), Q(5, 6), 1.0);
+    const fixed = P(1, 2, Q(3, 4), Q(5, 6), 1.0);
+    let t = (1, 2);
+    k(&p.x);
+    k(&p.inner.n);
+    k(&xs[0].x);
+    k(&xs[0].inner.n);
+    k(&gp.x);
+    k(&c.p.x);
+    kf(&p.f);
+    gen(B<int>(1));
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "components.nir")).empty(),
+          "the honest program verifies after .nir");
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind,
+                          std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto unscoped = [](IrNode& node) -> IrNode& {
+        auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    };
+    // The component borrows of `owner`'s body, in order.
+    const auto views = [&](IrProgram& program, SymbolId owner) {
+        std::vector<IrNode*> found;
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol && node.operands.size() == 1 &&
+                unscoped(node.operands.front()).op == IrOp::Field)
+                found.push_back(&node);
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            if (body.owner == owner)
+                for (auto& node : body.instructions) walk(walk, node);
+        return found;
+    };
+    const auto f = named(honest, "f", SymbolKind::Function);
+    const auto bump = named(honest, "bump", SymbolKind::Function, "P");
+    const auto g = named(honest, "g", SymbolKind::Function);
+    const auto gen = named(honest, "gen", SymbolKind::Function);
+    check(f != no_symbol && bump != no_symbol && g != no_symbol && gen != no_symbol, "the functions were found");
+    {
+        auto counted = honest;
+        check(views(counted, f).size() == 7 && views(counted, bump).size() == 2 && views(counted, g).size() == 2 &&
+                  views(counted, gen).size() == 1,
+              "the program has the component borrows written");
+    }
+    std::vector<std::string> problems;
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        if (std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+                return issue.message.find(expected) != std::string::npos;
+            }))
+            return;
+        std::string reported;
+        for (const auto& issue : issues) reported += "\n    " + issue.message;
+        problems.push_back(std::string(label) + ": the verifier reports '" + std::string(expected) + "', but " +
+                           (issues.empty() ? std::string("it reports nothing") : "it reports:" + reported));
+    };
+    const auto y = named(honest, "y", SymbolKind::Field, "P");
+    const auto other = named(honest, "other", SymbolKind::Field, "P");
+    // A reference to a `last` component: `&p.x` made `&p.y`.
+    {
+        auto forged = honest;
+        auto& place = unscoped(views(forged, f)[0]->operands.front());
+        place.symbol = y;
+        refused(forged, "a reference to a last component", "it is reached through the 'last' component %");
+    }
+    // A reference through a `last` component: `&p.inner.n` made
+    // `&p.other.n`, and the same in a `mut` method and through an `&P`.
+    for (const auto owner : {f, bump, g}) {
+        auto forged = honest;
+        auto& place = unscoped(views(forged, owner)[1]->operands.front());
+        unscoped(place.operands.front()).symbol = other;
+        refused(forged, "a reference through a last component", "it is reached through the 'last' component");
+    }
+    // A reference whose holder is a constructed value: `&p.x` made
+    // `&P(...).x`, the record p's initializer constructs.
+    {
+        auto forged = honest;
+        const auto p = named(forged, "p", SymbolKind::Local, "f");
+        IrNode constructed{};
+        const auto find = [&](const auto& self, const IrNode& node) -> void {
+            if (node.op == IrOp::Initialize && node.symbol == p) constructed = node.operands.front();
+            for (const auto* region : {&node.operands, &node.body, &node.alternative})
+                for (const auto& child : *region) self(self, child);
+        };
+        for (const auto& body : forged.bodies)
+            for (const auto& node : body.instructions) find(find, node);
+        check(constructed.op != IrOp::Load, "p's construction was found");
+        auto& place = unscoped(views(forged, f)[0]->operands.front());
+        place.operands.front() = constructed;
+        refused(forged, "a component of a constructed record", "takes a component of a value that is not a place");
+    }
+    // A component of a constant binding.
+    {
+        auto forged = honest;
+        auto& place = unscoped(views(forged, f)[0]->operands.front());
+        unscoped(place.operands.front()).symbol = named(forged, "fixed", SymbolKind::Local, "f");
+        refused(forged, "a component of a constant", "takes a component of a binding that cannot be assigned");
+    }
+    // A component of the receiver of a method that is not `mut`.
+    {
+        auto forged = honest;
+        auto moved = *views(forged, bump)[0];
+        const auto look = named(forged, "look", SymbolKind::Function, "P");
+        for (auto& body : forged.bodies) {
+            if (body.owner != look) continue;
+            IrNode call{};
+            call.op = IrOp::Call;
+            call.symbol = named(forged, "k", SymbolKind::Function);
+            call.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            call.span = moved.span;
+            call.operands = {moved};
+            body.instructions.insert(body.instructions.begin(), std::move(call));
+        }
+        refused(forged, "a component of an ordinary method's receiver",
+                "it is the receiver of a method that is not 'mut'");
+    }
+    // A scalar borrow of a tuple's element, which no borrow reaches (E0293).
+    {
+        auto forged = honest;
+        const auto t = named(forged, "t", SymbolKind::Local, "f");
+        IrNode tuple{};
+        tuple.op = IrOp::Load;
+        tuple.symbol = t;
+        tuple.type = forged.symbols[t].type;
+        IrNode element{};
+        element.op = IrOp::Project;
+        element.text = "0";
+        element.type = forged.symbols[t].type.arguments.front();
+        element.operands = {tuple};
+        auto& view = *views(forged, f)[0];
+        tuple.span = element.span = view.span;
+        element.operands.front().span = view.span;
+        view.operands = {element};
+        refused(forged, "a scalar borrow of a tuple's element", "must have a record's borrow type, or a scalar's");
+    }
+    // An `&int` of a float component.
+    {
+        auto forged = honest;
+        views(forged, f)[6]->type = views(forged, f)[0]->type;
+        refused(forged, "an &int of a float component", "must hold the type its borrow type names");
+    }
+    // A component borrow that names a binding as well as its place.
+    {
+        auto forged = honest;
+        views(forged, f)[0]->symbol = named(forged, "p", SymbolKind::Local, "f");
+        refused(forged, "a component borrow that names a binding", "names no binding");
+    }
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused as expected:" + listed);
     fs::remove_all(directory);
 }
 

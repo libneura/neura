@@ -1,0 +1,12 @@
+// E0286: a scalar component bound as a reference is written with '&', and the
+// fix writes it.
+const P = record (let x: int, let y: int);
+const swap = func(a: &int, b: &int) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const f = func() {
+    let p = P(1, 2);
+    swap(p.x, p.y);
+};

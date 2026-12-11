@@ -1,0 +1,11 @@
+// E0402: a test narrows reads of an optional record, and a read is a copy, so
+// a component of the narrowed payload is not a place that a borrow reaches,
+// as an assignment to it is not (E0592).
+const P = record (let x: int, let y: int);
+const bump = func(v: &int) { v += 1; };
+const f = func() {
+    let o: P? = P(1, 2);
+    if (o != nil) {
+        bump(&o.x);
+    }
+};

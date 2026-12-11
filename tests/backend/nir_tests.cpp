@@ -8331,6 +8331,280 @@ export let Main = module : program.Entry (
     fs::remove_all(directory);
 }
 
+// A record is borrowed only by a parameter (Types.md, Records), for one
+// call: the borrow box `&R` is the type of a parameter, a function value's
+// parameter, or a compiler temporary, and no other declaration's type holds
+// one, at the top or nested, and no operation's type holds one nested.
+NEURA_TEST(nir, record_borrow_types_are_refused_outside_parameters) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-borrow-types";
+    fs::create_directories(directory);
+    const auto source = directory / "types.nra";
+    std::ofstream(source) << R"(const P = record (let x: int);
+const Q = record (let n: int, o: int?, t: (int, int), l: int[list]);
+const H = class (export let held: int, export let ho: int?, export let ht: (int, int), export let hl: int[list]);
+const E = enum (V(int));
+let g: int = 0;
+export const pass = func(p: &P, n: int, spare: int[]) -> int {
+    const c = n;
+    const k = func() -> int {
+        const kept = n;
+        return 1;
+    };
+    return n + k() + p.x;
+};
+export const give = func(p: &P) -> int => p.x;
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "types.nir")).empty(), "the honest program verifies after .nir");
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto walk = [](IrProgram& program, const std::function<void(IrNode&)>& visit) {
+        std::function<void(std::vector<IrNode>&)> each = [&](std::vector<IrNode>& nodes) {
+            for (auto& node : nodes) {
+                visit(node);
+                each(node.operands);
+                each(node.body);
+                each(node.alternative);
+            }
+        };
+        for (auto& body : program.bodies) each(body.instructions);
+    };
+    const auto p = named(honest, "p", SymbolKind::Parameter, "pass");
+    check(p != no_symbol, "the parameter p was found");
+    if (p == no_symbol) return;
+    const auto borrow = honest.symbols[p].type;
+    const auto load = [&](SymbolId id, const IrType& type, const Span& span) {
+        IrNode node{};
+        node.op = IrOp::Load;
+        node.symbol = id;
+        node.type = type;
+        node.span = span;
+        return node;
+    };
+    std::vector<std::string> problems;
+    const auto refused = [&](const IrProgram& forged, const std::string& label) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("which only a parameter may have") != std::string::npos;
+        });
+        if (found) return;
+        std::string reported;
+        for (const auto& issue : issues) reported += "\n    " + issue.message;
+        problems.push_back(label + ": the borrow's type is not refused; " +
+                           (issues.empty() ? std::string("the verifier reports nothing") : "it reports:" + reported));
+    };
+    // The type `like` with its first type argument made the borrow.
+    const auto holding = [&](IrType like) {
+        like.arguments.front() = borrow;
+        return like;
+    };
+    const auto type_of = [&](std::string_view name, SymbolKind kind, std::string_view owner) {
+        return honest.symbols[named(honest, name, kind, owner)].type;
+    };
+    const std::vector<std::pair<std::string, IrType>> shapes{
+        {"&P", borrow},
+        {"&P?", holding(type_of("ho", SymbolKind::Field, "H"))},
+        {"(&P, int)", holding(type_of("ht", SymbolKind::Field, "H"))},
+        {"&P[list]", holding(type_of("hl", SymbolKind::Field, "H"))},
+        {"&P[]", holding(type_of("spare", SymbolKind::Parameter, "pass"))},
+    };
+    // A value of each shape, made from p.
+    const auto value_of = [&](const IrType& type, const Span& span) {
+        auto from_p = load(p, borrow, span);
+        if (type == borrow) return from_p;
+        IrNode node{};
+        node.type = type;
+        node.span = span;
+        if (type.kind == TypeKind::Tuple) {
+            node.op = IrOp::Tuple;
+            IrNode zero{};
+            zero.op = IrOp::Integer;
+            zero.text = "0";
+            zero.type = type.arguments[1];
+            zero.span = span;
+            node.operands = {from_p, zero};
+        } else if (type.kind == TypeKind::List || type.kind == TypeKind::Array) {
+            node.op = IrOp::Collection;
+            node.operands = {from_p};
+        } else {
+            // The optional's variant with a payload.
+            node.op = IrOp::EnumConstruct;
+            for (SymbolId id = 0; id < honest.symbols.size(); ++id)
+                if (honest.symbols[id].kind == SymbolKind::Variant && honest.symbols[id].owner == type.symbol &&
+                    !honest.symbols[id].payload_types.empty())
+                    node.symbol = id;
+            node.operands = {from_p};
+        }
+        return node;
+    };
+    // `field` given `type` with what stores and reads it: the constructor
+    // parameter it is stored from, the closure construction that captures
+    // into it, and a local it is read into.
+    const auto retype_field = [&](IrProgram& forged, SymbolId field, const IrType& type) {
+        forged.symbols[field].type = type;
+        std::set<SymbolId> renamed;
+        walk(forged, [&](IrNode& node) {
+            if (node.op == IrOp::Field && node.symbol == field) node.type = type;
+            if (node.op == IrOp::Store && node.operands[0].op == IrOp::Field && node.operands[0].symbol == field &&
+                node.operands[1].op == IrOp::Load)
+                renamed.insert(node.operands[1].symbol);
+            if (node.op == IrOp::Initialize && node.operands.size() == 1 && node.operands[0].op == IrOp::Field &&
+                node.operands[0].symbol == field)
+                renamed.insert(node.symbol);
+        });
+        for (const auto id : renamed) forged.symbols[id].type = type;
+        walk(forged, [&](IrNode& node) {
+            if (node.op == IrOp::Load && renamed.contains(node.symbol)) node.type = type;
+            if (node.op != IrOp::MakeClosure || node.symbol >= forged.symbols.size()) return;
+            const auto& parameters = forged.symbols[node.symbol].parameters;
+            for (std::size_t i = 0; i < parameters.size() && i < node.operands.size(); ++i)
+                if (renamed.contains(parameters[i])) node.operands[i] = value_of(type, node.operands[i].span);
+        });
+    };
+    // Fields of a class and of a record, and a closure's capture.
+    for (const auto& [field, owner] :
+         std::vector<std::pair<std::string, std::string>>{{"held", "H"}, {"n", "Q"}, {"$capture0", ""}}) {
+        for (const auto& [shape, type] : shapes) {
+            if (shape == "&P" && owner != "") continue;  // record_borrow_field_forgeries_are_refused
+            auto forged = honest;
+            const auto id = named(forged, field, SymbolKind::Field, owner);
+            check(id != no_symbol, field + " was found");
+            if (id == no_symbol) continue;
+            retype_field(forged, id, type);
+            refused(forged, (owner.empty() ? "a capture" : owner + "." + field) + " typed " + shape);
+        }
+    }
+    // An enum's payload of the borrow.
+    {
+        auto forged = honest;
+        const auto variant = named(forged, "V", SymbolKind::Variant);
+        check(variant != no_symbol, "the variant V was found");
+        if (variant != no_symbol) {
+            forged.symbols[variant].payload_types = {borrow};
+            refused(forged, "a payload typed &P");
+        }
+    }
+    // A global of the borrow, which `pass` stores p into.
+    {
+        auto forged = honest;
+        const auto g = named(forged, "g", SymbolKind::Global);
+        const auto pass = named(forged, "pass", SymbolKind::Function);
+        forged.symbols[g].type = borrow;
+        for (auto& body : forged.bodies) {
+            std::erase_if(body.instructions,
+                          [&](const IrNode& node) { return node.op == IrOp::Initialize && node.symbol == g; });
+            if (body.owner != pass) continue;
+            IrNode store{};
+            store.op = IrOp::Store;
+            store.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            store.span = forged.symbols[pass].span;
+            store.operands = {load(g, borrow, store.span), load(p, borrow, store.span)};
+            body.instructions.insert(body.instructions.begin(), store);
+        }
+        refused(forged, "a global typed &P");
+    }
+    // The borrow given to a global of the root class, which its box
+    // derives from.
+    {
+        auto forged = honest;
+        const auto g = named(forged, "g", SymbolKind::Global);
+        const auto root = named(forged, "$class", SymbolKind::Class);
+        const auto pass = named(forged, "pass", SymbolKind::Function);
+        check(root != no_symbol, "the root class was found");
+        forged.symbols[g].type = forged.symbols[root].type;
+        for (auto& body : forged.bodies) {
+            std::erase_if(body.instructions,
+                          [&](const IrNode& node) { return node.op == IrOp::Initialize && node.symbol == g; });
+            if (body.owner != pass) continue;
+            IrNode store{};
+            store.op = IrOp::Store;
+            store.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            store.span = forged.symbols[pass].span;
+            store.operands = {load(g, forged.symbols[root].type, store.span), load(p, borrow, store.span)};
+            body.instructions.insert(body.instructions.begin(), store);
+        }
+        refused(forged, "the borrow stored in a global of the root class");
+    }
+    // A function whose result is the borrow: `give` returns its parameter.
+    {
+        auto forged = honest;
+        const auto give = named(forged, "give", SymbolKind::Function);
+        const auto given = named(forged, "p", SymbolKind::Parameter, "give");
+        forged.symbols[give].type = borrow;
+        bool changed = false;
+        for (auto& body : forged.bodies)
+            if (body.owner == give)
+                for (auto& node : body.instructions)
+                    if (node.op == IrOp::Return && node.operands.size() == 1) {
+                        node.operands.front() = load(given, borrow, node.operands.front().span);
+                        changed = true;
+                    }
+        check(changed, "give's return was found");
+        refused(forged, "a function returning &P");
+    }
+    // A local of each shape: `const c = n` made one of p.
+    for (const auto& [shape, type] : shapes) {
+        auto forged = honest;
+        const auto c = named(forged, "c", SymbolKind::Local, "pass");
+        check(c != no_symbol, "the local c was found");
+        forged.symbols[c].type = type;
+        walk(forged, [&](IrNode& node) {
+            if (node.op == IrOp::Initialize && node.symbol == c && node.operands.size() == 1)
+                node.operands.front() = value_of(type, node.operands.front().span);
+        });
+        refused(forged, "a local typed " + shape);
+    }
+    // Lowering's own temporary, `$update_place`, holds the function's `&P`
+    // parameter; one that holds another local's borrow is refused.
+    {
+        auto forged = honest;
+        const auto c = named(forged, "c", SymbolKind::Local, "pass");
+        forged.symbols[c].name = "$update_place";
+        forged.symbols[c].type = borrow;
+        IrSymbol copy = forged.symbols[c];
+        forged.symbols.push_back(copy);
+        const auto again = static_cast<SymbolId>(forged.symbols.size() - 1);
+        for (auto& body : forged.bodies) {
+            auto& code = body.instructions;
+            for (auto at = code.begin(); at != code.end(); ++at) {
+                if (at->op != IrOp::Initialize || at->symbol != c) continue;
+                at->operands.front() = load(p, borrow, at->span);
+                auto second = *at;
+                second.symbol = again;
+                second.operands.front() = load(c, borrow, at->span);
+                code.insert(std::next(at), std::move(second));
+                break;
+            }
+        }
+        refused(forged, "a temporary holding another local's &P");
+        forged.symbols.pop_back();
+        for (auto& body : forged.bodies)
+            std::erase_if(body.instructions,
+                          [&](const IrNode& node) { return node.op == IrOp::Initialize && node.symbol == again; });
+        const auto issues = verify_ir(read_nir(write_nir(forged), "temporary.nir"));
+        if (!issues.empty()) problems.push_back("the temporary as lowering makes it is refused: " + issues.front().message);
+    }
+    // A parameter whose type holds the borrow nested.
+    for (const auto& [shape, type] : shapes) {
+        if (shape == "&P") continue;
+        auto forged = honest;
+        forged.symbols[named(forged, "spare", SymbolKind::Parameter, "pass")].type = type;
+        refused(forged, "a parameter typed " + shape);
+    }
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused:" + listed);
+    fs::remove_all(directory);
+}
+
 // A borrow of an element or of a record's component names its place, not a
 // binding. In .nir it is that place under a reference; the version a list's
 // borrow compares is taken when the borrow is made, at build, so a forged

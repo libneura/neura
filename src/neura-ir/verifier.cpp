@@ -212,6 +212,8 @@ private:
         if (value->signed_value < 0) return std::nullopt;
         return static_cast<std::uint64_t>(value->signed_value);
     }
+    // Whether each borrow box layout seen holds a record (record_borrow).
+    mutable std::map<SymbolId, bool> record_borrows_;
 
     // `AnyTag(load L) == k` or `k == AnyTag(load L)` for a constant local L
     // that keeps one value while it is in scope: not a deferred `last`
@@ -467,6 +469,12 @@ private:
              type.arguments.size() != symbol(type.symbol).generics.size())) {
             report(span, "a record type must name a record declaration with its type arguments");
         }
+        // A record borrow is the type of a parameter (check_symbols), so it
+        // is no part of another type but a function value's parameter.
+        if (!program_.records_erased && nested_record_borrow(type)) {
+            report(span, "the type " + describe(type) + " holds a record borrow, which only a parameter may have");
+            return;
+        }
         for (const auto& argument : type.arguments) {
             check_type_references(argument, span);
         }
@@ -488,6 +496,11 @@ private:
         if (!assignable(actual, expected)) {
             report(span, std::string(role) + " has type " + describe(actual) + ", expected " +
                          describe(expected));
+        } else if (!program_.records_erased && record_borrow(actual) && !is_primitive_reference(expected)) {
+            // The box derives from the root class; held as one, it would
+            // outlive the call.
+            report(span, std::string(role) + " is given as " + describe(expected) + " but has the type " +
+                             describe(actual) + ", a record borrow, which only a parameter may have");
         }
     }
 
@@ -592,16 +605,28 @@ private:
             if (!entry.attributes.empty()) check_attributes(id, entry);
             check_type_references(entry.type, entry.span);
             // A record is borrowed only by a parameter (Types.md, Records):
-            // no field, of a class, a record or a closure's captures, holds
-            // the box. Later stages store a borrowed field in a box of its
-            // own, so this holds for IR as lowered, before records are erased.
-            if (!program_.records_erased && entry.kind == SymbolKind::Field && is_primitive_reference(entry.type) &&
-                valid(entry.type.symbol)) {
-                const auto held = record_box_value(entry.type.symbol);
-                if (held && held->kind == TypeKind::Record)
-                    report(entry.span, "field " + name(id) + " has the type " + describe(entry.type) +
-                                           ", a record borrow, which only a parameter may have");
+            // no field, of a class, a record or a closure's captures, no
+            // global, result or payload holds the box, and a local only as
+            // a compiler temporary. A type that holds one nested is refused
+            // wherever it is written (check_type_references). Later stages
+            // store a borrowed field in a box of its own, so this holds for
+            // IR as lowered, before records are erased.
+            if (!program_.records_erased && entry.kind != SymbolKind::Parameter && entry.kind != SymbolKind::Class &&
+                entry.kind != SymbolKind::TypeParameter && entry.kind != SymbolKind::Alias &&
+                record_borrow(entry.type) && !(entry.kind == SymbolKind::Local && borrow_temporary(id))) {
+                const auto* kind = entry.kind == SymbolKind::Field    ? "field "
+                                   : entry.kind == SymbolKind::Global ? "global "
+                                   : entry.kind == SymbolKind::Local  ? "local "
+                                                                      : "symbol ";
+                report(entry.span, (entry.kind == SymbolKind::Function ? "function " + name(id) + " returns "
+                                                                       : kind + name(id) + " has the type ") +
+                                       describe(entry.type) + ", a record borrow, which only a parameter may have");
             }
+            if (!program_.records_erased)
+                for (const auto& payload : entry.payload_types)
+                    if (record_borrow(payload))
+                        report(entry.span, "variant " + name(id) + " has the payload " + describe(payload) +
+                                               ", a record borrow, which only a parameter may have");
             // A constructor runs only on a new object (ObjectLifecycle.md):
             // the `last` fields it stores keep their value after it. A
             // class's dispatch is by name (dispatch.hpp), so a call reaches
@@ -1483,6 +1508,17 @@ private:
             return;
         }
         const auto& target = symbol(node.symbol);
+        // A record borrow temporary holds its function's own `&R` parameter.
+        if (!program_.records_erased && target.kind == SymbolKind::Local &&
+            record_borrow(target.type) && borrow_temporary(node.symbol)) {
+            const auto* from = deferred ? nullptr : &node.operands.front();
+            if (!from || from->op != IrOp::Load || !from->operands.empty() || !valid(from->symbol) ||
+                symbol(from->symbol).kind != SymbolKind::Parameter || symbol(from->symbol).owner != context.function ||
+                symbol(from->symbol).type != target.type)
+                report(node.span, "local " + name(node.symbol) + " has the type " + describe(target.type) +
+                                      ", a record borrow, which only a parameter may have, and is not initialized "
+                                      "from its function's parameter");
+        }
         if (target.kind != SymbolKind::Local && target.kind != SymbolKind::Global &&
             target.kind != SymbolKind::Field) {
             report(node.span, "initialize targets " + name(node.symbol) + ", which is not a binding");
@@ -1518,6 +1554,38 @@ private:
                 program_.symbols[id].name == "$value")
                 return program_.symbols[id].type;
         return std::nullopt;
+    }
+
+    // Whether `type` is the borrow box `&R` of a record.
+    bool record_borrow(const IrType& type) const {
+        if (!is_primitive_reference(type) || !valid(type.symbol)) return false;
+        const auto known = record_borrows_.find(type.symbol);
+        if (known != record_borrows_.end()) return known->second;
+        const auto held = record_box_value(type.symbol);
+        return record_borrows_[type.symbol] = held && held->kind == TypeKind::Record;
+    }
+
+    // Whether a record borrow is a part of `type` other than `type` itself
+    // and a function value's parameter: an element, a component, a payload,
+    // a type argument or a function value's result.
+    bool nested_record_borrow(const IrType& type) const {
+        const bool function = is_function_value(type);
+        for (std::size_t i = 0; i < type.arguments.size(); ++i) {
+            const auto& argument = type.arguments[i];
+            if (!(function && i + 1 < type.arguments.size()) && record_borrow(argument)) return true;
+            if (nested_record_borrow(argument)) return true;
+        }
+        return false;
+    }
+
+    // The one local that lowering makes to hold an `&R`: `$update_place`,
+    // the saved holder of a place a component store rebuilds
+    // (capture_record_root), a constant initialized from an `&R` parameter
+    // of its function (check_initialize).
+    bool borrow_temporary(SymbolId id) const {
+        const auto& local = symbol(id);
+        return local.kind == SymbolKind::Local && local.name == "$update_place" && local.constant &&
+               !deferred_binding(local);
     }
 
     // Whether `id` is a constructor of a class, a record's among them.

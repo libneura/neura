@@ -308,7 +308,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
-| `.Final` | classes, methods | retired | Written as the introducer `const`; the tag itself is retired ([E0234](../diagnostics/E0234.md)). A class that no class may extend, or a method that no method may override. |
+| `.Final` | classes, methods | implemented | Written as the introducer `const`; the tag itself is retired ([E0234](../diagnostics/E0234.md)). A class that no class may extend, or a method that no method may override. |
 | `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage.md#modifiers) `sealed`; the tag itself is retired ([E0294](../diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |

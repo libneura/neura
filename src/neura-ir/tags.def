@@ -1,5 +1,7 @@
 // The tag registry (docs/lang/Tags.md): one entry per tag that may be written
-// as `#Name` or `#Name(arguments)` before a declaration.
+// as `.Name` or `.Name(arguments)` before a declaration. Final, Sealed and
+// Synchronized are written as the words `const`, `sealed` and `synchronized`
+// instead; their tag spelling is retired (E0234, E0294).
 //
 //   NEURA_TAG(Name, id, group, targets, status, repeats, "arguments", "since",
 //             "meaning", "alternative")

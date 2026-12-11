@@ -1388,7 +1388,8 @@ if(NOT catalogue MATCHES "[.]Deprecated[(]as_of: string = \"\", use_instead: nam
     message(FATAL_ERROR "neura tags did not print the catalogue\n${catalogue}")
 endif()
 run_success(one_tag tags Final)
-if(NOT one_tag MATCHES "^[.]Final\n    status:  implemented" OR NOT one_tag MATCHES "applies to classes and methods")
+if(NOT one_tag MATCHES "^[.]Final\n    status:  implemented" OR NOT one_tag MATCHES "applies to classes and methods"
+   OR NOT one_tag MATCHES "written as the introducer 'const'; the spelling '[.]Final' is retired [(]E0234[)]")
     message(FATAL_ERROR "neura tags Final did not print the entry\n${one_tag}")
 endif()
 run_status(output status tags Depricated)

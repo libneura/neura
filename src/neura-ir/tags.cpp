@@ -645,6 +645,14 @@ void print_tag(std::ostream& out, const TagInfo& tag) {
         << tag.since << "\n";
     out << "    applies to " << describe_tag_targets(tag.targets) << "\n";
     out << "    " << tag.meaning << "\n";
+    // These three are written as words, and the tag spelling is an error
+    // (CoreLanguage.md, Modifiers; Closed and open declarations).
+    if (tag.id == TagId::Final) out << "    written as the introducer 'const'; the spelling '.Final' is retired (E0234)\n";
+    if (tag.id == TagId::Sealed || tag.id == TagId::Synchronized) {
+        std::string word(tag.name);
+        word.front() = static_cast<char>(word.front() - 'A' + 'a');
+        out << "    written as the modifier '" << word << "'; the spelling '." << tag.name << "' is retired (E0294)\n";
+    }
     if (!tag.alternative.empty()) out << "    instead: " << tag.alternative << "\n";
 }
 

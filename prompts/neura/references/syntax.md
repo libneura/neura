@@ -704,7 +704,7 @@ let box: Box<int> = new(7);
 
 - Type arguments are never inferred: `identity(7)` fails with `expected 1 type argument(s)`.
 - Bounds: `<T: Shape>`, several parameters `<K, V>`, intersections `<T: [Comparable<T>, Iterable<int>]>`. A bound gives the body access to the bound's interface.
-- An unbounded `T` supports only what every type supports (assignment, passing, `.equals()`, `to_string`, `hash_code`); `==` and `===` on it are errors. `new T()` is invalid.
+- An unbounded `T` supports only what every type supports (assignment, passing, `==` as on the type argument, `.equals()`, `to_string`, `hash_code`); `===` on it is E0597. `new T()` is invalid.
 - Every instantiation is specialized at build time. `Box<Alert>` is not a subtype of `Box<Renderable>` (no variance).
 - Primitive references cannot be type arguments.
 

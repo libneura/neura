@@ -5397,7 +5397,18 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             if (before_031) return identity_comparison(expr, std::move(left), context);
             return equals_comparison(expr, std::move(left), context, op == "!=");
         } else {
-            right = value(rhs, context, &left.type);
+            // Against another type, such as the interface bound itself, an
+            // interface-bounded T keeps the call of `equals`, which takes
+            // any class (the right operand is lowered again there).
+            const bool interface_bound = parameter_value && class_reference(left.type);
+            try {
+                right = value(rhs, context, &left.type);
+            } catch (const Diagnostic& error) {
+                if (!interface_bound || error.code() != "E0403") throw;
+                return equals_comparison(expr, std::move(left), context, op == "!=");
+            }
+            if (interface_bound && !optional_payload(right.type) && !assignable(right.type, left.type))
+                return equals_comparison(expr, std::move(left), context, op == "!=");
         }
         if (equality && optional_payload(right.type)) {
             note_site("optional", left.type, &right.type);

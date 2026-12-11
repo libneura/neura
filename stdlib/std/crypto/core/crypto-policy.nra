@@ -5,7 +5,7 @@ import * from Std.Crypto.Algorithm;
 ///
 /// A primitive calls `require` with its algorithm when it is created, so a denied algorithm traps with
 /// "denied: <Algorithm> is not allowed under the <Policy> policy" before it processes any data. Enforcement is
-/// at run time only; checking a policy at compile time is outside 0.3.0. The policy is held in one
+/// at run time only; checking a policy at compile time is outside 0.3.1. The policy is held in one
 /// Std.Concurrent.AtomicInt64, so primitives can be created in spawned tasks; set it at startup, because a
 /// change while tasks run takes effect for each task at its next creation of a primitive.
 /// @see [Std.Crypto.Core.CryptoPolicy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Core-CryptoPolicy)

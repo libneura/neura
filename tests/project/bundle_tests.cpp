@@ -360,7 +360,7 @@ void directory() {
     reject(verify, "E1029", "non-regular entry");
     reject(verify, "E1029", "reparse point that is not a link (such as a OneDrive cloud file)");
     reject([&] { stored.read_file("index.html"); }, "E1029", "non-regular bundle file");
-    reject([&] { stored.read_file("index.html"); }, "E1029", "which Neura 0.3.0 does not read on Windows");
+    reject([&] { stored.read_file("index.html"); }, "E1029", "which Neura 0.3.1 does not read on Windows");
     fs::remove(first / "index.html");
 #endif
 }

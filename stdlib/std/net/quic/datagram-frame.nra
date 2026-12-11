@@ -8,7 +8,8 @@ import Std.Net.Quic.VarInt as varint;
 /// (a variable-length integer) precedes it (section 4); empty datagrams are allowed. A peer announces support
 /// with the `max_datagram_frame_size` transport parameter (0x20, section 3), the largest whole frame it accepts;
 /// `fits` checks a frame against it. The encodings are real. Sending and receiving them needs a QUIC
-/// transport, which Neura 0.3.0 does not have (see `QuicConnection`).
+/// transport with RFC 9221 datagrams; the pinned QUIC stack of Neura 0.3.1 has none, so the datagram `send` and
+/// `receive` of `QuicConnection` return a typed `Unsupported`.
 /// @see [Std.Net.Quic.DatagramFrame](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-DatagramFrame)
 .Since("0.3.0")
 export let DatagramFrame = module (

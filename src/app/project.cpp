@@ -1227,7 +1227,7 @@ BuildResult build_target(Project& project, const BuildOptions& options) {
             .with_code("E1023");
     }
     if (options.source_map) {
-        throw Diagnostic(found->second.span, "--source-map is not available for project builds in Neura 0.3.0")
+        throw Diagnostic(found->second.span, "--source-map is not available for project builds in Neura 0.3.1")
             .with_code("E1029");
     }
     const auto out = options.out ? fs::absolute(*options.out) : project.resolved.root / "dist" / options.target;

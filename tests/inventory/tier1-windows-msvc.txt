@@ -97,6 +97,7 @@ diagnostics-unit-sink
 diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
+prompts-stdlib-api
 expressions-characters
 expressions-equivalence
 collections-equivalence

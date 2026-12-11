@@ -291,7 +291,7 @@ def main():
         return check_minimum()
     failures = []
     if os.name == 'nt':
-        print('NOT RUN: lifetime execution modes that require --jit=on; Windows has no JIT in 0.3.0')
+        print('NOT RUN: lifetime execution modes that require --jit=on; Windows has no JIT in 0.3.1')
     if SANITIZERS:
         print('NOT RUN: decompiling programs without a .deopt-in check; under the sanitizers it does not fit '
               'the job (the decompiler-* entries run it there)')

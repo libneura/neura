@@ -25,10 +25,10 @@ export let StreamSocket = module (
     /// @brief A connected byte stream between two addresses of type `Addr`.
     export let StreamSocket = interface<Addr>:Transport<List<uint8>, List<uint8>> (
         /// @brief The local address of the connection. An implementation that needs a host service to learn it
-        /// may trap in Neura 0.3.0 (see `TcpSocket.local_address`).
+        /// may return an error (see `TcpSocket.local_address`).
         let local_address = func -> Result<Addr>;
-        /// @brief The peer's address, or `None` when the host did not report it (an accepted TCP connection in
-        /// Neura 0.3.0, or an unnamed Unix-domain peer).
+        /// @brief The peer's address, or `None` when the host did not report it (an accepted TCP connection whose
+        /// host reported no numeric address, or an unnamed Unix-domain peer).
         let peer_address = func -> Addr?;
         /// @brief Up to `max` bytes; an empty list once the peer has finished sending. A maximum below 1 traps.
         let read = func(max: int) -> Result<List<uint8>>;

@@ -422,7 +422,7 @@ std::optional<std::vector<std::string>> python_command() {
 [[noreturn]] void foreign_format(const Span& site, const std::string& format) {
 #ifdef _WIN32
     if (format == "msix") {
-        cannot_package(site, ".msix packages are not built in Neura 0.3.0: an MSIX cannot be installed unsigned, and "
+        cannot_package(site, ".msix packages are not built in Neura 0.3.1: an MSIX cannot be installed unsigned, and "
                              "this SDK signs no package; this system builds zip");
     }
     if (format == "dmg") cannot_package(site, ".dmg packages are built on macOS; this system builds zip");
@@ -541,7 +541,7 @@ int package(const std::vector<std::string>& arguments) {
         else if (arg == "-o" || arg == "--output") slot = &output;
         else if (arg == "--sign") sign = true;
         else if (arg == "--report") {
-            std::cerr << "neura package: --report is not implemented in Neura 0.3.0\n";
+            std::cerr << "neura package: --report is not implemented in Neura 0.3.1\n";
             return 1;
         } else {
             std::cerr << "neura package: unexpected argument " << arg << '\n' << usage;
@@ -566,10 +566,10 @@ int package(const std::vector<std::string>& arguments) {
         if (sign) {
 #ifdef _WIN32
             cannot_package(target.kind.span, "--sign runs the signing tools of the target system; this SDK signs no "
-                                             "package on Windows in Neura 0.3.0");
+                                             "package on Windows in Neura 0.3.1");
 #else
             cannot_package(target.kind.span, "--sign runs the signing tools of the target system; this SDK signs no "
-                                             "package on Linux in Neura 0.3.0");
+                                             "package on Linux in Neura 0.3.1");
 #endif
         }
         if (target.kind.value == TargetKind::Web) {

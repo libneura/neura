@@ -183,7 +183,7 @@ The native code generator (`src/jit`) compiles a region program to machine code,
 | AArch64 Linux | interpreter | native code (experimental) | encodings against an assembler's, and generation of the unit-test programs; not by execution |
 | AArch64 macOS | interpreter | native code (experimental) | as AArch64 Linux; the `MAP_JIT` path is not run |
 | x86-64 macOS | interpreter | native code (experimental) | the x86-64 code generator as on Linux; the macOS mapping path is not run |
-| Windows x86-64 | interpreter | `Windows has no JIT in 0.3.0` | Win64 JIT deferred |
+| Windows x86-64 | interpreter | `Windows has no JIT in 0.3.1` | Win64 JIT deferred |
 | Other processors and systems | interpreter | an error | no code generator |
 
 `--jit=on` starts by running a small generated program; when it cannot be mapped or does not run as generated, or there is no code generator for the processor and system, the run fails before it starts. `auto` uses the interpreter in those cases, silently. A CI job definition (`.github/workflows/jit.yml`) runs the identity comparison with `--jit=on` on AArch64 Linux and macOS runners, so `auto` can be extended once it passes there.

@@ -137,9 +137,39 @@ const seeded = func(secret: List<uint8>) -> map.Map<string, int> {
 };
 ```
 
+For keys a peer chooses, where a secret is not wanted, `tree_map.create<K, V>(comparator)` takes a comparator instead of a hash, so no choice of keys can make its lookups collide, and it iterates in the comparator's order:
+
+<!-- example: run -->
+```neura
+import Std.Collections.TreeMap as tree_map;
+import Std.Core.Int32 as int32;
+import Std.Core.Ordering as ordering;
+import Std.Core.String as strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const by_name = func(a: string, b: string) -> ordering.Ordering =>
+    int32.compare(strings.compare_to(a, b), 0);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let seen = tree_map.create<string, int>(by_name);
+        for (let name: string in ["mallory", "alice", "bob", "alice"]) {
+            seen.set(name, seen.get_or(name, 0) + 1);
+        }
+        console.print_line(seen.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+```
+
+```text
+{alice: 2, bob: 1, mallory: 1}
+```
+
 ## FrozenList
 
-`Std.Collections.Frozen.FrozenList<T>` is a list that nobody can change, with storage nobody else holds. Its element type must be deeply immutable: `bool`, a number, `string`, a tuple or enum of such parts, an `#Immutable` class whose fields are too, or a `FrozenList` of them (`E0580` at the type argument otherwise, also when a generic function passes its type parameter on). The class is `#Immutable`, so a [UI state](StateAndComponents) may hold one. It cannot yet cross to another task: the image format admits no collection in a transferable layout, so sending a `FrozenList` on a channel or to `spawn` is `E0602` in 0.3.0.
+`Std.Collections.Frozen.FrozenList<T>` is a list that nobody can change, with storage nobody else holds. Its element type must be deeply immutable: `bool`, a number, `string`, a tuple or enum of such parts, an `#Immutable` class whose fields are too, or a `FrozenList` of them (`E0580` at the type argument otherwise, also when a generic function passes its type parameter on). The class is `#Immutable`, so a [UI state](StateAndComponents) may hold one. It cannot yet cross to another task: the image format admits no collection in a transferable layout, so sending a `FrozenList` on a channel or to `spawn` is `E0602` in 0.3.1.
 
 <!-- example: run -->
 ```neura

@@ -8007,6 +8007,330 @@ export const f = func(p: &P, n: int) -> int {
     fs::remove_all(directory);
 }
 
+// The other ways a .nir could change a `last` field or record component of a
+// constructed object: a primitive borrow of one, and a constructor run again
+// by a route other than a call of it. A class's dispatch is by name
+// (dispatch.hpp), so a constructor is reached by a call only if it overrides
+// something, something overrides it, an attribute names it, an interface
+// requires a function named `init`, or an operation other than an
+// allocation, a base initialization or a closure construction names it.
+NEURA_TEST(nir, last_reach_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-last-reach";
+    fs::create_directories(directory);
+    const auto source = directory / "reach.nra";
+    std::ofstream(source) << R"(const P = record (j: int, let k: int);
+let I = interface (
+    export let poke = func(v: int);
+);
+let Base = class (
+    export const init = func() { };
+    export let m = func(v: int) { };
+);
+const C = class : Base implements I (
+    export last k: int;
+    export last o: int?;
+    export let n: int = 0;
+    export const init = func(v: int) {
+        super.init();
+        k = v;
+        o = v;
+    };
+    export const poke = func(v: int) { n = v; };
+    export override const m = func(v: int) { n = v; };
+);
+const setint = func(v: &int) { v = 9; };
+export const run = func(i: I, b: Base, c: C, p: P) -> int {
+    setint(&c.n);
+    i.poke(1);
+    b.m(2);
+    const f = func() -> int => 1;
+    return c.k + p.k + p.j + f();
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "reach.nir")).empty(), "the honest program verifies after .nir");
+    const auto find = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto body_of = [](IrProgram& program, SymbolId owner) -> std::vector<IrNode>& {
+        for (auto& body : program.bodies)
+            if (body.owner == owner) return body.instructions;
+        throw std::runtime_error("no body");
+    };
+    const auto edit = [](std::vector<IrNode>& nodes, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& items) {
+            for (auto& node : items) {
+                if (change(node)) changed = true;
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        walk(nodes);
+        return changed;
+    };
+    // Every issue is listed when the expected one is missing, and whether
+    // the .nir build route takes the module, so that a forge the verifier
+    // accepts is told from one it refuses for another reason. Every forge is
+    // tried, and the ones not refused are listed together.
+    std::vector<std::string> problems;
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+        const auto bytes = write_nir(forged);
+        const auto issues = verify_ir(read_nir(bytes, "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        if (found) return;
+        std::string reported;
+        for (const auto& issue : issues) reported += "\n    " + issue.message;
+        std::string route = "the .nir build route takes it";
+        try {
+            check_artifact_library(directory / "forged.nir", bytes, environment.source_dir / "stdlib");
+        } catch (const Diagnostic& error) {
+            route = "the .nir build route refuses it: " + std::string(error.code());
+        }
+        problems.push_back(std::string(label) + ": the verifier reports '" + std::string(expected) + "', but " +
+                           (issues.empty() ? std::string("it reports nothing") : "it reports:" + reported) + "; " + route);
+    };
+    const auto C = find(honest, "C", SymbolKind::Class);
+    const auto P = find(honest, "P", SymbolKind::Class);
+    const auto ck = find(honest, "k", SymbolKind::Field, "C");
+    const auto co = find(honest, "o", SymbolKind::Field, "C");
+    const auto cn = find(honest, "n", SymbolKind::Field, "C");
+    const auto pj = find(honest, "j", SymbolKind::Field, "P");
+    const auto init = find(honest, "init", SymbolKind::Function, "C");
+    const auto base_init = find(honest, "init", SymbolKind::Function, "Base");
+    const auto base_m = find(honest, "m", SymbolKind::Function, "Base");
+    const auto cm = find(honest, "m", SymbolKind::Function, "C");
+    const auto poke = find(honest, "poke", SymbolKind::Function, "I");
+    const auto run = find(honest, "run", SymbolKind::Function);
+    const auto p = find(honest, "p", SymbolKind::Parameter, "run");
+    check(C != no_symbol && P != no_symbol && ck != no_symbol && co != no_symbol && cn != no_symbol &&
+              pj != no_symbol && init != no_symbol && base_init != no_symbol && base_m != no_symbol &&
+              cm != no_symbol && poke != no_symbol && run != no_symbol && p != no_symbol,
+          "the declarations were found");
+    const auto is_borrow = [&](const IrNode& node) {
+        return node.op == IrOp::ReferencePlace && node.symbol == cn;
+    };
+    const auto is_base_call = [&](const IrNode& node) {
+        return node.op == IrOp::VirtualCall && node.symbol == base_m;
+    };
+
+    // A1. `&c.n` made a borrow of the `last` k, and of the `last` o: the
+    // callee would store through it.
+    for (const auto field : {ck, co}) {
+        auto forged = honest;
+        check(edit(body_of(forged, run), [&](IrNode& node) {
+                  if (!is_borrow(node)) return false;
+                  node.symbol = field;
+                  edit(node.operands, [&](IrNode& place) {
+                      if (place.op != IrOp::Field || place.symbol != cn) return false;
+                      place.symbol = field;
+                      place.type = honest.symbols[field].type;
+                      return true;
+                  });
+                  return true;
+              }),
+              "the borrow of c.n was found");
+        refused(forged, field == ck ? "&int of a last field" : "&int of a last optional field",
+                "a primitive reference must bind to matching mutable storage");
+    }
+    // A1. The same borrow made one of the record's `last` component j.
+    {
+        auto forged = honest;
+        check(edit(body_of(forged, run), [&](IrNode& node) {
+                  if (!is_borrow(node)) return false;
+                  IrNode holder{};
+                  holder.op = IrOp::Load;
+                  holder.symbol = p;
+                  holder.type = honest.symbols[p].type;
+                  holder.span = node.span;
+                  IrNode place{};
+                  place.op = IrOp::Field;
+                  place.symbol = pj;
+                  place.type = honest.symbols[pj].type;
+                  place.span = node.span;
+                  place.operands = {holder};
+                  node.symbol = pj;
+                  node.operands = {place};
+                  return true;
+              }),
+              "the borrow of c.n was found again");
+        refused(forged, "&int of a last component", "an element or component borrow must have a record's borrow type");
+    }
+
+    // A2a. Override links from and to a constructor.
+    {
+        auto forged = honest;
+        forged.symbols[init].overrides = base_m;
+        refused(forged, "init overrides a base method", "a constructor runs only on a new object");
+    }
+    {
+        auto forged = honest;
+        forged.symbols[cm].overrides = base_init;
+        refused(forged, "a method overrides a base constructor", "a constructor runs only on a new object");
+    }
+    // A2b. The constructor as a field's getter and setter.
+    for (const std::uint64_t kind : {0U, 1U}) {
+        auto forged = honest;
+        set_attribute(forged.symbols[init], AttributeId::AccessorOf,
+                      attribute_list({attribute_symbol(cn), attribute_unsigned(kind)}));
+        set_attribute(forged.symbols[cn], kind == 0 ? AttributeId::AccessorGet : AttributeId::AccessorSet,
+                      attribute_symbol(init));
+        refused(forged, kind == 0 ? "init as a getter" : "init as a setter", "a constructor runs only on a new object");
+    }
+    // A2c. An interface requirement the constructor implements: by the
+    // link, and by the name the runtime dispatches on.
+    {
+        auto forged = honest;
+        forged.symbols[init].overrides = poke;
+        refused(forged, "init linked to an interface requirement", "a constructor runs only on a new object");
+    }
+    {
+        auto forged = honest;
+        forged.symbols[poke].name = "init";
+        refused(forged, "an interface requirement named init", "a constructor runs only on a new object");
+    }
+    // A2d. A closure construction naming the constructor.
+    {
+        auto forged = honest;
+        check(edit(body_of(forged, run), [&](IrNode& node) {
+                  if (node.op != IrOp::MakeClosure) return false;
+                  node.symbol = init;
+                  return true;
+              }),
+              "the closure construction was found");
+        refused(forged, "a closure construction of init", "closure constructor must initialize a closure environment");
+    }
+    // A2e. Other operations naming the constructor, and attributes on it.
+    const auto replace_base_call = [&](IrProgram& forged, IrOp op) {
+        return edit(body_of(forged, run), [&](IrNode& node) {
+            if (!is_base_call(node)) return false;
+            node.op = op;
+            node.symbol = init;
+            node.operands.erase(node.operands.begin());
+            if (op == IrOp::ConformanceCall) node.type_arguments = {honest.symbols[C].type};
+            return true;
+        });
+    };
+    {
+        auto forged = honest;
+        check(replace_base_call(forged, IrOp::Call), "b.m(2) was found");
+        refused(forged, "a direct call of init", "a constructor runs only on a new object");
+    }
+    {
+        auto forged = honest;
+        check(replace_base_call(forged, IrOp::ExternalCall), "b.m(2) was found again");
+        refused(forged, "an external call of init", "external call targets non-external function");
+    }
+    {
+        auto forged = honest;
+        check(replace_base_call(forged, IrOp::ConformanceCall), "b.m(2) was found a third time");
+        refused(forged, "a conformance call of init", "which is not a static requirement of an interface");
+    }
+    {
+        auto forged = honest;
+        forged.symbols[init].user_cast = true;
+        refused(forged, "init as a user-defined cast", "invalid user-defined cast");
+    }
+    {
+        auto forged = honest;
+        add_attribute(forged.symbols[init], AttributeId::StaticImplements,
+                      attribute_list({attribute_symbol(poke), attribute_type(honest.symbols[C].type)}));
+        refused(forged, "init as a static implementation", "static.implements of");
+    }
+    // A3. A store whose destination is the pending result holds no field:
+    // a field of it is stored outside a constructor.
+    {
+        auto forged = honest;
+        check(edit(body_of(forged, find(honest, "poke", SymbolKind::Function, "C")), [&](IrNode& node) {
+                  if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != cn)
+                      return false;
+                  IrNode pending{};
+                  pending.op = IrOp::Pending;
+                  pending.type = honest.symbols[C].type;
+                  pending.span = node.span;
+                  node.operands[0].symbol = ck;
+                  node.operands[0].operands = {pending};
+                  return true;
+              }),
+              "poke's store was found");
+        refused(forged, "a last field of the pending result", "outside a constructor of its class");
+    }
+    (void)P;
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused as expected:" + listed);
+    fs::remove_all(directory);
+}
+
+// A deferred `last` local is stored by its function alone, and only lowering
+// counts its stores (definite assignment). Nothing later relies on one
+// keeping its value: a closure captures a copy, a borrow of one is refused,
+// and the any-tag guard, the record rebuild and the analyses do not trust
+// it. So a second store, after a capture and around a call, is valid
+// NeuraIR, and every build of it reads the value each store leaves.
+NEURA_TEST(nir, deferred_last_locals_stored_again_run_as_stored) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-deferred-again";
+    fs::create_directories(directory);
+    const auto source = directory / "again.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last x: int;
+        x = 1;
+        const g = func() -> int => x;
+        console.print_line(g().to_string() + " " + x.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    auto program = lower_files({source});
+    SymbolId x = no_symbol;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id)
+        if (program.symbols[id].name == "x" && program.symbols[id].kind == SymbolKind::Local &&
+            deferred_binding(program.symbols[id]))
+            x = id;
+    check(x != no_symbol && deferred_binding(program.symbols[x]), "x is a deferred last local");
+    bool stored = false;
+    for (auto& body : program.bodies) {
+        auto& code = body.instructions;
+        for (auto at = code.begin(); at != code.end(); ++at) {
+            if (at->op != IrOp::Initialize || at->operands.empty() || at->operands.front().op != IrOp::MakeClosure)
+                continue;
+            // After the closure captured x = 1, before the call of it.
+            const auto first = std::ranges::find_if(code, [&](const IrNode& node) {
+                return node.op == IrOp::Store && node.operands[0].op == IrOp::Load && node.operands[0].symbol == x;
+            });
+            if (first == code.end()) break;
+            auto again = *first;
+            again.operands[1].text = "2";
+            code.insert(std::next(at), std::move(again));
+            stored = true;
+            break;
+        }
+        if (stored) break;
+    }
+    check(stored, "a second store of x was placed after the capture");
+    check(verify_ir(read_nir(write_nir(program), "again.nir")).empty(), "a second store of a deferred local verifies");
+    for (const bool optimize : {true, false}) {
+        const auto ran = run_program(program, optimize);
+        check(ran.result.completed, "the program completes");
+        check_equal(ran.output, std::string("1 2\n"), optimize ? "optimized output" : "unoptimized output");
+    }
+    fs::remove_all(directory);
+}
+
 // A borrow of an element or of a record's component names its place, not a
 // binding. In .nir it is that place under a reference; the version a list's
 // borrow compares is taken when the borrow is made, at build, so a forged

@@ -602,6 +602,12 @@ private:
                     report(entry.span, "field " + name(id) + " has the type " + describe(entry.type) +
                                            ", a record borrow, which only a parameter may have");
             }
+            // A constructor runs only on a new object (ObjectLifecycle.md):
+            // the `last` fields it stores keep their value after it. A
+            // class's dispatch is by name (dispatch.hpp), so a call reaches
+            // a constructor only through an override link, an attribute or
+            // an interface requirement named `init`; none is in lowered IR.
+            if (!program_.records_erased) check_constructor_links(id, entry);
             if (entry.bound) {
                 check_type_references(*entry.bound, entry.span);
             }
@@ -1514,6 +1520,35 @@ private:
         return std::nullopt;
     }
 
+    // Whether `id` is a constructor of a class, a record's among them.
+    bool class_constructor(SymbolId id) const {
+        return valid(id) && symbol(id).kind == SymbolKind::Function && symbol(id).name == "init" &&
+               valid(symbol(id).owner) && symbol(symbol(id).owner).kind == SymbolKind::Class;
+    }
+
+    // A class's constructor overrides nothing and nothing overrides it, no
+    // attribute names it but its own record's class.record, and no
+    // interface requires a function named `init`, which a constructor would
+    // implement by its name.
+    void check_constructor_links(SymbolId id, const IrSymbol& entry) {
+        const auto refuse = [&](const std::string& what) {
+            report(entry.span, what + ": a constructor runs only on a new object");
+        };
+        if (valid(entry.overrides) && class_constructor(id))
+            refuse("the constructor " + name(id) + " overrides " + name(entry.overrides));
+        if (valid(entry.overrides) && class_constructor(entry.overrides))
+            refuse(name(id) + " overrides the constructor " + name(entry.overrides));
+        const auto* record = find_attribute(entry, AttributeId::ClassRecord);
+        for_each_attribute_symbol(entry.attributes, [&](SymbolId target) {
+            if (class_constructor(target) && !(record && record->value.symbol == target && symbol(target).owner == id))
+                refuse("an attribute of " + name(id) + " names the constructor " + name(target));
+        });
+        if (entry.kind == SymbolKind::Function && entry.name == "init" && valid(entry.owner) &&
+            symbol(entry.owner).kind == SymbolKind::Interface)
+            refuse("the interface " + name(entry.owner) + " requires " + name(id) +
+                   ", which a class's constructor would implement");
+    }
+
     // A borrow of an element of an array or a list, or of a record's
     // component: a view of its container or of the record that holds it
     // (Types.md, Records), named by its place rather than by a symbol.
@@ -1760,6 +1795,19 @@ private:
     // Visits `node` in evaluation order; `previous` is the statement before
     // it in its region, if any.
     void last_node(const IrNode& node, const IrNode* previous, LastFlow& flow, LastScope& scope) {
+        // A constructor runs on a new object, by an allocation, as the first
+        // statement of a derived constructor (E0509), or as a closure's
+        // environment is made; named by any other operation, a call of it
+        // would store a `last` field of a constructed one.
+        if (class_constructor(node.symbol) && node.op != IrOp::Allocate && node.op != IrOp::BaseInitialize &&
+            node.op != IrOp::MakeClosure) {
+            const bool call = node.op == IrOp::Call || node.op == IrOp::VirtualCall ||
+                              node.op == IrOp::ExternalCall || node.op == IrOp::ConformanceCall;
+            report(node.span, std::string(call ? "a call of the constructor " : "a use of the constructor ") +
+                                  name(node.symbol) +
+                                  (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
+                                  ": a constructor runs only on a new object");
+        }
         switch (node.op) {
         case IrOp::Receiver:
             flow.escaped = true;
@@ -1817,15 +1865,6 @@ private:
         }
         case IrOp::Call:
         case IrOp::VirtualCall:
-            // A constructor runs on a new object, by an allocation or as the
-            // first statement of a derived constructor (E0509); called again
-            // it would store a `last` field of a constructed one.
-            if (valid(node.symbol) && symbol(node.symbol).kind == SymbolKind::Function &&
-                symbol(node.symbol).name == "init" && valid(symbol(node.symbol).owner) &&
-                symbol(symbol(node.symbol).owner).kind == SymbolKind::Class)
-                report(node.span, "a call of the constructor " + name(node.symbol) +
-                                      (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
-                                      ": a constructor runs only on a new object");
             // A `mut` method borrows its receiver, the caller's place (E0402).
             if (valid(node.symbol) && has_attribute(symbol(node.symbol), AttributeId::FunctionMut) &&
                 !node.operands.empty())

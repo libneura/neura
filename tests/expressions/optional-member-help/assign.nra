@@ -1,0 +1,5 @@
+// A component of an optional's record is assigned by replacing the record.
+const P = record (let x: int, let y: int);
+const run = func(p: P?) {
+    p.x = 2;
+};

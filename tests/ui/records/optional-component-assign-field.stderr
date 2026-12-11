@@ -1,0 +1,10 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-component-assign-field.nra:7:5
+  |
+7 |     holder.p.x = 2;
+  |     ^^^^^^^^^^
+  |     -------- this has type P?, which may be absent
+  |
+  = help: a test does not make this assignable: it does not narrow holder.p, and an assignment to a component writes into the optional itself; read it into a local and replace the record from that, as in 'const value = holder.p; if (value != nil) { holder.p = with(value) { x: ... }; }'
+
+For more information about this error, try `neura explain E0592`.

@@ -1,0 +1,10 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-mut-call-field.nra:9:5
+  |
+9 |     holder.p.inc();
+  |     ^^^^^^^^^^^^
+  |     -------- this has type P?, which may be absent
+  |
+  = help: a test does not make this callable: it does not narrow holder.p, and a 'mut' method changes the optional itself; read it into a local, call it on a copy and assign it back, as in 'const value = holder.p; if (value != nil) { let copy = value; ...; holder.p = copy; }'
+
+For more information about this error, try `neura explain E0592`.

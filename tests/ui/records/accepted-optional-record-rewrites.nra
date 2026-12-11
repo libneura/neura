@@ -1,0 +1,28 @@
+// The rewrites that E0592 offers where a component of an optional's record
+// is assigned or borrowed, or a `mut` method is called, as written in the
+// optional-component-* and optional-mut-call* tests.
+const P = record (let x: int, let y: int) (
+    export mut const inc = func() { x += 1; };
+);
+const bump = func(value: &int) { value += 1; };
+let Holder = class (
+    export let p: P? = nil;
+);
+const assign = func(p: P?) {
+    if (p != nil) { p = with(p) { x: 2 }; }
+};
+const assign_field = func(holder: Holder) {
+    const value = holder.p; if (value != nil) { holder.p = with(value) { x: 2 }; }
+};
+const borrow = func(p: P?) {
+    if (p != nil) { let copy = p; bump(&copy.x); p = copy; }
+};
+const borrow_field = func(holder: Holder) {
+    const value = holder.p; if (value != nil) { let copy = value; bump(&copy.x); holder.p = copy; }
+};
+const call = func(p: P?) {
+    if (p != nil) { let copy = p; copy.inc(); p = copy; }
+};
+const call_field = func(holder: Holder) {
+    const value = holder.p; if (value != nil) { let copy = value; copy.inc(); holder.p = copy; }
+};

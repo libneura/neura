@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-capture-test-outside.nra:9:39
+  |
+9 |         const size = func() -> int => box.size;
+  |                                       ^^^^^^^^
+  |                                       --- this has type Box?, which may be absent
+  |
+  = help: a test outside a lambda or generator does not narrow what it captures: test it inside, as in 'if (box != nil) { ... }', or capture a copy made under the test, as in 'const kept = box;'
+help: unwrap it, which traps when it is absent
+  |
+9 |         const size = func() -> int => (box as Box).size;
+  |                                       +   ++++++++
+
+For more information about this error, try `neura explain E0592`.

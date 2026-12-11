@@ -1,0 +1,15 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-capture-last-field.nra:9:39
+  |
+9 |         const size = func() -> int => box.next.size;
+  |                                       ^^^^^^^^^^^^^
+  |                                       -------- this has type Box?, which may be absent
+  |
+  = help: a test outside a lambda or generator does not narrow what it captures: test it inside, as in 'if (box.next != nil) { ... }', or capture a copy made under the test, as in 'const kept = box.next;'
+  = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+  |
+9 |         const size = func() -> int => (box.next as Box).size;
+  |                                       +        ++++++++
+
+For more information about this error, try `neura explain E0592`.

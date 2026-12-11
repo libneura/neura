@@ -1,0 +1,10 @@
+let Box = class (
+    export let size: int = 1;
+);
+const run = func(box: Box?) -> int {
+    const size = func() -> int {
+        if (box != nil) { return box.size; }
+        return 0;
+    };
+    return size();
+};

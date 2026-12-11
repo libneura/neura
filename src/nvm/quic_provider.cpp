@@ -3,9 +3,8 @@
 // provider (NEURA_NVM_TLS). Elsewhere every call with the net capability
 // answers Unsupported (13).
 //
-// This is milestone A1-0 of lane net-a (lead RULINGS-03): the slice that
-// shows the P1 model works. Connection and stream state live here; the
-// library holds immutable handles of IDs that any task may use.
+// Connection and stream state live here; the library holds immutable
+// handles of IDs that any task may use.
 //
 // - IDs carry a generation: a slot freed by close and reused by a later
 //   endpoint or connection gets a new generation, so the old ID never reaches
@@ -23,7 +22,7 @@
 //   not a call is pending on them, so data a completed write accepted is
 //   always sent and acknowledgments go out.
 // - Nothing calls SSL_CTX_set_max_early_data: with it set on the server,
-//   0 of 3 resumptions succeeded in the lane's probe (quic_probe3), against
+//   0 of 3 resumptions succeeded in a probe (quic_probe3), against
 //   3 of 3 without it. Early data is not offered.
 // - Resumption: session_ticket serializes a client connection's newest
 //   resumable session (SSL_get1_session, i2d_SSL_SESSION), and connect sets

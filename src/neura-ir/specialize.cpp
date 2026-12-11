@@ -585,7 +585,7 @@ private:
     }
 
     // E0808 before an instance's name is built. Type arguments that grow at
-    // each instantiation (lane lang F2) would otherwise double the work at
+    // each instantiation would otherwise double the work at
     // each level, long before the nesting limit. A finite instantiation
     // over the limit is told only its size.
     void check_size(SymbolId generic, const std::vector<IrType>& arguments, const Span& where,

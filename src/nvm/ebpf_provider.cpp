@@ -1,5 +1,4 @@
-// The eBPF provider: neura.net.ebpf.* over bpf(2) on Linux (B5-DESIGN.md,
-// RULINGS-24). Every call needs the ebpf and net groups. Programs and maps
+// The eBPF provider: neura.net.ebpf.* over bpf(2) on Linux. Every call needs the ebpf and net groups. Programs and maps
 // are IDs of their own table, never descriptors; a program remembers its
 // attachments, and neura.net.ebpf.close detaches them before closing it. A
 // map closes through neura.net.ebpf.map_close, and not while a program is

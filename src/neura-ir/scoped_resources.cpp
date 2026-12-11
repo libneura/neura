@@ -78,7 +78,7 @@ private:
     EscapeWalker walker_;
 
     // The block's close is a call on the token, the last call that receives
-    // the resource: like a call in the body, it may not keep it (RULINGS-14).
+    // the resource: like a call in the body, it may not keep it.
     // Every `close` the token's static type can reach counts, through the
     // walk's dispatch, and the summaries are default-deny.
     void closing(const IrNode& cleanup, SymbolId token, SymbolId binding) const {
@@ -87,7 +87,7 @@ private:
                 const IrNode* receiver = &node.operands.front();
                 const bool on_token = receiver->op == IrOp::Load && receiver->symbol == token;
                 const bool close = node.symbol < program_.symbols.size() && program_.symbols[node.symbol].name == "close";
-                // Fail closed (RULINGS-15): lowering always calls close on the
+                // Fail closed: lowering always calls close on the
                 // token, so a close call on any other receiver shape cannot be
                 // followed and is refused. No source program reaches it.
                 if (close && !on_token) may_keep(binding, "the close call's receiver could not be followed");

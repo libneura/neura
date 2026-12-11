@@ -170,7 +170,7 @@ void close_from(int first, int keep) {
 
 #if defined(__APPLE__)
 // macOS has no parent-death signal: a thread waits for the supervisor to
-// exit and ends the worker with it. Untested on this milestone's machines.
+// exit and ends the worker with it. Untested.
 void watch_supervisor(pid_t supervisor) {
     std::thread([supervisor] {
         const int queue = ::kqueue();

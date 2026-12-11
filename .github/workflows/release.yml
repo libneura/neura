@@ -113,10 +113,9 @@ jobs:
         # Each minimum is the number of entries that target runs: those of
         # release trial 46180541331 (7fd1208d), plus the entries split from
         # stdlib-character, -crypto-asymmetric, -crypto-advanced and the
-        # SHAKE small signing file since, where the target runs them. Lanes
-        # net-b and safety add entries (stdlib-net-socket-seqpacket and
-        # -ebpf, image-fuzz-corpus and others) that raise the counts when
-        # their branches merge; a minimum is a floor, so they keep it.
+        # SHAKE small signing file since, where the target runs them. Later
+        # entries (stdlib-net-socket-seqpacket and -ebpf, image-fuzz-corpus
+        # and others) raise the counts; a minimum is a floor, so they keep it.
         include:
           - triple: x86_64-linux-gnu
             runner: ubuntu-24.04

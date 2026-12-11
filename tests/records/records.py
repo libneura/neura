@@ -823,14 +823,22 @@ export let Main = module : program.Entry (
              '1199', '1199', '200', '200'),
             # A match tests each arm in written order, the last one too: the
             # nil arm tests the tag against 0 and `Some` against 1, so a tag
-            # of 7 takes no arm, and the match traps, in either order;
-            # with `_` it takes `_`.
+            # of 7 takes neither, and the match traps, in either order; with
+            # `_` it takes `_`.
             ('match, nil first', 'total += match (r) { nil => -1, Optional.Some(p) => p.n, };',
              '19900', NO_ARM, '-200', NO_ARM),
             ('match, Some first', 'total += match (r) { Optional.Some(p) => p.n, nil => -1, };',
              '19900', NO_ARM, '-200', NO_ARM),
             ('match, wildcard', 'total += match (r) { Optional.Some(p) => p.n, _ => -1, };',
              '19900', '-200', '-200', '-200'),
+            # A record pattern and a typed binding test the tag against 0,
+            # so a tag of 7 takes their arm, present.
+            ('match, record pattern', 'total += match (r) { nil => -1, R(c, n) => n, };',
+             '19900', '19900', '-200', '0'),
+            ('match, record pattern first', 'total += match (r) { R { n } => n, nil => -1, };',
+             '19900', '19900', '-200', '0'),
+            ('match, typed binding', 'total += match (r) { nil => -1, p: R => p.n, };',
+             '19900', '19900', '-200', '0'),
             ('hash', 'if (W(r, 1).hash_code() == W(R(box, 5), 1).hash_code()) { total += 1; } '
                      'if (W(r, 1).hash_code() == W(nil, 1).hash_code()) { total += 1000; }', '1', '1', '200000', '0'),
             # A record's equality compares the tag words of its optional

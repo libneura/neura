@@ -1,0 +1,23 @@
+// A channel whose element type is a class with a borrowed field (E0602).
+import Std.Concurrent.Channel as channels;
+import Std.Program as program;
+
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let (sender, receiver, closer) = channels.open<Counter>(1);
+        let _ = sender.send(new Counter());
+        return program.ExitCode.Ok;
+    };
+);

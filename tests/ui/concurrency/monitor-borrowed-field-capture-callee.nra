@@ -1,0 +1,23 @@
+// A spawned closure that captures a class with a borrowed field (E0602): the
+// callee value crosses to the task with its captures.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+const run = func() {
+    let counter = new Counter();
+    let action = new func() {
+        counter.add();
+    };
+    scope {
+        spawn action();
+    }
+};

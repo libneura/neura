@@ -1,0 +1,37 @@
+// A monitor whose method borrows its own field (E0602): reference
+// materialization keeps a borrowed field in the program's reference box for
+// its type, which tasks cannot share, so the class is not a monitor although
+// the borrow lasts only for a call under the guard. The label is at the
+// borrow, the error at the spawn, and the help names the rewrite. Before,
+// check accepted the program and build stopped at the image loader with
+// "spawn argument is not transferable" and no source location.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+
+    export let total = func -> string => count.to_string();
+);
+
+const work = func(counter: Counter) => counter.add();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let counter = new Counter();
+        scope {
+            spawn work(counter);
+            counter.add();
+        }
+        console.print_line(counter.total());
+        return program.ExitCode.Ok;
+    };
+);

@@ -56,8 +56,10 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must
 # match (empty: standard error must be empty).
-set(fixtures counter multiple cancel deadlock trap pure-reads)
+set(fixtures counter multiple cancel deadlock trap pure-reads borrowed-local)
 set(status_counter 0)
+# A synchronized method borrows a local copy of a field, not the field.
+set(status_borrowed-local 0)
 # Synchronized methods that assign several of the receiver's fields at once.
 set(status_multiple 0)
 set(status_cancel 0)
@@ -298,3 +300,47 @@ const use = func(counter: Counter) -> int64 => 1;
 const run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
 ]=])
 reject("items" "error\\[E0602\\]: a value of type Counter is not transferable, so it cannot be given to a parallel item" items.nra)
+
+# A borrowed field is kept in a reference box that tasks cannot share, so a
+# class with one is not a monitor. check and build agree: each program of
+# tests/ui/concurrency that shares such a class is rejected by build, from
+# source and through a .nir file, with the diagnostic that check gives and not
+# with the loader's message about an unmarked layout.
+file(GLOB borrowed_fields "${SOURCE_DIR}/tests/ui/concurrency/monitor-borrowed-*.nra"
+    "${SOURCE_DIR}/tests/ui/concurrency/thread-safe-borrowed-field.nra")
+list(FILTER borrowed_fields EXCLUDE REGEX "monitor-borrowed-local[.]nra$")
+list(LENGTH borrowed_fields borrowed_count)
+if(borrowed_count LESS 19)
+    message(FATAL_ERROR "borrowed fields: expected the UI programs, found ${borrowed_count}")
+endif()
+foreach(source IN LISTS borrowed_fields)
+    get_filename_component(name "${source}" NAME_WE)
+    neura(checked check --error-format=short "${source}")
+    string(REGEX MATCH "error\\[E060[29]\\][^\n]*" expected_error "${checked_stderr}")
+    if(NOT checked_status STREQUAL "1" OR expected_error STREQUAL "")
+        message(FATAL_ERROR "${name}: check did not reject the program\n${checked_stderr}")
+    endif()
+    neura(built build --error-format=short "${source}" -o "${name}.nvr")
+    must("${name}" emit-ir "${source}" -o "${name}.nir")
+    neura(from_nir build --error-format=short "${name}.nir" -o "${name}.from-nir.nvr")
+    foreach(route IN ITEMS built from_nir)
+        string(FIND "${${route}_stderr}" "${expected_error}" found)
+        if(NOT ${route}_status STREQUAL "1" OR found EQUAL -1 OR
+           ${route}_stderr MATCHES "not transferable\n|must be a transferable type")
+            message(FATAL_ERROR "${name}, ${route}: expected '${expected_error}'\n${${route}_stderr}")
+        endif()
+    endforeach()
+endforeach()
+
+# The rewrite of borrowed-local runs at each tier, optimized and not, and
+# every run gives the exact total.
+foreach(image IN ITEMS borrowed-local.nvr borrowed-local.unoptimized.nvr)
+    foreach(tier IN ITEMS 0 1 2)
+        foreach(attempt IN ITEMS 1 2 3)
+            neura(tiered run --tier=${tier} --task-quantum 1 "${image}")
+            if(NOT tiered_status STREQUAL "0" OR NOT tiered_stdout STREQUAL "1000\n")
+                message(FATAL_ERROR "${image}, tier ${tier}: expected 1000\n${tiered_stdout}\n${tiered_stderr}")
+            endif()
+        endforeach()
+    endforeach()
+endforeach()

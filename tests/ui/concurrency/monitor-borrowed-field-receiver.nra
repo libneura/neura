@@ -1,0 +1,20 @@
+// A spawned method call on a monitor whose method borrows a field (E0602):
+// the receiver crosses to the task like an argument.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+const run = func() {
+    let counter = new Counter();
+    scope {
+        spawn counter.add();
+    }
+};

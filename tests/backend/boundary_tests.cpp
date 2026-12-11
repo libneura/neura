@@ -322,8 +322,7 @@ private:
 
     // `internal-text NAME: MEMBER`: an exported method of a class that returns a string (its `to_string` and any
     // other text a program reads) and reads, in its body or a helper of its class it calls, a member of the class
-    // or a base tagged .Internal, or a field the program cannot read that is named and typed like a host ID. A
-    // record's derived `to_string` is a generated method that reads every field, so it is scanned as written ones are.
+    // or a base tagged .Internal, or a field the program cannot read that is named and typed like a host ID.
     void text_reads() {
         for (const auto& body : program_.bodies) bodies_[body.owner] = &body;
         for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
@@ -336,6 +335,16 @@ private:
             std::set<SymbolId> found;
             read_in(id, chain(item.owner), seen, found);
             for (const auto member : found) rows.push_back("internal-text " + qualified(id) + ": " + qualified(member));
+        }
+        // A value record's `to_string` is not a method with a body: the text of a record is made from every
+        // component, in order (docs/lang/Types.md, Records). So each secret component is read by that text.
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+            const auto& item = symbol(id);
+            if (item.kind != SymbolKind::Class || !has_attribute(item, AttributeId::ClassRecord)) continue;
+            if (!library_declaration(program_, id) || item.name.find('$') != std::string::npos || hidden(id)) continue;
+            for (SymbolId field = 0; field < program_.symbols.size(); ++field)
+                if (symbol(field).kind == SymbolKind::Field && symbol(field).owner == id && secret(field))
+                    rows.push_back("internal-text " + qualified(id) + ".to_string: " + qualified(field));
         }
     }
 

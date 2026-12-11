@@ -82,6 +82,8 @@ constexpr auto reserved = std::to_array<std::string_view>({
     "uint", "unit", "host", "callback", "init",
 });
 
+constexpr const char* union_reason = "a union, which is not imported";
+
 bool reserved_word(const std::string& name) {
     return std::ranges::find(reserved, name) != reserved.end() || builtin_type_name(name) || reserved_name(name);
 }
@@ -781,6 +783,8 @@ private:
     // namespace: functions, globals, enumerators, and object-like macros that
     // have a value. (Typedef names of structs are added in run().)
     void collect_ordinary(CXCursor cursor) {
+        if (const auto unit_name = text(lib_.clang_getCursorSpelling(cursor)); !unit_name.empty())
+            unit_names_.insert(unit_name);
         if (!in_header(cursor)) return;
         switch (lib_.clang_getCursorKind(cursor)) {
         case CXCursor_FunctionDecl: {
@@ -817,6 +821,13 @@ private:
         auto name = raw + "_";
         while (module_helper(name, function_names_, true) || ordinary_.contains(name)) name += "_";
         return name;
+    }
+
+    // The reason a use of a C declaration that is not imported is given,
+    // which the generated module does not list (a typedef, an enumeration's
+    // tag and a macro with no value are too many and say nothing new).
+    void note_missing(const std::string& c_name, const std::string& reason) {
+        if (!c_name.empty()) missing_.emplace(ordinary_name(c_name), reason);
     }
 
     // Records, for the comment at the top of the module, that a declaration
@@ -1003,7 +1014,7 @@ private:
         case CXType_Record: {
             const auto declaration = lib_.clang_getTypeDeclaration(canonical);
             if (lib_.clang_getCursorKind(declaration) == CXCursor_UnionDecl)
-                return unsupported("a union passed by value");
+                return unsupported("a union");
             const auto& found = record(declaration);
             if (!found.supported) return unsupported("struct " + found.name + ": " + found.reason);
             Mapped mapped;
@@ -1053,6 +1064,17 @@ private:
             if (!reason.empty() || lib_.clang_getCursorKind(child) != CXCursor_FieldDecl) return;
             Field field;
             field.name = text(lib_.clang_getCursorSpelling(child));
+            {
+                const auto member = lib_.clang_getCanonicalType(lib_.clang_getCursorType(child));
+                auto element = member;
+                if (member.kind == CXType_ConstantArray || member.kind == CXType_IncompleteArray)
+                    element = lib_.clang_getArrayElementType(member);
+                if (element.kind == CXType_Record &&
+                    lib_.clang_getCursorKind(lib_.clang_getTypeDeclaration(element)) == CXCursor_UnionDecl) {
+                    reason = "a struct whose field " + field.name + " is a union";
+                    return;
+                }
+            }
             if (lib_.clang_Cursor_isBitField(child)) {
                 reason = "bit-field " + field.name;
                 return;
@@ -1088,6 +1110,29 @@ private:
             fields.push_back(std::move(field));
         });
         auto& stored = records_[id];
+        // A member that is an anonymous struct or union has no field: the
+        // layout then does not match the named fields, and the cause is told.
+        {
+            std::set<std::string> used;
+            std::vector<std::pair<std::string, bool>> anonymous;
+            visit(cursor, [&](CXCursor child) {
+                const auto kind = lib_.clang_getCursorKind(child);
+                if (kind == CXCursor_FieldDecl) {
+                    auto type = lib_.clang_getCanonicalType(lib_.clang_getCursorType(child));
+                    if (type.kind == CXType_ConstantArray || type.kind == CXType_IncompleteArray)
+                        type = lib_.clang_getArrayElementType(type);
+                    if (type.kind == CXType_Record) used.insert(key(lib_.clang_getTypeDeclaration(type)));
+                } else if ((kind == CXCursor_StructDecl || kind == CXCursor_UnionDecl) &&
+                           lib_.clang_Cursor_isAnonymous(child)) {
+                    anonymous.emplace_back(key(child), kind == CXCursor_UnionDecl);
+                }
+            });
+            for (const auto& [anonymous_key, is_union] : anonymous)
+                if (!used.contains(anonymous_key)) {
+                    reason = is_union ? "a struct with an anonymous union member" : "a struct with an anonymous struct member";
+                    break;
+                }
+        }
         if (reason.empty() && fields.empty()) reason = "an empty struct";
         if (reason.empty() && (position + alignment - 1) / alignment * alignment != stored.size)
             reason = "a packed or explicitly aligned layout";
@@ -1289,18 +1334,41 @@ private:
             if (lib_.clang_isCursorDefinition(cursor)) {
                 const auto& found = record(cursor);
                 if (!found.supported && !found.name.empty()) unsupported_.emplace(found.name, found.reason);
+            } else if (lib_.clang_Cursor_isNull(lib_.clang_getCursorDefinition(cursor))) {
+                // A struct that is only declared, which a pointer to it names.
+                note_missing(text(lib_.clang_getCursorSpelling(cursor)), "a struct whose definition is not visible");
             }
+            break;
+        case CXCursor_UnionDecl:
+            if (lib_.clang_isCursorDefinition(cursor) && !lib_.clang_Cursor_isAnonymous(cursor))
+                note_missing(text(lib_.clang_getCursorSpelling(cursor)), union_reason);
             break;
         case CXCursor_TypedefDecl: {
             const auto underlying = lib_.clang_getCanonicalType(lib_.clang_getTypedefDeclUnderlyingType(cursor));
+            const auto typedef_name = text(lib_.clang_getCursorSpelling(cursor));
             if (underlying.kind == CXType_Record &&
                 lib_.clang_getCursorKind(lib_.clang_getTypeDeclaration(underlying)) == CXCursor_StructDecl) {
                 const auto& found = record(lib_.clang_getTypeDeclaration(underlying));
                 if (!found.supported && !found.name.empty()) unsupported_.emplace(found.name, found.reason);
+                if (!found.name.empty() && ordinary_name(typedef_name) != found.name)
+                    note_missing(typedef_name, found.supported ? "another name of the struct " + found.name
+                                                               : "struct " + found.name + ": " + found.reason);
+            } else if (underlying.kind == CXType_Record) {
+                note_missing(typedef_name, union_reason);
+            } else {
+                // A typedef is not a name in Neura: the type it names is
+                // written instead.
+                note_missing(typedef_name, "a typedef of " + text(lib_.clang_getTypeSpelling(underlying)) +
+                                               ", which is written as that type");
             }
             break;
         }
-        case CXCursor_EnumDecl: enumeration(cursor); break;
+        case CXCursor_EnumDecl:
+            if (!lib_.clang_Cursor_isAnonymous(cursor) && lib_.clang_isCursorDefinition(cursor))
+                note_missing(text(lib_.clang_getCursorSpelling(cursor)),
+                             "an enumeration, whose enumerators are imported as constants of its integer type");
+            enumeration(cursor);
+            break;
         case CXCursor_VarDecl: global(cursor); break;
         case CXCursor_MacroDefinition:
             if (!lib_.clang_Cursor_isMacroBuiltin(cursor)) {
@@ -1315,6 +1383,7 @@ private:
                     lib_.clang_tokenize(unit_, lib_.clang_getCursorExtent(cursor), &tokens, &count);
                     if (tokens != nullptr) lib_.clang_disposeTokens(unit_, tokens, count);
                     if (count > 1) macro_names_.push_back(name);
+                    else note_missing(name, "a macro with no value");
                 }
             }
             break;
@@ -1350,10 +1419,32 @@ private:
         return "neura_library().find_or_trap(\"" + name + "\")";
     }
 
+    bool thread_local_global(CXCursor cursor) {
+        CXToken* tokens = nullptr;
+        unsigned count = 0;
+        lib_.clang_tokenize(unit_, lib_.clang_getCursorExtent(cursor), &tokens, &count);
+        bool found = false;
+        for (unsigned i = 0; i < count && !found; ++i) {
+            const auto word = text(lib_.clang_getTokenSpelling(unit_, tokens[i]));
+            found = word == "_Thread_local" || word == "__thread" || word == "thread_local";
+        }
+        if (tokens != nullptr) lib_.clang_disposeTokens(unit_, tokens, count);
+        return found;
+    }
+
     void global(CXCursor cursor) {
         const auto storage = lib_.clang_Cursor_getStorageClass(cursor);
-        if (storage == CX_SC_Static) return;
         const auto c_name = text(lib_.clang_getCursorSpelling(cursor));
+        // A global that no other file can name has no symbol to bind to, and
+        // a thread-local one has an address for each thread, which the
+        // segment of one symbol cannot stand for.
+        const char* unreachable = storage == CX_SC_Static ? "a static global, which has no symbol outside its header"
+                                  : thread_local_global(cursor) ? "a thread-local global" : nullptr;
+        if (unreachable != nullptr) {
+            for (const auto* prefix : {"get_", "set_"}) note_missing(prefix + c_name, unreachable);
+            note_missing(c_name + "_segment", unreachable);
+            return;
+        }
         if (!globals_seen_.insert(c_name).second) return;
         const auto name = ordinary_name(c_name);
         const auto type = lib_.clang_getCursorType(cursor);
@@ -1387,6 +1478,11 @@ private:
                 out << "        let segment = " << segment_name << "();\n";
                 out << "        " << write_at(mapped, "0", "value") << "\n    };\n";
             }
+        } else {
+            for (const auto* prefix : {"get_", "set_"})
+                note_missing(prefix + c_name, "a global whose type is " +
+                                                  (mapped.reason.empty() ? "void" : mapped.reason) + "; only " +
+                                                  segment_name + " is imported");
         }
         functions_ << out.str() << "\n";
     }
@@ -1397,6 +1493,14 @@ private:
         if (functions_seen_.contains(c_name)) return;
         functions_seen_.insert(c_name);
         const auto type = lib_.clang_getCursorType(cursor);
+        if (type.kind == CXType_FunctionNoProto) {
+            unsupported_.emplace(name, "a function declared without a prototype");
+            return;
+        }
+        if (lib_.clang_Cursor_getStorageClass(cursor) == CX_SC_Static && !lib_.clang_Cursor_isFunctionInlined(cursor)) {
+            unsupported_.emplace(name, "a static function, which has no symbol outside its header");
+            return;
+        }
         const bool variadic = lib_.clang_isFunctionTypeVariadic(type) != 0;
         auto result = map(lib_.clang_getResultType(type));
         qualify(result, cursor, c_name);
@@ -1473,7 +1577,11 @@ private:
                 unsupported_.emplace(name, "a variadic inline function");
                 return;
             }
+            // The wrapper's name is a C name of the translation unit's: it may
+            // not be the name of anything the header or the headers it
+            // includes declare, nor of another wrapper.
             target = "neura_inline_" + c_name;
+            while (unit_names_.contains(target) || !shim_names_.insert(target).second) target += "_";
             shim_ << text(lib_.clang_getTypeSpelling(lib_.clang_getResultType(type))) << " " << target << "(";
             for (int i = 0; i < count; ++i) {
                 const auto argument = lib_.clang_Cursor_getArgument(cursor, static_cast<unsigned>(i));
@@ -1744,6 +1852,8 @@ private:
         if (!shim_.str().empty())
             result.shim = "#include \"" + utf8_generic(fs::absolute(header_)) + "\"\n" + shim_.str();
         result.unsupported = unsupported_;
+        for (const auto& [name, reason] : missing_)
+            if (!names_.contains(name)) result.unsupported.emplace(name, reason);
         result.symbols.assign(symbols_.begin(), symbols_.end());
         const bool embedded = linked_ || !result.shim.empty();
         std::ostringstream out;
@@ -1806,6 +1916,10 @@ private:
     // The C names of the ordinary namespace that the header spells.
     std::set<std::string> ordinary_;
     std::set<std::string> function_raws_;
+    std::map<std::string, std::string> missing_;
+    // Every name the translation unit declares, whatever header declares it.
+    std::set<std::string> unit_names_;
+    std::set<std::string> shim_names_;
     std::set<std::string> function_names_;
     std::set<std::string> globals_seen_;
     // One line for each name that the module spells differently from C.

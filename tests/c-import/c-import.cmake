@@ -15,7 +15,8 @@ file(COPY "${tests}/c-import.nra" "${tests}/qsort.nra" "${tests}/nullability.nra
      "${tests}/nullability-inner.h" "${tests}/umbrella.nra" "${tests}/umbrella.h" "${tests}/_umbrella.h"
      "${tests}/_umbrella_inner.h" "${tests}/umbrella-plain.h" "${tests}/reserved-names.h"
      "${tests}/collisions.h" "${tests}/collisions.c" "${tests}/collisions.nra" "${tests}/collisions.out"
-     "${tests}/system-headers.nra" "${tests}/system-headers.out"
+     "${tests}/system-headers.nra" "${tests}/system-headers.out" "${tests}/unmapped.h"
+     "${tests}/inline-clash.h" "${tests}/inline-clash.nra" "${tests}/inline-clash.out"
      "${SOURCE_DIR}/tests/native/mathops.h"
      "${SOURCE_DIR}/tests/native/mathops.c" "${NATIVE_DIR}/libmathops.a" DESTINATION "${TEST_DIR}")
 if(CMAKE_HOST_WIN32)
@@ -276,6 +277,64 @@ if(NOT CMAKE_HOST_WIN32)
             message(FATAL_ERROR "c-bindings collisions.h lacks '${line}':\n${collided_stdout}")
         endif()
     endforeach()
+endif()
+
+# The wrapper that a static inline function is called through has a name of its
+# own, which no declaration of the translation unit has: the header declares
+# neura_inline_sq itself, so the wrapper of sq takes another name.
+if(NOT CMAKE_HOST_WIN32)
+    file(READ "${tests}/inline-clash.out" expected)
+    expect_ok(clash_build build inline-clash.nra -o inline-clash.nvr)
+    expect_ok(clash_run run --allow-native inline-clash.nvr)
+    if(NOT clash_run_stdout STREQUAL expected)
+        message(FATAL_ERROR "inline-clash.nra: output differs:\n${clash_run_stdout}")
+    endif()
+endif()
+
+# A use of a C declaration that the import does not map is an error that names
+# the declaration and says why it is not imported, for every kind of
+# declaration the importer leaves out. Each entry is the member a program
+# names, then the text its error holds (an @ stands for a semicolon).
+set(unmapped_uses
+    "either|a union, which is not imported"
+    "anon_union|a union, which is not imported"
+    "either_t|a union, which is not imported"
+    "has_union|a struct whose field u is a union"
+    "has_anonymous_union|a struct with an anonymous union member"
+    "has_anonymous_struct|a struct with an anonymous struct member"
+    "take_union|parameter e is a union"
+    "give_union|its result is a union"
+    "get_global_union|a global whose type is a union@ only global_union_segment is imported"
+    "get_global_array|a global whose type is the C type int.3.@ only global_array_segment is imported"
+    "get_global_thread_local|a thread-local global"
+    "global_thread_local_segment|a thread-local global"
+    "global_static_segment|a static global, which has no symbol outside its header"
+    "static_function|a static function, which has no symbol outside its header"
+    "without_prototype|a function declared without a prototype"
+    "handler_t|a typedef of int .*, which is written as that type"
+    "wide_t|a typedef of long long, which is written as that type"
+    "color|an enumeration, whose enumerators are imported as constants of its integer type"
+    "opaque|a struct whose definition is not visible"
+    "EMPTY|a macro with no value"
+    "VARIADIC|a function-like macro"
+    "long_double_result|its result is long double"
+    "complex_result|its result is _Complex"
+    "wide_result|its result is a 128-bit integer"
+    "flexible|flexible array member items")
+foreach(use IN LISTS unmapped_uses)
+    string(REPLACE "|" ";" use "${use}")
+    list(GET use 0 member)
+    list(GET use 1 reason)
+    string(REPLACE "@" ";" reason "${reason}")
+    expect_error("import c(\"unmapped.h\") as c;\nconst main = func() -> int { let x = c.${member}; return 0; };\n"
+                 "the C declaration '${member}' was not imported: it is ${reason}")
+endforeach()
+# What the header does map is imported beside them.
+file(WRITE "${TEST_DIR}/unmapped-ok.nra"
+     "import c(\"unmapped.h\") as c;\nconst main = func() -> int { let x = c.ordinary_function; let y = c.RED; return 0; };\n")
+neura(unmapped_ok check unmapped-ok.nra)
+if(NOT unmapped_ok_status STREQUAL "0")
+    message(FATAL_ERROR "unmapped.h should import its ordinary declarations:\n${unmapped_ok_stderr}")
 endif()
 
 # The system headers of the C library import and check, and one function of

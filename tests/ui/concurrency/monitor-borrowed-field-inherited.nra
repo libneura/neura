@@ -1,0 +1,29 @@
+// A subclass of a monitor whose base borrows its own field (E0602): the
+// subclass has the field too, so its instances cannot be shared either.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+synchronized let NamedCounter = class : Counter (
+    export let add_twice = func {
+        add();
+        add();
+    };
+);
+
+const work = func(counter: NamedCounter) => counter.add_twice();
+
+const run = func() {
+    let counter = new NamedCounter();
+    scope {
+        spawn work(counter);
+    }
+};

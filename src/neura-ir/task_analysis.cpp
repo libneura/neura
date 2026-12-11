@@ -113,7 +113,25 @@ TaskAnalysis::TaskAnalysis(const IrProgram& program) : program_(program), dispat
     }
     find_created_closures();
     find_stray_accesses();
+    find_borrowed_fields();
     summarize();
+}
+
+// The fields that reference materialization will keep in a primitive
+// reference box: the referent of every '&' in every body, reachable or not,
+// as materialize_reference_storage collects them.
+void TaskAnalysis::find_borrowed_fields() {
+    for (const auto& body : program_.bodies) {
+        each_node(body.instructions, [&](const IrNode& node) {
+            if (node.op == IrOp::ReferencePlace && valid(node.symbol) &&
+                symbol(node.symbol).kind == SymbolKind::Field)
+                borrowed_fields_.try_emplace(node.symbol, node.span);
+        });
+    }
+}
+
+bool TaskAnalysis::field_transferable(SymbolId field, bool item) const {
+    return !borrowed_fields_.contains(field) && transferable_in(symbol(field).type, item);
 }
 
 SymbolId TaskAnalysis::closure_of(SymbolId function) const {
@@ -210,7 +228,7 @@ std::vector<SymbolId> TaskAnalysis::all_fields(SymbolId cls) const {
 
 bool TaskAnalysis::fields_transferable(SymbolId cls) const {
     const auto fields = all_fields(cls);
-    return std::ranges::all_of(fields, [&](SymbolId field) { return transferable(symbol(field).type); });
+    return std::ranges::all_of(fields, [&](SymbolId field) { return field_transferable(field, false); });
 }
 
 // Section 8.1: the state of a monitor is reached only by its own methods,
@@ -302,6 +320,17 @@ std::optional<TaskAnalysis::Problem> TaskAnalysis::shareable_problem(SymbolId cl
         return Problem{"it is not a monitor", item.span};
     }
     for (const auto field : all_fields(cls)) {
+        // A borrowed field is kept in the program's reference box for its
+        // type, which is not transferable (section 8.1), even where the
+        // borrow lasts only for a call under the guard.
+        if (const auto borrowed = borrowed_fields_.find(field); borrowed != borrowed_fields_.end()) {
+            return Problem{"its field '" + symbol(field).name + "' is borrowed with '&' here, and tasks cannot share "
+                                                               "a borrowed field",
+                           borrowed->second,
+                           "copy the field to a local, pass '&' of the local, and assign the local back to the field "
+                           "in the same method: let value = " + symbol(field).name + "; f(&value); " +
+                               symbol(field).name + " = value;"};
+        }
         if (transferable(symbol(field).type)) continue;
         return Problem{"its field '" + symbol(field).name + "' has the type " + display(symbol(field).type) +
                            ", which is not transferable",
@@ -346,9 +375,7 @@ bool TaskAnalysis::class_transferable(SymbolId cls, bool item) const {
     cache[cls] = true;
     const auto settled = settled_.size();
     const auto parts = [&](SymbolId layout) {
-        return std::ranges::all_of(all_fields(layout), [&](SymbolId field) {
-            return transferable_in(symbol(field).type, item);
-        });
+        return std::ranges::all_of(all_fields(layout), [&](SymbolId field) { return field_transferable(field, item); });
     };
     bool result = false;
     if (const auto pointer = pointer_class(program_, cls);
@@ -441,6 +468,31 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
 }
 
 void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
+    if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Enum) {
+        // A tuple or a payload enum is refused for a part. When that part is
+        // a class with synchronized methods, its label says which member keeps
+        // it from being a monitor, as for the class alone.
+        std::set<std::string> seen;
+        std::function<std::optional<IrType>(const IrType&)> blocking = [&](const IrType& part)
+            -> std::optional<IrType> {
+            if (transferable(part) || !seen.insert(display(part)).second) return std::nullopt;
+            if (part.kind == TypeKind::Object) return part;
+            std::vector<IrType> parts = part.kind == TypeKind::Tuple ? part.arguments : std::vector<IrType>{};
+            if (part.kind == TypeKind::Enum && valid(part.symbol))
+                if (const auto found = variants_.find(part.symbol); found != variants_.end())
+                    for (const auto variant : found->second)
+                        parts.insert(parts.end(), symbol(variant).payload_types.begin(),
+                                     symbol(variant).payload_types.end());
+            for (const auto& inner : parts)
+                if (auto found = blocking(inner)) return found;
+            return std::nullopt;
+        };
+        const auto part = blocking(type);
+        if (part && valid(part->symbol) && symbol(part->symbol).kind == SymbolKind::Class &&
+            has_synchronized_methods(program_, part->symbol))
+            explain_class(error, *part);
+        return;
+    }
     if (type.kind != TypeKind::Object || !valid(type.symbol)) return;
     const auto cls = type.symbol;
     const auto& item = symbol(cls);
@@ -489,6 +541,7 @@ void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
         error.note("tasks may share an instance of a monitor: a class whose exported methods are all 'synchronized', "
                    "whose fields are transferable, and whose state only its own methods reach through their "
                    "receiver");
+        if (!problem->help.empty()) error.help(problem->help);
     }
 }
 
@@ -1194,13 +1247,14 @@ void TaskAnalysis::check_tags() const {
                                                         ", which is not transferable");
                     break;
                 }
-            } else if (const auto problem = shareable_problem(id)) {
-                error.label(problem->span, problem->text);
             }
+            const auto problem = has_tag(item, TagId::Immutable) ? std::nullopt : shareable_problem(id);
+            if (problem) error.label(problem->span, problem->text);
             error.note("tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported "
                        "methods are all 'synchronized', whose fields are transferable, and whose state only its own "
                        "methods reach through their receiver");
-            error.help("mark the class .Immutable or 'synchronized', or remove .ThreadSafe");
+            const std::string help = "mark the class .Immutable or 'synchronized', or remove .ThreadSafe";
+            error.help(problem && !problem->help.empty() ? problem->help : help);
             throw error;
         }
         // Every exported method, on a shared instance, from any task.

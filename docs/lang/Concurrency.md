@@ -555,6 +555,34 @@ Each addition reads the count, makes a call, which is a scheduling point (sectio
 - every exported method of the class and of its bases is `synchronized`. Constructors and destructors are exempt, because they run before the object is shared and when nothing refers to it any more; so are bodyless requirements, whose implementations are methods of subclasses. The accessors of a class with synchronized methods take the guard automatically;
 - every exported instance field is `last` or `const` with an [immutable type](Types.md#immutable-classes), or has accessors, which code outside the class always goes through;
 - every instance field, exported or not, has a transferable type (section 5.1): numbers, text, `#Immutable` objects, other monitors, and `Std.Concurrent` handles. State such as a map lives in a `Guarded<T>` field or with an owner task. The runtime checks the layout of every object reachable from a value it gives to another task ([NVR](../runtime/NVR.md#scheduler-operations-15)), and this rule keeps a monitor's own fields inside that check;
+- no code borrows an instance field with `&` ([Types](Types.md#primitive-references)), in any method, constructor or field initializer of the class or of a subclass, called or not. A borrowed field is kept in a reference box, the one box layout the program has for its primitive type, and the image cannot mark that layout transferable for one class without marking every primitive reference of the type, which tasks must not share. A borrow of a field may also be kept and returned ([Types](Types.md#primitive-references)), so a synchronized method could hand out an alias that outlives its guard. The field therefore breaks the rule even where the borrow lasts only for a call made under the guard. The error is reported where the instance crosses to another task, with a label at the borrow: `'Counter' is not shareable: its field 'count' is borrowed with '&' here, and tasks cannot share a borrowed field`. Borrow a local copy instead, and assign it back in the same method:
+
+<!-- example: check -->
+```neura
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        let value = count;
+        bump(&value);
+        count = value;
+    };
+);
+
+const work = func(counter: Counter) => counter.add();
+
+const run = func() {
+    let counter = new Counter();
+    scope {
+        spawn work(counter);
+    }
+};
+```
+
 - its state is reached only through the receiver of its own methods: no code reads or writes a field of an instance, or calls one of its methods that is not exported, through any reference other than `instance` (or a bare member name) in the class's own methods, constructors, and field initializers. A function value that captures the instance counts as another reference. A violation is reported as `'take_all' uses the field 'balance' of an instance other than its receiver, without that instance's guard`;
 - every subclass is a monitor. A class marked `#NotThreadSafe`, or that extends one, cannot have `synchronized` methods (`E0610`).
 

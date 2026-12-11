@@ -32,6 +32,8 @@ public:
     struct Problem {
         std::string text;
         Span span;
+        // What to write instead, when the rule has a usual rewrite.
+        std::string help = {};
     };
     // Why instances of `cls` may not be shared between tasks, or nothing for
     // a shareable monitor: a class whose declaration is a monitor's
@@ -114,6 +116,13 @@ private:
     // Per class, the first access to its state that does not go through the
     // receiver of one of its own methods (section 8.1).
     std::map<SymbolId, Problem> stray_access_;
+    // Per field, the first '&' that borrows it. Reference materialization
+    // keeps such a field in a primitive reference box, the program's one box
+    // layout for its type, which the image cannot mark transferable for one
+    // class alone; so a class with a borrowed field is not transferable.
+    std::map<SymbolId, Span> borrowed_fields_;
+    void find_borrowed_fields();
+    bool field_transferable(SymbolId field, bool item) const;
     bool transferable_in(const IrType& type, bool item) const;
     bool class_transferable(SymbolId cls, bool item) const;
     void find_stray_accesses();

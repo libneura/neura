@@ -1,0 +1,20 @@
+// A synchronized method that returns a borrow of its own field (E0602): the
+// alias would outlive the guard, so two tasks could change the field at once.
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let alias = func -> &int => &count;
+);
+
+const work = func(counter: Counter) {
+    let value = counter.alias();
+    value += 1;
+};
+
+const run = func() {
+    let counter = new Counter();
+    scope {
+        spawn work(counter);
+        work(counter);
+    }
+};

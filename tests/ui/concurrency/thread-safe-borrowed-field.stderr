@@ -1,0 +1,13 @@
+error[E0609]: .ThreadSafe class 'Counter' cannot be shared between tasks
+  --> $DIR/thread-safe-borrowed-field.nra:7:1
+   |
+ 7 | .ThreadSafe
+   | ^^^^^^^^^^^ .ThreadSafe promises that tasks may share its instances
+...
+12 |         bump(&count);
+   |               ----- its field 'count' is borrowed with '&' here, and tasks cannot share a borrowed field
+   |
+   = note: tasks may share an instance of an .Immutable class, or of a monitor: a class whose exported methods are all 'synchronized', whose fields are transferable, and whose state only its own methods reach through their receiver
+   = help: copy the field to a local, pass '&' of the local, and assign the local back to the field in the same method: let value = count; f(&value); count = value;
+
+For more information about this error, try `neura explain E0609`.

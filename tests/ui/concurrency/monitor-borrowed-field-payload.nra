@@ -1,0 +1,27 @@
+// An enum payload that holds a class with a borrowed field, given to a
+// spawned task (E0602).
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+const Holder = enum (
+    One(Counter),
+    Empty,
+);
+
+const use_holder = func(holder: Holder) {};
+
+const run = func() {
+    let counter = new Counter();
+    scope {
+        spawn use_holder(Holder.One(counter));
+    }
+};

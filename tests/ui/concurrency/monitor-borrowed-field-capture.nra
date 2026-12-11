@@ -1,0 +1,26 @@
+// A closure that captures a class with a borrowed field, given to a spawned
+// task (E0602): the label is at the capture. Before, check accepted it and
+// build stopped at the image loader.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+const call = func(action: func() -> void) => action();
+
+const run = func() {
+    let counter = new Counter();
+    let action = new func() {
+        counter.add();
+    };
+    scope {
+        spawn call(action);
+    }
+};

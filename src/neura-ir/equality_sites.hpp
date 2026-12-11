@@ -4,6 +4,7 @@
 
 #include <ostream>
 #include <string>
+#include <vector>
 
 namespace neura {
 
@@ -33,6 +34,8 @@ struct EqualitySite {
 void record_equality_sites(bool on);
 bool recording_equality_sites();
 void add_equality_site(EqualitySite site);
+// The sites recorded so far, in the order lowering reached them.
+std::vector<EqualitySite> recorded_equality_sites();
 
 // A type as the migration reads it: its kind, then what the kind needs, as
 // `class:'Name'`, `interface:'Name'`, `opt(class:'Name')`,

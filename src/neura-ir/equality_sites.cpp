@@ -116,6 +116,11 @@ void add_equality_site(EqualitySite site) {
     if (recording) sites.push_back(std::move(site));
 }
 
+std::vector<EqualitySite> recorded_equality_sites() {
+    const std::lock_guard lock(sites_mutex);
+    return sites;
+}
+
 std::string describe_equality_type(const IrProgram& program, const IrType& type) {
     // Names are quoted, so that a reader can skip them whatever they hold.
     const auto quote = [](const std::string& text) { return "'" + text + "'"; };

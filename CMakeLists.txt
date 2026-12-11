@@ -1986,6 +1986,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     # two trees: code operators only, commit by commit.
     add_test(NAME equality-swap-check-self-test COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-equality-swap.py" --self-test)
+    # check --swap-equality, the one-shot migration of class '==' and '==='
+    # (docs/lang/Neura0.3.1.md, Equality).
+    add_test(NAME equality-swap-command COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/equality-swap-command.py" "$<TARGET_FILE:neura>")
     add_test(NAME nir-core-roundtrip COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/nir-core-roundtrip.py" "$<TARGET_FILE:neura>")
     # When the compiler's thread cannot reserve its stack (an address-space

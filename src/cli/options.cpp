@@ -393,6 +393,8 @@ Options read_options(int argc, char** argv) {
         } else if (arg == "--fix") {
             if (options.command != Command::Check) throw std::runtime_error("--fix applies only to check");
             options.fix = true;
+        } else if (options.command == Command::Check && arg == "--swap-equality") {
+            options.swap_equality = true;
         } else if (options.command == Command::Check && arg == "--dry-run") {
             options.fix_dry_run = true;
         } else if (options.command == Command::Check && arg.starts_with("--fix-only=")) {
@@ -641,9 +643,13 @@ Options read_options(int argc, char** argv) {
     if (first_policy_flag && !options.native_executable) {
         throw std::runtime_error(std::string(*first_policy_flag) + " applies only with --native");
     }
-    if ((options.fix_dry_run || !options.fix_only.empty() || options.fix_library || options.syntax_only) &&
-        !options.fix)
+    if (options.swap_equality && (options.fix || options.task_safety || options.show_derived))
+        throw std::runtime_error("--swap-equality is a command of its own: it cannot be combined with --fix, "
+                                 "--task-safety or --show-derived");
+    if ((!options.fix_only.empty() || options.fix_library || options.syntax_only) && !options.fix)
         throw std::runtime_error("--dry-run, --fix-only, --fix-library and --syntax-only apply only with --fix");
+    if (options.fix_dry_run && !options.fix && !options.swap_equality)
+        throw std::runtime_error("--dry-run applies only with --fix or --swap-equality");
     if (options.syntax_only != options.stdin_filepath.has_value())
         throw std::runtime_error("--syntax-only and --stdin-filepath <name> are given together");
     if (options.syntax_only) {

@@ -709,7 +709,7 @@ int options_suite(const fs::path& directory, const fs::path& executable) {
     const auto unknown = run({"check", "--fix", "--fix-only=E9999", "broken.nra"}, neura::cli::check);
     CHECK(unknown.status == 1 && count(unknown.err, "'E9999' is not a diagnostic code") == 1);
     const auto alone = run({"check", "--dry-run", "broken.nra"}, neura::cli::check);
-    CHECK(alone.status == 1 && count(alone.err, "apply only with --fix") == 1);
+    CHECK(alone.status == 1 && count(alone.err, "--dry-run applies only with --fix or --swap-equality") == 1);
 
     // A fragment: parser fixes only, the result on standard output, and a
     // site without a fix on standard error.

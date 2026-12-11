@@ -518,7 +518,8 @@ CATEGORIES = {
     # before the change.
     "identity": Category(
         codes=("E0597",),
-        skip=HISTORY + ("tests/ui/types/value-identity*", "docs/diagnostics/E0597.md"),
+        skip=HISTORY + ("tests/ui/types/value-identity*", "docs/diagnostics/E0597.md",
+              "tests/tools/equality-swap-command.py"),
         prose=r"`[^`\n]*(?:===|!==)[^`\n]*`",
         # The comparison from the start of its left operand: what stands
         # before the operator up to an opening bracket, a ';' or '&&'/'||'.

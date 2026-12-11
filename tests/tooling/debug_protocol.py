@@ -86,7 +86,12 @@ class Client:
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
-        self.process.stdin.close()
+        # A disconnect written to an adapter that had just exited stays in
+        # the pipe's buffer, and closing the pipe then fails to flush it.
+        try:
+            self.process.stdin.close()
+        except OSError:
+            pass
         self.process.stdout.close()
         self.process.stderr.close()
 

@@ -2459,7 +2459,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # the depth.
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 900)
+    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 1800)
     # The header-or-body decision of a class (docs/lang/Types.md, Class
     # headers): groups written to confuse it, a header cut off after every
     # token, and the growth of the decision and of E0296 with the input.

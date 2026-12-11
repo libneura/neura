@@ -943,6 +943,15 @@ private:
     std::unordered_map<std::string, std::string> retired_character_declined_;
     std::vector<Span> retired_character_sites_;
     std::unordered_map<SymbolId, Span> retired_character_bindings_;
+    // A variant's ordinal among the variants of its enum. Symbols are only
+    // added, so the variants declared before one never change, and the table
+    // is read once for each variant instead of once for each test of it.
+    std::unordered_map<SymbolId, std::size_t> variant_ordinals_;
+    std::size_t variant_ordinal(SymbolId variant) {
+        const auto [found, added] = variant_ordinals_.try_emplace(variant, 0);
+        if (added) found->second = enum_ordinal(program_, variant);
+        return found->second;
+    }
     std::string retired_character_reason_;
     bool assigning_code_point_ = false;
     static constexpr const char* character_value_note =
@@ -8665,7 +8674,7 @@ IrNode Lowering::lower_match(const Statement& stmt, Context& context, bool produ
         auto right = node(IrOp::Reference, span, enum_type);
         if (tag_type.kind == TypeKind::Integer) {
             right = node(IrOp::Integer, span, tag_type);
-            right.text = std::to_string(enum_ordinal(program_, variant));
+            right.text = std::to_string(variant_ordinal(variant));
         } else {
             right.symbol = variant;
         }

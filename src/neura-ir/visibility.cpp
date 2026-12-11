@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 // The rule's switches over IrOp and SymbolKind name every enumerator and
 // have no default: an enumerator added without a decision here is a compile
@@ -139,9 +140,10 @@ public:
     explicit VisibilityCheck(const IrProgram& program) : program_(program), visibility_(program) {
         for (SymbolId id = 0; id < program.symbols.size(); ++id) {
             const auto& item = program.symbols[id];
-            if (item.kind != SymbolKind::Function || item.name != "init" || !valid(item.owner) ||
-                symbol(item.owner).kind != SymbolKind::Class)
-                continue;
+            if (item.kind == SymbolKind::Variant) ++variants_[item.owner];
+            if (item.kind != SymbolKind::Function || item.name != "init") continue;
+            constructed_.insert(item.owner);
+            if (!valid(item.owner) || symbol(item.owner).kind != SymbolKind::Class) continue;
             constructors_[item.owner].push_back(id);
         }
     }
@@ -172,6 +174,11 @@ private:
     SymbolId body_owner_ = no_symbol;
     // The constructors each class declares itself.
     std::unordered_map<SymbolId, std::vector<SymbolId>> constructors_;
+    // The owners of a function named `init`, so that an allocation is
+    // answered without reading every symbol again.
+    std::unordered_set<SymbolId> constructed_;
+    // How many variants each enum declares, for the same reason.
+    std::unordered_map<SymbolId, std::size_t> variants_;
     // The identity locals of the enclosing scope blocks.
     std::vector<SymbolId> scopes_;
 
@@ -472,10 +479,8 @@ private:
     std::optional<std::pair<SymbolId, std::size_t>> other(const std::pair<SymbolId, std::size_t>& fact) const {
         const auto& type = symbol(fact.first).type;
         if (type.kind != TypeKind::Enum || !valid(type.symbol)) return std::nullopt;
-        std::size_t count = 0;
-        for (const auto& item : program_.symbols)
-            if (item.kind == SymbolKind::Variant && item.owner == type.symbol) ++count;
-        if (count != 2 || fact.second > 1) return std::nullopt;
+        const auto count = variants_.find(type.symbol);
+        if (count == variants_.end() || count->second != 2 || fact.second > 1) return std::nullopt;
         return std::pair{fact.first, 1 - fact.second};
     }
 
@@ -561,10 +566,7 @@ private:
                 report_library(node.span, cls, "an allocation runs a constructor of another class than the library's");
             return;
         }
-        const bool constructed = std::ranges::any_of(program_.symbols, [&](const IrSymbol& item) {
-            return item.owner == cls && item.kind == SymbolKind::Function && item.name == "init";
-        });
-        if (constructed) report_library(node.span, cls, "an allocation skips every constructor of the library's");
+        if (constructed_.contains(cls)) report_library(node.span, cls, "an allocation skips every constructor of the library's");
     }
 
     // A program body is never the constructor of a library class, so it

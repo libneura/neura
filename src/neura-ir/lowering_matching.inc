@@ -943,7 +943,7 @@ Lowering::CoverPattern Lowering::variant_pattern(const PatternSyntax& pattern, c
         auto tag = node(IrOp::EnumTag, pattern.span, arm_index_type);
         tag.operands.push_back(value);
         auto ordinal = node(IrOp::Integer, pattern.span, arm_index_type);
-        ordinal.text = std::to_string(enum_ordinal(program_, variant));
+        ordinal.text = std::to_string(variant_ordinal(variant));
         test = equals(std::move(tag), std::move(ordinal), pattern.span);
     } else {
         auto constant = node(IrOp::Reference, pattern.span, type);

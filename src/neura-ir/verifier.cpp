@@ -253,12 +253,21 @@ private:
         return local;
     }
     std::map<SymbolId, std::vector<std::uint64_t>> enum_ordinals_;
+    std::map<SymbolId, std::uint64_t> variant_ordinals_;
     std::map<SymbolId, bool> guarded_enums_;
 
     bool stable_local(const IrNode& load) const {
         return load.op == IrOp::Load && load.operands.empty() && valid(load.symbol) &&
                symbol(load.symbol).kind == SymbolKind::Local && symbol(load.symbol).constant &&
                !deferred_binding(symbol(load.symbol));
+    }
+
+    // A variant's ordinal, read from the table once: the program does not
+    // change while it is verified.
+    std::uint64_t ordinal_of(SymbolId variant) {
+        const auto [found, added] = variant_ordinals_.try_emplace(variant, 0);
+        if (added) found->second = static_cast<std::uint64_t>(enum_ordinal(program_, variant));
+        return found->second;
     }
 
     const std::vector<std::uint64_t>& ordinals_of(SymbolId enumeration) {
@@ -3154,7 +3163,7 @@ private:
             // as an AnyUnpack is by a test of its any's tag.
             if (guarded_enum(variant.owner)) {
                 const auto& base = node.operands.front();
-                const auto ordinal = static_cast<std::uint64_t>(enum_ordinal(program_, node.symbol));
+                const auto ordinal = ordinal_of(node.symbol);
                 if (!stable_local(base) ||
                     std::ranges::find(enum_tags_, std::pair{copied(base.symbol), ordinal}) == enum_tags_.end())
                     report(node.span, "enum projection of " + name(node.symbol) +

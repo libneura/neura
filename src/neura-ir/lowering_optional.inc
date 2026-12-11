@@ -585,7 +585,7 @@ IrNode Lowering::tag_is(const IrNode& value, SymbolId variant, const Span& span)
     auto tag = node(IrOp::EnumTag, span, IrType{TypeKind::Integer, "uint32", no_symbol, {}});
     tag.operands.push_back(value);
     auto ordinal = node(IrOp::Integer, span, tag.type);
-    ordinal.text = std::to_string(enum_ordinal(program_, variant));
+    ordinal.text = std::to_string(variant_ordinal(variant));
     auto result = node(IrOp::Binary, span, bool_type);
     result.text = "==";
     result.operands.push_back(std::move(tag));

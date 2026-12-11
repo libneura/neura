@@ -143,7 +143,7 @@ tools-install 52  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-events-order 51  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 lifetime-programs-defer-statements 50  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)
 nesting-limits 120  # estimate: Linux x86-64 Release took 56.6 s with the .nir boundary and the image tools on 2026-12-02; not yet measured on Windows
-diagnostics-fix-scale 20  # estimate: four checks and fixes of 16,000 and 64,000 sites, about 9 s on Linux x86-64 Release on 2026-12-07
+diagnostics-fix-scale 240  # estimate: checks and fixes at 16,000 to 64,000 sites and the two match cases at 8,000 to 32,000, about 120 s on Linux x86-64 Release on 2026-12-11; not yet measured on Windows
 class-headers 30  # estimate: not yet measured on Windows
 diagnostics-conversion-scale 10  # estimate: checks and fixes of 1,000 to 32,000 conversion sites and every prefix of a short file, about 5 s on Linux x86-64 Release on 2026-12-09
 stdlib-tree-map 50  # measured: Tier 1 Windows shards, run 46216583896 (a664b732)

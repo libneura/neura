@@ -119,7 +119,33 @@ Only declarations written in the imported header itself are imported, not those 
 | A variadic function | A function whose further arguments are untyped: an integer passes as an `int` when it fits and a `long long` otherwise, a float as a `double`, a bool as an `int`, and a string or segment as an address |
 | A `static inline` function | A call to an exported wrapper compiled into the image's native library |
 
-C names are kept; a name that is a Neura keyword, reserved word or [built-in type name](Types.md#built-in-type-names) (`List` and `byte` included) gets a trailing underscore, so a C `struct List` is the class `List_`. A declaration with no mapping is left out of the module, and using it is a compile error that names the reason. This covers function-like macros, bit-fields, unions passed by value, `long double`, `_Complex`, 128-bit integers, packed or explicitly aligned structs, flexible array members, and block pointers (a block is not a code address, so an upcall stub cannot stand in for one). A declaration is imported when it is in the imported header itself, or in a header that the imported header includes, directly or through other such headers, whose file name begins with an underscore. C libraries use such files to hold the declarations of a public header: Apple's `stdlib.h` consists of `_stdlib.h` and similar files. A function declared in any other included header is not part of the import; using it names the file that declares it. The compiler follows the `#include` directives that libclang reports, so a name with a directory part, such as `bits/types/__FILE.h` in glibc's `stdio.h`, counts when its file name begins with an underscore. The nullability qualifier `_Nonnull` makes a pointer parameter or result never absent, and `_Nullable` on a `const char*` parameter makes its `string` overload take `string?`; a pointer member of a struct or a pointer global is always `MemorySegment?`. The generated module lists every such declaration in a comment at its top.
+C names are kept, spelled as in C, except those [Names](#names) renames. A declaration with no mapping is left out of the module, and using it is a compile error that names the reason. This covers function-like macros, bit-fields, unions passed by value, `long double`, `_Complex`, 128-bit integers, packed or explicitly aligned structs, flexible array members, and block pointers (a block is not a code address, so an upcall stub cannot stand in for one). A declaration is imported when it is in the imported header itself, or in a header that the imported header includes, directly or through other such headers, whose file name begins with an underscore. C libraries use such files to hold the declarations of a public header: Apple's `stdlib.h` consists of `_stdlib.h` and similar files. A function declared in any other included header is not part of the import; using it names the file that declares it. The compiler follows the `#include` directives that libclang reports, so a name with a directory part, such as `bits/types/__FILE.h` in glibc's `stdio.h`, counts when its file name begins with an underscore. The nullability qualifier `_Nonnull` makes a pointer parameter or result never absent, and `_Nullable` on a `const char*` parameter makes its `string` overload take `string?`; a pointer member of a struct or a pointer global is always `MemorySegment?`. The generated module lists every such declaration in a comment at its top.
+
+#### Names
+
+A C name keeps its spelling unless it collides, in the scope where the generated module declares it, with a Neura keyword, reserved word or [built-in type name](Types.md#built-in-type-names) (`List` and `byte` included), or with a name the generated module uses itself. A colliding name gets a trailing underscore, and one more for each further name in that scope that it would then be spelled like, whether the other is a C name or a name the module uses. So the name is the same for the same header, and a name that does not collide is never changed. The generated module lists each rename in a `// Renamed:` comment at its top, which `neura c-bindings` prints, and a renamed declaration still binds to its C symbol, offset, or parameter position.
+
+- **A struct's fields** collide with the members the class defines, `layout`, `of`, `read` and `write_to`, which are the interface above and keep their names; with `segment`, the parameter of `read` and `write_to`, and `neura_index`; with the import aliases of the module (`c_arena`, `c_descriptor`, `c_float32`, `c_float64`, `c_layout`, `c_linker`, `c_lookup`, `c_method`, `c_segment`, `c_value`, `c_value_layout`, `c_variadic`); and with the name of the class itself and of the class of each struct-typed field. A field `read` is therefore `read_`, and is `read__` beside a C field `read_`.
+- **A function's parameters** collide with the import aliases and the module's helpers (below), with the classes of the structs in its signature, and with any name that begins with `neura_`, which the generated body uses for its arena, result and copies of struct arguments. A parameter without a name is `arg` and its position, and takes underscores beside a parameter of that name.
+- **The names of the module** (functions, globals, enumerators, constants of macros, classes) collide with the import aliases, with `neura_lookup`, `neura_library`, `neura_pointer` and `neura_present`, and with names that begin with `neura_handle_` or `neura_call_`, which the module defines for each function. The names the module derives from a global `x`, `x_segment`, `get_x` and `set_x`, take underscores when a C name has that spelling.
+- **A struct tag and an ordinary name.** C keeps the tag of `struct stat` apart from the function `stat`; Neura has one scope, so the tag yields: the class is `stat_` when the header also declares a function, global, enumerator, macro or typedef name of another struct that has the name `stat`, whatever order they are declared in. A struct that has a typedef is named by the typedef, which is an ordinary name and keeps its spelling. A class named like a local of the generated code (`segment`, `value`, `neura_index` or a local of a body) takes the underscore too.
+
+A union is not imported. The `read` field of glibc's `struct _IO_cookie_io_functions_t` is why `import c("stdio.h")` once failed: the class defines its own `read`. Here the struct is `stat_` and its field `read` is `read_`:
+
+```c
+struct stat { int size; int read; };
+int stat(const char *path, struct stat *out);
+```
+
+<!-- example: fragment: imports stat.h, which the page does not provide -->
+```neura
+import Std.DynamicForeign.MemorySegment as memory;
+import c("stat.h") as c;
+
+const reads = func(entry: c.stat_) -> int32 => entry.read_;
+const load = func(segment: memory.MemorySegment) -> c.stat_ => c.stat_.read(segment);
+const lookup = func(path: string, out: memory.MemorySegment) -> int32 => c.stat(path, out);
+```
 
 ## Upcalls
 

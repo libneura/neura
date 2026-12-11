@@ -1985,8 +1985,11 @@ if(BUILD_TESTING AND NEURA_SDK)
     # Only released versions of NeuraIR and NVR are written, and every reader
     # refuses a version that only a development build wrote.
     set(released_versions_host "")
+    if(TARGET neura_launcher AND NOT WIN32)
+        list(APPEND released_versions_host --native)
+    endif()
     if(TARGET neura-server-host)
-        set(released_versions_host "$<TARGET_FILE:neura-server-host>")
+        list(APPEND released_versions_host "$<TARGET_FILE:neura-server-host>")
     endif()
     add_test(NAME released-format-versions COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/released-versions.py" "$<TARGET_FILE:neura>"
@@ -2265,7 +2268,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(hook-operations PROPERTIES TIMEOUT 300)
 
-    # The reference state forms of class hooks in images before NVR 1.16: the
+    # The reference state forms of class hooks in images of NVR 1.8 and 1.9: the
     # loader's refusals, and the run-time policy cast and fallback reads in
     # every execution mode.
     add_test(NAME hook-forms COMMAND "${Python3_EXECUTABLE}"

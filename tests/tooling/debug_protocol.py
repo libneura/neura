@@ -229,6 +229,28 @@ let App = module:program.Entry (
         refused = evaluate('param == 97', success=False)
         self.assertIn("compares a char only with a char, not char with uint64", refused['message'])
 
+    def test_an_image_of_an_unreleased_version_is_refused(self):
+        # NVR 1.10 to 1.17 were never released (docs/runtime/NVR.md, Released
+        # versions): the debugger refuses such an image at launch, as `run`
+        # does, and a released one launches.
+        path = self.source('released.nra', '''import Std.Program as program;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        image = self.root / 'released.nvr'
+        subprocess.run([str(NEURA), 'build', str(path), '-o', str(image)], check=True, capture_output=True)
+        data = image.read_bytes()
+        for version in range(10, 18):
+            stamped = self.root / f'unreleased-{version}.nvr'
+            stamped.write_bytes(data[:6] + version.to_bytes(2, 'little') + data[8:])
+            failed = self.client.request('launch', {'program': str(stamped), 'cwd': str(self.root)}, success=False)
+            self.assertIn(f'format version 1.{version} was written by a development build of Neura 0.3.1',
+                          failed['message'])
+        self.launch(image)
+
     def test_char_names_of_an_older_image_are_plain_words(self):
         # Before NVR 1.15 a name ending in `.$char` marks nothing: the word
         # of an image that declares 1.14 shows as the uint32 it holds.

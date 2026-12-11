@@ -11,12 +11,13 @@ every reader refuses an unreleased version at the header.
 The test writes real artifacts, marks copies of them with each unreleased
 version and checks the refusal at every command that reads them: for a .nir
 file `emit-ir`, `build`, `prove` and an artifact import in `check`; for an
-image `run` at each tier and with the JIT, `disassemble`, `decompile`,
-`build --native` and `neura-server-host`. Released artifacts, including the
+image `run` at each tier and at tier 2 with the JIT where the platform has
+one, `disassemble`, `decompile`, `inspect-image`, and, where they are built, `build --native`
+and `neura-server-host`. Released artifacts, including the
 0.3.0 fixtures of the repository, are still read. The examples are written
 with a released version.
 
-Usage: released-versions.py <neura> <repository> [<neura-server-host>]
+Usage: released-versions.py <neura> <repository> [--native] [<neura-server-host>]
 """
 
 from pathlib import Path
@@ -26,7 +27,10 @@ import tempfile
 
 NEURA = Path(sys.argv[1]).resolve()
 ROOT = Path(sys.argv[2]).resolve()
-SERVER_HOST = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+OPTIONAL = sys.argv[3:]
+NATIVE = '--native' in OPTIONAL
+HOSTS = [argument for argument in OPTIONAL if argument != '--native']
+SERVER_HOST = Path(HOSTS[0]).resolve() if HOSTS else None
 
 NIR_RELEASED = set(range(0, 16)) | {24}
 NVR_RELEASED = set(range(0, 10)) | {18}
@@ -97,11 +101,13 @@ def accepted(what, result, expected=None):
 
 def image_entries(image):
     entries = [(f'run --tier={tier}', [str(NEURA), 'run', f'--tier={tier}', str(image)]) for tier in (0, 1, 2)]
-    entries.append(('run --jit=on', [str(NEURA), 'run', '--tier=2', '--jit=on', str(image)]))
+    entries.append(('run --jit=auto', [str(NEURA), 'run', '--tier=2', '--jit=auto', str(image)]))
     entries.append(('disassemble', [str(NEURA), 'disassemble', str(image), '-o', str(image.with_suffix('.nvra'))]))
     entries.append(('decompile', [str(NEURA), 'decompile', str(image)]))
-    entries.append(('build --native', [str(NEURA), 'build', '--native', str(image), '-o',
-                                       str(image.with_suffix('.exe'))]))
+    entries.append(('inspect-image', [str(NEURA), 'inspect-image', '--json', str(image)]))
+    if NATIVE:
+        entries.append(('build --native', [str(NEURA), 'build', '--native', str(image), '-o',
+                                           str(image.with_suffix('.exe'))]))
     return entries
 
 

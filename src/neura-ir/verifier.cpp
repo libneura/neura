@@ -9,6 +9,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "conformance.hpp"
+#include "conversion.hpp"
 #include "control_flow.hpp"
 #include "float.hpp"
 #include "host_binding.hpp"
@@ -894,6 +895,46 @@ private:
             report(entry.span, "record " + name(id) + " names " + name(constructor) + " as its constructor");
         if (entry.type.kind != TypeKind::Record || entry.type.symbol != id)
             report(entry.span, "record " + name(id) + " does not have the record type kind");
+        if (!program_.records_erased) check_record_conversions(id, entry);
+    }
+
+    // A record that conforms to Convertible<T> has a `convert` alternative
+    // of its own that returns T, or an interface's default `convert` that
+    // does (docs/lang/Types.md, Conversions): specialization calls the
+    // record's alternative directly, selected by the call's result type.
+    void check_record_conversions(SymbolId id, const IrSymbol& entry) {
+        const auto views = nominal_views(program_, entry.type);
+        const auto converts = [&](const IrSymbol& function, const IrType& target) {
+            return function.kind == SymbolKind::Function && function.parameters.empty() && function.type == target;
+        };
+        for (const auto& view : views) {
+            if (!convertible_interface(program_, view.symbol) || view.arguments.size() != 1) continue;
+            const auto& target = view.arguments.front();
+            bool found = false;
+            for (SymbolId member = 0; member < program_.symbols.size() && !found; ++member) {
+                const auto& item = program_.symbols[member];
+                if (item.owner != id || item.kind != SymbolKind::Function) continue;
+                const bool named = item.name == "convert" ||
+                    (valid(item.overload_group) && symbol(item.overload_group).owner == id &&
+                     symbol(item.overload_group).name == "convert");
+                found = named && converts(item, target);
+            }
+            for (const auto& other : views) {
+                if (found) break;
+                if (!valid(other.symbol) || symbol(other.symbol).kind != SymbolKind::Interface ||
+                    convertible_interface(program_, other.symbol))
+                    continue;
+                for (SymbolId member = 0; member < program_.symbols.size() && !found; ++member) {
+                    const auto& item = program_.symbols[member];
+                    found = item.owner == other.symbol && item.name == "convert" && item.has_body &&
+                            (converts(item, target) || (item.kind == SymbolKind::Function && item.parameters.empty() &&
+                                                        open_type(item.type)));
+                }
+            }
+            if (!found)
+                report(entry.span, "record " + name(id) + " conforms to Convertible<" + describe(target) +
+                                       "> but has no 'convert' alternative that returns it");
+        }
     }
 
     // A default (docs/design/Calls030.md) belongs to a parameter of a

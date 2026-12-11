@@ -203,7 +203,7 @@ private:
                 // A call through an interface the record implements, from
                 // code generic over a type parameter bound by it: the
                 // record's own method, called directly.
-                item.symbol = implementation(record, item.symbol);
+                item.symbol = implementation(record, item.symbol, item.type);
                 item.op = IrOp::Call;
             }
             break;
@@ -228,14 +228,26 @@ private:
     }
 
     // The method of `record` that implements `requirement`: its own method
-    // of that name and arity (the receiver now its first parameter).
-    SymbolId implementation(SymbolId record, SymbolId requirement) const {
+    // of that name and arity (the receiver now its first parameter). The
+    // alternatives of `convert` differ by their result alone, so the call's
+    // result type selects among the head and its alternatives (Types.md,
+    // Conversions).
+    SymbolId implementation(SymbolId record, SymbolId requirement, const IrType& result) const {
         const auto& wanted = program_.symbols[requirement];
         const auto found = by_name_.find({record, wanted.name});
-        if (found != by_name_.end())
-            for (const auto method : found->second)
-                if (program_.symbols[method].parameters.size() == wanted.parameters.size() + 1) return method;
-        throw std::logic_error("a record has no method for " + wanted.name);
+        if (found == by_name_.end()) throw std::logic_error("a record has no method for " + wanted.name);
+        std::vector<SymbolId> candidates;
+        for (const auto method : found->second) {
+            if (program_.symbols[method].parameters.size() != wanted.parameters.size() + 1) continue;
+            candidates.push_back(method);
+            for (const auto alternative : methods_)
+                if (program_.symbols[alternative].overload_group == method && alternative != method)
+                    candidates.push_back(alternative);
+        }
+        if (candidates.size() == 1) return candidates.front();
+        for (const auto method : candidates)
+            if (program_.symbols[method].type == result) return method;
+        throw std::logic_error("a record has no method for " + wanted.name + " that returns the call's type");
     }
 
     // The `$value` field of the borrow box `box`.

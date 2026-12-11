@@ -1,0 +1,9 @@
+error[E0415]: cannot convert Point to string
+ --> $DIR/conversion-record-unlisted.nra:8:42
+  |
+8 | const show = func(p: Point) -> string => p as string;
+  |                                          ^^^^^^^^^^^
+  |
+  = help: 'Point' declares 'convert' to string but does not implement Convertible<string>: add 'implements Convertible<string>'
+
+For more information about this error, try `neura explain E0415`.

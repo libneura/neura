@@ -1,9 +1,9 @@
-error[E0504]: a record cannot conform to Convertible<T>
- --> $DIR/conversion-under-optional-record.nra:6:1
-  |
-6 | const R = record (x: int64) implements Convertible<S>;
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conforms to Convertible<T> for S
-  |
-  = note: a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>
+error[E0403]: cannot convert R? to S?
+  --> $DIR/conversion-under-optional-record.nra:11:35
+   |
+11 | const cast = func(r: R?) -> S? => r as S?;
+   |                                   ^^^^^^^ an optional is not converted
+   |
+   = help: unwrap it first: '(r as R) as S?'
 
-For more information about this error, try `neura explain E0504`.
+For more information about this error, try `neura explain E0403`.

@@ -4,7 +4,7 @@ error[E0584]: an argument is not converted implicitly; write 'as string'
 10 | const use = func(name: Name) -> string => take(name);
    |                                                ^^^^ converts to string only through its Convertible conformance
    |
-   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
 help: write 'as string'
    |
 10 | const use = func(name: Name) -> string => take(name as string);

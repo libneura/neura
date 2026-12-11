@@ -3436,8 +3436,9 @@ void Lowering::check_interfaces(SymbolId id) {
 // implements one conformance. A derived class inherits its base's
 // alternatives: it declares only those it adds, and those it overrides,
 // with 'override'. An interface's default `convert` implements its
-// conformance as any default does. An interface conforms through its
-// members' classes, so only a class is checked.
+// conformance as any default does. A record conforms as a class without a
+// base does. An interface conforms through its members' classes and
+// records, so only a class or a record is checked.
 void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets) {
     if (symbol(id).kind != SymbolKind::Class) return;
     const auto describe_targets = [&] {
@@ -3446,11 +3447,9 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
             text += (i == 0 ? "" : i + 1 == targets.size() ? " and " : ", ") + describe(targets[i]);
         return text;
     };
-    if (record_class(id))
-        throw Diagnostic(symbol(id).span, "a record cannot conform to Convertible<T>")
-            .with_code("E0504")
-            .label("conforms to Convertible<T> for " + describe_targets())
-            .note("a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>");
+    // A record conforms as a class does, by specialization: it has no base
+    // and no interface value (docs/lang/Types.md, Conversions).
+    const std::string kind = record_class(id) ? "record" : "class";
     const auto nominal = symbol(id).type;
     // `as` reaches the class itself, its bases and its interfaces without
     // calling user code, so none of them is a conversion's target.
@@ -3461,8 +3460,9 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
                                                   ", which it already is")
                 .with_code("E0588")
                 .label("conforms to Convertible<" + describe(target) + ">, and " + describe(target) +
-                       (target == nominal ? " is the class itself" : " is a base or an interface of the class"))
-                .note("'as' reaches the class itself, its bases and its interfaces without calling user code");
+                       (target == nominal ? " is the " + kind + " itself" : " is a base or an interface of the " + kind))
+                .note(kind == "record" ? "'as' reaches the record itself and its interfaces without calling user code"
+                                       : "'as' reaches the class itself, its bases and its interfaces without calling user code");
     const auto own_head = own_member(id, "convert");
     if (own_head != no_symbol && (symbol(own_head).kind != SymbolKind::Function || static_member(own_head)))
         throw Diagnostic(symbol(own_head).span, "'convert' does not implement a Convertible conformance")
@@ -3481,7 +3481,7 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
             throw Diagnostic(symbol(branch).span, "'convert' does not implement a Convertible conformance")
                 .with_code("E0504")
                 .label("each alternative of 'convert' is exported, takes no parameters, and returns the T of one of "
-                       "the class's Convertible<T>: " + describe_targets());
+                       "the " + kind + "'s Convertible<T>: " + describe_targets());
         }
         if (!covered.emplace(key, branch).second)
             throw Diagnostic(symbol(branch).span, "duplicate overload parameter signature for 'convert'")
@@ -3547,15 +3547,16 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
     for (const auto& target : targets) {
         if (covered.contains(type_key(target))) continue;
         if (own.empty() && covered.empty())
-            throw Diagnostic(symbol(id).span, "class must declare 'convert' for its Convertible conformances")
+            throw Diagnostic(symbol(id).span, kind + " must declare 'convert' for its Convertible conformances")
                 .with_code("E0504")
                 .label("conforms to Convertible<T> for " + describe_targets())
-                .help("declare 'export let convert = func() -> T => ...', with an 'or func() -> U => ...' alternative "
-                      "for each further type");
+                .help("declare 'export " + std::string(kind == "record" ? "const" : "let") +
+                      " convert = func() -> T => ...', with an 'or func() -> U => ...' alternative for each further "
+                      "type");
         throw Diagnostic(own.empty() ? symbol(id).span : symbol(own.front()).span,
                          "'convert' has no alternative that returns " + describe(target))
             .with_code("E0504")
-            .label("the class conforms to Convertible<" + describe(target) + ">")
+            .label("the " + kind + " conforms to Convertible<" + describe(target) + ">")
             .help("add 'or func() -> " + describe(target) + " => ...'");
     }
 }
@@ -3937,7 +3938,9 @@ bool Lowering::convertible_view(const IrType& view) const {
 // or else the interface's requirement, which dispatch selects by the
 // result type. No symbol where the source does not conform.
 SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
-    if (source.kind != TypeKind::Object && source.kind != TypeKind::TypeParameter) return no_symbol;
+    if (source.kind != TypeKind::Object && source.kind != TypeKind::TypeParameter &&
+        !(source.kind == TypeKind::Record && record_class(source.symbol)))
+        return no_symbol;
     const auto views = nominal_views(program_, source);
     const auto conformance = std::ranges::find_if(views, [&](const IrType& view) {
         return convertible_view(view) && view.arguments.front() == target;
@@ -3946,7 +3949,8 @@ SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
     const auto requirement = own_member(conformance->symbol, "convert");
     // A class's own alternative or its nearest base's: dispatch runs the
     // most derived one.
-    if (source.kind == TypeKind::Object && symbol(source.symbol).kind == SymbolKind::Class)
+    if ((source.kind == TypeKind::Object || source.kind == TypeKind::Record) &&
+        symbol(source.symbol).kind == SymbolKind::Class)
         if (const auto found = inherited_conversion(source.symbol, source, target); found != no_symbol)
             return found;
     if (requirement == no_symbol) return no_symbol;
@@ -6246,7 +6250,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto receiver = value(expr.operands[0], context);
         if (receiver.type.kind == TypeKind::Tuple) {
             const auto& index = expr.operands[1];
-            const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text)
+            const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text, true)
                                                                                     : std::nullopt;
             if (!field || *field >= receiver.type.arguments.size())
                 throw Diagnostic(index.span, "tuple indexing requires a nonnegative literal in range")
@@ -6428,11 +6432,31 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
             // A conformance to the optional of the target is not used for
             // the target itself: `as` takes the conformance to exactly T.
             if (expr.kind == ExprKind::Cast && !optional_payload(target) &&
-                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::TypeParameter)) {
+                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::TypeParameter ||
+                 (source.type.kind == TypeKind::Record && record_class(source.type.symbol)))) {
                 const auto optional = optional_type(target, expr.span, context);
                 if (cast_method(source.type, optional) != no_symbol)
                     error.help(describe(source.type) + " converts to " + describe(optional) + ": write 'as " +
                                describe(optional) + "'");
+            }
+            // A class or record that declares a `convert` returning the
+            // target without listing the conformance: `as` calls only a
+            // conformance's `convert` (Types.md, Conversions).
+            if (expr.kind == ExprKind::Cast &&
+                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::Record) &&
+                source.type.symbol < program_.symbols.size() && symbol(source.type.symbol).kind == SymbolKind::Class) {
+                const auto head = own_member(source.type.symbol, "convert");
+                if (head != no_symbol && symbol(head).kind == SymbolKind::Function && !static_member(head)) {
+                    resolve(head);
+                    auto alternatives = entries_[head].overloads;
+                    alternatives.insert(alternatives.begin(), head);
+                    if (std::ranges::any_of(alternatives, [&](SymbolId branch) {
+                            return symbol(branch).parameters.empty() && symbol(branch).type == target;
+                        }))
+                        error.help("'" + symbol(source.type.symbol).name + "' declares 'convert' to " +
+                                   describe(target) + " but does not implement Convertible<" + describe(target) +
+                                   ">: add 'implements Convertible<" + describe(target) + ">'");
+                }
             }
             throw error;
         }
@@ -9282,7 +9306,7 @@ std::vector<Diagnostic> implicit_conversions(DiagnosticSink* sink, std::size_t m
         auto error = Diagnostic(span, "an argument is not converted implicitly; write 'as " + typings.target + "'")
                          .with_code("E0584")
                          .label("converts to " + typings.target + " only through its Convertible conformance")
-                         .note("'as T' converts a value whose class conforms to 'Convertible<T>'; an argument "
+                         .note("'as T' converts a value whose type conforms to 'Convertible<T>'; an argument "
                                "is converted only where it is written");
         std::string reason = typings.declined;
         if (reason.empty() && typings.fixes.size() != 1)

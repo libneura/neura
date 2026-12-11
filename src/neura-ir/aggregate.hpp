@@ -145,8 +145,14 @@ inline std::size_t enum_ordinal(const IrProgram& program, SymbolId variant) {
     return ordinal;
 }
 
-inline std::optional<std::size_t> aggregate_index(std::string_view text) {
+// The index of a projection, an enum field order or a borrow path as the
+// writer spells it: decimal digits only, without a sign, spaces or a
+// leading zero (canonical), in range of size_t. A reader refuses any other
+// spelling (E0706), so that one index has one spelling. Source text, which
+// may be written `t[01]`, is read with `leading_zeros`.
+inline std::optional<std::size_t> aggregate_index(std::string_view text, bool leading_zeros = false) {
     if (text.empty()) return std::nullopt;
+    if (!leading_zeros && text.size() > 1 && text.front() == '0') return std::nullopt;
     std::size_t result = 0;
     const auto end = text.data() + text.size();
     const auto [next, error] = std::from_chars(text.data(), end, result);

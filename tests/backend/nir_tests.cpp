@@ -8913,14 +8913,63 @@ export const run = func() -> int {
     fs::remove_all(directory);
 }
 
-// A borrow's path through a record's components is read by value, as the
-// verifier reads a projection (aggregate_index). The path exists only after
-// specialization has erased the records into tuples, which no .nir file
-// carries, so the test respells it in process, between specialization and
-// reference storage: the component index `1` respelled `01` materializes the
-// clean program at both places that read the path (reference_storage.cpp,
-// the view and its rewrite), and `1x`, which std::stoul read as 1, is E0899.
-NEURA_TEST(nir, record_borrow_paths_are_read_by_value) {
+// A record's Convertible<T> conformances (docs/lang/Types.md, Conversions):
+// specialization calls the record's own `convert` alternative for T, which
+// it selects by the call's result type, so a .nir whose record conforms to
+// Convertible<T> without an alternative that returns T is refused by the
+// verifier instead of reaching specialization.
+NEURA_TEST(nir, record_conversion_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-conversion";
+    fs::create_directories(directory);
+    const auto source = directory / "conversion.nra";
+    std::ofstream(source) << R"(import { Convertible } from Std.Core.Convertible;
+
+const R = record (n: int64) implements Convertible<int64>, Convertible<string> (
+    export const convert = func -> int64 => n
+        or func -> string => n.to_string();
+);
+
+const label = func<T: Convertible<string>>(item: T) -> string => item as string;
+
+export const run = func() -> int64 {
+    const r = R(3);
+    return (r as int64) + label(r).byte_length as int64;
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "conversion.nir")).empty(), "the honest program verifies after .nir");
+    auto specialized = honest;
+    specialize(specialized);
+    check(verify_ir(specialized).empty(), "the specialized program verifies");
+    SymbolId alternative = no_symbol;
+    for (SymbolId id = 0; id < honest.symbols.size(); ++id) {
+        const auto& item = honest.symbols[id];
+        if (item.kind == SymbolKind::Function && item.type.kind == TypeKind::String && item.owner < honest.symbols.size() &&
+            honest.symbols[item.owner].name == "R" && item.overload_group != no_symbol)
+            alternative = id;
+    }
+    check(alternative != no_symbol, "R's alternative that returns string was found");
+    auto forged = honest;
+    forged.symbols[alternative].type = {TypeKind::Bool, "bool", no_symbol, {}};
+    const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+    check(std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+              return issue.message.find("conforms to Convertible<string> but has no 'convert' alternative that returns it") !=
+                     std::string::npos;
+          }),
+          "a record without its string alternative is refused: " +
+              (issues.empty() ? std::string("nothing reported") : issues.front().message));
+    fs::remove_all(directory);
+}
+
+// An index of a projection is spelled as the writer spells it: decimal
+// digits without a sign, spaces or a leading zero, in range of the
+// aggregate (aggregate_index). A borrow's path through a record's components
+// exists only after specialization has erased the records into tuples,
+// which no .nir file carries, so its projections are respelled in process
+// between specialization and reference storage; a tuple's projection is
+// respelled in a .nir round trip. Every other spelling, `01` among them, is
+// refused by the verifier, so reference storage never reads one.
+NEURA_TEST(nir, record_borrow_paths_take_canonical_indices) {
     const auto directory = fs::temp_directory_path() / "neura-nir-borrow-paths";
     fs::create_directories(directory);
     const auto source = directory / "paths.nra";
@@ -8941,15 +8990,22 @@ export let Main = module : program.Entry (
         let xs: List<Out> = new;
         xs.append(Out(4, In(5, 6)));
         bump(&xs[0].inner);
+        const t = (7, 8);
         console.print_line(o.x.to_string() + " " + o.inner.a.to_string() + " " + o.inner.b.to_string() + " " +
-            xs[0].x.to_string() + " " + xs[0].inner.a.to_string() + " " + xs[0].inner.b.to_string());
+            xs[0].x.to_string() + " " + xs[0].inner.a.to_string() + " " + xs[0].inner.b.to_string() + " " +
+            t[1].to_string());
         return program.ExitCode.Ok;
     };
 );
 )";
-    auto honest = lower_files({source});
+    const auto lowered = lower_files({source});
+    check(verify_ir(read_nir(write_nir(lowered), "paths.nir")).empty(), "the honest program verifies after .nir");
+    auto honest = lowered;
     specialize(honest);
-    const auto projections = [](IrProgram& program) {
+    check(verify_ir(honest).empty(), "the specialized program verifies");
+    // The projections `1` of a program: in a borrow's path (`borrows`) or
+    // of a tuple outside any borrow.
+    const auto projections = [](IrProgram& program, bool borrows) {
         std::vector<IrNode*> found;
         const auto under = [&](const auto& self, IrNode& node) -> void {
             if (node.op == IrOp::Project && node.text == "1" && node.operands.size() == 1) found.push_back(&node);
@@ -8958,9 +9014,12 @@ export let Main = module : program.Entry (
         };
         const auto walk = [&](const auto& self, IrNode& node) -> void {
             if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol) {
-                under(under, node);
+                if (borrows) under(under, node);
                 return;
             }
+            if (!borrows && node.op == IrOp::Project && node.text == "1" && node.operands.size() == 1 &&
+                node.operands.front().type.kind == TypeKind::Tuple)
+                found.push_back(&node);
             for (auto* region : {&node.operands, &node.body, &node.alternative})
                 for (auto& child : *region) self(self, child);
         };
@@ -8968,45 +9027,34 @@ export let Main = module : program.Entry (
             for (auto& node : body.instructions) walk(walk, node);
         return found;
     };
-    // After materialization, every projection spelled `01` is read back as
-    // `1`, so that the forged program can be compared with the clean one.
-    const auto canonical = [](IrProgram& program) {
-        const auto walk = [&](const auto& self, IrNode& node) -> void {
-            if (node.op == IrOp::Project && node.text == "01") node.text = "1";
-            for (auto* region : {&node.operands, &node.body, &node.alternative})
-                for (auto& child : *region) self(self, child);
-        };
-        for (auto& body : program.bodies)
-            for (auto& node : body.instructions) walk(walk, node);
-    };
     auto counted = honest;
-    check_equal(projections(counted).size(), std::size_t{2}, "two borrows go through the component 'inner'");
-    auto clean = honest;
-    materialize_reference_storage(clean);
-    for (std::size_t which = 0; which < 2; ++which) {
-        {
+    check_equal(projections(counted, true).size(), std::size_t{2}, "two borrows go through the component 'inner'");
+    auto lowered_count = lowered;
+    check(!projections(lowered_count, false).empty(), "the lowered program projects the tuple");
+    const auto reports_index = [](const std::vector<VerificationIssue>& issues) {
+        return std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("projection index or result type does not match the aggregate field") !=
+                   std::string::npos;
+        });
+    };
+    // `2` is the component count of In and the element count of the tuple.
+    const std::vector<std::string> spellings{"01", "1x", "-1", "+1", " 1", "1 ", "", std::string(25, '9'), "2"};
+    for (const auto& spelling : spellings) {
+        for (std::size_t which = 0; which < 2; ++which) {
             auto forged = honest;
-            projections(forged)[which]->text = "01";
-            materialize_reference_storage(forged);
-            canonical(forged);
-            check(same_program(forged, clean), "borrow " + std::to_string(which) +
-                                                   " with its index spelled 01 materializes the clean program: " +
-                                                   mismatch);
+            projections(forged, true)[which]->text = spelling;
+            check(reports_index(verify_ir(forged)), "borrow " + std::to_string(which) + " with its index spelled '" +
+                                                        spelling + "' is refused by the verifier");
         }
-        auto forged = honest;
-        projections(forged)[which]->text = "1x";
-        bool refused = false;
-        try {
-            materialize_reference_storage(forged);
-        } catch (const Diagnostic& diagnostic) {
-            refused = std::string(diagnostic.code()) == "E0899";
-        }
-        check(refused, "borrow " + std::to_string(which) + " with its index spelled 1x is E0899");
+        auto forged = lowered;
+        projections(forged, false).front()->text = spelling;
+        check(reports_index(verify_ir(read_nir(write_nir(forged), "forged.nir"))),
+              "a .nir whose tuple index is spelled '" + spelling + "' is refused by the verifier");
     }
     for (const bool optimize : {true, false}) {
         const auto ran = run_program(lower_files({source}), optimize);
         check(ran.result.completed, "the program completes");
-        check_equal(ran.output, std::string("1 2 13 4 5 16\n"), optimize ? "optimized output" : "unoptimized output");
+        check_equal(ran.output, std::string("1 2 13 4 5 16 8\n"), optimize ? "optimized output" : "unoptimized output");
     }
     fs::remove_all(directory);
 }

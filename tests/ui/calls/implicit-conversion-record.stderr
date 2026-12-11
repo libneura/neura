@@ -1,0 +1,13 @@
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion-record.nra:13:17
+   |
+13 |     return wide(near) as int32;
+   |                 ^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+13 |     return wide(near as int64) as int32;
+   |                     +++++++++
+
+For more information about this error, try `neura explain E0584`.

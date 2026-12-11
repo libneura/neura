@@ -1,8 +1,11 @@
-// A record does not conform to Convertible<T> (E0504), so `R? as S?`
-// never reaches a conversion.
+// A record converts by its Convertible<T> conformance, but no conversion
+// runs under an optional layer: `R? as S?` is E0403, as it is for a class,
+// and the help unwraps first.
 import { Convertible } from Std.Core.Convertible;
 
 const S = record (x: int64);
-const R = record (x: int64) implements Convertible<S>;
+const R = record (x: int64) implements Convertible<S> (
+    export const convert = func -> S => S(x);
+);
 
 const cast = func(r: R?) -> S? => r as S?;

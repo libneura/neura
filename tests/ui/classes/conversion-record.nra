@@ -1,5 +1,6 @@
-// Only a class conforms to Convertible<T>: a record has no methods to
-// declare 'convert' with.
+// A record conforms to Convertible<T> as a class does, and declares
+// 'convert' for each conformance: a record that lists Convertible<T> and
+// declares no 'convert' does not implement it (E0504).
 import { Convertible } from Std.Core.Convertible;
 
 const Point = record (x: int64, y: int64) implements Convertible<string>;

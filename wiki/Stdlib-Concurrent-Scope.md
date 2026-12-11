@@ -44,7 +44,7 @@ The following sections give this module's contract from the [standard-library de
 `Scope` is the handle that `scope (name) { ... }` binds: the scope's cancellation signal and its deadline ([Concurrency, section 7](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#7-cancellation-deadlines-and-resources)). A program does not construct one.
 
 ```neura
-let stop_after = func(limit: durations.Duration) -> int {
+const stop_after = func(limit: durations.Duration) -> int {
     scope (group) {
         let _ = group.cancel_after(limit);
         let counting = spawn count_until_stopped();

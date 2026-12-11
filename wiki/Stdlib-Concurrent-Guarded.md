@@ -40,14 +40,14 @@ The following sections give this module's contract from the [standard-library de
 `Guarded<T>` is mutable state that tasks may share, one at a time ([Concurrency, section 8](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#8-shared-state)). The guard owns the state; a task reaches it only inside `with`, and nothing that refers to it can leave.
 
 ```neura
-let visit = func(tally: guards.Guarded<Tally>) {
+const visit = func(tally: guards.Guarded<Tally>) {
     tally.with<int>(func(state: Tally) -> int {
         state.count += 1;
         return state.count;
     });
 };
 
-let visits = func -> int {
+const visits = func -> int {
     let tally = guards.create<Tally>(func -> Tally => new Tally());
     scope {
         spawn visit(tally);

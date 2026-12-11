@@ -23,7 +23,7 @@ The release also adds language features and one new standard library module, `St
 
 A numeric literal may contain `'` between digits, and it may end in a type suffix. The marks make a long value easier to read. The suffix fixes the literal's type, so the literal no longer takes the type of its context.
 
-<!-- example: fragment: run this body after introducing the import aliases from Construction -->
+<!-- example: check -->
 ```neura
 let x = 120'000'000u64;
 let y = 64'000s32;
@@ -49,7 +49,7 @@ A literal with no suffix is unchanged: it takes the expected numeric type, or `i
 
 An `if` condition may open with one `let` declaration, a `;`, and then the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and the `else` body, and nowhere after the statement. The declaration may bind one name or destructure, and it follows the ordinary rules for `let`. The text after `;` is a condition under the same rules as a condition written on its own.
 
-<!-- example: fragment: run this body after introducing the import aliases from Construction -->
+<!-- example: check -->
 ```neura
 import Std.Io.Console as console;
 
@@ -127,29 +127,28 @@ A constructor assigns every field that has no initializer and whose type is not 
 
 ## Dot tags
 
-A tag may be introduced with `.` instead of `#`. The two spellings mean the same thing in every position a tag is allowed ([Tags](Tags.md#syntax)): before a declaration, before an enum variant's name, and before a parameter's name.
+A tag is written with `.`: before a declaration, before an enum variant's name, and before a parameter's name ([Tags](Tags.md#syntax)).
 
 ```text
-tags  := ( sigil tag | sigil '[' tag (',' tag)* [','] ']' )+
-sigil := '#' | '.'
+tags  := ( '.' tag | '.' '[' tag (',' tag)* [','] ']' )+
 ```
 
-<!-- example: fragment: run this body after introducing the import aliases from Construction -->
+<!-- example: check -->
 ```neura
 .Pure
-export let area = func(width: int32, height: int32) -> int32 => width * height;
+export const area = func(width: int32, height: int32) -> int32 => width * height;
 
 .[Deprecated(as_of: "0.3.1", reason: "use area"), NoDiscard]
-export let size = func(width: int32, height: int32) -> int32 => width * height;
+export const size = func(width: int32, height: int32) -> int32 => width * height;
 ```
 
-`.Pure` is `.Pure`, and `.[A, B(...)]` is `#[A, B(...)]`. Everything after the sigil is unchanged: tag names, arguments, groups, stacking, documentation comments among tags, and every rule about which declaration a tag may sit on. The two spellings may be mixed in one file and in one stack of tags. A tag written either way is the same tag to the compiler, so the checks, the diagnostics, NeuraIR, `neura docs` output, and the emitted image do not depend on the spelling.
+`.Pure` is the tag `Pure`, and `.[A, B(...)]` the tags `A` and `B(...)` together. After the sigil come the tag names, arguments, groups and stacking, with documentation comments among the tags, and every rule about which declaration a tag may sit on.
 
 No expression or statement starts with `.`, so a `.` where a declaration, a variant, or a parameter may begin always opens a tag. A `.` after an operand is still member access, and a member access continued on the next line (`value` on one line, `.name()` on the next) is unchanged.
 
-Whatever is an error with `#` is the same error with `.`: a dot tag before a statement that takes no tags is `E0909`, and an unknown or misspelled tag name is reported as it is for `#`. A `.` at the start of a declaration that is followed by neither a tag name nor `[` is a syntax error at the `.`.
+A dot tag before a statement that takes no tags is `E0909`, and an unknown or misspelled tag name is `E0900`. A `.` at the start of a declaration that is followed by neither a tag name nor `[` is [E0271](../diagnostics/E0271.md).
 
-Later in 0.3.1 the `#` sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
+Earlier in 0.3.1 a tag could also be written with `#`, which meant the same. That sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
 
 ## Modifiers
 
@@ -527,10 +526,10 @@ let current = p.read();   // 20
 - No operation exposes the storage's memory address.
 - `clone()` cannot create a dangling reference.
 - `write()` accepts only values of the declared type.
-- A non-nil `Pointer<T>` always refers to valid managed storage.
+- A `Pointer<T>` always refers to valid managed storage.
 - Pointers follow the [task transfer rules](#type-erasure-and-native-code), including moves through a join result.
 
-A `Pointer<T>` binding may itself be `nil` under Neura's existing class-reference rules. Dereferencing a nil pointer produces a defined runtime trap, never an unchecked memory access.
+A `Pointer<T>` is never absent, as no class type is; a `Pointer<T>?` may be. `as Pointer<T>` on an absent one is a defined runtime trap, `nil class reference`, never an unchecked memory access.
 
 For reference-valued `T`, `read()` follows Neura's ordinary value semantics: it may return a managed object reference rather than a deep copy.
 
@@ -734,7 +733,7 @@ Borrowing is compiler-enforced. A mutable borrow cannot be duplicated, retained,
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-unique.nra, inside a main -->
+<!-- example: check -->
 ```neura
 let Point = class (
     export let x: int64 = 0;
@@ -833,7 +832,7 @@ It is intended for data structures, graph representations, shared application ob
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-shared.nra, inside a main -->
+<!-- example: check -->
 ```neura
 import * from Std.Core.Pointer;
 
@@ -1072,11 +1071,11 @@ These restrictions require compiler enforcement, including checks of generic typ
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-atomic-locked.nra, inside a main -->
+<!-- example: check -->
 ```neura
 import * from Std.Core.Pointer;
 
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
 
@@ -1157,7 +1156,7 @@ The implementation should reuse Neura's existing `Std.Concurrent.Guarded<T>` syn
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-atomic-locked.nra, inside a main -->
+<!-- example: check -->
 ```neura
 import * from Std.Core.Pointer;
 
@@ -1235,11 +1234,11 @@ Memory allocation failures must result in a defined failure rather than memory c
 
 ## 3.2 Nullability
 
-Nil pointers follow Neura's existing reference semantics.
+A pointer type is never absent: an absent pointer is a `Pointer<T>?`, as for any class ([Optional types](Types.md#optional-types)).
 
-A nil pointer is not equivalent to an arbitrary or uninitialized memory address.
+An absent pointer is not equivalent to an arbitrary or uninitialized memory address.
 
-Calling an instance method on a nil pointer results in a defined runtime trap.
+A method is not called through a `P?` ([E0592](../diagnostics/E0592.md)); `as P` on an absent one is a defined runtime trap.
 
 For operations where a target may no longer be available, use `Optional<T>` rather than returning a potentially invalid pointer.
 
@@ -1275,7 +1274,7 @@ Where the existing language cannot express the required borrow restrictions, com
 
 ## 3.6 Runtime failures
 
-Operations that fail because of invalid indices, nil references, or unavailable objects must have defined behavior.
+Operations that fail because of invalid indices, a cast of an absent reference, or unavailable objects must have defined behavior.
 
 A safe runtime trap is acceptable.
 
@@ -1624,7 +1623,7 @@ Each row names the tests that carry the item in this repository. `qualify.py` is
 | 12 | Concurrent atomic operations | `schedules`: `test_compare_exchange_has_one_winner` (four tasks compare-exchange from one expected target and exactly one wins) and `test_swap_hands_each_target_to_one_caller`; `test_atomic_loads_are_live`; `qualify.py` cross-task tests. Each of the first two fails when a call is placed between the check and the write |
 | 13 | Collection during atomic operations | `test_atomic_pointer_sequences_survive_collections` |
 | 14, 15 | Locked mutation under contention, leaking protected state | `schedules`: `test_locked_updates_are_exact`, `test_locked_mutable_state_is_exclusive`; `test_locked_pointer_state_stays_under_the_lock` (E0602, E0580); `borrow-returned-to-a-locked-pointer` |
-| 16 | Nil handling | `test_bounds_and_nil`; `test_a_method_of_a_nil_pointer_traps`: a method of a nil `UniquePointer`, `SharedPointer`, `WeakPointer`, `SoftPointer`, `AtomicPointer` or `LockedPointer`, one that reads a field and `to_string`, which reads none, traps with `nil class reference` in every tier. Every instance-method call first reads the receiver's tag, and the runtime faults on a nil handle there; only a receiver the compiler proves non-nil skips that separate test, and `--no-nil-check-elision` and the optimizer do not change a nil receiver's trap |
+| 16 | Nil handling | `test_bounds_and_nil`; `test_a_method_of_a_nil_pointer_traps`: a method called on an absent `UniquePointer`, `SharedPointer`, `WeakPointer`, `SoftPointer`, `AtomicPointer` or `LockedPointer` through `p as P` on a `P?`, one that reads a field and `to_string`, which reads none, traps with `nil class reference` in every tier. Every instance-method call first reads the receiver's tag, and the runtime faults on a nil handle there; only a receiver the compiler proves non-nil skips that separate test, and `--no-nil-check-elision` and the optimizer do not change a nil receiver's trap |
 | 17 | Generic type restrictions | `test_declared_kinds_accept_their_targets`, `type-argument` and `generic-argument` programs of `ui` |
 | 18 | Optimization equivalence | builds in both modes: `test_shared_and_weak_pointers`, `test_shared_pointers_cross_tasks_with_immutable_targets`, `test_atomic_and_locked_pointers`, `test_atomic_and_locked_pointers_cross_tasks`, `test_soft_reads_around_an_evicting_object_allocation` and the tests that already looped over both builds. Only `test_shared_and_weak_pointers` was shown to catch an optimizer fault (a pass that removes an unused call of a function that may trap); the other three compare the builds without a shown sensitivity. The optimizer does not decide about retains and allocations from their effect summaries: letting the inliner take a function that allocates, or giving `Allocate` and the retain operations no effects, leaves every optimized pointer image byte-identical and fails no suite, since a function that allocates may also trap and the inliner refuses that first. What the optimizer must preserve is covered by `tests/ir-optimization/programs/fields.nra`, which compares both builds around a field store |
 

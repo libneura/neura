@@ -87,7 +87,9 @@ A bodyless function of a trusted standard library module binds a kernel by endin
 
 <!-- example: fragment: a member of a trusted standard library module; user code cannot bind a kernel -->
 ```neura
-export let sha256 = func(bytes: List<uint8>) -> List<uint8> kernel("neura.digest.sha256", 1);
+let Digest = module (
+    export let sha256 = func(bytes: List<uint8>) -> List<uint8> kernel("neura.digest.sha256", 1);
+);
 ```
 
 Only library source may bind a kernel (`E0780` elsewhere). Lowering looks the kernel up in the compiler's table

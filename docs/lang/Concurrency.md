@@ -72,7 +72,7 @@ The rules the rest of the page specifies, in one place. [Design notes](../design
 
 <!-- example: fragment: calls fetch_user, fetch_orders, and build_response and returns a Page, none of which the page defines, and omits the result import -->
 ```neura
-let load_page = func(user_id: int64) -> result.Result<Page> {
+const load_page = func(user_id: int64) -> result.Result<Page> {
     scope {
         let user_task = spawn fetch_user(user_id);
         let orders_task = spawn fetch_orders(user_id);
@@ -126,7 +126,7 @@ Policies that combine results are named helpers in `Std.Concurrent.Tasks`, not l
 
 <!-- example: fragment: calls fetch_price, which the page does not define, and omits the result and tasks imports -->
 ```neura
-let quote = func -> result.Result<List<int>> {
+const quote = func -> result.Result<List<int>> {
     let calls: List<(func() -> result.Result<int>)> = new([
         func -> result.Result<int> => fetch_price("tea"),
         func -> result.Result<int> => fetch_price("cake")
@@ -338,7 +338,7 @@ A `send` or `receive` that can complete does so even when the task's context is 
 
 <!-- example: fragment: a worker function that uses Job, Outcome, handle, and the channels import, none of which the page defines -->
 ```neura
-let worker = func(next_job: channels.Receiver<Job>, results: channels.Sender<Outcome>) {
+const worker = func(next_job: channels.Receiver<Job>, results: channels.Sender<Outcome>) {
     loop {
         match (next_job.receive()) {
             channels.Received.Value(job) => {
@@ -461,7 +461,7 @@ A trap still ends the run without cleanup, and the runner then closes every file
 
 <!-- example: fragment: cache_owner without the CacheRequest enum and the channels and hash_maps imports it uses -->
 ```neura
-let cache_owner = func(requests: channels.Receiver<CacheRequest>) {
+const cache_owner = func(requests: channels.Receiver<CacheRequest>) {
     let entries = hash_maps.create<string, string>();  // Owned by this task alone.
     loop {
         match (requests.receive()) {

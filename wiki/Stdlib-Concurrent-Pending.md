@@ -44,7 +44,7 @@ The following sections give this module's contract from the [standard-library de
 A `Pending<T>` is a host operation that was started rather than awaited ([Concurrency, section 6.1](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#61-waiting-for-a-host-request-in-a-select)). The task goes on while the host works, and `wait()` collects the result later. `start_sleep(span)` is the started form of `SystemClock.sleep(span)`.
 
 ```neura
-let wait_or_message = func(inbox: channels.Receiver<int>) -> int {
+const wait_or_message = func(inbox: channels.Receiver<int>) -> int {
     last sleeping = pending.start_sleep(durations.of_millis(100));
     select {
         let finished = sleeping.wait() => {

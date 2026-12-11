@@ -34,7 +34,7 @@ The following sections give this module's contract from the [standard-library de
 `Cancellation` is what the running task can ask about its own cancellation ([Concurrency, section 7](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#7-cancellation-deadlines-and-resources)). Cancellation is cooperative: a running task is never interrupted, so a loop that computes for long asks.
 
 ```neura
-let count_until_stopped = func -> int {
+const count_until_stopped = func -> int {
     let rounds = 0;
     while (!cancellation.requested()) {
         rounds += 1;

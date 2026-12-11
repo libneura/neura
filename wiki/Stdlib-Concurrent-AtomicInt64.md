@@ -46,11 +46,11 @@ The following sections give this module's contract from the [standard-library de
 `AtomicInt64` is a signed 64-bit integer that tasks may share ([Concurrency, section 8](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#8-shared-state)).
 
 ```neura
-let count_one = func(hits: atomics.AtomicInt64) {
+const count_one = func(hits: atomics.AtomicInt64) {
     hits.add(1);
 };
 
-let count_twice = func -> int64 {
+const count_twice = func -> int64 {
     let hits = atomics.create(0);
     scope {
         spawn count_one(hits);

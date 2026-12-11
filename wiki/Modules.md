@@ -121,8 +121,10 @@ A module in that source tree may bind a bodyless, non-generic function to a vers
 
 <!-- example: fragment: a host binding, which the compiler accepts only inside a module of the trusted standard library -->
 ```neura
-let WriteResult = enum (Ok, Error(uint32));
-let write_line = func(message: string) -> WriteResult host("neura.console.write_line", 1);
+let Console = module (
+    const WriteResult = enum (Ok, Error(uint32));
+    let write_line = func(message: string) -> WriteResult host("neura.console.write_line", 1);
+);
 ```
 
 The result enum has exactly two variants. `Ok` represents success without a value and `Ok(T)` represents success with one value. `Error(uint32)` carries the host error code. Supported host data include Boolean and numeric values, strings, arrays, lists, and tuples made of supported types. The runner must register the named service with the matching version and signature. The compiler emits imports only for bindings reached by the built program. [NVM](NVM#host-calls-and-standard-output) defines value transfer and continuation behavior.
@@ -133,9 +135,11 @@ A module in that tree may also mark a function with a block body as a host callb
 
 <!-- example: fragment: a host callback with an ellipsis for its body, accepted only inside a module of the trusted standard library -->
 ```neura
-let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
-    ...
-} callback("neura.ffi.upcall", 1);
+let Upcalls = module (
+    let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
+        ...
+    } callback("neura.ffi.upcall", 1);
+);
 ```
 
 A callback is a non-generic module function whose parameters are host data and whose result is host data or void. The image includes a callback when the built program reaches a member of the module that declares it, and records it in the `CALB` table ([NVR](NVR#imports-and-optional-source-maps)). `Std.DynamicForeign` uses one for [upcalls](ForeignInterop#upcalls).
@@ -148,7 +152,7 @@ A callback is a non-generic module function whose parameters are host data and w
 ```neura
 // In app/words.nra:
 let Words = module (
-    export extension let shout = func(text: string, marks: int = 1) -> string {
+    export extension const shout = func(text: string, marks: int = 1) -> string {
         return text + "!";
     };
 );

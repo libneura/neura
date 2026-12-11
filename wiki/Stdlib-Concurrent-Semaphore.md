@@ -46,7 +46,7 @@ The following sections give this module's contract from the [standard-library de
 `Semaphore` is a counting semaphore that tasks may share ([Concurrency, section 8](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#8-shared-state)). It bounds how many tasks do something at once.
 
 ```neura
-let limited = func(permits: semaphores.Semaphore, job: int) -> int {
+const limited = func(permits: semaphores.Semaphore, job: int) -> int {
     match (permits.acquire()) {
         semaphores.AcquireOutcome.Acquired => {
             let answer = square(job);

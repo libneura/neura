@@ -36,11 +36,11 @@ The following sections give this module's contract from the [standard-library de
 `Tasks` holds helpers that run a group of calls as tasks and combine their results ([Concurrency, section 4.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#42-errors-and-traps)). A call is a function value that takes no arguments. Each helper opens its own scope, so it has cancelled and drained every call it started before it returns.
 
 ```neura
-let quote = func -> result.Result<List<int>> {
-    let calls: List<(func() -> result.Result<int>)> = [
+const quote = func -> result.Result<List<int>> {
+    let calls: List<(func() -> result.Result<int>)> = new([
         func -> result.Result<int> => fetch_price("tea"),
         func -> result.Result<int> => fetch_price("cake")
-    ];
+    ]);
     return tasks.all_ok<int>(calls);
 };
 ```

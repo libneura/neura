@@ -3,6 +3,6 @@
 import { Convertible } from Std.Core.Convertible;
 
 const S = record (x: int64);
-const R = record implements Convertible<S> (x: int64);
+const R = record (x: int64) implements Convertible<S>;
 
 const cast = func(r: R?) -> S? => r as S?;

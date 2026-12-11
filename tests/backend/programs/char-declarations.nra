@@ -19,7 +19,7 @@ let Main = module:program.Entry (
         letters.append(second);
         const maybe: char? = if (letters.length > 5) 'x' else nil;
         const box = new Box();
-        const glyph = new Glyph('g', nil);
+        const glyph = Glyph('g', nil);
         console.print_line($"{mark}{first}{second}{letters.length}{maybe ?? '-'}{box.letter}{box.other ?? '-'}{glyph.letter}{glyph.spare ?? '-'}{pick()}{pick(maybe: 'y')}");
         return program.ExitCode.Ok;
     };

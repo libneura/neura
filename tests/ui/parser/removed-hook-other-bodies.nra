@@ -1,5 +1,6 @@
-// A removed class hook clause (E0295) at the head of an interface, a module,
-// an enum or an anonymous class body; the label names the kind.
+// A removed class hook clause (E0295) at the head of an interface, a module
+// or an enum body; the label names the kind. The anonymous class is retired
+// (E0298).
 let Named = interface (
     | get: instance;
     export let name = func -> string;
@@ -13,8 +14,3 @@ let Color = enum (
     | get: instance;
     Red,
 );
-
-let thing = new class (
-    | get: instance;
-    export let size: int = 1;
-)();

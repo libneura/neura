@@ -209,15 +209,15 @@ let AbsenceTests = module (
         test.assert_equal_string("nil", shown(bridge.decode_as<Rec>("{\"size\":2,\"note\":null}").note));
         test.assert(decode_error("{\"size\":null}", types.of<Rec>()).contains("reflect.json.type"));
         test.assert_equal_string("n", shown(bridge.decode_as<Rec>("{\"size\":2,\"note\":\"n\"}").note));
-        test.assert_equal_string("{\"size\":2}", bridge.encode(variants.of(new Rec(2, nil))));
+        test.assert_equal_string("{\"size\":2}", bridge.encode(variants.of(Rec(2, nil))));
     };
 
     export let test_linked_nodes = func() -> void {
-        last chain = new Node("a", new Node("b", nil));
+        last chain = Node("a", Node("b", nil));
         last text = bridge.encode(variants.of(chain));
         test.assert_equal_string("{\"name\":\"a\",\"next\":{\"name\":\"b\"}}", text);
         last back: Node = bridge.decode_as<Node>(text);
-        test.assert(back === chain);
+        test.assert(back == chain);
         test.assert_equal_string("b", (back.next ?? chain).name);
         test.assert(bridge.decode_as<Node>("{\"name\":\"a\",\"next\":null}").next == nil);
         test.assert(decode_error("{\"next\":null}", types.of<Node>()).contains("$.name"));

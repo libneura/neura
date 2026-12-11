@@ -869,17 +869,10 @@ class LanguageServerTests(unittest.TestCase):
         shapes, star = self.root / 'shapes.nra', self.root / 'star.nra'
         source = ('import * from Shapes;\n'
                   'const P2 = record (x: int);\n'
-<<<<<<< ours
                   'const w2 = func(t: string) -> int => 1 or func(t: string, n: int) -> int => n;\n'
                   'const mk = func() -> int {\n'
-                  '    let p = new Point(1, 2);\n'
-                  '    let q = new P2(1);\n'
-=======
-                  'let w2 = func(t: string) -> int => 1 or func(t: string, n: int) -> int => n;\n'
-                  'let mk = func() -> int {\n'
                   '    let p = Point(1, 2);\n'
                   '    let q = P2(1);\n'
->>>>>>> theirs
                   '    return write("x", 2) + w2("a", 1) + w2("b") + p.x + q.x;\n'
                   '};\n')
         self.client.open(shapes, self.SHAPES)
@@ -890,15 +883,9 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(self.rename_edits(star, source, 6, 'w2', 'w3'),
                          [('star.nra', 2, 6, 'w3'), ('star.nra', 6, 27, 'w3'), ('star.nra', 6, 40, 'w3')])
         self.assertEqual(self.rename_edits(star, source, 4, 'Point', 'Spot'),
-<<<<<<< ours
-                         [('shapes.nra', 1, 17, 'Spot'), ('star.nra', 4, 16, 'Spot')])
-        self.assertEqual(self.rename_edits(star, source, 5, 'P2', 'Q2'),
-                         [('star.nra', 1, 6, 'Q2'), ('star.nra', 5, 16, 'Q2')])
-=======
                          [('shapes.nra', 1, 17, 'Spot'), ('star.nra', 4, 12, 'Spot')])
         self.assertEqual(self.rename_edits(star, source, 5, 'P2', 'Q2'),
                          [('star.nra', 1, 6, 'Q2'), ('star.nra', 5, 12, 'Q2')])
->>>>>>> theirs
 
     def test_rename_is_refused_when_a_name_would_resolve_differently(self):
         words, main = self.root / 'words.nra', self.root / 'main.nra'
@@ -2116,11 +2103,7 @@ class LanguageServerTests(unittest.TestCase):
         ('E0282', RESOURCE + 'const work = func() -> Result<Unit> {\n'
                              '    using (source = new Resource()) {\n    }\n'
                              '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
-<<<<<<< ours
-        ('E0283', 'const User = record (id: int64, name: string);\nlet user = new User(7, "Ada");\n'
-=======
         ('E0283', 'const User = record (id: int64, name: string);\nlet user = User(7, "Ada");\n'
->>>>>>> theirs
                   'let renamed = new with(user) { name: "Grace" };\n'),
         ('E0284', 'const total = func(record: int) -> int => record + 1;\n'),
         ('E0286', 'const increment = func(value: &int) {\n    ++value;\n};\n'
@@ -2212,8 +2195,8 @@ class LanguageServerTests(unittest.TestCase):
         'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (E.A) { E.A => { }, E.B => { } }',
         'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { let v = inbox().receive() => { } }',
         'defer': 'defer work();',
-        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new P(1);',
-        'with': 'with (new P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
+        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new C(1);',
+        'with': 'with (P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
         'export': 'export let z = 1;', 'static': 'static const z = func() -> int => 1;',
         'override': 'export override let value = func() -> bool => true;', 'sealed': 'sealed let Z = class ( );',
         'synchronized': 'synchronized let Z = class ( );',
@@ -2221,8 +2204,8 @@ class LanguageServerTests(unittest.TestCase):
         'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
     }
     WORD_VALUES = {
-        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new P(1)',
-        'with': 'with (new P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil as P?',
+        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new C(1)',
+        'with': 'with (P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil as P?',
         'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
         'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
         'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )',
@@ -2232,7 +2215,7 @@ class LanguageServerTests(unittest.TestCase):
     # Typed places: what the word is written as there.
     WORD_IN_CONDITION = {
         'if': 'if (true) true else false', 'match': 'match (E.A) { E.A => true, E.B => false }',
-        'new': 'new P(1).x == 1', 'with': 'with (new P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
+        'new': 'new C(1).x == 1', 'with': 'with (P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
         'nameof': 'nameof(work) == "work"',
     }
     WORD_PLACES = (
@@ -2286,7 +2269,7 @@ class LanguageServerTests(unittest.TestCase):
          True, {'using', 'defer', 'return'}, {'return': 'return Result<Unit>.Ok(Unit.Value);'}),
         ('function initializer', 'const f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
         ('after return', 'const f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
-         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
+         {'new': 'new C(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
           'nameof': 'nameof(work).byte_length', 'nil': None,
           'unless': 'unless (false) 1;\n    return 0', 'true': None, 'false': None, 'func': None,
           'iterator': None}),
@@ -2297,7 +2280,7 @@ class LanguageServerTests(unittest.TestCase):
         ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
         ('match arm value', 'const f = func() -> int {\n    return match (E.A) {\n        E.A => §,\n        E.B => 2,\n    };\n};\n',
          False, {'if', 'match', 'new'},
-         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
+         {'new': 'new C(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
           'true': None, 'false': None, 'func': None, 'iterator': None}),
         ('iterable', 'const f = func() {\n    for (let i in §) { }\n};\n', False, {'if', 'match'},
          {'if': 'if (true) [1] else [2]', 'match': 'match (E.A) { E.A => [1], E.B => [2] }', 'new': None,
@@ -2311,13 +2294,8 @@ class LanguageServerTests(unittest.TestCase):
                  'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
                  'let Resource = class implements closeable.Closeable (\n'
                  '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
-<<<<<<< ours
-                 'const P = record (x: int);\nconst work = func() { };\n'
+                 'const P = record (x: int);\nlet C = class (export x: int);\nconst work = func() { };\n'
                  'const inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
-=======
-                 'const P = record (x: int);\nlet work = func() { };\n'
-                 'let inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
->>>>>>> theirs
                  '    return i;\n};\n'
                  'const make = func() -> int => 1;\nconst keep = func<T>(v: T) { };\nconst E = enum (A, B);\n'
                  'let Shape = class (\n    export let value = func() -> bool => false;\n);\n'

@@ -1,35 +1,26 @@
 error[E0295]: class hook clauses were removed
- --> $DIR/removed-hook-other-bodies.nra:4:5
+ --> $DIR/removed-hook-other-bodies.nra:5:5
   |
-4 |     | get: instance;
+5 |     | get: instance;
   |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of an interface
   |
   = note: a class has no hook clauses; accessor clauses after a member are unchanged
   = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
 
 error[E0295]: class hook clauses were removed
- --> $DIR/removed-hook-other-bodies.nra:9:5
-  |
-9 |     | set: value;
-  |     ^^^^^^^^^^^^^ a class hook clause at the head of a module
-  |
-  = note: a class has no hook clauses; accessor clauses after a member are unchanged
-  = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
-
-error[E0295]: class hook clauses were removed
-  --> $DIR/removed-hook-other-bodies.nra:13:5
+  --> $DIR/removed-hook-other-bodies.nra:10:5
    |
-13 |     | get: instance;
-   |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of an enum
+10 |     | set: value;
+   |     ^^^^^^^^^^^^^ a class hook clause at the head of a module
    |
    = note: a class has no hook clauses; accessor clauses after a member are unchanged
    = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored
 
 error[E0295]: class hook clauses were removed
-  --> $DIR/removed-hook-other-bodies.nra:18:5
+  --> $DIR/removed-hook-other-bodies.nra:14:5
    |
-18 |     | get: instance;
-   |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of an anonymous class
+14 |     | get: instance;
+   |     ^^^^^^^^^^^^^^^^ a class hook clause at the head of an enum
    |
    = note: a class has no hook clauses; accessor clauses after a member are unchanged
    = help: for a hook that rejected nil, declare the reference with a non-optional type; call a transforming hook's code where the value is read or stored

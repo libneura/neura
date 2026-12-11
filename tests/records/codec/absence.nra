@@ -26,8 +26,8 @@ const written = func(row: Row) -> string => match (RowJson.encode(row)) {
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(written(new Row(1, nil, Optional<int>.None)));
-        console.print_line(written(new Row(2, "n", Optional<int>.Some(3))));
+        console.print_line(written(Row(1, nil, Optional<int>.None)));
+        console.print_line(written(Row(2, "n", Optional<int>.Some(3))));
         console.print_line(show("{\"mine\":{\"variant\":\"None\"}}"));
         console.print_line(show("{\"size\":null,\"mine\":{\"variant\":\"None\"}}"));
         console.print_line(show("{\"size\":1,\"mine\":{\"variant\":\"None\"}}"));

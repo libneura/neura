@@ -56,6 +56,11 @@ neura::nvm::Capabilities granted_capabilities();
 struct Options {
     Command command = Command::Check;
     bool optimize = true;
+    // emit-ir --equality-sites: print the program's equality sites for the
+    // equality migration instead of the listing (neura-ir/equality_sites.hpp).
+    bool equality_sites = false;
+    // emit-ir --equality-sites-library: the same, with the library's sites.
+    bool equality_sites_library = false;
     bool elide_nil_checks = true;
     bool source_map = true;
     // build: emit the optional LIFT section (--no-lift-hints omits it).

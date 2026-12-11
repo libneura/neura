@@ -4908,8 +4908,9 @@ private:
             }
             nesting::wrap(op_span);
             auto binary = make_expression(Expr::Kind::Binary, span_from(start), op);
-            // The operator of `===` and `!==`, which a record refuses (E0597).
-            if (op == "===" || op == "!==") binary.operator_span = op_span;
+            // The operator of an equality, which its fixes rewrite (E0597) and
+            // the equality migration lists.
+            if (op == "===" || op == "!==" || op == "==" || op == "!=") binary.operator_span = op_span;
             binary.operands.push_back(std::move(left));
             binary.operands.push_back(std::move(right));
             left = std::move(binary);

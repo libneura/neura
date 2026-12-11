@@ -32,6 +32,7 @@
 #include "init_safety.hpp"
 #include "scoped_resources.hpp"
 #include "event_guard.hpp"
+#include "equality_sites.hpp"
 #include "static_initialization.hpp"
 #include "tags.hpp"
 #include "visibility.hpp"
@@ -5204,6 +5205,16 @@ IrNode arithmetic(std::string op, const Span& span, IrNode left, IrNode right) {
 
 IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expected) {
     const auto& op = expr.text;
+    // A written equality operator, for the equality migration's site list
+    // (equality_sites.hpp): recorded only while that list is asked for, and
+    // without effect on what is lowered.
+    const bool site = (op == "==" || op == "!=" || op == "===") && expr.operator_span && recording_equality_sites();
+    const auto note_site = [&](const char* path, const IrType& left_type, const IrType* right_type) {
+        if (!site) return;
+        add_equality_site({*expr.operator_span, expr.span, path, describe_equality_type(program_, left_type),
+                           right_type ? describe_equality_type(program_, *right_type) : std::string("nil"),
+                           has_type_parameter(left_type) || (right_type && has_type_parameter(*right_type))});
+    };
     // `a !== b` arrives here as `!(a === b)`.
     if (op == "===" && (expr.operands[0].kind == ExprKind::Nil || expr.operands[1].kind == ExprKind::Nil)) {
         // `x === nil` is a presence test, as `x == nil` is: no `equals` call.
@@ -5226,11 +5237,14 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             } catch (Diagnostic& error) {
                 if (error.code() == "E0403") {
                     auto written = value(expr.operands[1], context);
-                    if (const auto* inner = optional_payload(written.type); inner && *inner == left.type)
+                    if (const auto* inner = optional_payload(written.type); inner && *inner == left.type) {
+                        note_site("optional", left.type, &written.type);
                         return optional_equality(expr, std::move(left), std::move(written), context);
+                    }
                 }
                 throw;
             }
+            note_site("optional", left.type, &right.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
         const auto saved = hidden_local("$operand", left.type, expr.operands[0].span, context);
@@ -5255,8 +5269,10 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
                 written = value(expr.operands[1], context);
             } catch (Diagnostic&) {
             }
-            if (written && optional_payload(written->type))
+            if (written && optional_payload(written->type)) {
+                note_site("optional", left.type, &written->type);
                 return optional_equality(expr, std::move(left), std::move(*written), context);
+            }
             throw;
         } catch (...) {
             context.scopes.pop_back();
@@ -5264,6 +5280,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         }
         context.scopes.pop_back();
         require_type(result.type, bool_type, expr.span);
+        note_site("equals", left.type, result.operands.size() >= 2 ? &result.operands.back().type : nullptr);
         auto scoped = node(IrOp::ScopedValue, expr.span, bool_type);
         auto save = node(IrOp::Initialize, expr.operands[0].span);
         save.symbol = saved;
@@ -5324,21 +5341,29 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
             if (tested.type.kind == TypeKind::Char) error.note(character_value_note);
             throw error;
         }
+        note_site("nil", tested.type, nullptr);
         return presence_test(std::move(tested), expr.span, op == "==");
     } else {
         left = value(lhs, context, comparison ? nullptr : expected);
         if (equality && optional_payload(left.type)) {
             right = against(rhs, left.type);
+            note_site("optional", left.type, &right.type);
             return optional_equality(expr, std::move(left), std::move(right), context);
         }
         if (equality && class_reference(left.type)) {
-            if (rhs.kind == ExprKind::Nil) return nil_test(std::move(left), expr.span, op == "==");
+            if (rhs.kind == ExprKind::Nil) {
+                note_site("nil", left.type, nullptr);
+                return nil_test(std::move(left), expr.span, op == "==");
+            }
             // An owner is compared as itself, not converted to `class`
             // (E0466): comparing does not copy it.
             // An optional right operand is compared as one (optional_equality).
             const auto root = symbol(root_class()).type;
             right = value(rhs, context);
-            if (optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
+            if (optional_payload(right.type)) {
+                note_site("optional", left.type, &right.type);
+                return optional_equality(expr, std::move(left), std::move(right), context);
+            }
             if (!unique_owner(left.type)) require_type(right.type, root, rhs.span);
             if (unique_owner(left.type) && !class_reference(right.type))
                 throw Diagnostic(rhs.span, "expected a class or interface reference, got " + describe(right.type))
@@ -5346,7 +5371,10 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         } else {
             right = value(rhs, context, &left.type);
         }
-        if (equality && optional_payload(right.type)) return optional_equality(expr, std::move(left), std::move(right), context);
+        if (equality && optional_payload(right.type)) {
+            note_site("optional", left.type, &right.type);
+            return optional_equality(expr, std::move(left), std::move(right), context);
+        }
     }
     if (!comparison) {
         // Checked as a binary operation, then a string `+` joins as one
@@ -5363,6 +5391,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     if (!comparable(program_, receiver_type(left.type), op))
         throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
             .with_code("E0413");
+    if (equality) note_site(class_reference(left.type) ? "identity" : "value", left.type, &right.type);
     const auto op_kind = equality && left.type.kind == TypeKind::String ? IrOp::TextEqual : IrOp::Binary;
     auto result = node(op_kind, expr.span, bool_type);
     result.text = op;

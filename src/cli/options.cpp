@@ -424,6 +424,10 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("--no-optimize applies only to emit-ir, build, and test");
             }
             options.optimize = false;
+        } else if (arg == "--equality-sites" || arg == "--equality-sites-library") {
+            if (options.command != Command::EmitIr) throw std::runtime_error(std::string(arg) + " applies only to emit-ir");
+            options.equality_sites = true;
+            options.equality_sites_library = arg == "--equality-sites-library";
         } else if (arg == "--no-nil-check-elision") {
             if (options.command != Command::Build && options.command != Command::Test) {
                 throw std::runtime_error("--no-nil-check-elision applies only to build and test");

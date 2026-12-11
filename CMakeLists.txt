@@ -521,6 +521,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/ir_print.cpp
     src/neura-ir/integer.cpp
     src/neura-ir/float.cpp
+    src/neura-ir/equality_sites.cpp
     src/neura-ir/control_flow.cpp
     src/neura-ir/lifetime.cpp
     src/neura-ir/ownership.cpp

@@ -308,6 +308,7 @@
         PropositionSyntax result{};
         result.kind = PropositionSyntax::Kind::Equality;
         result.expressions.push_back(delimited_proof_term("=="));
+        result.operator_span = current().span;
         expect("==");
         result.expressions.push_back(expression(1, false));
         if (match(":")) result.type = type();

@@ -15,6 +15,7 @@
 #include "neura-ir/scoped_resources.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/equality_sites.hpp"
 #include "neura-ir/nir_format.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
@@ -247,7 +248,32 @@ neura::IrProgram load_program(const Options& options) {
     return program;
 }
 
+// emit-ir --equality-sites: the sites lowering records, then the comparisons
+// each instance of a generic makes at a generic site, read after
+// specialization with every optional still written as one. A program that
+// stops at an error prints the sites lowered before it and fails.
+int emit_equality_sites(const Options& options) {
+    neura::record_equality_sites(true);
+    neura::IrProgram program;
+    try {
+        program = load_program(options);
+        neura::require_valid_lowered_ir(program, "before specialization");
+        neura::SpecializationLimits limits;
+        limits.one_word_optionals = false;
+        neura::specialize(program, limits);
+    } catch (...) {
+        neura::print_equality_sites(std::cout, nullptr, "failed", options.equality_sites_library);
+        throw;
+    }
+    neura::print_equality_sites(std::cout, &program, "ok", options.equality_sites_library);
+    return 0;
+}
+
 int emit_ir(const Options& options) {
+    if (options.equality_sites) {
+        if (options.output) throw std::runtime_error("--equality-sites prints alone, without -o");
+        return emit_equality_sites(options);
+    }
     auto program = load_program(options);
     if (options.output) {
         // .nir holds NeuraIR as lowered, before optimization.

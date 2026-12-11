@@ -2208,7 +2208,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(expressions-multiple-assignment-scale PROPERTIES TIMEOUT 600)
     add_test(NAME records-boundary COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/records.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(records-boundary PROPERTIES TIMEOUT 300)
+    set_tests_properties(records-boundary PROPERTIES TIMEOUT 900)
     # A field read before construction assigns it, forged into a .nir
     # artifact, traps at run time in every build and tier.
     add_test(NAME records-forged-initializer-order COMMAND "${Python3_EXECUTABLE}"

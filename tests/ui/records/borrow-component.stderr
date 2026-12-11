@@ -1,9 +1,12 @@
-error[E0428]: a borrow of a record's component that is not a record is not supported yet
- --> $DIR/borrow-component.nra:7:40
+error[E0402]: a 'last' component of a record cannot be borrowed
+ --> $DIR/borrow-component.nra:7:49
   |
-7 | const f = func() { let p = P(1, 2); g(&p.x); };
-  |                                        ^^^ &int32 would borrow this place in place
+2 | const P = record (let x: int, y: int) (
+  |                               - declared here
+...
+7 | const f = func() { let p = P(1, 2); g(&p.x); g(&p.y); };
+  |                                                 ^^^
   |
-  = help: copy the value into a 'let' binding, pass that, and assign the result back
+  = help: build a changed copy with 'with(p) { y: ... }'
 
-For more information about this error, try `neura explain E0428`.
+For more information about this error, try `neura explain E0402`.

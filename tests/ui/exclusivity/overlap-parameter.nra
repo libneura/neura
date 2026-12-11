@@ -1,0 +1,6 @@
+// E0599: a value parameter is storage, borrowed twice.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func(p: int) -> int {
+    add(&p, &p);
+    return p;
+};

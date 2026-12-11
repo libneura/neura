@@ -1,0 +1,12 @@
+// E0599: section 14's 'point.translate(&point.x)': a 'mut' receiver and its
+// own scalar component as an argument.
+const Point = record (let x: int, let y: int) (
+    export mut const translate = func(by: &int) {
+        x += by;
+        y += by;
+    };
+);
+const f = func() {
+    let point = Point(1, 2);
+    point.translate(&point.x);
+};

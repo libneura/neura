@@ -227,6 +227,9 @@ struct StorageEscape {
     // The type of the value that escapes, which may hold the array or the
     // borrow rather than be one.
     IrType value_type{};
+    // Whether the value is a borrow of an element or a component, a box
+    // that the function's frame holds whatever holds the place.
+    bool view = false;
 };
 
 // Every escape in the bodies of `program`, in body order. `stage` says whether

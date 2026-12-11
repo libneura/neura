@@ -1,0 +1,9 @@
+error[E0428]: a local '&T' binding does not take a component under an array or list element
+ --> $DIR/binding-element.nra:6:20
+  |
+6 |     let e: &int = &xs[1].q.n;
+  |                    ^^^^^^^^^ a component of an element
+  |
+  = help: pass '&xs[1].q.n' as a call's argument, which borrows it for the call, or copy it into a 'let' binding and assign it back
+
+For more information about this error, try `neura explain E0428`.

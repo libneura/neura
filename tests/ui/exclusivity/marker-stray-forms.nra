@@ -1,0 +1,26 @@
+// E0293 on each call form of section 14: '&' on an argument to a parameter that
+// is not '&' is an error, and the fix removes it.
+const P = record (let x: int, let y: int) (
+    export mut const shift = func(by: int) { x += by; };
+);
+let C = class (
+    export const init = func(a: int) { };
+    export let show = func(value: int) -> int => value;
+);
+const one = func(value: int) -> int => value;
+const rec = func(p: P) -> int => p.x;
+const gen = func<T>(a: T) -> T => a;
+const many = func(rest: ...int) { };
+const f = func(c: C) {
+    let n = 1;
+    let p = P(1, 2);
+    one(&n);
+    rec(&p);
+    gen(&n);
+    const d = new C(&n);
+    c.show(&n);
+    const h = one;
+    h(&n);
+    many(&n, n);
+    p.shift(&n);
+};

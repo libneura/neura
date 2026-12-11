@@ -1,0 +1,62 @@
+// Component borrows (Types.md, Exclusivity) beside forms the integration
+// branch has and the lane's bed did not. A record matched by the unified
+// 'match', by position and by name, has its components borrowed in an
+// arm: the subject is the place, a pattern's bindings are copies. A
+// multiple assignment that stores a component evaluates its values, a
+// call that borrows that component among them, before its stores, so the
+// store replaces what the call wrote through the borrow. A list element's
+// component is borrowed while the callee assigns another component of the
+// same element with a compound assignment, which leaves the list's version
+// as it was. Values are written by hand.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Q = record (let n: int);
+const P = record (let x: int, let y: int, let q: Q);
+const add = func(v: &int, by: int) { v += by; };
+const take = func(v: &int) -> int {
+    v += 10;
+    return v * 2;
+};
+const arms = func(p: P) -> P {
+    let s = p;
+    match (s) {
+        P(0, y, _) => { add(&s.y, y); },
+        P { x: 1, q } => { add(&s.q.n, q.n + 100); },
+        P(x, _, _) if x > 5 => {
+            add(&s.x, 1);
+            add(&s.q.n, s.x);
+        },
+        _ => { add(&s.x, -1); },
+    }
+    return s;
+};
+const during = func(v: &int, all: List<P>) -> int {
+    all[0].y += 5;
+    v += 1;
+    all[0].x += 100;
+    return v;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("arm " + arms(P(0, 3, Q(4))).to_string());
+        console.print_line("arm " + arms(P(1, 3, Q(4))).to_string());
+        console.print_line("arm " + arms(P(7, 3, Q(4))).to_string());
+        console.print_line("arm " + arms(P(2, 3, Q(4))).to_string());
+        let p = P(1, 2, Q(3));
+        p.x, p.y = take(&p.x), p.x;
+        console.print_line("multiple " + p.to_string());
+        let n = 0;
+        p.q.n, n = take(&p.q.n), p.q.n;
+        console.print_line("multiple " + p.to_string() + " " + n.to_string());
+        let xs: List<P> = new([P(1, 2, Q(3)), P(4, 5, Q(6))]);
+        xs[1].y, xs[0].x = take(&xs[0].x), xs[0].x;
+        console.print_line("elements " + xs[0].to_string() + " " + xs[1].to_string());
+        let seen = during(&xs[1].x, xs);
+        console.print_line("compound " + seen.to_string() + " " + xs[0].to_string() + " " + xs[1].to_string());
+        let r = during(&xs[0].x, xs);
+        console.print_line("compound " + r.to_string() + " " + xs[0].to_string());
+        return program.ExitCode.Ok;
+    };
+);

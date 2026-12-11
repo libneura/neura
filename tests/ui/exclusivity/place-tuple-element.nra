@@ -1,0 +1,6 @@
+// A tuple's element is not a place that '&' reaches (E0293), so no call borrows it.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    let t = (1, 2);
+    add(&t[0], &t[1]);
+};

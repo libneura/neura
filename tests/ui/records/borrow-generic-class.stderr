@@ -1,4 +1,4 @@
-error[E0428]: '&' borrows a Boolean, numeric, string or record type, and C is none of them
+error[E0428]: '&' borrows a Boolean, numeric, character, string or record type, and C is none of them
   --> $DIR/borrow-generic-class.nra:5:10
    |
  5 |     set(&held, value);

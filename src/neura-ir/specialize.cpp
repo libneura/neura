@@ -697,8 +697,8 @@ private:
         }
         if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
             referent.kind != TypeKind::Bool && referent.kind != TypeKind::String &&
-            referent.kind != TypeKind::Record) {
-            auto error = Diagnostic(where, "'&' borrows a Boolean, numeric, string or record type, and " +
+            referent.kind != TypeKind::Char && referent.kind != TypeKind::Record) {
+            auto error = Diagnostic(where, "'&' borrows a Boolean, numeric, character, string or record type, and " +
                                                type_text(referent) + " is none of them").with_code("E0428");
             if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
             throw error;

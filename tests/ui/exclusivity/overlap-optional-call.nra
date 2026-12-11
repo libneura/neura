@@ -1,0 +1,8 @@
+// E0599: a call through '?.'.
+let C = class (
+    export const add = func(total: &int, amount: &int) { total += amount; };
+);
+const f = func(c: C?) {
+    let n = 1;
+    c?.add(&n, &n);
+};

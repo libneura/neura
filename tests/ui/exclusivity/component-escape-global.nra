@@ -1,0 +1,10 @@
+// E0452: a borrow of a component of a global record is the box of the
+// function that makes it, so a call that keeps it may outlive it even
+// though the global lives on.
+const P = record (let x: int, let y: int);
+let g: P = P(1, 2);
+const keep = func(v: &int) -> func() -> int => new func() -> int => v;
+const f = func() -> int {
+    const read = keep(&g.x);
+    return read();
+};

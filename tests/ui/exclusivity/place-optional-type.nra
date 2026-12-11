@@ -1,0 +1,2 @@
+// '&T?' is not a reference type (E0428).
+const add = func(total: &int?) { };

@@ -1,0 +1,23 @@
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-component.nra:11:10
+   |
+11 |     swap(p.x, p.y);
+   |          ^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+11 |     swap(&p.x, p.y);
+   |          +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-component.nra:11:15
+   |
+11 |     swap(p.x, p.y);
+   |               ^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+11 |     swap(p.x, &p.y);
+   |               +
+
+For more information about this error, try `neura explain E0286`.

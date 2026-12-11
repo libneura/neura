@@ -1,5 +1,5 @@
 // A 'mut' call on a list element and an '&' argument of another element of
-// the same list overlap: two indices cannot be shown distinct.
+// the same list overlap, whatever their indices.
 const P = record (let x: int, y: int) (
     export mut const bump = func() { x++; };
     export mut const take = func(o: &P) { x += o.x; };

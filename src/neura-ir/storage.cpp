@@ -519,6 +519,33 @@ private:
             }
             break;
         case IrOp::ReferencePlace: {
+            if (!known(node.symbol) && node.operands.size() == 1 && is_primitive_reference(node.type)) {
+                // A borrow of an element or a component (Types.md,
+                // Exclusivity) is a box that this frame allocates, whatever
+                // holds the place: it borrows the frame, under the name of
+                // the local or parameter that holds the place when one does.
+                const auto* root = &node.operands.front();
+                while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+                const bool view = root->op == IrOp::Index || root->op == IrOp::Project ||
+                                  (root->op == IrOp::Field && root->operands.size() == 1 &&
+                                   root->operands.front().type.kind == TypeKind::Record);
+                if (view) {
+                    while ((root->op == IrOp::Project || root->op == IrOp::Index ||
+                            (root->op == IrOp::Field && root->operands.size() == 1 &&
+                             root->operands.front().type.kind == TypeKind::Record)) &&
+                           !root->operands.empty()) {
+                        root = &root->operands.front();
+                        while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+                    }
+                    auto origin = root->op == IrOp::Load && known(root->symbol) && local_or_parameter(root->symbol)
+                        ? make(Origin::Kind::Local, root->symbol,
+                               symbol(root->symbol).kind == SymbolKind::Parameter ? parameter_slot(root->symbol) : no_slot)
+                        : make(Origin::Kind::Local);
+                    origin.span = node.span;
+                    out.insert(origin);
+                    break;
+                }
+            }
             if (!known(node.symbol)) {
                 out = unknown();
                 break;
@@ -841,6 +868,9 @@ private:
         }
         escape.target = target;
         escape.value_type = value.type;
+        // Only an element's or a component's borrow gives a frame origin a
+        // span (origins, ReferencePlace).
+        escape.view = origin.kind == Origin::Kind::Local && !origin.span.file.empty();
         out_.escapes.push_back(std::move(escape));
     }
 
@@ -1678,6 +1708,11 @@ void check_storage(const IrProgram& program, StorageStage stage) {
     for (const auto& escape : escapes) {
         if (auto diagnostic = library_escape(program, escape)) throw *diagnostic;
         auto message = std::string(describe_escape_kind(escape.kind));
+        // A borrow of a component whose record no local or parameter holds,
+        // such as a global's or a field's, borrows no local: it is the
+        // function's own box (Types.md, Exclusivity).
+        if (escape.view && escape.symbol == no_symbol)
+            message = "a borrow of a record's component lasts only as long as the function that makes it";
         // A value that holds a borrow, rather than one, is named.
         if (reference_escape(escape.kind) && escape.value_type.kind != TypeKind::Void &&
             !is_primitive_reference(escape.value_type))
@@ -1716,6 +1751,22 @@ void check_storage(const IrProgram& program, StorageStage stage) {
             if (escape.kind == EscapeKind::ReferenceInBoxedPayload)
                 diagnostic.label("this payload holds its own enum, so it is kept on the heap");
             if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "borrow starts here");
+            if (escape.view) {
+                diagnostic.note("a borrow of a component or an element is held by the function that writes it, "
+                                "whatever holds the place, so it ends when that function returns");
+                if (escape.kind == EscapeKind::ReferenceReturned)
+                    throw diagnostic.help("return the component's value, or the record, rather than a borrow of it");
+                // A copy in a `let` binding is a local too, so the callee
+                // that keeps its parameter is given another way in.
+                if (escape.kind == EscapeKind::ReferenceRetainedByCall && escape.symbol == no_symbol)
+                    throw diagnostic.help("pass the class instance or the global that holds the record and reach the "
+                                          "component through it, or give the callee a parameter that is not '&'");
+                if (escape.kind == EscapeKind::ReferenceRetainedByCall)
+                    throw diagnostic.help("give the callee a parameter that is not '&', or hold the record in a class "
+                                          "instance's field and pass the callee the instance");
+                throw diagnostic.help("keep the component's value rather than a borrow of it, and assign it back to "
+                                      "the component where it changes");
+            }
             throw diagnostic.help("keep the borrow within the binding's lifetime or use a field of a long-lived owner");
         }
         case EscapeKind::ClosureNeedsOwnership:

@@ -1,0 +1,8 @@
+// E0599: one field of one object, through one binding, borrowed twice.
+let C = class (
+    export let a: int = 1;
+);
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func(c: C) {
+    add(&c.a, &c.a);
+};

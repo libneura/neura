@@ -1,0 +1,41 @@
+// E0286 on each call form of section 14: an argument to a '&' parameter is written
+// with '&', and the fix writes it; a 'mut' receiver takes none.
+let g: int = 1;
+const P = record (let x: int, let y: int) (
+    export mut const take = func(o: &P) { x += o.x; };
+);
+let C = class (
+    export static let s: int = 1;
+    export let k: int = 0;
+    export const init = func(a: &int) { a += 1; };
+    export let add = func(total: &int) { total += 1; };
+);
+let D = class : C (
+    export const init = func(a: &int) {
+        super.init(&a);
+    };
+);
+const one = func(total: &int) { total += 1; };
+const rec = func(p: &P) { p.x += 1; };
+const gen = func<T>(a: &T) { };
+const many = func(total: &int, rest: ...&int) { };
+const f = func(c: C) {
+    let n = 1;
+    let p = P(1, 2);
+    let q = P(3, 4);
+    let xs = [P(1, 2)];
+    one(&g);
+    one(&C.s);
+    one(&c.k);
+    rec(&p);
+    rec(&xs[0]);
+    gen(&n);
+    gen(&p);
+    const d = new C(&n);
+    c.add(&n);
+    const h = one;
+    h(&g);
+    let m = 2;
+    many(&n, &m);
+    p.take(&q);
+};

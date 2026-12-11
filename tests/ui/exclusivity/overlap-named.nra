@@ -1,0 +1,6 @@
+// E0599: labelled arguments in parameter order.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    let n = 1;
+    add(total: &n, amount: &n);
+};

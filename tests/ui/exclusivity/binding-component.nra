@@ -1,0 +1,30 @@
+// A local '&T' binding takes a 'let' component of a record place that is not
+// under an array or list element (Types.md, Primitive references): of a
+// local, a parameter, a global, a class field, a nested record, through an
+// '&R' and in a 'mut' method. It is passed on as '&r'.
+const Q = record (let n: int);
+const P = record (let x: int, let y: int, let q: Q) (
+    export mut const bump = func() {
+        let r: &int = &instance.q.n;
+        r += 1;
+    };
+);
+let g: P = P(1, 2, Q(3));
+let H = class (
+    export let p: P = P(1, 2, Q(3));
+);
+const add = func(a: &int, by: int) { a += by; };
+const through = func(p: &P) {
+    let r: &int = &p.q.n;
+    add(&r, 1);
+};
+const f = func(h: H, v: P) -> int {
+    let p = P(1, 2, Q(3));
+    let r: &int = &p.x;
+    let s: &int = &p.q.n;
+    let t: &int = &g.y;
+    let u: &int = &h.p.x;
+    let w: &int = &v.y;
+    add(&r, 1);
+    return r + s + t + u + w;
+};

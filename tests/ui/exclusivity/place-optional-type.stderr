@@ -1,0 +1,7 @@
+error[E0428]: a primitive reference needs a Boolean, numeric, character, string or record type
+ --> $DIR/place-optional-type.nra:2:25
+  |
+2 | const add = func(total: &int?) { };
+  |                         ^^^^^
+
+For more information about this error, try `neura explain E0428`.

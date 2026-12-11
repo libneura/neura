@@ -1,0 +1,8 @@
+// E0452: a '&T' binding of a component is the function's own borrow, so it
+// is not returned.
+const P = record (let x: int, let y: int);
+let g: P = P(1, 2);
+const f = func() -> &int {
+    let r: &int = &g.x;
+    return &r;
+};

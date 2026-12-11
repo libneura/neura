@@ -1,0 +1,69 @@
+// Borrows of one call that do not overlap as written check without a
+// diagnostic (Types.md, Exclusivity): different fields or components of one
+// binding, places through two bindings even when they hold one object, a
+// class reference passed by value beside a borrow of its field, a class
+// method's receiver (never borrowed), a borrow taken by a call in argument
+// position (it ends before the outer call begins), a borrow returned by a
+// call (not a place as written), an '&' binding beside the storage it
+// borrows, an element beside its array passed by value, and distinct places
+// through a function value, a variadic tail, a generic, a constructor and
+// 'super.init'.
+let g: int = 1;
+let g2: int = 2;
+const P = record (let x: int, let y: int) (
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const Q = record (let inner: P, let other: P, let n: int);
+let C = class (
+    export let a: int = 1;
+    export let b: int = 2;
+    export let p: P = P(1, 2);
+    export let q: P = P(3, 4);
+    export const init = func(x: &int, y: &int) { x += y; };
+    export const bump = func(by: &int) { a += by; };
+);
+let D = class : C (
+    export const init = func(x: &int, y: &int) {
+        super.init(&x, &y);
+    };
+);
+const add = func(total: &int, amount: &int) { total += amount; };
+const add_one = func(total: &int, amount: int) -> int {
+    total += amount;
+    return total;
+};
+const pick = func() -> &int => &g;
+const pair = func(a: &P, b: &P) { a.x += b.x; };
+const read = func(c: C, by: &int) -> int => c.a + by;
+const grow = func(p: &P, all: P[]) -> int => p.x + all.length;
+const swap = func<T>(a: &T, b: &T) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const many = func(total: &int, rest: ...&int) { };
+const pass_on = func(x: &int, y: &int) { add(&x, &y); };
+const f = func(c: C, c2: C) {
+    let n = 1;
+    let m = 2;
+    add(&c.a, &c.b);
+    pair(&c.p, &c.q);
+    let q = Q(P(1, 2), P(3, 4), 5);
+    pair(&q.inner, &q.other);
+    q.inner.take(&q.other);
+    add(&c.a, &c2.a);
+    read(c, &c.a);
+    c.bump(&c.a);
+    add_one(&n, add_one(&n, 1));
+    add(&g, pick());
+    let r: &int = &n;
+    add(&r, &n);
+    pass_on(&n, &m);
+    let xs = [P(1, 2), P(3, 4)];
+    grow(&xs[0], xs);
+    const h = add;
+    h(&g, &g2);
+    many(&n, &m);
+    swap(&n, &m);
+    const d = new D(&g, &g2);
+};

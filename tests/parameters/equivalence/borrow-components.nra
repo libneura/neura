@@ -1,0 +1,95 @@
+// A record's scalar 'let' component is borrowed as '&T' (Types.md,
+// Exclusivity): through a local, a parameter, a global, a class field, an
+// array element, a nested record, an '&R' parameter and 'instance' in a
+// 'mut' method, for int, float, string and bool components and a generic
+// '&T'. A write through the borrow changes the record where it is held,
+// and so does a read and write through another path during the call. The
+// hot loop runs the same borrows until every tier compiles them.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Q = record (let n: int, let label: string);
+const P = record (let x: int, let y: int, let inner: Q, let ratio: float, let on: bool) (
+    export mut const twice = func() { swap(&x, &y); };
+    export mut const deepen = func(by: int) { add(&instance.inner.n, by); };
+);
+const B = record<T> (let v: T, let w: T);
+const swap = func(a: &int, b: &int) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const exchange = func<T>(a: &T, b: &T) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const add = func(total: &int, amount: int) { total += amount; };
+const scale = func(r: &float) { r *= 2.0; };
+const flip = func(b: &bool) { b = !b; };
+const tag = func(s: &string, more: string) { s = s + more; };
+const through = func(p: &P) {
+    swap(&p.x, &p.y);
+    add(&p.inner.n, 100);
+};
+const copied = func(p: P) -> P {
+    add(&p.x, 1000);
+    return p;
+};
+let g: P = P(5, 6, Q(7, "g"), 0.5, false);
+let Holder = class (
+    export let p: P = P(8, 9, Q(10, "h"), 1.5, true);
+);
+// A write through another path while the borrow is held: 'g' is the
+// global itself, seen at once through the borrow.
+const both = func(v: &int) -> int {
+    v += 1;
+    g = P(g.x * 10, g.y, g.inner, g.ratio, g.on);
+    return v;
+};
+const fresh = func(i: int) -> P => P(i, i + 1, Q(i * 2, "q"), 0.25, i % 2 == 0);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = fresh(1);
+        swap(&p.x, &p.y);
+        console.print_line("local " + p.to_string());
+        swap(&g.x, &g.y);
+        console.print_line("global " + g.to_string());
+        console.print_line("other path " + both(&g.x).to_string() + " " + g.x.to_string());
+        let h = new Holder();
+        swap(&h.p.x, &h.p.inner.n);
+        console.print_line("field " + h.p.to_string());
+        let xs = [fresh(1), fresh(3)];
+        add(&xs[1].inner.n, 50);
+        console.print_line("element " + xs[1].to_string());
+        through(&p);
+        console.print_line("through &P " + p.to_string());
+        p.twice();
+        p.deepen(7);
+        console.print_line("mut method " + p.to_string());
+        console.print_line("by value " + copied(p).to_string() + " " + p.x.to_string());
+        scale(&p.ratio);
+        flip(&p.on);
+        tag(&p.inner.label, "!");
+        console.print_line("kinds " + p.to_string());
+        let b = B<string>("a", "b");
+        exchange(&b.v, &b.w);
+        exchange(&p.x, &p.y);
+        console.print_line("generic " + b.to_string() + " " + p.x.to_string());
+        let sum = 0;
+        let q = fresh(0);
+        for (let i = 0; i < 3000; i++) {
+            add(&q.x, i);
+            swap(&q.x, &q.y);
+            add(&q.inner.n, 1);
+            add(&xs[i % 2].x, 1);
+            scale(&q.ratio);
+            if (q.ratio > 1000.0) { q.ratio = 0.25; }
+            sum = (sum + q.x + q.y + q.inner.n) % 1000003;
+        }
+        console.print_line("loop " + sum.to_string() + " " + q.to_string() + " " + xs[0].x.to_string() + " " +
+                           xs[1].x.to_string());
+        return program.ExitCode.Ok;
+    };
+);

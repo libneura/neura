@@ -39,8 +39,25 @@ void add_equality_site(EqualitySite site);
 std::vector<EqualitySite> recorded_equality_sites();
 
 // The line that `neura check --swap-equality` puts first in each file it
-// rewrites: a file that holds it is written in the meaning of 0.3.1.
+// rewrites: a file whose first line it is is written in the meaning of 0.3.1.
 inline constexpr std::string_view equality_marker = "// neura: equality 0.3.1";
+
+// Whether a file's text carries the marker (docs/lang/Neura0.3.1.md,
+// Equality): `Marked` when its first line, after a UTF-8 byte order mark,
+// is exactly the marker, with nothing after it but spaces and tabs before
+// the line's end (LF or CR LF). `Malformed` when a line of the file's
+// leading comments, the lines before its first line of code, looks like the
+// marker (a `//` comment that starts with `neura` and mentions `equality`)
+// and is not one: indented, not the first line, or other text (such as
+// `0.3.10`); `line` (from 1) and `reason` say which and why. `None`
+// otherwise. Reads the leading comments only, so its cost is theirs.
+struct EqualityMarker {
+    enum class Kind { None, Marked, Malformed };
+    Kind kind = Kind::None;
+    std::size_t line = 0;
+    std::string reason;
+};
+EqualityMarker equality_marker_of(std::string_view text);
 
 // The typing `neura check --swap-equality` classifies by: while it is on, a
 // user file without the marker line has the equality of 0.3.0, so that a

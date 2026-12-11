@@ -7,7 +7,9 @@
 #include "lexer/lexer.hpp"
 #include "util/source_map.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <map>
 #include <mutex>
 #include <set>
@@ -120,17 +122,56 @@ void type_equality_as_030(bool on) {
     files_030.clear();
 }
 
+EqualityMarker equality_marker_of(std::string_view text) {
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+    const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+    const auto trim = [&](std::string_view line) {
+        while (!line.empty() && blank(line.front())) line.remove_prefix(1);
+        while (!line.empty() && (blank(line.back()) || line.back() == '\r')) line.remove_suffix(1);
+        return line;
+    };
+    const auto lower = [](std::string_view line) {
+        std::string out(line);
+        for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return out;
+    };
+    std::size_t start = 0;
+    for (std::size_t number = 1; start <= text.size(); ++number) {
+        const auto end = std::min(text.find('\n', start), text.size());
+        const auto raw = text.substr(start, end - start);
+        // Trailing spaces and tabs, and the CR of a CR LF, are allowed.
+        auto line = raw;
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        while (!line.empty() && blank(line.back())) line.remove_suffix(1);
+        if (number == 1 && line == equality_marker) return {EqualityMarker::Kind::Marked, 0, {}};
+        const auto content = trim(raw);
+        // The leading comments end at the first line of code.
+        if (!content.empty() && !content.starts_with("//")) break;
+        if (content.starts_with("//")) {
+            const auto words = lower(trim(content.substr(2)));
+            if (words.starts_with("neura") && words.find("equality") != std::string::npos) {
+                const auto reason = line != content && content == equality_marker
+                                        ? "it is indented; the marker starts its line"
+                                    : content == equality_marker && line == content
+                                        ? "the marker is the file's first line"
+                                        : "it is not exactly '" + std::string(equality_marker) + "'";
+                return {EqualityMarker::Kind::Malformed, number, reason};
+            }
+        }
+        if (end == text.size()) break;
+        start = end + 1;
+    }
+    return {};
+}
+
 bool equality_as_030(const std::string& file) {
     if (!as_030) return false;
     const std::lock_guard lock(sites_mutex);
     if (const auto found = files_030.find(file); found != files_030.end()) return found->second;
     const auto source = SourceMap::global().find(file);
     bool old = false;
-    if (source && source->kind() == SourceKind::User) {
-        const auto& text = source->text();
-        old = !(text.starts_with(equality_marker) ||
-                text.find("\n" + std::string(equality_marker)) != std::string::npos);
-    }
+    if (source && source->kind() == SourceKind::User)
+        old = equality_marker_of(source->text()).kind != EqualityMarker::Kind::Marked;
     files_030.emplace(file, old);
     return old;
 }

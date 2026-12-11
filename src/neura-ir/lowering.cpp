@@ -5248,6 +5248,24 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     // (equality_sites.hpp): class `==` compares identity and `===` calls
     // `equals` on any operand.
     const bool before_031 = (op == "==" || op == "!=" || op == "===") && equality_as_030(expr.span.file);
+    // An error that only this reading makes says how to read the file as
+    // 0.3.1 code (a file migrated by hand, without the marker line).
+    const auto read_as_030 = [&](Diagnostic& error, const std::string& meaning) {
+        const auto said = [](const std::string& note) { return note.starts_with("check --swap-equality reads"); };
+        if (error.data() && std::ranges::any_of(error.data()->notes, said)) return;
+        error.note("check --swap-equality reads a file without the line '" + std::string(equality_marker) +
+                   "' as 0.3.0 code, in which " + meaning + "; a file migrated by hand needs that line first");
+    };
+    // `===` read as 0.3.0 calls `equals`, which takes a copy of an owner
+    // operand (E0466, at the operand); 0.3.1 compares the references.
+    const auto owner_copied = [&](Diagnostic& error) {
+        const auto at_operand = [&](const Expr& operand) {
+            return error.span.file == operand.span.file && error.span.offset == operand.span.offset &&
+                   error.span.length == operand.span.length;
+        };
+        if (error.code() == "E0466" && (at_operand(expr.operands[0]) || at_operand(expr.operands[1])))
+            read_as_030(error, "'" + std::string(op) + "' calls 'equals'");
+    };
     // An owner compared with `==` is E0466; the fix is `===`.
     if ((op == "==" || op == "!=") && expr.operator_span && owner_equality_ != &expr && !before_031) {
         const auto outer = std::exchange(owner_equality_, &expr);
@@ -5310,9 +5328,22 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
                 throw;
             }
             note_site("optional", left.type, &right.type);
-            return optional_equality(expr, std::move(left), std::move(right), context);
+            if (!before_031) return optional_equality(expr, std::move(left), std::move(right), context);
+            try {
+                return optional_equality(expr, std::move(left), std::move(right), context);
+            } catch (Diagnostic& error) {
+                owner_copied(error);
+                throw;
+            }
         }
-        if (before_031) return equals_comparison(expr, std::move(left), context, false);
+        if (before_031) {
+            try {
+                return equals_comparison(expr, std::move(left), context, false);
+            } catch (Diagnostic& error) {
+                owner_copied(error);
+                throw;
+            }
+        }
         if (identity(left.type)) return identity_comparison(expr, std::move(left), context);
         reject_value_identity(expr, left.type);
     }
@@ -5444,9 +5475,11 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         auto error = Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
                          .with_code("E0413");
         // Read as 0.3.0 code, a type parameter has no `==`.
-        if (equality && left.type.kind == TypeKind::TypeParameter)
+        if (equality && left.type.kind == TypeKind::TypeParameter) {
             error.help(std::string("compare with '") + (op == "!=" ? "!" : "") +
                        "a.equals(b)', which compares as the type argument's 'equals' does");
+            if (before_031) read_as_030(error, "'" + std::string(op) + "' is not defined on a type parameter");
+        }
         throw error;
     }
     if (equality) note_site(class_reference(left.type) ? "identity" : "value", left.type, &right.type);

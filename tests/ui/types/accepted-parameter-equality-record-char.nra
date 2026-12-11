@@ -1,6 +1,7 @@
 // '==' on a type parameter compares as '==' on the type argument does, and
-// a record's '==' does not compare a character component (E0413), so an
-// argument that holds one is refused as the record itself is.
+// a record with a character component compares it by value, so such an
+// argument is accepted, as the record itself is.
 const Letter = record (c: char, n: int);
 const same = func<T>(a: T, b: T) -> bool => a == b;
 let result = same(Letter('a', 1), Letter('a', 1));
+let direct = Letter('a', 1) != Letter('b', 1);

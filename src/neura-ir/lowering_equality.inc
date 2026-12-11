@@ -74,9 +74,10 @@ std::string_view trimmed(std::string_view text) {
 }  // namespace
 
 // Why `==` cannot compare values of `type`, or nothing: a part, at any depth
-// of tuples, optionals and payload enums, whose type `==` does not compare (a
-// list, an array, `any` or a function value); a record's components are
-// searched too. A type parameter part compares as its argument does, and
+// of records, tuples, optionals and payload enums, whose type `==` does not
+// compare (a list, an array, `any` or a function value). The one predicate
+// for a record's `==` (record_equality), a tuple's and a payload enum's
+// (aggregate_equality) and E0597's fix, so their part kinds cannot diverge. A type parameter part compares as its argument does, and
 // specialization refuses an argument that `==` does not compare.
 std::optional<std::string> Lowering::comparison_problem(const IrType& type) {
     std::set<std::string> seen;
@@ -179,9 +180,6 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
         throw error;
     }
     auto problem = parameter ? std::nullopt : comparison_problem(value);
-    // A record's `==` (record_equality) refuses a char component too, which
-    // a tuple's does not (NOTES, the char cell): the fix must check.
-    if (!problem && !parameter && value.kind == TypeKind::Record) problem = record_comparison_problem(value);
     const bool exact = !parameter && !problem && !equality_differs(program_, value);
     if (exact) {
         replace_operator("compare the values with '" + plain + "'");

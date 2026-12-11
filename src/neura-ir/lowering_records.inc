@@ -644,7 +644,7 @@ void Lowering::retired_record_new(const Expr& expr, const IrType* expected) {
 // text it is the value member `equals`, which compares floats by bit
 // pattern and class references with `equals`.
 IrNode Lowering::record_equality(IrNode left, IrNode right, const Span& span, bool equal) {
-    if (const auto problem = record_comparison_problem(left.type))
+    if (const auto problem = comparison_problem(left.type))
         throw Diagnostic(span, std::string("operator '") + (equal ? "==" : "!=") + "' is not defined for " +
                                    describe(left.type))
             .with_code("E0413")
@@ -741,33 +741,6 @@ static bool equality_differs(const IrProgram& program, const IrType& type) {
         return std::nullopt;
     });
     return search.find(type).has_value();
-}
-
-// Why `==` cannot compare records of `type`, or nothing: a component, at any
-// depth of records, tuples, optionals and payload enums, whose type `==`
-// does not compare (a list, an array, `any`, a function value, or a
-// character, NOTES stack6). A type parameter compares as its argument does,
-// and specialization refuses an argument that `==` does not compare.
-std::optional<std::string> Lowering::record_comparison_problem(const IrType& type) {
-    std::set<std::string> seen;
-    resolve_records(type, seen);
-    InlineSearch search(program_, [&](const IrType& part) -> std::optional<std::optional<std::string>> {
-        switch (part.kind) {
-        case TypeKind::Integer:
-        case TypeKind::Float:
-        case TypeKind::Bool:
-        case TypeKind::String:
-        case TypeKind::TypeParameter:
-            return std::nullopt;
-        case TypeKind::Object:
-            if (class_reference(part)) return std::nullopt;
-            break;
-        default:
-            break;
-        }
-        return std::optional<std::string>("'==' does not compare a component of type " + describe(part));
-    });
-    return search.find(type);
 }
 
 // The record type that `R<A>(...)` constructs: the record with the call's

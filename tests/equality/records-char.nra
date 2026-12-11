@@ -1,0 +1,38 @@
+// A record with a character component compares by value, as a character
+// does (by code point) and as a tuple holding one does: '==' and '!='
+// component by component, at any depth of records, tuples and payload
+// enums, and through a type parameter instantiated with char. Equal
+// records hash equal. A record pattern takes a character literal.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Letter = record (c: char, n: int);
+const Word = record (head: Letter, tail: Letter);
+const Box = record <T> (item: T);
+const Mark = enum ( Glyph(Letter), Blank );
+
+const same = func<T>(a: T, b: T) -> bool => a == b;
+const differ = func<T>(a: T, b: T) -> bool => a != b;
+
+const kind = func(l: Letter) -> string => match (l) {
+    Letter { c: 'a', n } => "a" + n.to_string(),
+    Letter('z', _) => "z",
+    _ => "other",
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a = Letter('a', 1);
+        console.print_line($"{a == Letter('a', 1)} {a != Letter('b', 1)} {a == Letter('b', 1)} {a != Letter('a', 1)}");
+        console.print_line($"{Letter('\u{e9}', 2) == Letter('\u{e9}', 2)} {Letter('e', 2) == Letter('\u{e9}', 2)}");
+        let w = Word(a, Letter('z', 2));
+        console.print_line($"{w == Word(Letter('a', 1), Letter('z', 2))} {w != Word(a, Letter('y', 2))}");
+        console.print_line($"{(a, 3) == (Letter('a', 1), 3)} {(a, 3) != (Letter('a', 2), 3)}");
+        console.print_line($"{Mark.Glyph(a) == Mark.Glyph(Letter('a', 1))} {Mark.Glyph(a) == Mark.Blank} {Mark.Glyph(a) != Mark.Glyph(Letter('b', 1))}");
+        console.print_line($"{Box<char>('q') == Box<char>('q')} {Box<char>('q') != Box<char>('r')} {same(Box<char>('q'), Box<char>('r'))}");
+        console.print_line($"{same(a, Letter('a', 1))} {differ(a, Letter('a', 1))} {same(w, w)} {same(Mark.Glyph(a), Mark.Blank)}");
+        console.print_line($"{a.equals(Letter('a', 1))} {a.hash_code() == Letter('a', 1).hash_code()} {w.hash_code() == Word(Letter('a', 1), Letter('z', 2)).hash_code()}");
+        console.print_line($"{kind(a)} {kind(Letter('z', 9))} {kind(Letter('b', 0))}");
+        return program.ExitCode.Ok;
+    };
+);

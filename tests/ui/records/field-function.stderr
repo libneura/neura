@@ -2,7 +2,7 @@ error[E0413]: operator '==' is not defined for P
  --> $DIR/field-function.nra:4:12
   |
 4 | let same = P(one) == P(one);
-  |            ^^^^^^^^^^^^^^^^ '==' does not compare a component of type func<int32>
+  |            ^^^^^^^^^^^^^^^^ '==' does not compare a part of type func<int32>
   |
   = help: compare the components '==' compares: P has no 'equals' either
 

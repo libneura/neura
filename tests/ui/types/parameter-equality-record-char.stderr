@@ -1,9 +1,0 @@
-error[E0413]: operator '==' is not defined for a type argument that holds a character in a record
- --> $DIR/parameter-equality-record-char.nra:5:45
-  |
-5 | const same = func<T>(a: T, b: T) -> bool => a == b;
-  |                                             ^^^^^^ compared here as '==' on the type argument, and '==' does not compare a character in a record
-  |
-  = help: compare with 'a.equals(b)' in the generic code
-
-For more information about this error, try `neura explain E0413`.

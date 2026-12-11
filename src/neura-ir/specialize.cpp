@@ -2029,17 +2029,13 @@ void require_concrete_value_members(const IrProgram& program) {
     const DispatchTargets dispatch(program);
     // A part, at any depth of tuples, records and payload enums, that `==`
     // does not compare (Types.md, Equality): a list, an array, `any` or a
-    // function value, or a character inside a record, which a record's `==`
-    // refuses too (record_comparison_problem). Lowering refuses such a `==`
-    // when it sees the type; a type parameter's `==` (ValueEquals "==") is
-    // refused here, at the argument that has one.
+    // function value, as Lowering::comparison_problem says. Lowering refuses
+    // such a `==` when it sees the type; a type parameter's `==` (ValueEquals
+    // "==") is refused here, at the argument that has one.
     const auto uncompared = [&](const IrType& root) -> std::optional<std::string> {
-        std::vector<std::pair<IrType, bool>> seen;
-        const auto search = [&](const auto& self, const IrType& type, bool in_record) -> std::optional<std::string> {
+        std::vector<IrType> seen;
+        const auto search = [&](const auto& self, const IrType& type) -> std::optional<std::string> {
             switch (type.kind) {
-            case TypeKind::Char:
-                if (in_record) return std::string("a character in a record");
-                return std::nullopt;
             case TypeKind::List: return std::string("a list");
             case TypeKind::Array: return std::string("an array");
             case TypeKind::Any: return std::string("'any'");
@@ -2050,24 +2046,23 @@ void require_concrete_value_members(const IrProgram& program) {
                 return std::nullopt;
             case TypeKind::Tuple:
                 for (const auto& part : type.arguments)
-                    if (auto found = self(self, part, in_record)) return found;
+                    if (auto found = self(self, part)) return found;
                 return std::nullopt;
             case TypeKind::Record:
             case TypeKind::Enum: {
                 if (!valid(type.symbol)) return std::nullopt;
-                const bool inner = in_record || type.kind == TypeKind::Record;
-                if (std::ranges::find(seen, std::pair{type, inner}) != seen.end()) return std::nullopt;
-                seen.emplace_back(type, inner);
+                if (std::ranges::find(seen, type) != seen.end()) return std::nullopt;
+                seen.push_back(type);
                 if (type.kind == TypeKind::Record) {
                     for (const auto& part : record_component_types(program, type))
-                        if (auto found = self(self, part, true)) return found;
+                        if (auto found = self(self, part)) return found;
                     return std::nullopt;
                 }
                 const auto& generics = program.symbols[type.symbol].generics;
                 for (const auto& item : program.symbols)
                     if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
                         for (const auto& payload : item.payload_types)
-                            if (auto found = self(self, substitute_type(payload, generics, type.arguments), in_record))
+                            if (auto found = self(self, substitute_type(payload, generics, type.arguments)))
                                 return found;
                 return std::nullopt;
             }
@@ -2075,7 +2070,7 @@ void require_concrete_value_members(const IrProgram& program) {
                 return std::nullopt;
             }
         };
-        return search(search, root, false);
+        return search(search, root);
     };
     const auto visit = [&](const auto& self, const std::vector<IrNode>& nodes) -> void {
         for (const auto& node : nodes) {

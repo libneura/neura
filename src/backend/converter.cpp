@@ -4536,8 +4536,7 @@ std::string describe_value_type(const IrType& type) {
 
 // The one place a record's `==` compares a class or interface reference
 // (or an optional one, nil being its absent form): by identity, the handles'
-// lanes, as class `==` compares them. A policy-carrying reference has a
-// second word, which is not compared.
+// lanes, as class `==` compares them. Each operand is one word.
 Operand FunctionCompiler::class_identity(const Values& operands) {
     const auto& left = operands.front();
     const auto& right = operands[operands.size() / 2];

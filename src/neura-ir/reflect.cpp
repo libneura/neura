@@ -1978,18 +1978,17 @@ private:
     }
 
     // The constant default of parameter `index` of constructor `selector` of
-    // the class `type`, packed: what `new` passes when the call leaves the
-    // parameter out. A parameter without one, and a constructor reflection
-    // cannot call, trap.
+    // the class or value record `type`, packed: what a construction passes
+    // when the call leaves the parameter out (a record's header constructor
+    // takes its components' defaults). A parameter without one, and a
+    // constructor reflection cannot call, trap.
     void build_default() {
         auto build = function("$reflect_default", any_type,
                               {{"type", int_type}, {"selector", int_type}, {"index", int_type}});
         std::vector<std::pair<int, std::vector<IrNode>>> arms;
         for (const int k : ordinals()) {
             const auto type = types_[k];
-            if (type.kind != TypeKind::Object || !valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Class ||
-                type.symbol == root_ || symbol(type.symbol).name.starts_with("$signature"))
-                continue;
+            if (!composite(type)) continue;
             if (policy_of(type) == Policy::Strip || abstract(type.symbol)) continue;
             std::vector<IrNode> statements;
             const auto inits = constructors(type.symbol);

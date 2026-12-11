@@ -1,0 +1,105 @@
+// One-word optionals with value records: `R?` and `R??` of records with and
+// without class components, a `C?` component, an `R?` component and a record
+// whose only component is a `C?`, held in locals, class fields, list and
+// array elements, parameters, results and captures, read narrowed and not.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Counter = class (
+    export let count: int = 0;
+    export const bump = func() -> int {
+        count++;
+        return count;
+    };
+);
+
+const Plain = record (x: int, y: int);
+const Holding = record (c: Counter, n: int);
+const Maybe = record (c: Counter?, n: int);
+const Nested = record (inner: Plain?, k: int);
+const Only = record (c: Counter?);
+
+let Shelf = class (
+    export let plain: Plain? = nil;
+    export let only: Only? = nil;
+);
+
+const show_plain = func(p: Plain?) -> string {
+    if (p == nil) {
+        return "nil";
+    }
+    return p.x.to_string() + "," + p.y.to_string();
+};
+
+const deeper = func(p: Plain??) -> string => match (p) {
+    nil => "absent",
+    Optional.Some(inner) => "present " + show_plain(inner),
+};
+
+const counted = func(m: Maybe) -> int => (m.c?.bump() ?? -1) + m.n;
+
+const only_count = func(o: Only?) -> int {
+    if (o != nil && o.c != nil) {
+        return o.c.bump();
+    }
+    return 0;
+};
+
+const make = func(present: bool) -> Holding? => if (present) Holding(new Counter(), 7) else nil;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a: Plain? = Plain(1, 2);
+        let b: Plain? = nil;
+        console.print_line(show_plain(a) + " " + show_plain(b) + " " + (a?.x ?? -1).to_string() + " " +
+                           (b?.y ?? -1).to_string());
+        let twice: Plain?? = Optional<Plain?>.Some(nil);
+        let none: Plain?? = nil;
+        let full: Plain?? = Optional<Plain?>.Some(Plain(3, 4));
+        console.print_line(deeper(twice) + " " + deeper(none) + " " + deeper(full));
+        let held = make(true);
+        let gone = make(false);
+        console.print_line((held?.c?.bump() ?? -1).to_string() + " " + (held?.n ?? -1).to_string() + " " +
+                           (gone?.n ?? -1).to_string());
+        if (held != nil) {
+            console.print_line((held.c.bump() + held.n).to_string());
+        }
+        let shared = new Counter();
+        let m = Maybe(shared, 10);
+        let e = Maybe(nil, 20);
+        console.print_line(counted(m).to_string() + " " + counted(e).to_string() + " " + counted(m).to_string());
+        let n = Nested(Plain(5, 6), 1);
+        let n2 = Nested(nil, 2);
+        console.print_line(show_plain(n.inner) + " " + show_plain(n2.inner) + " " + (n.inner?.y ?? 0).to_string());
+        let o = Only(new Counter());
+        let o2 = Only(nil);
+        console.print_line(only_count(o).to_string() + " " + only_count(o2).to_string() + " " +
+                           only_count(nil).to_string() + " " + only_count(o).to_string());
+        let shelf = new Shelf();
+        shelf.plain = Plain(8, 9);
+        shelf.only = o;
+        console.print_line(show_plain(shelf.plain) + " " + only_count(shelf.only).to_string());
+        shelf.plain = nil;
+        console.print_line(show_plain(shelf.plain));
+        let list: List<Plain?> = new([Plain(1, 1), nil, Plain(2, 2)]);
+        let total = 0;
+        for (let item in list) {
+            if (item != nil) {
+                total += item.x + item.y;
+            } else {
+                total += 100;
+            }
+        }
+        let array: Maybe[] = [Maybe(shared, 1), Maybe(nil, 2)];
+        let sum = 0;
+        for (let item in array) {
+            sum += counted(item);
+        }
+        console.print_line(total.to_string() + " " + sum.to_string() + " " + show_plain(list[1]) + " " +
+                           show_plain(list[2]));
+        const read = func() -> string => show_plain(a) + "/" + show_plain(b) + "/" + (m.c?.count ?? -1).to_string();
+        console.print_line(read());
+        return program.ExitCode.Ok;
+    };
+);

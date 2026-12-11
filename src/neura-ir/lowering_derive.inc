@@ -52,6 +52,7 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
             if (symbol(id).owner != input.symbol || symbol(id).kind != SymbolKind::Field) continue;
             resolve(id);
             shape.slots.push_back(slot(id, std::string(symbol(id).name), substitute(symbol(id).type, arguments), true));
+            shape.slots.back().defaulted = has_attribute(symbol(id), AttributeId::FieldDefault);
         }
         break;
     }

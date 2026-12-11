@@ -1,6 +1,6 @@
-// The derived codec and absence (Types.md, Deriving a JSON codec): a record's components take no default, so the
-// member of every component that is not optional is required, missing or null; an optional component's member is
-// left out when absent and decodes from a missing member or null to nil. A program's own enum named `Optional`
+// The derived codec and absence (Types.md, Deriving a JSON codec): the member of every component that is not
+// optional and has no default is required, missing or null; an optional component's member is left out when
+// absent and decodes from a missing member or null to nil. Components with a default are in defaults.nra. A program's own enum named `Optional`
 // with `None` and `Some(T)` is not the optional: its member is required and written as an enum.
 import Std.Encoding.Json as json;
 import Std.Io.Console as console;

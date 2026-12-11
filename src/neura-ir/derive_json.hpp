@@ -15,6 +15,10 @@ struct CodecSlot {
     // T's (Types.md, JSON codecs).
     bool optional{};
     bool twice{};
+    // A record component with a default (field.default): a missing member
+    // takes the default as construction evaluates it (Types.md, Deriving a
+    // JSON codec).
+    bool defaulted{};
 };
 
 struct CodecVariant {

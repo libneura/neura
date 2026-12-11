@@ -238,6 +238,18 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
                     .help("assign each place once, or write the assignments as statements of their own");
             }
         }
+        // A record's component (Types.md, Records) is a store of its record
+        // into the place that holds it: the root's receivers and indices
+        // are saved here, once, and its store rebuilds the record from the
+        // root's words at (3), so a store before it to another component of
+        // the same record is kept.
+        if (record_component_place(destination) && !header_component_store(destination, context)) {
+            check_record_place(destination, &context);
+            capture_record_root(destination, result.body, context);
+            loaded.clear();
+            destinations[index] = std::move(destination);
+            continue;
+        }
         if (!deferred_assignments_.contains(&target)) place(destination, &context);
         if (destination.op == IrOp::Load && !destination.operands.empty() &&
             destination.operands.front().type.kind != TypeKind::Module) {
@@ -284,7 +296,7 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
                                                   "'" + symbol(destination.symbol).name +
                                                       "' is declared here with type " + describe(destination.type)};
             auto source = value(expr, context, &destination.type);
-            require_scope_local(destination, source.type, source.span, context);
+            require_scope_local(stored_place(destination, context), source.type, source.span, context);
             // A value that is the same whenever it is evaluated, such as
             // `instance` in a constructor, is evaluated at its store, where
             // the analyses see it stored.
@@ -321,14 +333,28 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
             element.text = std::to_string(index);
             element.operands.push_back(saved);
             require_type(element.type, destinations[index]->type, expr.span);
-            require_scope_local(*destinations[index], element.type, expr.span, context);
+            require_scope_local(stored_place(*destinations[index], context), element.type, expr.span, context);
             sources[index] = std::move(element);
         }
     }
     for (std::size_t index = 0; index < places; ++index) {
         if (!destinations[index]) continue;
+        if (record_component_place(*destinations[index]) && !header_component_store(*destinations[index], context)) {
+            store_record_component(std::move(*destinations[index]), std::move(*sources[index]),
+                                   stmt.expressions[index].span, result.body, context);
+            continue;
+        }
         result.body.push_back(
             store_place(std::move(*destinations[index]), std::move(*sources[index]), stmt.expressions[index].span));
     }
     return result;
+}
+
+// The place a store to `destination` writes: the root of a record's
+// component, which the store rebuilds, or the destination itself.
+const IrNode& Lowering::stored_place(const IrNode& destination, const Context& context) const {
+    const IrNode* at = &destination;
+    if (!header_component_store(destination, context))
+        while (record_component_place(*at)) at = &at->operands.front();
+    return *at;
 }

@@ -716,6 +716,7 @@ private:
     IrNode capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context);
     // Stores through a record's components; lowering_record_places.inc.
     bool record_component_place(const IrNode& place) const;
+    const IrNode& stored_place(const IrNode& destination, const Context& context) const;
     IrNode& record_place_root(IrNode& place) const;
     bool header_component_store(const IrNode& destination, const Context& context) const;
     void check_record_place(const IrNode& destination, const Context* context,

@@ -1,0 +1,81 @@
+// Component stores in the forms a `.nir` reader verifies: a multiple
+// assignment of components in a `mut` method and of a local's components,
+// stores in unified-match arms with a guard, stores next to narrowed reads
+// of an optional `last` component, a store of a `char` and of a Convertible
+// result, and compound assignment and `++` on a component of a `List<R>`
+// element.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Kelvin = class (
+    export let degrees: int = 0;
+);
+
+let Celsius = class implements Convertible<Kelvin> (
+    export let degrees: int = 0;
+    export let convert = func() -> Kelvin {
+        let result = new Kelvin();
+        result.degrees = degrees + 273;
+        return result;
+    };
+);
+
+const Inner = record (let n: int);
+const P = record (let x: int, let y: int, let letter: char, inner: Inner?, let k: Kelvin);
+
+const Cell = record (let a: int, let b: string) (
+    export mut const swap_set = func(n: int) {
+        a, b = n, b + n.to_string();
+    };
+);
+
+const classify = func(p: P) -> P {
+    let q = p;
+    match (q.x) {
+        0 => { q.y = -1; },
+        n: int if n > 10 => { q.y = n * 2; q.x = 10; },
+        _ => { q.y += 1; },
+    }
+    return q;
+};
+
+const narrowed = func(p: P) -> int {
+    let q = p;
+    if (q.inner != nil) {
+        q.x = q.inner.n;
+        q.y += q.inner.n;
+        return q.x + q.y + q.inner.n;
+    }
+    q.x = -q.x;
+    return q.x;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let cell = Cell(1, "a");
+        cell.swap_set(5);
+        console.print_line(cell.to_string());
+        let p = P(1, 2, 'a', nil, new Kelvin());
+        p.x, p.y = p.y, p.x;
+        p.letter = 'z';
+        let warm = new Celsius();
+        warm.degrees = 20;
+        p.k = warm as Kelvin;
+        console.print_line(p.x.to_string() + " " + p.y.to_string() + " " + p.letter.to_string() + " " +
+                           p.k.degrees.to_string());
+        console.print_line(classify(P(0, 0, 'b', nil, new Kelvin())).y.to_string() + " " +
+                           classify(P(12, 0, 'b', nil, new Kelvin())).x.to_string() + " " +
+                           classify(P(3, 4, 'b', nil, new Kelvin())).y.to_string());
+        console.print_line(narrowed(P(1, 2, 'c', Inner(4), new Kelvin())).to_string() + " " +
+                           narrowed(P(3, 2, 'c', nil, new Kelvin())).to_string());
+        let xs: List<Cell> = new([Cell(1, "p"), Cell(2, "q")]);
+        xs[0].a += 10;
+        xs[1].a++;
+        xs[1].b += "!";
+        ++xs[0].a;
+        xs[0].a, xs[1].b = xs[1].a, "r";
+        console.print_line(xs[0].to_string() + " " + xs[1].to_string());
+        return program.ExitCode.Ok;
+    };
+);

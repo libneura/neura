@@ -23,7 +23,7 @@ The release also adds language features and one new standard library module, `St
 
 A numeric literal may contain `'` between digits, and it may end in a type suffix. The marks make a long value easier to read. The suffix fixes the literal's type, so the literal no longer takes the type of its context.
 
-<!-- example: fragment: run this body after introducing the import aliases from Construction -->
+<!-- example: check -->
 ```neura
 let x = 120'000'000u64;
 let y = 64'000s32;
@@ -49,7 +49,7 @@ A literal with no suffix is unchanged: it takes the expected numeric type, or `i
 
 An `if` condition may open with one `let` declaration, a `;`, and then the condition. The declaration is evaluated once, before the condition. Its names are in scope in the condition, the `if` body, and the `else` body, and nowhere after the statement. The declaration may bind one name or destructure, and it follows the ordinary rules for `let`. The text after `;` is a condition under the same rules as a condition written on its own.
 
-<!-- example: fragment: run this body after introducing the import aliases from Construction -->
+<!-- example: check -->
 ```neura
 import Std.Io.Console as console;
 
@@ -127,29 +127,28 @@ A constructor assigns every field that has no initializer and whose type is not 
 
 ## Dot tags
 
-A tag may be introduced with `.` instead of `#`. The two spellings mean the same thing in every position a tag is allowed ([Tags](Tags.md#syntax)): before a declaration, before an enum variant's name, and before a parameter's name.
+A tag is written with `.`: before a declaration, before an enum variant's name, and before a parameter's name ([Tags](Tags.md#syntax)).
 
 ```text
-tags  := ( sigil tag | sigil '[' tag (',' tag)* [','] ']' )+
-sigil := '#' | '.'
+tags  := ( '.' tag | '.' '[' tag (',' tag)* [','] ']' )+
 ```
 
-<!-- example: fragment: run this body after introducing the import aliases from Construction -->
+<!-- example: check -->
 ```neura
 .Pure
-export let area = func(width: int32, height: int32) -> int32 => width * height;
+export const area = func(width: int32, height: int32) -> int32 => width * height;
 
 .[Deprecated(as_of: "0.3.1", reason: "use area"), NoDiscard]
-export let size = func(width: int32, height: int32) -> int32 => width * height;
+export const size = func(width: int32, height: int32) -> int32 => width * height;
 ```
 
-`.Pure` is `#Pure`, and `.[A, B(...)]` is `#[A, B(...)]`. Everything after the sigil is unchanged: tag names, arguments, groups, stacking, documentation comments among tags, and every rule about which declaration a tag may sit on. The two spellings may be mixed in one file and in one stack of tags. A tag written either way is the same tag to the compiler, so the checks, the diagnostics, NeuraIR, `neura docs` output, and the emitted image do not depend on the spelling.
+`.Pure` is the tag `Pure`, and `.[A, B(...)]` the tags `A` and `B(...)` together. After the sigil come the tag names, arguments, groups and stacking, with documentation comments among the tags, and every rule about which declaration a tag may sit on.
 
 No expression or statement starts with `.`, so a `.` where a declaration, a variant, or a parameter may begin always opens a tag. A `.` after an operand is still member access, and a member access continued on the next line (`value` on one line, `.name()` on the next) is unchanged.
 
-Whatever is an error with `#` is the same error with `.`: a dot tag before a statement that takes no tags is `E0909`, and an unknown or misspelled tag name is reported as it is for `#`. A `.` at the start of a declaration that is followed by neither a tag name nor `[` is a syntax error at the `.`.
+A dot tag before a statement that takes no tags is `E0909`, and an unknown or misspelled tag name is `E0900`. A `.` at the start of a declaration that is followed by neither a tag name nor `[` is [E0271](../diagnostics/E0271.md).
 
-Later in 0.3.1 the `#` sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
+Earlier in 0.3.1 a tag could also be written with `#`, which meant the same. That sigil was retired: `#` before a tag is [E0272](../diagnostics/E0272.md), which `neura check --fix` rewrites to `.`, and `neura fmt --tag-style` was removed ([Tags](Tags.md#the-tag-sigil)). Diagnostics, `neura tags` and generated documentation print a tag as `.Name`.
 
 ## Modifiers
 
@@ -284,11 +283,11 @@ A class converts to `T` by conforming to `Convertible<T>` from the new module `S
 
 ## Recursive enums
 
-A payload enum may hold itself, directly or through tuples and other enums, with no link class: `let Tree = enum (Leaf(int), Node(Tree, Tree));` builds, runs and compares as a value ([Types](Types.md#recursive-enums)). Each payload whose type holds its own enum is boxed: the enum keeps one word for it, which refers to a heap object holding the payload's words. The compiler writes a box only while it builds the value, so copies share boxes without any observable aliasing, and `==`, `.equals()`, `hash_code` and `to_string` give the results of the same value stored inline.
+A payload enum may hold itself, directly or through tuples and other enums, with no link class: `const Tree = enum (Leaf(int), Node(Tree, Tree));` builds, runs and compares as a value ([Types](Types.md#recursive-enums)). Each payload whose type holds its own enum is boxed: the enum keeps one word for it, which refers to a heap object holding the payload's words. The compiler writes a box only while it builds the value, so copies share boxes without any observable aliasing, and `==`, `.equals()`, `hash_code` and `to_string` give the results of the same value stored inline.
 
 - **Which payloads.** Exactly those whose type holds the payload's own enum by value, decided on the specialized program from the containment graph, independently of declaration and link order. A program without such an enum gets the same image as before.
 - **Cost.** Building a variant allocates one box for each boxed payload, which `--max-heap-cells` and `--stats` count in every tier as any allocation. Building, matching and copying take the same steps at any depth; a recursive function over the value, including the generated `equals`, `hash_code` and `to_string`, adds a frame per level and stops at `--max-frames`.
-- **Tasks.** A recursive enum is transferable when its other payloads are. Its boxes are the fifth kind of object that tasks share ([Concurrency 8.1](Concurrency.md#81-monitors)), as `#Immutable` instances are, because nothing writes them after the value is built; a parallel item copies them.
+- **Tasks.** A recursive enum is transferable when its other payloads are. Its boxes are the fifth kind of object that tasks share ([Concurrency 8.1](Concurrency.md#81-monitors)), as `.Immutable` instances are, because nothing writes them after the value is built; a parallel item copies them.
 - **Still rejected.** An array in a boxed payload, a global one included ([E0451](../diagnostics/E0451.md)), more than 64 value words with a box counting as one ([E0449](../diagnostics/E0449.md)), type arguments that grow at each instantiation ([E0808](../diagnostics/E0808.md), now with a size bound that stops them at once), and `derive json` of a recursive enum ([E0590](../diagnostics/E0590.md)). [E0448](../diagnostics/E0448.md) is no longer reported.
 - **Formats.** No NeuraIR, NVR or trace format changes: boxes are ordinary object layouts and the existing allocation and field operations.
 
@@ -527,10 +526,10 @@ let current = p.read();   // 20
 - No operation exposes the storage's memory address.
 - `clone()` cannot create a dangling reference.
 - `write()` accepts only values of the declared type.
-- A non-nil `Pointer<T>` always refers to valid managed storage.
+- A `Pointer<T>` always refers to valid managed storage.
 - Pointers follow the [task transfer rules](#type-erasure-and-native-code), including moves through a join result.
 
-A `Pointer<T>` binding may itself be `nil` under Neura's existing class-reference rules. Dereferencing a nil pointer produces a defined runtime trap, never an unchecked memory access.
+A `Pointer<T>` is never absent, as no class type is; a `Pointer<T>?` may be. `as Pointer<T>` on an absent one is a defined runtime trap, `nil class reference`, never an unchecked memory access.
 
 For reference-valued `T`, `read()` follows Neura's ordinary value semantics: it may return a managed object reference rather than a deep copy.
 
@@ -588,7 +587,7 @@ Initially, this includes:
 - Booleans.
 - Strings.
 - Immutable enums and tuples.
-- Classes satisfying Neura's `#Immutable` requirements.
+- Classes satisfying Neura's `.Immutable` requirements.
 
 Mutable collections and ordinary mutable classes require a compiler-enforced read-only borrow mechanism before they can be exposed through `ConstPointer`.
 
@@ -693,18 +692,18 @@ A list view and its subviews hold the structural version recorded at constructio
 
 Static use of a managed pointer at the `Std.DynamicForeign` boundary is an error. The rule is checked at each instantiation of a generic: a type argument that is or holds a managed pointer (a `Pointer<int>` for a `T: class`, a `T?` or a `Box<T>`) makes a native argument of that type E0403 at the instantiating call. For an erased argument, native argument packing checks the object's runtime class and uses its existing argument-layout failure for a managed pointer before a foreign call.
 
-`Pointer<T>`, `ConstPointer<T>`, and `ListPointer<T>` values are never shared between live tasks. Each class is `#NotThreadSafe`. Giving one to a spawned task, sending one on a channel or in a `select` send arm, or passing one to a parallel item produces E0602. Reading one through a `const` global from a spawned call or a parallel worker produces E0601. A join result moves them from the finished task to the joining task. Isolated parallel work uses its own heap and cannot use a live view of the original storage.
+`Pointer<T>`, `ConstPointer<T>`, and `ListPointer<T>` values are never shared between live tasks. Each class is `.NotThreadSafe`. Giving one to a spawned task, sending one on a channel or in a `select` send arm, or passing one to a parallel item produces E0602. Reading one through a `const` global from a spawned call or a parallel worker produces E0601. A join result moves them from the finished task to the joining task. Isolated parallel work uses its own heap and cannot use a live view of the original storage.
 
-**0.3.1 decision (revised).** A `ConstPointer<T>` stays in its task even when `T` is deeply immutable. The storage it reads remains writable through any `Pointer<T>` to the same cell. If another task held the view, what it read would depend on the schedule, which is a data race under the [memory model](Concurrency.md#54-memory-model). To give another task what a view reads, give it the value: `view.read()` is transferable when `T` is. Sharing an immutable object by reference between tasks is planned for `SharedPointer<T>` over an `#Immutable` `T`.
+**0.3.1 decision (revised).** A `ConstPointer<T>` stays in its task even when `T` is deeply immutable. The storage it reads remains writable through any `Pointer<T>` to the same cell. If another task held the view, what it read would depend on the schedule, which is a data race under the [memory model](Concurrency.md#54-memory-model). To give another task what a view reads, give it the value: `view.read()` is transferable when `T` is. Sharing an immutable object by reference between tasks is planned for `SharedPointer<T>` over an `.Immutable` `T`.
 
 **Declared types (0.3.1).** The other six types are declared with these rules, which the compiler checks on each instantiation and at every task boundary:
 
 | Type | Target type | Between tasks | Constructor and operations |
 | --- | --- | --- | --- |
-| `UniquePointer<T>` | A class or interface (E0418 otherwise) | Stays in its task (`#NotThreadSafe`) | Implemented (section 2.4): moves, placement, and borrows with their escape and read-only checks; a borrow of an owner in a field is checked at run time |
+| `UniquePointer<T>` | A class or interface (E0418 otherwise) | Stays in its task (`.NotThreadSafe`) | Implemented (section 2.4): moves, placement, and borrows with their escape and read-only checks; a borrow of an owner in a field is checked at run time |
 | `SharedPointer<T>`, `WeakPointer<T>` | A class, interface, array, or list (E0418 otherwise) | Shared when `T` is deeply immutable and transferable; otherwise stays in its task (E0602) | Implemented (sections 2.5 and 2.6) |
 | `SoftPointer<T>` | A class, interface, array, or list (E0418 otherwise) | Shared when `T` is deeply immutable and transferable; otherwise stays in its task (E0602) | Implemented (section 2.7) |
-| `AtomicPointer<T>` | An `#Immutable` class (E0418 for any other type, E0580 for a mutable class) | Shared | Implemented (section 2.8) |
+| `AtomicPointer<T>` | An `.Immutable` class (E0418 for any other type, E0580 for a mutable class) | Shared | Implemented (section 2.8) |
 | `LockedPointer<T>` | Any type | Shared | Implemented (section 2.9) |
 
 None of them is a parallel item (E0602) or a `const` global that a parallel worker reads (E0601): a parallel item runs in a heap of its own and would receive a copy. Each is a managed pointer at the native boundary, in casts, and for `destroy`, like the three implemented types.
@@ -734,7 +733,7 @@ Borrowing is compiler-enforced. A mutable borrow cannot be duplicated, retained,
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-unique.nra, inside a main -->
+<!-- example: check -->
 ```neura
 let Point = class (
     export let x: int64 = 0;
@@ -790,7 +789,7 @@ The library must not simulate exclusive ownership solely through runtime referen
 - An owner in a field, a global or a closure's capture is a place the compiler cannot follow, so using it as a value is E0461. Its methods may be called: `holder.owner.move()` takes it out. The owner object checks those uses when they run. An operation on an owner that has moved traps with `invalid state: moved UniquePointer`. A `move()` or a `with_mut` while a borrow of the same owner runs, or a `with_read` while a `with_mut` runs, traps with `invalid state: UniquePointer already borrowed`. A trap ends the run, so the flags need no repair. Only the root object is exclusive: what the target's fields refer to may be shared (as for `SharedPointer`, section 2.5).
 - `new(target)` takes a value that nothing else refers to (E0465): a new object whose constructor does not keep its receiver, or a local whose only definition is one and whose only use is this argument.
 - An owner is never somewhere it could be copied without the compiler seeing (E0466): a type argument, including `Cell`, a collection, a task's result and a generic function's; an element of an array, a list or a tuple; an enum payload; a conversion to `class`, an interface or `any`, also as an overloaded function's argument or an extension call's receiver; the subject of a type test; or the target type of a cast, a type test or a type pattern. `UniquePointer<T>?` is an owner that may be absent: it moves, is borrowed and is checked as an owner, and `nil` stands for "no owner"; an optional of it, `UniquePointer<T>??`, is E0466. A generator cannot keep an owner across a `yield` or take one as a parameter (E0477). `Std.Reflect` does not list or set a field that holds an owner, and has no constructor or method that takes or returns one: reading such a field by name fails as for a field that does not exist. These restrictions are lifted when generic containers can move out what they hold, in a later release.
-- A `UniquePointer` stays in its task (`#NotThreadSafe`, E0602). Since a task's result is a type argument of `Task<T>`, a task cannot return one in 0.3.1.
+- A `UniquePointer` stays in its task (`.NotThreadSafe`, E0602). Since a task's result is a type argument of `Task<T>`, a task cannot return one in 0.3.1.
 - A closure that captures an owner moves it, except a callback written at a call of `with_read` or `with_mut`: that callback borrows the other owners it names for the call, which keep their owner afterwards. Inside it, `move()` on such an owner, or any use of the owner whose `with_read` or `with_mut` is running, is E0463.
 - `defer owner.with_read(...)` and `defer owner.with_mut(...)` borrow the owner until the deferred call runs, at the end of its block: moving or assigning the owner before then is E0463.
 - `Std.Reflect` does not show a `UniquePointer`'s `move`, `with_read` or `with_mut`.
@@ -833,7 +832,7 @@ It is intended for data structures, graph representations, shared application ob
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-shared.nra, inside a main -->
+<!-- example: check -->
 ```neura
 import * from Std.Core.Pointer;
 
@@ -877,7 +876,7 @@ A public `ref_count()` is intentionally excluded from the initial API. Neura's g
 - When the last claim ends and no `SoftPointer` keeps the target (section 2.7), the target *expires*: every WeakPointer to it returns `None`, and the pointer drops its reference so that collection can reclaim the target once nothing else holds it.
 - A claim that is never released keeps the target available for as long as anything can reach its group. Release claims that a weak reference should outlive.
 
-**0.3.1 decision: the target belongs to the pointer.** `new(target)` takes a value that nothing else refers to (E0465): a new object whose constructor does not keep its receiver, an array, list or range literal, or a local whose only definition is one of these and whose only use is this argument. An `#Immutable` object is accepted when it is new, whatever its constructor does, since it never changes. Only the target itself is checked, not what its fields refer to. The pointer keeps its own handle to a class target, so `destroy` of the object read from it traps with `invalid reference handle: pointer-owned storage is released by collection`. An array target lives on the managed heap, as a `ListPointer`'s array does.
+**0.3.1 decision: the target belongs to the pointer.** `new(target)` takes a value that nothing else refers to (E0465): a new object whose constructor does not keep its receiver, an array, list or range literal, or a local whose only definition is one of these and whose only use is this argument. An `.Immutable` object is accepted when it is new, whatever its constructor does, since it never changes. Only the target itself is checked, not what its fields refer to. The pointer keeps its own handle to a class target, so `destroy` of the object read from it traps with `invalid reference handle: pointer-owned storage is released by collection`. An array target lives on the managed heap, as a `ListPointer`'s array does.
 
 **0.3.1 decision: scoped access.** `with_read<U>(callback: func(T) -> U)` returns the callback's result. `with_mut(callback: func(T) -> void)` takes a callback without a result, because a generic function cannot be overloaded and `void` is not a type argument. While a `with_mut` runs, a `with_mut` or `with_read` of the same target traps with `invalid state: SharedPointer is borrowed by with_mut`. There is no other borrow check: `read()` already returns the target under the ordinary reference rules. Across tasks, `with_mut` does not wait: while one task's `with_mut` runs, another task's `with_mut` or `with_read` of the same target traps the same way. A target that tasks share is deeply immutable anyway, so there is nothing for `with_mut` to change, and `LockedPointer<T>` (section 2.9) is the way to mutate shared state.
 
@@ -1072,11 +1071,11 @@ These restrictions require compiler enforcement, including checks of generic typ
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-atomic-locked.nra, inside a main -->
+<!-- example: check -->
 ```neura
 import * from Std.Core.Pointer;
 
-#Immutable
+.Immutable
 let Config = class (
     export last debug: bool;
 
@@ -1157,7 +1156,7 @@ The implementation should reuse Neura's existing `Std.Concurrent.Guarded<T>` syn
 
 ### Example
 
-<!-- example: fragment: the same statements run in tests/pointer/spec-atomic-locked.nra, inside a main -->
+<!-- example: check -->
 ```neura
 import * from Std.Core.Pointer;
 
@@ -1235,11 +1234,11 @@ Memory allocation failures must result in a defined failure rather than memory c
 
 ## 3.2 Nullability
 
-Nil pointers follow Neura's existing reference semantics.
+A pointer type is never absent: an absent pointer is a `Pointer<T>?`, as for any class ([Optional types](Types.md#optional-types)).
 
-A nil pointer is not equivalent to an arbitrary or uninitialized memory address.
+An absent pointer is not equivalent to an arbitrary or uninitialized memory address.
 
-Calling an instance method on a nil pointer results in a defined runtime trap.
+A method is not called through a `P?` ([E0592](../diagnostics/E0592.md)); `as P` on an absent one is a defined runtime trap.
 
 For operations where a target may no longer be available, use `Optional<T>` rather than returning a potentially invalid pointer.
 
@@ -1275,7 +1274,7 @@ Where the existing language cannot express the required borrow restrictions, com
 
 ## 3.6 Runtime failures
 
-Operations that fail because of invalid indices, nil references, or unavailable objects must have defined behavior.
+Operations that fail because of invalid indices, a cast of an absent reference, or unavailable objects must have defined behavior.
 
 A safe runtime trap is acceptable.
 
@@ -1624,7 +1623,7 @@ Each row names the tests that carry the item in this repository. `qualify.py` is
 | 12 | Concurrent atomic operations | `schedules`: `test_compare_exchange_has_one_winner` (four tasks compare-exchange from one expected target and exactly one wins) and `test_swap_hands_each_target_to_one_caller`; `test_atomic_loads_are_live`; `qualify.py` cross-task tests. Each of the first two fails when a call is placed between the check and the write |
 | 13 | Collection during atomic operations | `test_atomic_pointer_sequences_survive_collections` |
 | 14, 15 | Locked mutation under contention, leaking protected state | `schedules`: `test_locked_updates_are_exact`, `test_locked_mutable_state_is_exclusive`; `test_locked_pointer_state_stays_under_the_lock` (E0602, E0580); `borrow-returned-to-a-locked-pointer` |
-| 16 | Nil handling | `test_bounds_and_nil`; `test_a_method_of_a_nil_pointer_traps`: a method of a nil `UniquePointer`, `SharedPointer`, `WeakPointer`, `SoftPointer`, `AtomicPointer` or `LockedPointer`, one that reads a field and `to_string`, which reads none, traps with `nil class reference` in every tier. Every instance-method call first reads the receiver's tag, and the runtime faults on a nil handle there; only a receiver the compiler proves non-nil skips that separate test, and `--no-nil-check-elision` and the optimizer do not change a nil receiver's trap |
+| 16 | Nil handling | `test_bounds_and_nil`; `test_a_method_of_a_nil_pointer_traps`: a method called on an absent `UniquePointer`, `SharedPointer`, `WeakPointer`, `SoftPointer`, `AtomicPointer` or `LockedPointer` through `p as P` on a `P?`, one that reads a field and `to_string`, which reads none, traps with `nil class reference` in every tier. Every instance-method call first reads the receiver's tag, and the runtime faults on a nil handle there; only a receiver the compiler proves non-nil skips that separate test, and `--no-nil-check-elision` and the optimizer do not change a nil receiver's trap |
 | 17 | Generic type restrictions | `test_declared_kinds_accept_their_targets`, `type-argument` and `generic-argument` programs of `ui` |
 | 18 | Optimization equivalence | builds in both modes: `test_shared_and_weak_pointers`, `test_shared_pointers_cross_tasks_with_immutable_targets`, `test_atomic_and_locked_pointers`, `test_atomic_and_locked_pointers_cross_tasks`, `test_soft_reads_around_an_evicting_object_allocation` and the tests that already looped over both builds. Only `test_shared_and_weak_pointers` was shown to catch an optimizer fault (a pass that removes an unused call of a function that may trap); the other three compare the builds without a shown sensitivity. The optimizer does not decide about retains and allocations from their effect summaries: letting the inliner take a function that allocates, or giving `Allocate` and the retain operations no effects, leaves every optimized pointer image byte-identical and fails no suite, since a function that allocates may also trap and the inliner refuses that first. What the optimizer must preserve is covered by `tests/ir-optimization/programs/fields.nra`, which compares both builds around a field store |
 

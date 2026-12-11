@@ -44,7 +44,7 @@ The following sections give this module's contract from the [standard-library de
 `Parallel` is multicore computation over isolated work ([Concurrency, section 12](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#12-multicore-parallelmap)). Tasks do not use more than one core; `map` does.
 
 ```neura
-let squares = func(items: int[]) -> int[] =>
+const squares = func(items: int[]) -> int[] =>
     parallel.map<int, int>(items, square, parallel.limits(100000, 10000));
 ```
 

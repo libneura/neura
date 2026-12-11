@@ -3,7 +3,7 @@
 
 [Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This documentation describes Neura 0.3.0. `neura --version` prints the installed version ([Install](Install), [Tooling](Tooling#version-install-and-update)); a build from a checkout reports the version in the repository's `VERSION` file with `-dev` added. The [changelog](https://github.com/libneura/neura/blob/main/CHANGELOG.md) lists what changed in each version.
+This documentation describes Neura 0.3.1. `neura --version` prints the installed version ([Install](Install), [Tooling](Tooling#version-install-and-update)); a build from a checkout reports the version in the repository's `VERSION` file with `-dev` added. The [changelog](https://github.com/libneura/neura/blob/main/CHANGELOG.md) lists what changed in each version.
 
 Neura is a statically typed language organized around modules, classes, and explicit interfaces. The [toolchain](Tooling) compiles Neura programs to standalone `.nvr` images and runs them in the Neura Virtual Machine. It can also package the image and its runtime in a native executable. [Status](Status) lists what this release supports and the language decisions that remain open.
 
@@ -15,7 +15,7 @@ Neura is a statically typed language organized around modules, classes, and expl
 - **Anonymous records**: `record (x: int, y: int)` is a record type identified by its fields, and `record { x: 1, y: 2 }` a value of it ([Types](Types#anonymous-records)).
 - **Modifiers**: words before `let`, `const` or `last`, such as `export override let` and `sealed let`, written in any order ([Core language](CoreLanguage#modifiers)).
 - **Accessors**: an exported field can have `| get:` and `| set:` clauses, which `object.field` and `object.field = value` call from outside the class ([Types](Types#accessors)).
-- **Tags**: `#Deprecated`, `#NoDiscard`, `#Pure`, and the other tags of the [catalogue](Tags) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
+- **Tags**: `.Deprecated`, `.NoDiscard`, `.Pure`, and the other tags of the [catalogue](Tags) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
 - **Monitors**: a class whose methods are `synchronized` can be shared by tasks ([Concurrency](Concurrency#81-monitors)).
 - **Diagnostics** have codes, source snippets, labels, and suggested fixes; `neura explain <CODE>` prints the page of a code ([Tooling](Tooling#diagnostics), [Diagnostic codes](Diagnostics)).
 - **Kernels and execution tiers**: parts of the standard library run on built-in C [kernels](Kernels), and the runtime runs proven blocks as native operations and regions of them together, as machine code on x86-64 Linux ([execution tiers](NVM#execution-tiers)). Neither changes what a program computes.
@@ -73,7 +73,7 @@ let App = module:program.Entry (
 Ada has 150 EUR, paid: true, daily limit 500
 ```
 
-`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `#NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is a value of an anonymous record, `record (currency: string, daily: int64)`.
+`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `.NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is a value of an anonymous record, `record (currency: string, daily: int64)`.
 
 ## Reading order
 

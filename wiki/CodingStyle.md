@@ -21,7 +21,7 @@ This document defines the coding style and naming conventions for Neura (`.nra`)
 | **Variables, fields, and `last` bindings** | `snake_case` | `default_level`, `show_timestamp`, `entry_count` |
 | **Function Parameters** | `snake_case` | `message`, `user_id`, `max_buffer_size` |
 | **Import Aliases** | `snake_case` / short | `console`, `program`, `net_client` |
-| **Tags** | `PascalCase`, as registered | `#Deprecated`, `#NoDiscard`, `#Since("0.2.0")` |
+| **Tags** | `PascalCase`, as registered | `.Deprecated`, `.NoDiscard`, `.Since("0.2.0")` |
 | **Source Files** | `kebab-case.nra` | `hello-world.nra`, `module-interface.nra` |
 
 ---
@@ -296,7 +296,7 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
 ## 6. Tags
 
 - Write [tags](Tags) on their own lines directly above the declaration, after its documentation comment, at the declaration's indentation.
-- Put several short tags in one `#[...]` group, and give a tag with long arguments a line of its own:
+- Put several short tags in one `.[...]` group, and give a tag with long arguments a line of its own:
   <!-- example: check -->
   ```neura
   let Shapes = module (
@@ -312,7 +312,7 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
       };
   );
   ```
-- Tag an enum variant or a parameter on the same line, before its name: `#Likely Ready,` and `func(#Unit("ms") timeout: int64)`.
+- Tag an enum variant or a parameter on the same line, before its name: `.Likely Ready,` and `func(.Unit("ms") timeout: int64)`.
 - On a field with accessor clauses, the tags go above the field and the clauses stay indented under it; never put a tag between the field and its clauses:
   <!-- example: check -->
   ```neura
@@ -331,13 +331,13 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
   );
   ```
 - **Tags on public API.** The standard library tags its exported declarations this way, and a library should do the same:
-  - `#Since("<version>")` on each module, on each exported type, and on each member added after the module's first release.
+  - `.Since("<version>")` on each module, on each exported type, and on each member added after the module's first release.
   - `const` on a class that is not designed to be extended: value classes, resource handles, and most classes of a library.
-  - `#NoDiscard` on a function whose result must be used: a `Result` or `Optional`, a new value that the call computes, or a resource handle that must be closed. On a class, it covers every call that returns the class; give a `reason` when it is not obvious.
-  - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
-  - `#Internal` on a declaration that the other modules of the library use and its users must not.
+  - `.NoDiscard` on a function whose result must be used: a `Result` or `Optional`, a new value that the call computes, or a resource handle that must be closed. On a class, it covers every call that returns the class; give a `reason` when it is not obvious.
+  - `.Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
+  - `.Internal` on a declaration that the other modules of the library use and its users must not.
 - Declare a named record or class when its fields need tags: an anonymous record's fields take documentation tags only.
-- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
+- Write `.Pure`, `.Immutable`, `.ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
 - Mark a class `synchronized` when every exported method should take the guard, rather than marking each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
   <!-- example: check -->
   ```neura
@@ -365,7 +365,7 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
       };
   );
   ```
-- Discard a `#NoDiscard` result on purpose with `let _ = call();`, not by silencing the warning.
+- Discard a `.NoDiscard` result on purpose with `let _ = call();`, not by silencing the warning.
 
 ---
 
@@ -476,14 +476,14 @@ Checks run: 1
 | `let default_level: string = "INFO";` | `let DefaultLevel: string = "INFO";` | Variables use `snake_case`. |
 | `func(target_host: string)` | `func(targetHost: string)` | Parameters use `snake_case`. |
 | `program.ExitCode.Ok` | `program.exit_code.ok` | Enums and variants use `PascalCase`. |
-| `let f = func { ... };` and `let C = class ( ... );` | `let f = func { ... }` | Every declaration ends with `;`. |
+| `const f = func { ... };` and `let C = class ( ... );` | `const f = func { ... }` | Every declaration ends with `;`. |
 | `if (ready) { ... }` | `if (ready) { ... };` | Statement blocks take no `;`. |
 | `last total = a + b;` | `let total = a + b;` never reassigned | A value assigned once is `last`. |
 | `last timeout: int;` assigned once in each branch | `let timeout: int = 0;` overwritten in each branch | A value chosen once is a deferred `last`. |
 | `let origin: Point = new;` | `let origin: Point = new Point();` | The annotation already names the class. |
 | `export last year: int;` | `export let year = func -> int => year_value;` | A stored value is a field, read as `date.year`. |
 | `export let size: int;` with `\| get: size;` | `export let size = func -> int => count;` | A value the class changes and callers read is a get-only field. |
-| `#NoDiscard` above a function that returns a `Result` | A `Result` that callers may drop silently | Dropping the result warns. |
+| `.NoDiscard` above a function that returns a `Result` | A `Result` that callers may drop silently | Dropping the result warns. |
 | `schedule(job, urgent: true)` | `schedule(job, 3, true)` | A label says what a literal argument means. |
 | `func(job: string, retries: int = 3)` | An overload that only fills in a constant | A constant default is the short form of the long call. |
 | `let _ = file.write(bytes);` | `-Wno-unused-result` | Discard a result on purpose where you mean to. |

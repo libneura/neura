@@ -44,7 +44,7 @@ The following sections give this module's contract from the [standard-library de
 A `Pending<T>` is a host operation that was started rather than awaited ([Concurrency, section 6.1](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#61-waiting-for-a-host-request-in-a-select)). The task goes on while the host works, and `wait()` collects the result later. `start_sleep(span)` is the started form of `SystemClock.sleep(span)`.
 
 ```neura
-let wait_or_message = func(inbox: channels.Receiver<int>) -> int {
+const wait_or_message = func(inbox: channels.Receiver<int>) -> int {
     last sleeping = pending.start_sleep(durations.of_millis(100));
     select {
         let finished = sleeping.wait() => {
@@ -68,6 +68,6 @@ let wait_or_message = func(inbox: channels.Receiver<int>) -> int {
 
 ### Limits, transfer, and task safety
 
-- A `Pending<T>` belongs to the task that started its request. It is `#NotThreadSafe`, so it is not transferable (E0602).
+- A `Pending<T>` belongs to the task that started its request. It is `.NotThreadSafe`, so it is not transferable (E0602).
 - A started request counts toward `--max-pending-requests` and costs 8 heap cells until it is released; its answer counts toward `--max-held-answer-cells` until it is taken ([Concurrency, section 10.3](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#103-limits)).
 - A program that uses this module cannot use `Std.DynamicForeign` or a C import ([Concurrency, section 16](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#16-limits)).

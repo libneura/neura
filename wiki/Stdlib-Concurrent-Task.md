@@ -38,7 +38,7 @@ The following sections give this module's contract from the [standard-library de
 `Task<T>` is what `spawn` returns: a call running as a task, or its result once the call has returned ([Concurrency, section 4.1](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#41-scope-spawn-and-join)). A program does not construct one.
 
 ```neura
-let sum_of_squares = func(a: int, b: int) -> int {
+const sum_of_squares = func(a: int, b: int) -> int {
     scope {
         let first = spawn square(a);
         let second = spawn square(b);

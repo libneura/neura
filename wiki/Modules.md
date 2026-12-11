@@ -115,14 +115,16 @@ The executable and any newly emitted `.nir` contain the linked program. They can
 
 The compiler reserves the `Std` namespace. Installed tools resolve `Std.*` below their installation's `share/neura/stdlib` directory. A checkout build can also resolve them from the checkout's `stdlib` directory. Project files and `-I` roots cannot supply replacements for these imports. Imports with an `Internal` component are accessible only from standard library files. The same limits hold for code that does not come from source: a body outside the standard library's files, in a `.nir` file built directly or imported as an artifact, may not name a standard library declaration that source could not name (one of a module with an `Internal` component, one that is not exported, or one tagged `.Internal` or inside a tagged declaration, unless an exported library alias names it), and may reach a member through a value only when the member is exported and not tagged `.Internal`; the compiler refuses such a file with `E0899` ([NeuraIR](Project#neurair-and-optimization)).
 
-The [`#Internal` tag](Tags#internal) gives a single declaration the same limit. An internal declaration of the standard library is usable only inside the standard library; an internal declaration of a project is usable only from files in its file's directory and the directories below it, which are its own module, its sibling modules, and their children ([Project structure](ProjectStructure)). With `export`, an internal member is visible to the other modules of its library and hidden from the programs that import the library. A use from outside is error `E0911`. The rule also applies to a module imported from a prebuilt `.nir` artifact, which records its tags.
+The [`.Internal` tag](Tags#internal) gives a single declaration the same limit. An internal declaration of the standard library is usable only inside the standard library; an internal declaration of a project is usable only from files in its file's directory and the directories below it, which are its own module, its sibling modules, and their children ([Project structure](ProjectStructure)). With `export`, an internal member is visible to the other modules of its library and hidden from the programs that import the library. A use from outside is error `E0911`. The rule also applies to a module imported from a prebuilt `.nir` artifact, which records its tags.
 
 A module in that source tree may bind a bodyless, non-generic function to a versioned host service.
 
 <!-- example: fragment: a host binding, which the compiler accepts only inside a module of the trusted standard library -->
 ```neura
-let WriteResult = enum (Ok, Error(uint32));
-let write_line = func(message: string) -> WriteResult host("neura.console.write_line", 1);
+let Console = module (
+    const WriteResult = enum (Ok, Error(uint32));
+    let write_line = func(message: string) -> WriteResult host("neura.console.write_line", 1);
+);
 ```
 
 The result enum has exactly two variants. `Ok` represents success without a value and `Ok(T)` represents success with one value. `Error(uint32)` carries the host error code. Supported host data include Boolean and numeric values, strings, arrays, lists, and tuples made of supported types. The runner must register the named service with the matching version and signature. The compiler emits imports only for bindings reached by the built program. [NVM](NVM#host-calls-and-standard-output) defines value transfer and continuation behavior.
@@ -133,9 +135,11 @@ A module in that tree may also mark a function with a block body as a host callb
 
 <!-- example: fragment: a host callback with an ellipsis for its body, accepted only inside a module of the trusted standard library -->
 ```neura
-let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
-    ...
-} callback("neura.ffi.upcall", 1);
+let Upcalls = module (
+    let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
+        ...
+    } callback("neura.ffi.upcall", 1);
+);
 ```
 
 A callback is a non-generic module function whose parameters are host data and whose result is host data or void. The image includes a callback when the built program reaches a member of the module that declares it, and records it in the `CALB` table ([NVR](NVR#imports-and-optional-source-maps)). `Std.DynamicForeign` uses one for [upcalls](ForeignInterop#upcalls).
@@ -148,7 +152,7 @@ A callback is a non-generic module function whose parameters are host data and w
 ```neura
 // In app/words.nra:
 let Words = module (
-    export extension let shout = func(text: string, marks: int = 1) -> string {
+    export extension const shout = func(text: string, marks: int = 1) -> string {
         return text + "!";
     };
 );
@@ -166,7 +170,7 @@ let same = words.shout("ready", marks: 2);
 | A file or module enables its own extension functions and those of the modules it names in `import extensions from`. | A plain `import` enables nothing. Enabling is not inherited by importers, not exported, and not available in a function body. A module without extension functions is still imported. |
 | `value.name(arguments)` looks for an extension function last. | On the static type of `value`: an accessible member of the type or its bases and an intrinsic member, then a function of the [primitive companion](Types#primitive-companions), then the enabled extension functions named `name` whose first parameter accepts the receiver: an equal type, a base class or interface of it, the referent of a `&T`, or a type that [inference](Polymorphism#type-argument-inference) solves. The first step that finds something wins, so a member of the same name hides an extension function, and a private member, which is not accessible outside its class, does not. |
 | Two enabled extension functions that accept the receiver are `E0315`. | Whatever the order of the imports and however the receiver types relate. The qualified call `alias.name(value, ...)` is the way out, through the alias of an import of the set's module; a set enabled without such an import needs one written beside it. The alternatives of one `or func` group are one function, chosen by the overload rules. Without a set that enables it, the member is unknown (`E0305`), with a help naming the set when an imported module exports one. |
-| The call is the ordinary call `name(value, arguments)`. | The receiver is evaluated first and once, and is the first argument; named arguments and defaults apply to the others. A nil receiver is passed, not trapped. To change a primitive receiver, the first parameter is `&T`, and the receiver obeys the borrow rules of a `&T` argument. |
+| The call is the ordinary call `name(value, arguments)`. | The receiver is evaluated first and once, and is the first argument; named arguments and defaults apply to the others. A `C?` receiver is passed as it is, absent or not, to a first parameter of type `C?`, and nothing traps. A receiver is not lifted: a `C` receiver does not reach a first parameter `C?` ([E0305](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0305.md)), and a `C?` receiver does not reach a first parameter `C` ([E0592](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0592.md)). To change a primitive receiver, the first parameter is `&T`, and the receiver obeys the borrow rules of a `&T` argument. |
 | An extension function has the access of any function of its module. | It reaches no private member of the receiver's class, adds no storage, overrides nothing, and satisfies no interface requirement. `value.name` without a call is `E0316`: an extension function is not a bound method. |
 | The forms are checked as they are written. | `extension` on something that is not a function, without a parameter, in a class or a block, or with `static`, are `E0228`. A first parameter that is variadic, a bare type parameter without a bound, `void`, or a function type is `E0488`. |
 

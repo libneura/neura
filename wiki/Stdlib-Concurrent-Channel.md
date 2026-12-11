@@ -74,7 +74,7 @@ The following sections give this module's contract from the [standard-library de
 Typed, bounded channels are the default way for tasks to share work ([Concurrency, section 6](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#6-channels-and-select)). `open<T>(capacity)` returns the three ends of one channel: a `Sender<T>`, a `Receiver<T>`, and a `Closer<T>`. A coordinator keeps the closer and hands out the other ends, so a task that only receives cannot send or close.
 
 ```neura
-let total = func(count: int) -> int {
+const total = func(count: int) -> int {
     let (out, incoming, closer) = channels.open<int>(4);
     let sum = 0;
     scope {

@@ -44,7 +44,7 @@ The following sections give this module's contract from the [standard-library de
 `Timer` is a one-shot timer on the monotonic clock ([Concurrency, section 9](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#9-stdconcurrent)). Its wait is selectable, which is how a `select` gives up on its other arms after a time.
 
 ```neura
-let receive_within = func(incoming: channels.Receiver<int>, limit: durations.Duration) -> int {
+const receive_within = func(incoming: channels.Receiver<int>, limit: durations.Duration) -> int {
     match (timers.after(limit)) {
         result.Result.Ok(timeout) => {
             select {

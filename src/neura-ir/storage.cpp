@@ -1756,8 +1756,11 @@ void check_storage(const IrProgram& program, StorageStage stage) {
                                 "whatever holds the place, so it ends when that function returns");
                 if (escape.kind == EscapeKind::ReferenceReturned)
                     throw diagnostic.help("return the component's value, or the record, rather than a borrow of it");
-                throw diagnostic.help("pass the class instance or the global that holds the record and reach the "
-                                      "component through it, or give the callee a parameter that is not '&'");
+                if (escape.kind == EscapeKind::ReferenceRetainedByCall)
+                    throw diagnostic.help("pass the class instance or the global that holds the record and reach the "
+                                          "component through it, or give the callee a parameter that is not '&'");
+                throw diagnostic.help("keep the component's value rather than a borrow of it, and assign it back to "
+                                      "the component where it changes");
             }
             throw diagnostic.help("keep the borrow within the binding's lifetime or use a field of a long-lived owner");
         }

@@ -105,7 +105,7 @@ The runtime side of the `Std.Net` and `Std.Crypto` stubs. Every service is in [N
 
 ### Budgets measured
 
-`scripts/bench-server.py` measured the budgets of [the overview](Apps030.md#budgets) on this machine (Linux 7.1, x86-64, 8 cores), with `tests/server/fixtures/test-server.nra` answering `GET /info` (JSON, no database), 32 keep-alive connections and 8 workers unless noted. Other builds and tests ran on the machine throughout (load average 6 to 16), so every figure is indicative; none of the budgets was changed to fit. The loader's own ceiling, against a Python echo server with Nagle's algorithm off, is 13,800 to 15,400 requests per second, above every result, so the results measure the host. The table is the 2026-11-18 run with workers started from the zygote (`runtime-services` e2618d7b); the evidence is under the lane's `runtime-r3/` directory.
+`scripts/bench-server.py` measured the budgets of [the overview](Apps030.md#budgets) on this machine (Linux 7.1, x86-64, 8 cores), with `tests/server/fixtures/test-server.nra` answering `GET /info` (JSON, no database), 32 keep-alive connections and 8 workers unless noted. Other builds and tests ran on the machine throughout (load average 6 to 16), so every figure is indicative; none of the budgets was changed to fit. The loader's own ceiling, against a Python echo server with Nagle's algorithm off, is 13,800 to 15,400 requests per second, above every result, so the results measure the host. The table is the 2026-11-18 run with workers started from the zygote (`runtime-services` e2618d7b); the run's logs are not kept in the repository.
 
 | Budget | Workload | Result | Met |
 | --- | --- | --- | --- |

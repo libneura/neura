@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""QUIC handles shared between tasks over loopback (lane net-a milestone A1-0).
+"""QUIC handles shared between tasks over loopback.
 
 Builds loopback/p1-spike.nra, runs it live several times, records one run and
 replays it with every capability denied, and checks the trace:

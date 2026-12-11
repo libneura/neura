@@ -67,7 +67,7 @@
     {
       "name": "windows-msvc-tls",
       "displayName": "Windows x86-64, MSVC, Release, with TLS and HTTP/2",
-      "description": "windows-msvc with the server components; set NEURA_SERVER_COMPONENTS to the prefix of build-server-components.ps1. A separate Tier 1 job until the Winsock TLS branches pass, then folded into windows-msvc (RULINGS-21 Q2)",
+      "description": "windows-msvc with the server components; set NEURA_SERVER_COMPONENTS to the prefix of build-server-components.ps1. A separate Tier 1 job until the Winsock TLS branches pass, then folded into windows-msvc",
       "inherits": ["windows-msvc", "windows-server-components"]
     },
     {

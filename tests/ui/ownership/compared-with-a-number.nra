@@ -15,5 +15,5 @@ const make = func -> UniquePointer<Point> {
 
 const run = func -> bool {
     let owner = make();
-    return owner == 1;
+    return owner === 1;
 };

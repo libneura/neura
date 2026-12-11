@@ -121,8 +121,8 @@ help: rename it to 'sealed_'
    |
 43 |     if (value is sealed_: Shape) {
    |                  ~~~~~~~
-44 |         return sealed_ === sealed_;
-   |                ~~~~~~~     ~~~~~~~
+44 |         return sealed_ == sealed_;
+   |                ~~~~~~~    ~~~~~~~
 
 error[E0284]: 'last' is a reserved word
   --> $DIR/reserved-word-names.nra:51:10

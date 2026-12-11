@@ -1,7 +1,9 @@
-error[E0403]: expected a class or interface reference, got int32
-  --> $DIR/compared-with-a-number.nra:18:21
+error[E0403]: expected class, got int32
+  --> $DIR/compared-with-a-number.nra:18:22
    |
-18 |     return owner == 1;
-   |                     ^ compared with a UniquePointer<Point>
+18 |     return owner === 1;
+   |                      ^ expected class, found int32
+  ::: <class>:1:1
+   = <class>:1:1: parameter 'other' is declared here
 
 For more information about this error, try `neura explain E0403`.

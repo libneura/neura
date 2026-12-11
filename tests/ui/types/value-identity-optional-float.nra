@@ -1,0 +1,4 @@
+// '===' on an optional float (E0597): '==' compares two present floats
+// by IEEE 754, and '.equals()' cannot be written on an optional (E0592),
+// so there is no fix.
+const same = func(a: float64?, b: float64?) -> bool => a === b;

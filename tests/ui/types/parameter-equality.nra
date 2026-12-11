@@ -1,0 +1,3 @@
+// '==' on an unbounded type parameter (E0413): it would compare as the
+// type argument's '==' does; generic code writes '.equals()'.
+const same = func<T>(a: T, b: T) -> bool => a == b;

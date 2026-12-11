@@ -1,0 +1,12 @@
+error[E0597]: '===' is not defined for (int32, string)
+ --> $DIR/value-identity-tuple.nra:3:68
+  |
+3 | const same = func(a: (int, string), b: (int, string)) -> bool => a === b;
+  |                                                                    ^^^ (int32, string) is a value and has no identity
+  |
+help: compare the values with '=='
+  |
+3 | const same = func(a: (int, string), b: (int, string)) -> bool => a == b;
+  |                                                                    ~~
+
+For more information about this error, try `neura explain E0597`.

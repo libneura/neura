@@ -1,0 +1,55 @@
+// Map and set keys always compare with '.equals()' and hash with
+// 'hash_code()' (Types.md, Equality): an optional key is absent or its
+// payload (absent hashes to 0), a float key by its bits (every NaN is one
+// key, and '0.0' and '-0.0' are two), a class key with its overrides, and a
+// tuple key part by part. A lookup hashes the key first, then calls
+// 'equals' on the entries of that hash only.
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Log = class ( export static let text: string = ""; );
+
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool {
+        Log.text = Log.text + "e";
+        if (other is Key) {
+            return (other as Key).id == id;
+        }
+        return false;
+    };
+    export override let hash_code = func() -> uint32 {
+        Log.text = Log.text + "h";
+        return id as uint32;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let names = hash_map.create<string?, int>();
+        names.set(nil, 1);
+        names.set("a", 2);
+        names.set(nil, 3);
+        console.print_line($"{names.size()} {names.get(nil)} {names.get("a")}");
+        let keys = hash_set.create<Key?>();
+        keys.add(new Key(1));
+        keys.add(nil);
+        Log.text = "";
+        let found = keys.contains(new Key(1));
+        console.print_line($"{found} {keys.contains(nil)} {keys.contains(new Key(2))} {keys.size()}");
+        console.print_line(Log.text);
+        let floats = hash_set.create<float64>();
+        floats.add(0.0 / 0.0);
+        floats.add(-(0.0 / 0.0));
+        floats.add(0.0);
+        floats.add(-0.0);
+        console.print_line($"{floats.size()} {floats.contains(0.0 / 0.0)} {floats.contains(-0.0)}");
+        let pairs = hash_map.create<(int, string), int>();
+        pairs.set((1, "a"), 1);
+        pairs.set((1, "a"), 2);
+        pairs.set((1, "b"), 3);
+        console.print_line($"{pairs.size()} {pairs.get((1, "a"))}");
+        return program.ExitCode.Ok;
+    };
+);

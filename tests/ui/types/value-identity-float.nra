@@ -1,0 +1,4 @@
+// '!==' on a float (E0597): '!=' would compare by IEEE 754, so the fix
+// keeps the bit comparison with '!a.equals(b)', and parenthesizes an
+// operand that is not a name, a member, a call or an index.
+const differ = func(a: float64, b: float64) -> bool => (a + 1.0) !== b;

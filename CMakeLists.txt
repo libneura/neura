@@ -2125,6 +2125,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
     set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    # Equality (docs/lang/Types.md, Equality): each row of the table, in
+    # every tier, with the JIT on and off, optimized or not, and from a .nir
+    # module, including an 'equals' with an effect, one false for the same
+    # object and one that traps, and map and set keys.
+    add_test(NAME equality-equivalence COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/equality" --every-mode)
+    set_tests_properties(equality-equivalence PROPERTIES TIMEOUT 300)
     # Building, lookup, iteration and removal grow linearly, by step counts.
     add_test(NAME collections-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/scale.py" "$<TARGET_FILE:neura>")

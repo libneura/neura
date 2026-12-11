@@ -1,0 +1,20 @@
+// '==' on a class reference calls 'equals', so a trap in it is the
+// comparison's trap, at every tier: no fast path compares the references
+// in its place.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Fragile = class (export divisor: int) (
+    export override let equals = func(other: class) -> bool => 10 / divisor == 10;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let good = new Fragile(1);
+        console.print_line($"{good == good}");
+        let bad = new Fragile(0);
+        console.print_line($"{bad === bad}");
+        console.print_line($"{bad == bad}");
+        return program.ExitCode.Ok;
+    };
+);

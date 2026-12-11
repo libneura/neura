@@ -1,0 +1,9 @@
+error[E0413]: operator '==' is not defined for Sample
+ --> $DIR/aggregate-equality-float.nra:5:52
+  |
+5 | const same = func(a: Sample, b: Sample) -> bool => a == b;
+  |                                                    ^^^^^^ it holds a float, which '==' would compare by IEEE 754
+  |
+  = help: compare with 'a.equals(b)', which compares a float by its bits
+
+For more information about this error, try `neura explain E0413`.

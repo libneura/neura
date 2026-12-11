@@ -50,7 +50,7 @@ The rest insert, erase or truncate.
 | `results` | Overwrites the result type and result-word fields of the first function record in the `FUNC` section, which the writer never encodes out of range |
 | `append-run` | Swaps an operand of an existing `append-run` exit for another value of its type, or changes its kind; otherwise plants one with typed operands. Since the loader checks that a run is its loop's (NVR.md, "Managed list runs"), most of these are rejected there, so this focus now mostly tests that check; `clamps` covers the runtime's batches |
 | `kernels` | Swaps an operand of an existing kernel exit, or plants a kernel exit and a `KERN` entry naming a real kernel with random types |
-| `hooks` | Plants the class hook forms of images before NVR 1.16 with typed operands: `hook-enter` and `hook-leave`, field and global reads with a fallback, writes of a whole field, global or element, and casts that check a nil's policy word |
+| `hooks` | Plants the class hook forms of images of NVR 1.8 and 1.9 with typed operands: `hook-enter` and `hook-leave`, field and global reads with a fallback, writes of a whole field, global or element, and casts that check a nil's policy word |
 
 ## Running it
 

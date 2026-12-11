@@ -186,7 +186,10 @@ const std::vector<SymbolId>& Lowering::enum_variants(SymbolId enumeration) {
 }
 
 // The components of a record, in the order of its header: the parameters
-// of its generated constructor.
+// of its generated constructor. The constructor's parameters exist once it
+// is resolved, which record_pattern ensures (resolved_record_components)
+// before anything reads them: a record declared in another file, or later
+// in the same file, is otherwise resolved only by a call of its constructor.
 std::vector<SymbolId> Lowering::record_components(SymbolId record) const {
     std::vector<SymbolId> result;
     // An anonymous record's generic is lowered after the bodies that name
@@ -200,6 +203,18 @@ std::vector<SymbolId> Lowering::record_components(SymbolId record) const {
         const auto field = own_member(record, symbol(parameter).name);
         result.push_back(field);
     }
+    return result;
+}
+
+// The components of a record whose pattern is being lowered, with its
+// constructor and each component resolved, so that the coverage of the
+// match sees their names, order and types wherever the record is declared.
+// An anonymous record's components are its fields' names, declared with it.
+std::vector<SymbolId> Lowering::resolved_record_components(SymbolId record) {
+    if (anonymous_record_name(symbol(record).name)) return record_components(record);
+    resolve(find_attribute(symbol(record), AttributeId::ClassRecord)->value.symbol);
+    auto result = record_components(record);
+    for (const auto component : result) resolve(component);
     return result;
 }
 
@@ -467,7 +482,10 @@ bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, cons
     return true;
 }
 
-std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type) const {
+// `scope` is where the match is written: a record component that it
+// cannot name (an `.Internal` component outside its library) is never
+// named, so such a record is shown in the positional form, with `_` there.
+std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type, SymbolId scope) const {
     switch (pattern.kind) {
     case CoverPattern::Kind::Wildcard: case CoverPattern::Kind::Opaque: case CoverPattern::Kind::Or:
         return "_";
@@ -484,15 +502,25 @@ std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type
         // Types.md, Tuples: `(p, q)`, or `(p,)` for one element.
         result = "(";
         for (std::size_t i = 0; i < arguments.size(); ++i)
-            result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i]);
+            result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i], scope);
         return result + (arguments.size() == 1 ? ",)" : ")");
     }
     if (type.kind == TypeKind::Object || type.kind == TypeKind::Record) {
         const auto components = record_components(pattern.constructor);
+        const bool hidden = scope != no_symbol && std::ranges::any_of(components, [&](SymbolId component) {
+            return has_tag(symbol(component), TagId::Internal) && !inside_library_of(program_, component, scope);
+        });
+        if (hidden) {
+            result = symbol(pattern.constructor).name + "(";
+            for (std::size_t i = 0; i < arguments.size(); ++i)
+                result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i], scope);
+            return result + ")";
+        }
         result = (anonymous_record_name(symbol(pattern.constructor).name) ? std::string("record")
                                                                            : symbol(pattern.constructor).name) + " { ";
         for (std::size_t i = 0; i < arguments.size(); ++i)
-            result += (i ? ", " : "") + symbol(components[i]).name + ": " + cover_text(pattern.arguments[i], arguments[i]);
+            result += (i ? ", " : "") + symbol(components[i]).name + ": " +
+                      cover_text(pattern.arguments[i], arguments[i], scope);
         return result + " }";
     }
     if (optional_payload(type) && arguments.empty()) return "nil";
@@ -504,7 +532,7 @@ std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         result += i ? ", " : "";
         if (named) result += names[i] + ": ";
-        result += cover_text(pattern.arguments[i], arguments[i]);
+        result += cover_text(pattern.arguments[i], arguments[i], scope);
     }
     return result + (named ? " }" : ")");
 }
@@ -1097,7 +1125,7 @@ Lowering::CoverPattern Lowering::record_pattern(const PatternSyntax& pattern, co
     steps.push_back({std::nullopt, std::move(save)});
     const auto hidden = "$record" + std::to_string(saved);
     context.scopes.back().emplace(hidden, saved);
-    const auto components = record_components(record.symbol);
+    const auto components = resolved_record_components(record.symbol);
     if (pattern.named ? pattern.elements.size() > components.size() : pattern.elements.size() != components.size())
         throw Diagnostic(pattern.span, "a record pattern names each component it matches, or lists all of them in order")
             .with_code("E0426").label(describe(record) + " has " + plural(components.size(), "component"));
@@ -1113,7 +1141,14 @@ Lowering::CoverPattern Lowering::record_pattern(const PatternSyntax& pattern, co
                     .label(describe(record) + " has no other component of this name");
             index = static_cast<std::size_t>(found - components.begin());
         }
-        if (pattern.elements[i].kind == PatternSyntax::Kind::Wildcard) continue;
+        if (pattern.elements[i].kind == PatternSyntax::Kind::Wildcard) {
+            // A braced pattern names the component even when it reads
+            // nothing, so its tags apply (`.Internal` is E0911); a `_` in a
+            // position of the positional form names nothing. Any other
+            // sub-pattern reads the component, which checks them.
+            if (pattern.named) check_tagged_use(program_, components[index], at, lexical_owner(context));
+            continue;
+        }
         Expr receiver{ExprKind::Name, at, hidden, {}, {}, {}};
         Expr read{ExprKind::Member, at, symbol(components[index]).name, {std::move(receiver)}, {}, {}};
         auto field = this->value(read, context);
@@ -1514,9 +1549,9 @@ bool Lowering::fallback_fix(Diagnostic& error, const MatchArm& arm) const {
 // E0410 for a general match: one value that no unguarded arm covers, as a
 // pattern, or the type of the value when coverage names none.
 Diagnostic Lowering::non_exhaustive_match(const Statement& stmt, const IrType& subject, const CoverPattern& witness,
-                                          bool produces_value) const {
+                                          bool produces_value, SymbolId scope) const {
     const Span keyword{stmt.span.file, stmt.span.line, stmt.span.column, stmt.span.offset, 5};
-    const auto missing = cover_text(witness, subject);
+    const auto missing = cover_text(witness, subject, scope);
     // A character or string literal carries its own quotes, and is shown as
     // written; any other pattern is quoted as a diagnostic quotes code.
     const auto shown = missing.starts_with('\'') || missing.starts_with('"') ? missing : "'" + missing + "'";
@@ -1670,7 +1705,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
         context.scopes.pop_back();
     }
     if (std::vector<CoverPattern> witness; useful(covered, {CoverPattern{}}, column, witness))
-        throw non_exhaustive_match(stmt, subject_type, witness.front(), produces_value);
+        throw non_exhaustive_match(stmt, subject_type, witness.front(), produces_value, lexical_owner(context));
     for (auto& item : declarations) result.body.push_back(std::move(item));
     const auto tests_at = result.body.size();
     for (auto& item : tests) result.body.push_back(std::move(item));

@@ -159,6 +159,10 @@ IrNode Lowering::rebuilt_record(const IrNode& place, IrNode replacement, const I
     allocation.symbol = constructor;
     const auto held = record_place_from(holder, old);
     for (const auto field : record_fields(program_, record)) {
+        // The other components are read at their types: resolved here,
+        // since nothing else in this file may have read them yet (a record
+        // declared in another file, or later in this one).
+        resolve(field);
         if (field == place.symbol) {
             allocation.operands.push_back(std::move(replacement));
             continue;

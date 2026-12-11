@@ -952,6 +952,382 @@ class ClosedAttributeTests(unittest.TestCase):
                               'get': False, 'shout': False, 'label': True})
 
 
+# Record patterns and the other uses of a record across files (docs/lang/Types.md, Records and Match).
+PATTERN_LIBRARY = '''let Pub = module (
+    export const Account = record (id: int, secret: int);
+    export const Vault = record (id: int, .Internal secret: int);
+    export const Pair = record<A, B> (first: A, second: B);
+    export const Options = record (name: string, level: int = 3, tag: int? = nil);
+    export const Glyph = record (letter: char, weight: float64);
+    export const Outer = record (inner: Account, label: string);
+    export const Shape = enum (Dot, Box(Account), Named { owner: Account, size: int });
+    export const Counter = record (let count: int, let label: string, let weight: float64) (
+        export mut const add = func(step: int) {
+            count += step;
+        };
+    );
+    export const Line = record (let start: Counter, let mark: char);
+    export let Badge = class (
+        export last code: int;
+
+        export let init = func(value: int) {
+            code = value;
+        };
+
+        export override let equals = func(other: class) -> bool {
+            if (other is badge: Badge) {
+                return badge.code % 10 == code % 10;
+            }
+            return false;
+        };
+
+        export override let hash_code = func() -> uint32 => (code % 10) as uint32;
+    );
+    export const Holder = record (badge: Badge, note: string?);
+
+    export const account = func(id: int, secret: int) -> Account => Account(id, secret);
+    export const vault = func(id: int, secret: int) -> Vault => Vault(id, secret);
+    export const pair = func(first: int, second: string) -> Pair<int, string> => Pair<int, string>(first, second);
+    export const options = func(name: string) -> Options => Options(name);
+    export const tagged = func(name: string, tag: int) -> Options => Options(name, 1, tag);
+    export const glyph = func(letter: char, weight: float64) -> Glyph => Glyph(letter, weight);
+    export const outer = func(id: int) -> Outer => Outer(Account(id, id * 10), "o");
+    export const box = func(id: int) -> Shape => Shape.Box(Account(id, 7));
+    export const named = func(id: int, size: int) -> Shape => Shape.Named { owner: Account(id, 2), size: size };
+    export const counter = func() -> Counter => Counter(1, "c", 0.5);
+    export const line = func() -> Line => Line(Counter(2, "s", 1.5), 'k');
+    export const badge = func(code: int) -> Badge => new Badge(code);
+    export const holder = func(code: int, note: string?) -> Holder => Holder(new Badge(code), note);
+    export const accounts = func() -> List<Account> => new([Account(1, 2), Account(3, 4)]);
+);
+'''
+PATTERN_HEAD = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Lib.Pub as pub;
+'''
+PATTERN_MATCHES = PATTERN_HEAD + '''import Std.Reflect.Core.MemoryLayout as layouts;
+
+const Alias = pub.Account;
+
+const positional = func(a: pub.Account) -> int => match (a) {
+    pub.Account(0, secret) => secret,
+    pub.Account(id, secret) if id > 5 => id + secret,
+    pub.Account(id, _) => id,
+};
+
+const braced = func(a: pub.Account) -> int => match (a) {
+    pub.Account { secret: 9, id } => id,
+    pub.Account { id } => -id,
+};
+
+const aliased = func(a: pub.Account) -> int => match (a) {
+    Alias(id, secret) => id * 10 + secret,
+};
+
+const nested = func(o: pub.Outer) -> int => match (o) {
+    pub.Outer(pub.Account(id, secret), "o") => id + secret,
+    pub.Outer { inner: pub.Account { id }, label: _ } => -id,
+};
+
+const payload = func(s: pub.Shape) -> int => match (s) {
+    pub.Shape.Dot => 0,
+    pub.Shape.Box(pub.Account(id, _)) => id,
+    pub.Shape.Named { owner: pub.Account { secret }, size } => secret + size,
+};
+
+const in_tuple = func(t: (int, pub.Account)) -> int => match (t) {
+    (0, pub.Account(_, secret)) => secret,
+    (n, pub.Account { id }) => n + id,
+};
+
+const present = func(a: pub.Account?) -> int => match (a) {
+    nil => -1,
+    pub.Account(id, secret) => id + secret,
+};
+
+const generic = func(p: pub.Pair<int, string>) -> string => match (p) {
+    pub.Pair(1, second) => second,
+    pub.Pair { first, second } => $"{first}{second}",
+};
+
+const local_generic = func(p: pub.Pair<string, int>) -> int => match (p) {
+    pub.Pair("a", n) => n,
+    pub.Pair(_, n) => -n,
+};
+
+const defaults = func(o: pub.Options) -> int => match (o) {
+    pub.Options(_, 3, nil) => 1,
+    pub.Options { tag: nil } => 2,
+    pub.Options(_, _, tag) => tag ?? 0,
+};
+
+const glyph = func(g: pub.Glyph) -> int => match (g) {
+    pub.Glyph('a', _) => 1,
+    pub.Glyph { letter: 'b' } => 2,
+    pub.Glyph(_, weight) if weight > 1.0 => 3,
+    _ => 4,
+};
+
+const hidden = func(v: pub.Vault) -> int => match (v) {
+    pub.Vault(0, _) => 0,
+    pub.Vault { id } => id,
+};
+
+const layout = func(l: layouts.MemoryLayout) -> int => match (l) {
+    layouts.MemoryLayout { words, plain: true } => words,
+    layouts.MemoryLayout(words, _, _, bits) => words + bits,
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{positional(pub.account(0, 4))} {positional(pub.account(7, 1))} {positional(pub.account(3, 1))}");
+        console.print_line($"{braced(pub.account(2, 9))} {braced(pub.account(2, 8))} {aliased(pub.account(1, 2))}");
+        console.print_line($"{nested(pub.outer(2))} {payload(pub.box(5))} {payload(pub.named(1, 4))} {payload(pub.Shape.Dot)}");
+        console.print_line($"{in_tuple((0, pub.account(1, 2)))} {in_tuple((4, pub.account(1, 2)))} {present(nil)} {present(pub.account(1, 1))}");
+        console.print_line($"{generic(pub.pair(1, "x"))} {generic(pub.pair(2, "y"))} {local_generic(pub.Pair<string, int>("a", 5))} {local_generic(pub.Pair<string, int>("b", 5))}");
+        console.print_line($"{defaults(pub.options("n"))} {defaults(pub.tagged("n", 6))}");
+        console.print_line($"{glyph(pub.glyph('a', 0.5))} {glyph(pub.glyph('b', 0.5))} {glyph(pub.glyph('z', 2.0))} {glyph(pub.glyph('z', 0.5))}");
+        console.print_line($"{hidden(pub.vault(0, 3))} {hidden(pub.vault(8, 3))} {layout(layouts.MemoryLayout(2, layouts.Form.Word, false, 8))}");
+        return program.ExitCode.Ok;
+    };
+);
+'''
+
+PATTERN_PLACES = PATTERN_HEAD + '''import Std.Encoding.Json as json;
+import Std.Core.Result as result;
+
+let AccountJson = derive json.Codec<pub.Account>;
+
+const twice = func(c: &pub.Counter) {
+    c.add(1);
+    c.count += 10;
+};
+
+const swap = func(a: &int, b: &int) {
+    const kept = a;
+    a = b;
+    b = kept;
+};
+
+const places = func() -> string {
+    let c = pub.counter();
+    c.add(3);
+    twice(&c);
+    c.weight = c.weight * 4.0;
+    let l = pub.line();
+    l.start.count = 9;
+    l.start.add(1);
+    l.mark = 'm';
+    let xs: List<pub.Counter> = new([pub.counter(), pub.counter()]);
+    xs[1].count = 4;
+    xs[1].add(2);
+    swap(&l.start.count, &c.count);
+    return $"{c} {l} {xs[1]}";
+};
+
+const values = func(a: pub.Account, b: pub.Account) -> string =>
+    $"{a == b} {a != b} {a.equals(b)} {a.hash_code()} {with(pub.outer(3)) { label: "z" }}";
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(places());
+        console.print_line(values(pub.account(1, 2), pub.account(1, 2)));
+        console.print_line(values(pub.account(1, 2), pub.account(1, 3)));
+        console.print_line($"{pub.Account(secret: 8, id: 6)} {pub.glyph('q', 1.5)} {pub.options("w")} {pub.pair(4, "v")}");
+        match (AccountJson.encode(pub.account(1, 2))) {
+            result.Result.Ok(text) => {
+                console.print_line(text);
+            },
+            result.Result.Err(_) => {
+                return program.ExitCode.Failure;
+            },
+        }
+        match (AccountJson.decode("{\\"id\\":3,\\"secret\\":4}")) {
+            result.Result.Ok(back) => {
+                console.print_line(back.to_string());
+            },
+            result.Result.Err(_) => {
+                return program.ExitCode.Failure;
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);
+'''
+PATTERN_SMOKE = PATTERN_HEAD + '''import Std.Collections.Map as map;
+
+const shape = func(s: pub.Shape) -> string => match (s) {
+    pub.Shape.Dot => "dot",
+    pub.Shape.Box(inner) => $"box {inner.id}",
+    pub.Shape.Named { owner, size } => $"named {owner.secret} {size}",
+};
+
+const letter = func(g: pub.Glyph) -> string {
+    const c = g.letter;
+    return $"{c} {c == 'q'} {c as uint32}";
+};
+
+const optional = func(a: pub.Account?, h: pub.Holder) -> string {
+    const id = a?.id ?? -1;
+    const note = h.note ?? "none";
+    return $"{id} {note} {a == nil}";
+};
+
+const equality = func(a: pub.Badge, b: pub.Badge, x: pub.Holder, y: pub.Holder) -> string =>
+    $"{a == b} {a.equals(b)} {x == y} {x.equals(y)} {x.hash_code() == y.hash_code()}";
+
+const collections = func(items: List<pub.Account>) -> string {
+    let counts = map.create<pub.Account, int>();
+    for (let item in items) {
+        counts.set(item, item.secret);
+    }
+    counts.set(pub.account(1, 2), 20);
+    let found = -1;
+    for (let i = 0; i < items.length; i++) {
+        if (items[i] == pub.account(3, 4)) {
+            found = i;
+        }
+    }
+    return $"{found} {items} {counts.size()} {counts.require(pub.account(1, 2))}";
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{shape(pub.box(5))} {shape(pub.named(1, 4))} {shape(pub.Shape.Dot)}");
+        console.print_line(letter(pub.glyph('q', 1.0)));
+        console.print_line(optional(pub.account(4, 5), pub.holder(1, "n")));
+        console.print_line(optional(nil, pub.holder(1, nil)));
+        console.print_line(equality(pub.badge(13), pub.badge(23), pub.holder(13, "a"), pub.holder(3, "a")));
+        console.print_line(equality(pub.badge(13), pub.badge(14), pub.holder(13, "a"), pub.holder(3, nil)));
+        console.print_line(collections(pub.accounts()));
+        return program.ExitCode.Ok;
+    };
+);
+'''
+PATTERN_AGAIN = '''import Lib.Pub as pub;
+
+let Again = module (
+    export const Account = pub.Account;
+);
+'''
+PATTERN_INNER = '''let Inner = module (
+    export let Core = module (
+        export const Cell = record (row: int, column: int);
+
+        export const cell = func(row: int, column: int) -> Cell => Cell(row, column);
+    );
+);
+'''
+PATTERN_ROUTES = '''import Std.Io.Console as console;
+import Std.Program as program;
+import Lib.Again as again;
+import Lib.Deep.Inner as inner;
+import * from Lib.Pub;
+import { Outer as Wrapper } from Lib.Pub;
+
+const promoted = func(a: Account) -> int => match (a) {
+    Account(id, secret) => id * secret,
+};
+
+const listed = func(w: Wrapper) -> int => match (w) {
+    Wrapper { inner: Account(id, _), label } => id,
+};
+
+const reexported = func(a: again.Account) -> int => match (a) {
+    again.Account(id, secret) => id - secret,
+};
+
+const deep = func(c: inner.Core.Cell) -> int => match (c) {
+    inner.Core.Cell { row, column: 0 } => row,
+    inner.Core.Cell(row, column) => row + column,
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{promoted(account(5, 6))} {listed(outer(7))} {reexported(account(9, 4))}");
+        console.print_line($"{deep(inner.Core.cell(4, 0))} {deep(inner.Core.cell(4, 1))}");
+        return program.ExitCode.Ok;
+    };
+);
+'''
+
+# Expected output of each program, the same by every route, build and mode.
+PATTERN_PROGRAMS = {
+    'matches': (PATTERN_MATCHES, '4 8 3\n2 -2 12\n22 5 6 0\n2 5 -1 2\nx 2y 5 -5\n1 6\n1 2 3 4\n0 8 10\n'),
+    'places': (PATTERN_PLACES,
+               'Pub.Counter(count: 10, label: c, weight: 2.0) '
+               'Pub.Line(start: Pub.Counter(count: 15, label: s, weight: 1.5), mark: m) '
+               'Pub.Counter(count: 6, label: c, weight: 0.5)\n'
+               'true false true 994 Pub.Outer(inner: Pub.Account(id: 3, secret: 30), label: z)\n'
+               'false true false 994 Pub.Outer(inner: Pub.Account(id: 3, secret: 30), label: z)\n'
+               'Pub.Account(id: 6, secret: 8) Pub.Glyph(letter: q, weight: 1.5) '
+               'Pub.Options(name: w, level: 3, tag: nil) Pub.Pair<int32, string>(first: 4, second: v)\n'
+               '{"id":1,"secret":2}\nPub.Account(id: 3, secret: 4)\n'),
+    'smoke': (PATTERN_SMOKE,
+              'box 5 named 2 4 dot\nq true 113\n4 n false\n-1 none true\n'
+              'true true true true true\nfalse false false false false\n'
+              '1 [Pub.Account(id: 1, secret: 2), Pub.Account(id: 3, secret: 4)] 2 20\n'),
+}
+
+
+class RecordPatternAcrossFilesTests(unittest.TestCase):
+    """A record declared in another file is matched by every record pattern, assigned in place, borrowed,
+    copied, compared, printed and encoded as one declared in the program: imported from source under an
+    import root, from a prebuilt .nir module, and in one file with the record declared after its uses.
+    The library constructs the values, so nothing in the program resolves the record before the uses that
+    need its components. Each route runs optimized and unoptimized, at tiers 0, 1 and 2 with native code
+    off and on, and with tiering eager, to the same output."""
+
+    BUILDS = ([], ['--no-optimize'])
+    MODES = [(['--tier=0'], {}), (['--tier=1'], {}), (['--tier=2', '--jit=off'], {}),
+             *([(['--tier=2', '--jit=on'], {}), (['--jit=on'], {'NEURA_TIER_EAGER': '1'})] if os.name != 'nt' else [])]
+
+    def runs(self, directory, source, expected, *flags):
+        for build in self.BUILDS:
+            image = directory / ('-'.join([source.stem, *build]) + '.nvr')
+            result = run('build', *flags, *build, str(source), '-o', str(image), cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for mode, env in self.MODES:
+                with self.subTest(build=build, mode=mode, env=env):
+                    result = run('run', *mode, str(image), cwd=directory, env=env)
+                    self.assertEqual((result.returncode, result.stderr), (0, ''))
+                    self.assertEqual(result.stdout, expected)
+
+    def library(self, directory):
+        (directory / 'lib' / 'deep').mkdir(parents=True)
+        (directory / 'lib' / 'pub.nra').write_text(PATTERN_LIBRARY)
+        (directory / 'lib' / 'again.nra').write_text(PATTERN_AGAIN)
+        (directory / 'lib' / 'deep' / 'inner.nra').write_text(PATTERN_INNER)
+
+    def test_from_source_from_nir_and_in_one_file(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            self.library(directory)
+            result = run('emit-ir', 'lib/pub.nra', '-o', 'pub.nir', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            imported = 'import Lib.Pub as pub;\n'
+            for name, (text, expected) in PATTERN_PROGRAMS.items():
+                self.assertIn(imported, text)
+                with self.subTest(program=name, route='source'):
+                    (directory / (name + '.nra')).write_text(text)
+                    self.runs(directory, directory / (name + '.nra'), expected, '-I', '.')
+                with self.subTest(program=name, route='nir'):
+                    (directory / (name + '-nir.nra')).write_text(
+                        text.replace(imported, 'import "pub.nir".Pub as pub;\n'))
+                    self.runs(directory, directory / (name + '-nir.nra'), expected)
+                with self.subTest(program=name, route='one file'):
+                    (directory / (name + '-one.nra')).write_text(
+                        text.replace(imported, '').replace('pub.', 'Pub.') + '\n' + PATTERN_LIBRARY)
+                    self.runs(directory, directory / (name + '-one.nra'), expected)
+
+    def test_through_promotion_a_listed_name_a_reexport_and_nested_modules(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            self.library(directory)
+            (directory / 'routes.nra').write_text(PATTERN_ROUTES)
+            self.runs(directory, directory / 'routes.nra', '30 7 5\n4 5\n', '-I', '.')
+
+
 if __name__ == '__main__':
     sys.argv = sys.argv[:1]
     unittest.main()

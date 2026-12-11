@@ -1,0 +1,7 @@
+let Pub = module (
+    export const Account = record (id: int, secret: int);
+    export const Vault = record (id: int, .Internal secret: int);
+
+    export const account = func(id: int, secret: int) -> Account => Account(id, secret);
+    export const vault = func(id: int, secret: int) -> Vault => Vault(id, secret);
+);

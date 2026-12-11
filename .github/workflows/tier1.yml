@@ -527,11 +527,9 @@ jobs:
           Write-Output "::error::desktop-native-child, desktop-shell, desktop-app and desktop-package did not run: $env:REASON"
           exit 1
 
-  # Windows with TLS and HTTP/2 over the pinned server
-  # components, a separate job while the Winsock TLS branches are qualified,
-  # so build-and-test-windows above stays green. Not in tier1.needs yet; it
-  # is folded into build-and-test-windows (windows-msvc with the cached
-  # components) before rc.1, and this job is then removed.
+  # Windows with TLS and HTTP/2 over the pinned server components, in a job of
+  # its own: the windows-msvc shards above configure without them. Tier 1
+  # requires it (tier1.needs).
   build-and-test-windows-tls:
     name: Build and test (Windows x86-64, TLS and HTTP/2)
     runs-on: windows-2022
@@ -886,6 +884,7 @@ jobs:
       - runtime-only
       - browser-runtime
       - build-and-test-windows
+      - build-and-test-windows-tls
       - runtime-only-windows
     runs-on: ubuntu-24.04
     timeout-minutes: 5

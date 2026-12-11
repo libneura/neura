@@ -322,6 +322,10 @@ jobs:
       # Tells the suites with a latency limit of their own that the build is
       # sanitized (tests/server/server_host_test.py).
       NEURA_TEST_SANITIZERS: "1"
+      # The decompiler's trace replay takes every fourth image of its corpus
+      # here: the whole corpus, about 8 hours under the address sanitizer,
+      # does not fit a job. Every other job replays every image.
+      NEURA_DECOMPILER_REPLAY_STRIDE: "4"
       ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:abort_on_error=0
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     steps:
@@ -343,8 +347,9 @@ jobs:
       # the 0.3.0 suite ran out of time here without a sanitizer report. With
       # the scale, each backend-reference-library shard inherits the former
       # suite's 5.5-hour limit (it ran for more than 3),
-      # each decompiler behavior case gets 4 hours (trace-replay took 2.2 and
-      # then reached its former 3), and program-fuzz 2 hours
+      # each decompiler behavior case gets 4 hours (trace-replay took 2.2,
+      # then reached its former 3, and replays a quarter of its corpus now),
+      # and program-fuzz 2 hours
       # (it took 1), expressions-equivalence 1 hour (it reached its former
       # 30 minutes), and each lifecycle-* suite 3 hours (lifecycle-update took
       # 59 minutes and then reached its former 90), backend-tier3 4 hours (it

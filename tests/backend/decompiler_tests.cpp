@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <optional>
 
@@ -550,9 +551,21 @@ NEURA_TEST(lift, a_recursive_enums_members_carry_their_names_from_metadata) {
 // original under the same inputs, limits, and host responses.
 
 NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
+    // NEURA_DECOMPILER_REPLAY_STRIDE=n replays every n-th compiled image. The
+    // address sanitizer job sets it: there the whole corpus takes longer than
+    // a CI job may run. Every other job replays every image.
+    std::size_t stride = 1;
+    if (const char* setting = std::getenv("NEURA_DECOMPILER_REPLAY_STRIDE")) {
+        stride = static_cast<std::size_t>(std::strtoull(setting, nullptr, 10));
+        check(stride >= 1 && stride <= 16, "NEURA_DECOMPILER_REPLAY_STRIDE must be a number from 1 to 16");
+    }
+    std::size_t compiled = 0;
     std::size_t compared = 0;
     for (const auto& item : image_corpus(environment)) {
         if (!item.compiled) {
+            continue;
+        }
+        if (compiled++ % stride != 0) {
             continue;
         }
         const auto image = nvr::load(item.bytes);
@@ -572,7 +585,7 @@ NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
             ++compared;
         }
     }
-    check(compared > 150, "every compiled corpus image was compared");
+    check(compared > 150 / stride, "every compiled corpus image was compared");
 }
 
 NEURA_TEST(behavior, resynthesized_functions_agree_exhaustively) {

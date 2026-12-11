@@ -2108,10 +2108,43 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
               std::string("the assembler's reason: ") + error.what());
     }
     // The loader refuses an image that declares the last released minor,
-    // 1.9, and uses them; the minor version is the u16 at byte 6 of the header.
+    // 1.9, and uses them. The copy is the image as a 1.9 writer would lay it
+    // out: the minor version is the u16 at byte 6 of the 24-byte header, and
+    // the TRNS section ends without the retained Cell layout count that 1.11
+    // added (here 0), so the sections after it move 4 bytes back.
     const auto refuses_as_released = [](std::vector<std::uint8_t> bytes, const std::string& what) {
+        const auto u32_at = [&](std::size_t at) {
+            return static_cast<std::uint32_t>(bytes.at(at)) | static_cast<std::uint32_t>(bytes.at(at + 1)) << 8 |
+                   static_cast<std::uint32_t>(bytes.at(at + 2)) << 16 | static_cast<std::uint32_t>(bytes.at(at + 3)) << 24;
+        };
+        const auto add_u64_at = [&](std::size_t at, std::int64_t delta) {
+            std::uint64_t value = 0;
+            for (std::size_t i = 0; i < 8; ++i) value |= static_cast<std::uint64_t>(bytes.at(at + i)) << (8 * i);
+            value = static_cast<std::uint64_t>(static_cast<std::int64_t>(value) + delta);
+            for (std::size_t i = 0; i < 8; ++i) bytes.at(at + i) = static_cast<std::uint8_t>(value >> (8 * i));
+        };
         bytes.at(6) = static_cast<std::uint8_t>(nvr::released_minor_version);
         bytes.at(7) = 0;
+        const auto count = u32_at(12);
+        std::size_t trns_end = 0;
+        for (std::uint32_t record = 0; record < count; ++record) {
+            const auto at = 24 + std::size_t{record} * 24;
+            if (std::string(bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                            bytes.begin() + static_cast<std::ptrdiff_t>(at + 4)) == "TRNS") {
+                std::uint64_t offset = 0, size = 0;
+                for (std::size_t i = 0; i < 8; ++i) offset |= static_cast<std::uint64_t>(bytes.at(at + 8 + i)) << (8 * i);
+                for (std::size_t i = 0; i < 8; ++i) size |= static_cast<std::uint64_t>(bytes.at(at + 16 + i)) << (8 * i);
+                trns_end = static_cast<std::size_t>(offset + size);
+                check_equal(u32_at(trns_end - 4), std::uint32_t{0}, what + ": no retained Cell layout");
+                add_u64_at(at + 16, -4);
+            } else if (trns_end != 0) {
+                add_u64_at(at + 8, -4);
+            }
+        }
+        check(trns_end != 0, what + ": the image has a TRNS section");
+        bytes.erase(bytes.begin() + static_cast<std::ptrdiff_t>(trns_end - 4),
+                    bytes.begin() + static_cast<std::ptrdiff_t>(trns_end));
+        add_u64_at(16, -4);
         try {
             nvr::load(bytes);
             fail(what + ": loaded as NVR 1.9");
@@ -2370,7 +2403,7 @@ NEURA_TEST(concurrency, the_assembler_refuses_a_request_arm_under_nvr_1_13) {
         }
     }
     auto older = decompiler::disassemble(image);
-    older.replace(older.find("nvr 1.14"), 8, "nvr 1.13");
+    older.replace(older.find("nvr 1.18"), 8, "nvr 1.13");
     try {
         decompiler::assemble(older);
         fail("the assembler accepted a request select arm under NVR 1.13");

@@ -382,7 +382,7 @@ const invoke_generic = func<T>(value: T) {
         artifact = module.read_bytes()
         self.assertEqual(artifact[:6], b"NEIR\x01\x00")
         # The generic native argument adds no NeuraIR version: the module has the minor of the same program
-        # that calls the handle directly, which the class types it names set (1.22 since non-null types).
+        # that calls the handle directly, which the class types it names set (1.24 since non-null types).
         direct = self.path / "native-direct.nra"
         direct.write_text(source.replace("invoke_generic<int64>(5);", "native().invoke(5 as int64);"), encoding="utf-8")
         baseline = self.path / "native-direct.nir"
@@ -680,7 +680,9 @@ const probe = func(weak: WeakPointer<Config>) -> bool {
 """, self.SHARED_DECLARATIONS))
         image = self.image.read_bytes()
         self.assertEqual(image[:4], b"NEUR")
-        self.assertEqual(int.from_bytes(image[6:8], "little"), 12)
+        # It needs NVR 1.12, which was never released on its own, so it is
+        # written as 1.18 (docs/runtime/NVR.md, Released versions).
+        self.assertEqual(int.from_bytes(image[6:8], "little"), 18)
         ir = self.path / "shared.nir"
         rebuilt = self.path / "rebuilt.nvr"
         assembly = self.path / "shared.nvra"
@@ -691,18 +693,18 @@ const probe = func(weak: WeakPointer<Config>) -> bool {
             self.assertEqual(result.returncode, 0, result.stderr)
         # The NeuraIR file holds the whole Pointer module, whose SoftPointer
         # registers a soft cell (1.19) and whose classes are never absent
-        # (1.21, written as 1.22); the image holds only what the program reaches, so it stays
-        # at NVR 1.12.
-        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
+        # (1.21), so it is written as 1.24; the image holds only what the program reaches, so it
+        # needs only NVR 1.12.
+        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x18\x00")
         self.assertTrue(rebuilt.read_bytes() == image, "building from NeuraIR changed the image")
         self.assertTrue(assembled.read_bytes() == image, "assembling the disassembly changed the image")
         self.assertIn("retain-object-storage", assembly.read_text(encoding="utf-8"))
         older = bytearray(image)
-        older[6] = 11
+        older[6] = 9
         (self.path / "older.nvr").write_bytes(bytes(older))
         result = self.command("run", "--runtime=off", "--gpu=off", self.path / "older.nvr")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("the image uses NVR 1.12 features but declares 1.11", result.stderr)
+        self.assertIn("the image uses NVR 1.12 features but declares 1.9", result.stderr)
 
     def test_shared_pointer_targets_must_be_fresh(self):
         declarations = POINTER + """
@@ -1336,14 +1338,15 @@ const use = func(cache: SoftPointer<Box>) -> bool {
 """, "E0602", "", "spawn peek(cache)",
                     notes=("a SoftPointer crosses tasks only when its target type is deeply immutable",))
 
-    def test_soft_pointer_images_declare_nvr_1_13(self):
+    def test_soft_pointer_images_need_nvr_1_13(self):
         self.build(program("""
         let strong = make(2);
         let cache: SoftPointer<Blob> = new(strong);
         console.print_line(cache.is_available().to_string());
 """, self.SOFT_DECLARATIONS))
         image = self.image.read_bytes()
-        self.assertEqual(int.from_bytes(image[6:8], "little"), 13)
+        # It needs NVR 1.13 and is written as 1.18, the newest version.
+        self.assertEqual(int.from_bytes(image[6:8], "little"), 18)
         assembly = self.path / "soft.nvra"
         assembled = self.path / "assembled.nvr"
         for arguments in (("disassemble", self.image, "-o", assembly), ("assemble", assembly, "-o", assembled)):
@@ -1352,11 +1355,11 @@ const use = func(cache: SoftPointer<Box>) -> bool {
         self.assertIn("register-soft-cell", assembly.read_text(encoding="utf-8"))
         self.assertTrue(assembled.read_bytes() == image, "assembling the disassembly changed the image")
         older = bytearray(image)
-        older[6] = 12
+        older[6] = 9
         (self.path / "older.nvr").write_bytes(bytes(older))
         result = self.command("run", "--runtime=off", "--gpu=off", self.path / "older.nvr")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("the image uses NVR 1.13 features but declares 1.12", result.stderr)
+        self.assertIn("the image uses NVR 1.13 features but declares 1.9", result.stderr)
 
     UNIQUE_DECLARATIONS = """
 let Point = class (
@@ -1651,8 +1654,8 @@ let Proofs = module (
         self.assertEqual(result.returncode, 0, result.stderr)
         # The Pointer module's own SoftPointer registers a soft cell (NeuraIR
         # 1.19) and is a class, never absent (1.21), so a program that
-        # imports it is written as 1.22.
-        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x16\x00")
+        # imports it is written as 1.24, the newest version.
+        self.assertEqual(ir.read_bytes()[:8], b"NEIR\x01\x00\x18\x00")
         # The listing still reads; nil-narrowing facts (NNIL) are retired with the nil analysis, so the
         # narrowed optional records none.
         listing = self.command("emit-ir", "--no-optimize", ir)
@@ -1777,12 +1780,13 @@ const reject = func {
                             span["line"] == next(i for i, line in enumerate(lines, 1) if "expose<Mutable>" in line)
                             for span in diagnostic["spans"]), result.stderr)
 
-    def test_pointer_images_declare_nvr_1_11(self):
-        # The writer selects 1.11 for retain-cell-storage itself and for the
+    def test_pointer_images_need_nvr_1_11(self):
+        # The writer requires 1.11 for retain-cell-storage itself and for the
         # stale-view trap (writer.cpp, required_minor_version), with no task
-        # and no TRNS cell layout in the image. The version tests print without
-        # console formatting, whose StringBuilder unwraps an optional and so
-        # needs NVR 1.15, declared as 1.16.
+        # and no TRNS cell layout in the image, and writes such an image as
+        # 1.18, the newest version, since 1.11 was never released. The
+        # version tests print without console formatting, whose
+        # StringBuilder unwraps an optional and so needs NVR 1.15.
         for name, body in (
             ("pointer", "        let ptr: Pointer<int64> = new(cell.of<int64>(1));\n"
                         "        console.print_line(ptr.as_const().read().to_string());\n"),
@@ -1795,10 +1799,14 @@ const reject = func {
                 header = self.image.read_bytes()[:8]
                 self.assertEqual(header[:4], b"NEUR")
                 self.assertEqual(int.from_bytes(header[4:6], "little"), 1)
-                self.assertEqual(int.from_bytes(header[6:8], "little"), 11)
-        # The same program without a pointer needs an earlier minor version.
+                self.assertEqual(int.from_bytes(header[6:8], "little"), 18)
+                older = self.path / "older.nvr"
+                older.write_bytes(self.image.read_bytes()[:6] + (9).to_bytes(2, "little") + self.image.read_bytes()[8:])
+                result = self.command("run", "--runtime=off", "--gpu=off", older)
+                self.assertIn("the image uses NVR 1.11 features but declares 1.9", result.stderr)
+        # The same program without a pointer keeps a version 0.3.0 released.
         self.build(program("        console.print_line(1.to_string());\n"))
-        self.assertLess(int.from_bytes(self.image.read_bytes()[6:8], "little"), 11)
+        self.assertLessEqual(int.from_bytes(self.image.read_bytes()[6:8], "little"), 9)
 
     def test_static_rejections(self):
         cases = [

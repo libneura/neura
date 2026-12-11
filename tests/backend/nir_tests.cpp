@@ -2559,8 +2559,8 @@ export let Main = module : program.Entry (
     forge("by_class");
     forge("by_interface");
     forge("unbounded");
-    // The right operand of `x === y`: an identity comparison exempts a nil
-    // of a class type, never one of a type parameter.
+    // The argument of `x.equals(y)` (`x === y` before 0.3.1): the comparison
+    // exempts a nil of a class type, never one of a type parameter.
     forge("same");
     fs::remove_all(directory);
 }

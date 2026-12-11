@@ -497,7 +497,7 @@ NEURA_TEST(lift, a_recursive_enums_members_are_recovered_as_loops_from_the_circu
         check(functions[f].find("[reconstructed: loop header") != std::string::npos,
               "function " + std::to_string(f) + " walks the box with a loop:\n" + functions[f]);
     }
-    // `===`, `hash_code` and `to_string` of Ints and of Chain.
+    // `equals`, `hash_code` and `to_string` of Ints and of Chain.
     check_equal(walkers, std::size_t{6}, "functions that take a recursive enum's box");
     // The control: a payload of the enum's own type that is not the last one
     // is not a spine, and the member walks it with a call. With no recursive

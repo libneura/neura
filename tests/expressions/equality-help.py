@@ -101,6 +101,17 @@ const Bag = record (items: List<int>, n: int);
 export const run = func(x: Bag) -> bool => same(x, x);
 """
 
+# The same generic read from a .nir, whose source is not at hand: the
+# error is labelled at the instantiation, with the type argument named.
+LIBRARY = """export let Lib = module (
+    export const same = func<T>(a: T, b: T) -> bool => a == b;
+);
+"""
+CONSUMER = """import "lib.nir".Lib as lib;
+let items: List<int> = new;
+let result = lib.same((items, 1), (items, 1));
+"""
+
 # A lambda in an operand that a fallback path used to lower twice: the
 # `.equals()` of a type parameter bounded by an interface with a class
 # argument, and `==` on it. One closure class each.
@@ -179,6 +190,27 @@ def main():
                 failures.append(f'instance: spans {spans}, expected {expected}')
             if error['notes'] != ["'T' is Bag here, and '==' does not compare a list"]:
                 failures.append(f'instance: notes {error["notes"]}')
+
+        library = root / 'library'
+        library.mkdir()
+        (library / 'lib.nra').write_text(LIBRARY)
+        emitted = neura('emit-ir', 'lib.nra', '-o', 'lib.nir', cwd=library)
+        if emitted.returncode != 0:
+            failures.append(f'nir: the generic does not emit: {emitted.stderr}')
+        (library / 'lib.nra').unlink()
+        (library / 'app.nra').write_text(CONSUMER)
+        result = neura('check', '--error-format=json', 'app.nra', cwd=library)
+        errors = [json.loads(line) for line in result.stderr.splitlines() if line.startswith('{')]
+        if len(errors) != 1 or errors[0].get('code') != 'E0413':
+            failures.append(f'nir: expected one E0413, got {result.stderr}')
+        else:
+            error = errors[0]
+            spans = [(s['file'].endswith('app.nra'), s['line'], s['column'], s['label']) for s in error['spans']]
+            expected = [(True, 3, 14, "instantiates a generic that compares (List<int32>, int32) with '=='")]
+            if spans != expected:
+                failures.append(f'nir: spans {spans}, expected {expected}')
+            if error['notes'] != ["'T' is (List<int32>, int32) here, and '==' does not compare a list"]:
+                failures.append(f'nir: notes {error["notes"]}')
 
         (root / 'twice.nra').write_text(TWICE)
         result = neura('emit-ir', 'twice.nra', cwd=root)

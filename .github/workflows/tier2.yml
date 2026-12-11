@@ -206,9 +206,9 @@ jobs:
       # PostgreSQL provider), as in tier1.yml's Linux job, so the macOS HTTPS,
       # HTTP/2, TLS-material and PostgreSQL tests run in this job. Without
       # them, macOS-only TLS and HTTP/2 failures reached no CI job. The built
-      # libraries are cached
-      # under a key of the runner, the component lock and the script that
-      # builds them; release.yml rebuilds them from verified sources every time.
+      # libraries are cached under a key of the runner, the component lock and
+      # the script that builds them; release.yml rebuilds them from verified
+      # sources every time.
       - name: Restore the server components
         id: server-components
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

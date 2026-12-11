@@ -284,10 +284,10 @@ A class converts to `T` by conforming to `Convertible<T>` from the new module `S
 
 ## Recursive enums
 
-A payload enum may hold itself, directly or through tuples and other enums, with no link class: `let Tree = enum (Leaf(int), Node(Tree, Tree));` builds, runs and compares as a value ([Types](Types.md#recursive-enums)). Each payload whose type holds its own enum is boxed: the enum keeps one word for it, which refers to a heap object holding the payload's words. The compiler writes a box only while it builds the value, so copies share boxes without any observable aliasing, and `===`, `hash_code` and `to_string` give the results of the same value stored inline.
+A payload enum may hold itself, directly or through tuples and other enums, with no link class: `let Tree = enum (Leaf(int), Node(Tree, Tree));` builds, runs and compares as a value ([Types](Types.md#recursive-enums)). Each payload whose type holds its own enum is boxed: the enum keeps one word for it, which refers to a heap object holding the payload's words. The compiler writes a box only while it builds the value, so copies share boxes without any observable aliasing, and `==`, `.equals()`, `hash_code` and `to_string` give the results of the same value stored inline.
 
 - **Which payloads.** Exactly those whose type holds the payload's own enum by value, decided on the specialized program from the containment graph, independently of declaration and link order. A program without such an enum gets the same image as before.
-- **Cost.** Building a variant allocates one box for each boxed payload, which `--max-heap-cells` and `--stats` count in every tier as any allocation. Building, matching and copying take the same steps at any depth; a recursive function over the value, including the generated `===`, `hash_code` and `to_string`, adds a frame per level and stops at `--max-frames`.
+- **Cost.** Building a variant allocates one box for each boxed payload, which `--max-heap-cells` and `--stats` count in every tier as any allocation. Building, matching and copying take the same steps at any depth; a recursive function over the value, including the generated `equals`, `hash_code` and `to_string`, adds a frame per level and stops at `--max-frames`.
 - **Tasks.** A recursive enum is transferable when its other payloads are. Its boxes are the fifth kind of object that tasks share ([Concurrency 8.1](Concurrency.md#81-monitors)), as `#Immutable` instances are, because nothing writes them after the value is built; a parallel item copies them.
 - **Still rejected.** An array in a boxed payload, a global one included ([E0451](../diagnostics/E0451.md)), more than 64 value words with a box counting as one ([E0449](../diagnostics/E0449.md)), type arguments that grow at each instantiation ([E0808](../diagnostics/E0808.md), now with a size bound that stops them at once), and `derive json` of a recursive enum ([E0590](../diagnostics/E0590.md)). [E0448](../diagnostics/E0448.md) is no longer reported.
 - **Formats.** No NeuraIR, NVR or trace format changes: boxes are ordinary object layouts and the existing allocation and field operations.
@@ -295,6 +295,19 @@ A payload enum may hold itself, directly or through tuples and other enums, with
 ## Match
 
 One `match` takes every pattern: integer, character, string and Boolean literals, variants, tuples, records by name and by position, type patterns `name: Type`, `Type` and `_: Type`, `nil`, guards and nesting, and checks coverage and reachability over all of them ([Match](Types.md#match)). `match.is` is retired ([E0299](../diagnostics/E0299.md)); `neura check --fix` writes `match`, and every arm keeps its meaning. A name in a sub-pattern that names a type is [E0499](../diagnostics/E0499.md), and a `_` arm after arms that cover every value is [E0491](../diagnostics/E0491.md), which `--fix` removes when the arm is a plain fallback. Floating-point literal, range and or-patterns are not part of 0.3.1 ([E0231](../diagnostics/E0231.md)). No NeuraIR or NVR format changes.
+
+## Equality
+
+`==` and `!=` compare values, and `===` and `!==` compare the identity of class and interface references ([Equality](Types.md#equality)). On a class or interface reference, `==` calls `equals`, whose default is identity, and `===` compares the references; before 0.3.1 it was the other way round. On a value, `===` and `!==` are [E0597](../diagnostics/E0597.md), since a value has no identity. `==` now compares tuples and payload enums part by part, where it was [E0413](../diagnostics/E0413.md), except where a float occurs at any depth, which stays E0413 for now.
+
+A program written for 0.3.0 is migrated in two steps, in this order:
+
+1. `neura check --fix --fix-only=E0597 <files>` rewrites `===` and `!==` on values: to `==` and `!=` where they compare the same way, and otherwise to `a.equals(b)` (`!a.equals(b)`), as for a float, a type parameter or a list. An optional of a float or a type parameter has no fix, and the diagnostic says what to write.
+2. `neura check --swap-equality <files>` swaps the operator of every comparison of class or interface references in the files given, optionals of them included: `==` becomes `===`, `===` becomes `==`, and the same for `!=` and `!==`, so that each keeps the meaning it had. `x === nil` on a reference becomes `x == nil`, the same test. The program must check first, and `--dry-run` lists the swaps without writing them.
+
+The swap is not idempotent: the text is valid before and after, so no diagnostic finds these comparisons, and a second swap would undo the first. Each file it rewrites therefore gets the line `// neura: equality 0.3.1` first, and a run stops, writing nothing, at a file that holds that line and still has a comparison to swap. A file is migrated when it holds the line, or when it has no comparison of class or interface references. A file written for 0.3.1 has no line and must not be swapped; give the command only files written for 0.3.0.
+
+Two kinds of site need a hand. `==` on a type parameter bounded by a class compared references in 0.3.0 and now calls `equals`; the swap lists it (`hand`, status 1), and identity is `===` on the operands held as the bound type (`const left: Key = a;`). `==` on an owner, such as a `UniquePointer<T>`, compared references in 0.3.0; in 0.3.1 it would pass the owner to `equals` ([E0466](../diagnostics/E0466.md)), so the program does not check until it is written `===`.
 
 ## Nesting limits
 

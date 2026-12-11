@@ -550,9 +550,9 @@ if (entry is LogEntry) {
 ```
 
 - A class or interface type is never absent; its optional `C?` may be, and `nil` is its absent value ([Optional types](#optional-types)). An instance field without an initializer whose type is not optional is assigned by every constructor ([definite initialization](ObjectLifecycle.md#definite-initialization)); an optional one starts absent, and `= nil` says so.
-- `==` and `!=` compare references by identity. Use `is` to test a reference against a class or interface. A checked reference cast with `as` traps for an incompatible instance; on an optional `C?`, `is` and `as` follow [Casts and optionals](#casts-and-optionals).
+- `==` and `!=` call `equals`, whose default compares identity, and `===` and `!==` compare references by identity ([Equality](#equality)). Use `is` to test a reference against a class or interface. A checked reference cast with `as` traps for an incompatible instance; on an optional `C?`, `is` and `as` follow [Casts and optionals](#casts-and-optionals).
 - An absent `C?` has no heap allocation and tracing skips it. Its members are read through `?.`, a test or `as` ([E0592](../diagnostics/E0592.md)).
-- `class` supplies `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override must agree with its hash. `other` is never absent: `a === b` with an optional operand calls `equals` only when both are present.
+- `class` supplies `equals(other: class) -> bool`, `hash_code() -> uint32`, and `to_string() -> string`. A class can override those signatures. The defaults use identity and a qualified class name with an identity number, such as `Acme.Shapes.Circle#3`. The runtime assigns that number at first use by default hashing or formatting. An equality override must agree with its hash. `other` is never absent: `a == b` with an optional operand calls `equals` only when both are present.
 - The built-in value members of scalars, tuples, arrays, and lists use value semantics. Generic and aggregate value operations treat nil as a distinct value with hash zero and text `nil`. A tuple's text is written as the source writes a tuple, `(1, a)`, and `(7,)` for one element; an array's and a list's in brackets, `[1, 2]`. `typeof` and reflection name a tuple type the same way, `(int32, string)` and `(int32,)`. A direct method call on a nil class reference follows the receiver trap rule.
 
 ### Optional types
@@ -598,7 +598,7 @@ const size = func(box: Box, maybe: Box?) -> int => first_or(maybe, box).size + (
 
 `nil` has no type of its own. In the same places, where an optional type is expected, it is that type's absent value; anywhere else it is [E0425](../diagnostics/E0425.md).
 
-`x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted exactly as an initializer of the optional operand's type would be, by one layer: with `n: int??`, `n == five` with `five: int?` compares, and `n == 5` is [E0403](../diagnostics/E0403.md), as `let n: int?? = 5;` is. So `x === nil` never calls `equals`, and `a === b` with `a: C?` calls `a.equals(b)` only when both are present.
+`x == nil` and `x != nil` test an optional for absence, and `nil` there takes the type of the other operand, which must be optional. An equality operator, `==`, `!=`, `===` or `!==`, with an optional operand tests absence first: two absent operands are equal, one absent and one present are not, and only two present operands are compared, with the operator's meaning for their type. The other operand is lifted exactly as an initializer of the optional operand's type would be, by one layer: with `n: int??`, `n == five` with `five: int?` compares, and `n == 5` is [E0403](../diagnostics/E0403.md), as `let n: int?? = 5;` is. So `x == nil` never calls `equals`, and `a == b` with `a: C?` calls `a.equals(b)` only when both are present.
 
 A member of an optional is not read with `.` ([E0592](../diagnostics/E0592.md)): `x?.m` reads it when `x` is present and is absent otherwise, `x ?? d` unwraps one layer or gives `d`, and postfix `x?` returns `nil` from a function whose result is optional ([Optional access and coalescing](CoreLanguage.md#optional-access-and-coalescing)).
 
@@ -1161,14 +1161,14 @@ on the order of the declarations or files. Before 0.3.1 such an enum was
 A box is written once, while its value is built, and never again, so a
 recursive enum keeps value semantics. Copying, passing, returning or storing a
 value copies its words and shares its boxes, and no operation can tell: an
-enum with payloads has no `==` and no identity, and `===`, `hash_code` and
+enum with payloads has no identity, and `==`, `.equals()`, `hash_code` and
 `to_string` read through the boxes, giving the results of the same value
 stored inline. A constructor evaluates its payloads in written order and then
 allocates one box for each boxed payload, which `--max-heap-cells` counts as
 it counts any allocation. Matching on a boxed payload reads its box.
 
 Building, matching and copying a value take the same steps at any depth, and
-a loop over a long chain of values adds no frames. The generated `===`,
+a loop over a long chain of values adds no frames. The generated `equals`,
 `hash_code` and `to_string` follow a variant's last payload, when it has the
 enum's own type, with a loop: a list such as `Cons(int, Ints)` of any length
 costs them no frames, and the results are those of following it by recursion.
@@ -1342,6 +1342,41 @@ Under the last rule a program cannot both use tasks and use `Std.DynamicForeign`
 
 An initialized binding without an annotation takes the initializer's type: `let total = 5;` has type `int32`. A call of a generic function infers the type arguments it does not write: `id(7)` is `id<int32>(7)` ([Polymorphism](Polymorphism.md#type-argument-inference)). Public APIs should use explicit parameter and return types. Empty collection literals require an expected type as described in [Collections](Collections.md).
 
-There are no implicit numeric conversions: operands of an operation have the same type, and `expression as Type` converts explicitly with the checked rules of [Numbers](Numbers.md#conversions). Floating-point equality follows IEEE 754. String equality compares bytes. `==` and `!=` on class and interface references compare identity; `equals` is a separate method ([Umbrella class and nil](#umbrella-class-and-nil)). A fieldless enum supports `==`; an enum with payloads has no built-in equality. Basic scalar comparisons are illustrated in [core.nra](../../examples/guide/core.nra).
+There are no implicit numeric conversions: operands of an operation have the same type, and `expression as Type` converts explicitly with the checked rules of [Numbers](Numbers.md#conversions). Floating-point equality follows IEEE 754. String equality compares bytes. Equality of every kind of operand is described in [Equality](#equality). Basic scalar comparisons are illustrated in [core.nra](../../examples/guide/core.nra).
 
 Absence is the optional type `T?` ([Optional types](#optional-types)), whose absent value is `nil`, and an expected failure is `Std.Core.Result<T>` ([Errors](Errors.md)). Generic syntax and its limitations are described in [Polymorphism](Polymorphism.md).
+
+### Equality
+
+`==` and `!=` compare values, and `===` and `!==` compare the identity of class and interface references. The left operand's type selects the row:
+
+| Operand | `==` / `!=` | `===` / `!==` | `.equals()` / `hash_code()` |
+| --- | --- | --- | --- |
+| integers, `bool`, `string`, a character, a fieldless enum | by value | [E0597](../diagnostics/E0597.md) | as `==` |
+| floats | IEEE 754: `-0.0 == 0.0`, and NaN is unequal to itself | E0597 | by the bit pattern: every NaN equals every other and they hash alike; `0.0` and `-0.0` differ |
+| a tuple, a payload enum | part by part, each part as `==` compares its type | E0597 | part by part, with `.equals()` and `hash_code()` |
+| a class or interface | calls `a.equals(b)`, whose default is identity | identity | overridable; the default is identity |
+| `T?` against `T?` or `T`, at any depth | both absent: equal; one absent: unequal; both present: the payloads, as `==` compares `T` | a class `C?`: identity, an absent operand identical to an absent one; a value `T?`: E0597 | the same three cases with `.equals()`; absent hashes to 0, present to its payload's `hash_code()` |
+| `x == nil`, `x != nil` | a test for absence, which never calls `equals` | a class `C?`: the same test; a value `T?`: E0597 | — |
+| a type parameter | bounded by a class or an interface: calls `equals`, as for the type argument | E0597 | as the type argument's |
+| map and set keys | — | — | always `.equals()` and `hash_code()` |
+
+<!-- example: check -->
+```neura
+let Point = class (export x: int, export y: int) (
+    export override let equals = func(other: class) -> bool =>
+        other is Point && (other as Point).x == x && (other as Point).y == y;
+    export override let hash_code = func() -> uint32 => (x * 31 + y) as uint32;
+);
+
+let a = new Point(1, 2);
+let b = new Point(1, 2);
+let same_value = a == b;
+let same_object = a === b;
+```
+
+`same_value` is true and `same_object` false. A comparison calls `equals` each time it is evaluated, once: no `a == a` is folded and no two comparisons are merged, so an `equals` that has an effect, traps, or is false for the same object behaves as written. An optional operand is tested for absence before `equals` is called, so `equals` never receives an absent value. A member cannot be read through an optional ([E0592](../diagnostics/E0592.md)), so `.equals()` on a `T?` receiver is an error, and `==` compares it. Generic code without a class bound compares with `.equals()`, which compares as the type argument's `equals` does, floats by their bits.
+
+Two cells are [E0413](../diagnostics/E0413.md) for now: `==` on a tuple or payload enum with a float at any depth, which would compare the float by IEEE 754, and `==` on a type parameter without a class bound. `.equals()` compares both. A type parameter bounded by an interface may have a value argument, such as a `float64` for `Additive<T>`; `==` on it calls `equals` as for any argument, so it compares a float by its bits, not by IEEE 754 as `==` on `float64` does. A tuple or enum with a part `==` does not compare (a list, an array, `any`, a function or a type parameter) has no `==` either.
+
+Code written before 0.3.1 had the class rows the other way round: `==` on class references compared identity and `===` called `equals`. The text is valid either way, so no diagnostic finds such a comparison; [Equality in 0.3.1](Neura0.3.1.md#equality) describes the migration.

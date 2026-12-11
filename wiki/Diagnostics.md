@@ -305,10 +305,10 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0593](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0593.md) | use of a partly constructed instance |
 | [E0594](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0594.md) | overridable code run on a constructor's instance |
 | [E0595](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0595.md) | static field without an initializer |
+| [E0597](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0597.md) | identity comparison of a value |
 | [E0598](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0598.md) | a place assigned twice in one multiple assignment |
 | [E0587](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0587.md) | retired class Character |
 | [E0596](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0596.md) | a record converted to a class or interface reference |
-| [E0597](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0597.md) | identity comparison of a record |
 | [E0599](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0599.md) | overlapping borrows in one call |
 | [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md) | type is not deeply immutable |
 | [E0581](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0581.md) | frozen storage is exposed or changed |

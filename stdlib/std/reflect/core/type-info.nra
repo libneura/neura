@@ -6,8 +6,8 @@ import Std.Reflect.Type.TypeKind as kinds;
 /// @see [Std.Reflect.Core.TypeInfo](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Core-TypeInfo)
 .Since("0.3.0")
 export let TypeInfo = module (
-    /// @brief A described type. As a record it compares, hashes and prints by value: `typeof(a) === typeof(b)`
-    /// compares types, `==` compares identity.
+    /// @brief A described type. As a record it compares, hashes and prints by value: `typeof(a) == typeof(b)`
+    /// compares types; a record has no identity, so `===` is E0597.
     .Since("0.3.0")
     export const TypeInfo = record (kind: kinds.TypeKind, name: string, qualified_name: string);
 

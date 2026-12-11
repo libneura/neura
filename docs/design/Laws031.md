@@ -436,8 +436,8 @@ A Bend-style proof system is only as sound as its fidelity to the host language'
 A critical soundness trap in mainstream languages is conflating **runtime `==`** with **propositional (Leibniz) equality**:
 
 - In Neura (`docs/lang/Numbers.md`), IEEE 754 `NaN == NaN` is `false` (breaks reflexivity) and `-0.0 == +0.0` is `true` even though `(-0.0).to_bits() != (+0.0).to_bits()` (breaks Leibniz substitution).
-- On classes (`docs/lang/Types.md`), runtime `a == b` compares *object identity* (heap handle equality), whereas `a === b` calls user-overridable `a.equals(b)`.
-- On payload enums, runtime `==` does not exist at all.
+- On classes (`docs/lang/Types.md`, Equality), runtime `a == b` calls user-overridable `a.equals(b)`, whereas `a === b` compares *object identity* (heap handle equality); before 0.3.1 it was the other way round. A Phase 1 law rejects both: `==` there is a call (E1409) and `===` observes identity (E1410).
+- On payload enums, runtime `==` compares part by part since 0.3.1; a float part keeps it E0413.
 
 Therefore, **propositional equality `{ a == b : T }` is strictly defined per type** as true Leibniz-substitutable equivalence in the Proof Core:
 

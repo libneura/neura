@@ -55,10 +55,10 @@ export let Frozen = module (
             return optional.Optional<T>.Some(storage[storage.length - 1]);
         };
 
-        /// @brief Tests membership by value equality (`===`).
+        /// @brief Tests membership with `value.equals(element)`.
         export const contains = func(value: T) -> bool => index_of(value) >= 0;
 
-        /// @brief Returns the lowest index of an element equal to `value` by `===`, or -1 when absent.
+        /// @brief Returns the lowest index of an element equal to `value` by `.equals()`, or -1 when absent.
         export const index_of = func(value: T) -> int {
             last count = storage.length;
             let i = 0;
@@ -144,8 +144,8 @@ export let Frozen = module (
         /// @brief Returns an iterator over the elements in index order.
         export const iterator = func -> Iterator<T> => new FrozenListIterator<T>(instance);
 
-        /// @brief Another FrozenList of the same element type with equal elements (`===`) at each index.
-        /// `==` stays reference identity.
+        /// @brief Another FrozenList of the same element type with equal elements (`.equals()`) at each index.
+        /// `==` calls this; `===` compares the references.
         export override const equals = func(other: class) -> bool {
             if (other !is that: FrozenList<T>) {
                 return false;

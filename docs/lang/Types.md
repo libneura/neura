@@ -1102,7 +1102,8 @@ The library's `Optional<T>`, written `T?`, prints the shortest text that denotes
 An enum can mix unit variants, positional payloads, and named payloads. A
 constructor evaluates its fields in written order, even when named arguments
 are reordered. The payload belongs to the selected variant and is read through
-a match. An enum with payloads has no built-in equality or numeric cast.
+a match. `==` compares two values of an enum with payloads by variant and then
+payload by payload ([Equality](#equality)); such an enum has no numeric cast.
 
 A payload may hold the enum itself, directly or through tuples and other
 enums, so a tree needs no link class:

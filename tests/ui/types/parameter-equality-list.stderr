@@ -1,9 +1,13 @@
-error[E0413]: operator '==' is not defined for a type argument that holds a list
+error[E0413]: operator '==' is not defined for (List<int32>, int32)
  --> $DIR/parameter-equality-list.nra:3:45
   |
 3 | const same = func<T>(a: T, b: T) -> bool => a == b;
-  |                                             ^^^^^^ compared here as '==' on the type argument, and '==' does not compare a list
+  |                                             ^^^^^^ compared here as '==' on the type argument, which holds a list
+4 | let items: List<int> = new;
+5 | let result = same((items, 1), (items, 1));
+  |              ---------------------------- instantiated here
   |
-  = help: compare with 'a.equals(b)' in the generic code
+  = note: 'T' is (List<int32>, int32) here, and '==' does not compare a list
+  = help: compare with 'a.equals(b)' in the generic code, or instantiate it with a type that '==' compares
 
 For more information about this error, try `neura explain E0413`.

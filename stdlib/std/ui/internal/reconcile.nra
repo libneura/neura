@@ -551,7 +551,7 @@ export let Reconcile = module (
         // did not render keeps its mounted view, which is expanded again. A view that another root only prepared (a
         // refused or unaccepted plan), or that it mounted before a reset or a later commit, is free.
         const claim = func(view: ui.View, pass: uint64, state: Expansion) -> bool {
-            last here = view.owner != nil && view.owner == instance;
+            last here = view.owner != nil && view.owner === instance;
             if (view.owner != nil &&
                 ((here && (view.pass == pass || (view.pass == mounted_pass && state.fresh))) ||
                     (!here && view.owner is Reconciler && (view.owner as Reconciler).holds(view.pass)))) {
@@ -566,7 +566,7 @@ export let Reconcile = module (
 
         // The components of `state.rendered` carry this reconciler and the pass, stamped by `plan_from`.
         const was_rendered = func(state: Expansion, component: ui.Component) -> bool =>
-            state.whole || (component.rendered_by == instance && component.rendered_pass == state.claimed_pass);
+            state.whole || (component.rendered_by === instance && component.rendered_pass == state.claimed_pass);
 
         // A component boundary: the embedded component's current view takes the slot's place, expanded as fresh
         // when the component rendered for this commit and as retained otherwise. Its listeners belong to it.
@@ -581,7 +581,7 @@ export let Reconcile = module (
             }
             if (state.reuse && child.reconciled is Memo) {
                 last memo = child.reconciled as Memo?;
-                if ((memo as Memo).owner == instance && (memo as Memo).pass == mounted_pass && (memo as Memo).touched != pass && (memo as Memo).key == key) {
+                if ((memo as Memo).owner === instance && (memo as Memo).pass == mounted_pass && (memo as Memo).touched != pass && (memo as Memo).key == key) {
                     reuse_memo(memo, pass, state, out);
                     return;
                 }
@@ -911,7 +911,7 @@ export let Reconcile = module (
                         index = at;
                     }
                 }
-                if (node.reused == state.claimed_pass && (index < 0 || !(old[index] == node))) {
+                if (node.reused == state.claimed_pass && (index < 0 || !(old[index] === node))) {
                     // A reused node matches only itself; anywhere else the turn is planned without reuse.
                     state.reuse_failed = true;
                     return;

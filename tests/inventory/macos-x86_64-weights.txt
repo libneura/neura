@@ -258,6 +258,7 @@ ui-expressions 7
 concurrency-parallel 7
 nil-conditions 7
 optional-member-help 4
+equality-help 4
 stdlib-reflect-core 7
 stdlib-file 7
 backend-format 7

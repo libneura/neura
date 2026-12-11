@@ -2362,11 +2362,31 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
         InspectedValue comparison() {
             auto left = additive();
             std::string_view op;
-            for (auto candidate : {std::string_view("=="), std::string_view("!="), std::string_view("<="), std::string_view(">="), std::string_view("<"), std::string_view(">")})
+            for (auto candidate : {std::string_view("==="), std::string_view("!=="), std::string_view("=="),
+                                   std::string_view("!="), std::string_view("<="), std::string_view(">="),
+                                   std::string_view("<"), std::string_view(">")})
                 if (take(candidate)) { op = candidate; break; }
             if (op.empty()) return left;
             const auto right = additive();
             if (!evaluating) return boolean(false);
+            // Equality as the language defines it (docs/lang/Types.md,
+            // Equality): `===` and `!==` compare two class or interface
+            // references by identity; `==` and `!=` on them call `equals`,
+            // which a debug expression does not run, so it refuses them
+            // rather than compare the references.
+            const auto reference = [&](const InspectedValue& value) {
+                return value.raw.type < adapter.image_->types.size() &&
+                       adapter.image_->types[value.raw.type].kind == nvr::TypeKind::Object;
+            };
+            if (op == "===" || op == "!==") {
+                if (!reference(left) || !reference(right))
+                    throw std::runtime_error("'" + std::string(op) + "' compares class and interface references only");
+                return boolean((left.raw.bits == right.raw.bits) == (op == "==="));
+            }
+            if ((op == "==" || op == "!=") && (reference(left) || reference(right)))
+                throw std::runtime_error("'" + std::string(op) + "' on a class or interface reference calls 'equals', "
+                                         "which a debug expression does not call; '" +
+                                         (op == "==" ? "===" : "!==") + "' compares the references");
             // Exact decimal integer comparison without floating conversion:
             // this remains precise for uint64 even on hosts with 64-bit
             // long double. Boolean equality is handled separately.

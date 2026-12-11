@@ -70,5 +70,5 @@ The following public declarations are taken from the module source; each links t
 - The element type is deeply immutable: `bool`, a number, `string`, a tuple or enum of such parts, an `.Immutable` class whose fields are too, or a `FrozenList` of them. Any other type argument is [E0580](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0580.md).
 - The constructors copy. Nothing freezes a list in place, and a later change to the source array or list is not seen.
 - `appended`, `replaced`, `removed`, `concat` and `slice` return new lists and leave the receiver unchanged. They copy; no storage is shared.
-- `get` with an index out of range traps as a list index does. `contains`, `index_of` and `equals` compare elements with `===`; `==` stays reference identity.
+- `get` with an index out of range traps as a list index does. `contains`, `index_of` and `equals` compare elements with `.equals()`; `==` on two lists calls `equals`, and `===` compares the references.
 - In 0.3.0 a `FrozenList` cannot be sent to another task: the image format admits no list in a transferable layout, so a send or a spawn argument is [E0602](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0602.md).

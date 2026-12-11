@@ -1,4 +1,5 @@
 #include "verifier.hpp"
+#include "comparison.hpp"
 #include "value_record.hpp"
 #include "optional_layout.hpp"
 #include "visibility.hpp"
@@ -2180,8 +2181,21 @@ private:
         case IrOp::ValueHash:
         case IrOp::ValueText: {
             const bool equality = node.op == IrOp::ValueEquals;
-            if (expect_operands(node, equality ? 2 : 1, "value member") && equality)
+            if (expect_operands(node, equality ? 2 : 1, "value member") && equality) {
                 require_assignable(node.operands[1].type, node.operands[0].type, node.span, "equals argument");
+                // A structural `==` compares only the parts `==` compares
+                // (uncompared_part, the rule lowering refuses E0413 by). A
+                // type parameter is checked where specialization gives it
+                // its argument.
+                if (node.text == "==")
+                    for (const auto& operand : node.operands)
+                        if (const auto part = uncompared_part(program_, operand.type)) {
+                            report(node.span, "a structural '==' compares " + describe(operand.type) +
+                                                  ", which holds " + uncompared_part_name(program_, *part) +
+                                                  " that '==' does not compare");
+                            break;
+                        }
+            }
             const auto expected = equality ? IrType{TypeKind::Bool, "bool", no_symbol, {}} :
                 node.op == IrOp::ValueHash ? IrType{TypeKind::Integer, "uint32", no_symbol, {}} :
                 IrType{TypeKind::String, "string", no_symbol, {}};

@@ -234,6 +234,20 @@ std::string render(const nvr::Image& image, const Expression& e, const std::vect
             return "(" + render(image, *e.operands[0], names) + " + " + render(image, *e.operands[1], names) +
                    " /* unchecked */)";
         }
+        if (e.op == "==" || e.op == "!=") {
+            // Two object references compared as words are compared by
+            // identity, which the language writes `===` (`!==`); a
+            // comparison with nil is the presence test `==` (`!=`). Texts,
+            // arrays and lists have no identity comparison in the language
+            // and keep the word comparison's `==`.
+            const auto handle = [&](const Expression& operand) {
+                return image.types.at(operand.type).kind == nvr::TypeKind::Object &&
+                       !(operand.kind == Expression::Kind::Immediate && operand.bits == 0);
+            };
+            if (handle(*e.operands[0]) && handle(*e.operands[1]))
+                return "(" + render(image, *e.operands[0], names) + (e.op == "==" ? " === " : " !== ") +
+                       render(image, *e.operands[1], names) + ")";
+        }
         return "(" + render(image, *e.operands[0], names) + " " + e.op + " " + render(image, *e.operands[1], names) +
                ")";
     }

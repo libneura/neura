@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "comparison.hpp"
 #include "value_record.hpp"
 #include "optional_layout.hpp"
 
@@ -20,6 +21,7 @@
 #include "task_analysis.hpp"
 #include "nominal.hpp"
 #include "tags.hpp"
+#include "util/source_map.hpp"
 #include "util/work_counts.hpp"
 
 #include <algorithm>
@@ -1156,6 +1158,42 @@ private:
         for (const auto& argument : node.type_arguments) {
             result.type_arguments.push_back(type(argument, context, node.span));
         }
+        // `==` on a type parameter compares as `==` on its argument does
+        // (Types.md, Equality), so an argument that holds a part `==` does
+        // not compare (uncompared_part) is refused at the instance that
+        // makes it: E0413 names each type argument and the instantiation.
+        // A generic whose body has no source here (read from a .nir) is
+        // reported at the instantiation.
+        if (node.op == IrOp::ValueEquals && node.text == "==" && context.substitution && !result.operands.empty())
+            if (const auto part = uncompared_part(program_, result.operands.front().type)) {
+                const auto& compared = result.operands.front().type;
+                const auto name = uncompared_part_name(program_, *part);
+                const bool readable = SourceMap::global().find(node.span.file) != nullptr;
+                const auto& call = context.origin.span;
+                auto error = Diagnostic(readable || call.file.empty() ? node.span : call,
+                                        "operator '==' is not defined for " + bounded(written(compared)))
+                                 .with_code("E0413")
+                                 .label(readable ? "compared here as '==' on the type argument, which holds " + name
+                                                 : "instantiates a generic that compares " +
+                                                       bounded(written(compared)) + " with '=='");
+                std::vector<SymbolId> parameters;
+                const auto collect = [&](const auto& self, const IrType& item) -> void {
+                    if (item.kind == TypeKind::TypeParameter &&
+                        std::ranges::find(parameters, item.symbol) == parameters.end())
+                        parameters.push_back(item.symbol);
+                    for (const auto& argument : item.arguments) self(self, argument);
+                };
+                for (const auto& operand : node.operands) collect(collect, operand.type);
+                for (const auto parameter : parameters)
+                    if (const auto found = context.substitution->find(parameter);
+                        found != context.substitution->end() && parameter < program_.symbols.size())
+                        error.note("'" + program_.symbols[parameter].name + "' is " + bounded(written(found->second)) +
+                                   " here, and '==' does not compare " + name);
+                if (readable) label_instantiation(error, named_origin(context.origin));
+                error.help("compare with 'a.equals(b)' in the generic code, or instantiate it with a type that '==' "
+                           "compares");
+                throw error;
+            }
         const bool native_object_carrier = node.op == IrOp::ScopedValue && result.body.size() == 1;
         const bool native_text_carrier = node.op == IrOp::ValueText && result.operands.size() == 1;
         if (node.text == native_argument_packing && (native_object_carrier || native_text_carrier)) {
@@ -2028,49 +2066,14 @@ void require_concrete_value_members(const IrProgram& program) {
     };
     const DispatchTargets dispatch(program);
     // A part, at any depth of tuples, records and payload enums, that `==`
-    // does not compare (Types.md, Equality): a list, an array, `any` or a
-    // function value, as Lowering::comparison_problem says. Lowering refuses
-    // such a `==` when it sees the type; a type parameter's `==` (ValueEquals
-    // "==") is refused here, at the argument that has one.
+    // does not compare (Types.md, Equality; uncompared_part, the rule
+    // lowering and the verifier use): lowering refuses such a `==` when it
+    // sees the type, and the verifier a structural ValueEquals read with
+    // one; a type parameter's `==` (ValueEquals "==") is refused here, at
+    // the argument that has one.
     const auto uncompared = [&](const IrType& root) -> std::optional<std::string> {
-        std::vector<IrType> seen;
-        const auto search = [&](const auto& self, const IrType& type) -> std::optional<std::string> {
-            switch (type.kind) {
-            case TypeKind::List: return std::string("a list");
-            case TypeKind::Array: return std::string("an array");
-            case TypeKind::Any: return std::string("'any'");
-            case TypeKind::Callable: return std::string("a function value");
-            case TypeKind::Object:
-                if (valid(type.symbol) && program.symbols[type.symbol].name.starts_with("$signature"))
-                    return std::string("a function value");
-                return std::nullopt;
-            case TypeKind::Tuple:
-                for (const auto& part : type.arguments)
-                    if (auto found = self(self, part)) return found;
-                return std::nullopt;
-            case TypeKind::Record:
-            case TypeKind::Enum: {
-                if (!valid(type.symbol)) return std::nullopt;
-                if (std::ranges::find(seen, type) != seen.end()) return std::nullopt;
-                seen.push_back(type);
-                if (type.kind == TypeKind::Record) {
-                    for (const auto& part : record_component_types(program, type))
-                        if (auto found = self(self, part)) return found;
-                    return std::nullopt;
-                }
-                const auto& generics = program.symbols[type.symbol].generics;
-                for (const auto& item : program.symbols)
-                    if (item.kind == SymbolKind::Variant && item.owner == type.symbol)
-                        for (const auto& payload : item.payload_types)
-                            if (auto found = self(self, substitute_type(payload, generics, type.arguments)))
-                                return found;
-                return std::nullopt;
-            }
-            default:
-                return std::nullopt;
-            }
-        };
-        return search(search, root);
+        if (const auto part = uncompared_part(program, root)) return uncompared_part_name(program, *part);
+        return std::nullopt;
     };
     const auto visit = [&](const auto& self, const std::vector<IrNode>& nodes) -> void {
         for (const auto& node : nodes) {

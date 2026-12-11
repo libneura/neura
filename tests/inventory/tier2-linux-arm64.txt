@@ -221,6 +221,7 @@ neura-libclang-load
 neura-libclang-missing
 nil-conditions
 optional-member-help
+equality-help
 nir-link
 nir-library-identity
 nvr-nullability

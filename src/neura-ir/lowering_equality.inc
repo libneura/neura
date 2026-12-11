@@ -75,31 +75,38 @@ std::string_view trimmed(std::string_view text) {
 
 // Why `==` cannot compare values of `type`, or nothing: a part, at any depth
 // of records, tuples, optionals and payload enums, whose type `==` does not
-// compare (a list, an array, `any` or a function value). The one predicate
-// for a record's `==` (record_equality), a tuple's and a payload enum's
-// (aggregate_equality) and E0597's fix, so their part kinds cannot diverge. A type parameter part compares as its argument does, and
-// specialization refuses an argument that `==` does not compare.
+// compare (a list, an array, `any` or a function value), by the one rule of
+// uncompared_part (comparison.hpp), which the verifier and specialization
+// share. The predicate for a record's `==` (record_equality), a tuple's and a
+// payload enum's (aggregate_equality) and E0597's fix. A type parameter part
+// compares as its argument does, and specialization refuses an argument that
+// `==` does not compare.
 std::optional<std::string> Lowering::comparison_problem(const IrType& type) {
     std::set<std::string> seen;
     resolve_records(type, seen);
-    InlineSearch search(program_, [&](const IrType& part) -> std::optional<std::optional<std::string>> {
-        switch (part.kind) {
-        case TypeKind::Integer:
-        case TypeKind::Float:
-        case TypeKind::Bool:
-        case TypeKind::String:
-        case TypeKind::Char:
-        case TypeKind::TypeParameter:
-            return std::nullopt;
-        case TypeKind::Object:
-            if (class_reference(part)) return std::nullopt;
-            break;
-        default:
-            break;
-        }
-        return std::optional<std::string>("'==' does not compare a part of type " + describe(part));
-    });
-    return search.find(type);
+    if (const auto part = uncompared_part(program_, type))
+        return "'==' does not compare a part of type " + describe(*part);
+    return std::nullopt;
+}
+
+// What to write where `==` does not compare `type` (E0413 at `span`): a
+// call of `equals`, which compares every part, where the type has one,
+// written on the present values when the operands are optionals (a member
+// is not read through an optional, E0592); otherwise the parts that `==`
+// compares, since a function value or `any` has no `equals` either.
+std::string Lowering::uncompared_help(const IrType& type, const Span& span) const {
+    const std::string parts = type.kind == TypeKind::Record ? "component" : "part";
+    if (!supports_value_members(program_, type))
+        return "compare the " + parts + "s '==' compares: " + describe(type) + " has no 'equals' either";
+    const bool optional = present_comparison_ && present_comparison_->file == span.file &&
+                          present_comparison_->offset == span.offset && present_comparison_->length == span.length;
+    const std::string how = type.kind == TypeKind::List || type.kind == TypeKind::Array
+                                ? "which compares element by element with each element's 'equals'"
+                                : "which compares every " + parts;
+    if (optional)
+        return "test both for absence ('a == nil', 'b == nil'), then compare the present values with "
+               "'a.equals(b)', " + how + "; a member is not read through an optional";
+    return "compare with 'a.equals(b)', " + how;
 }
 
 // `a == b` on two tuples, or two values of one payload enum: their parts
@@ -114,9 +121,7 @@ IrNode Lowering::aggregate_equality(IrNode left, IrNode right, const Span& span,
         throw Diagnostic(span, "operator '" + op + "' is not defined for " + describe(left.type))
             .with_code("E0413")
             .label(*problem)
-            .help(supports_value_members(program_, left.type)
-                      ? "compare with 'a.equals(b)', which compares every part"
-                      : "compare the parts '==' compares: " + describe(left.type) + " has no 'equals' either");
+            .help(uncompared_help(left.type, span));
     const bool structural = has_type_parameter(left.type) || equality_differs(program_, left.type);
     return value_comparison(std::move(left), std::move(right), span, equal, structural);
 }
@@ -165,12 +170,19 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
     const auto* payload = optional_payload(type);
     const auto& value = payload ? *payload : type;
     const bool parameter = has_type_parameter(value);
+    // An array or a list is aliased by assignment (Collections.md), so it is
+    // not "a value without identity": `===` compares class and interface
+    // values only, and an array or a list is compared through `equals`.
+    const bool collection = value.kind == TypeKind::List || value.kind == TypeKind::Array;
+    const std::string kind = value.kind == TypeKind::List ? "a list" : "an array";
     auto error = Diagnostic(expr.operator_span.value_or(expr.span), "'" + written + "' is not defined for " +
                                                                         describe(type))
                      .with_code("E0597")
-                     .label(describe(type) + " is " + (parameter && value.kind == TypeKind::TypeParameter
-                                                           ? "a type parameter, compared as its argument is"
-                                                           : "a value and has no identity"));
+                     .label(collection ? "'" + written + "' compares class and interface values; " + kind +
+                                             " is compared through 'equals', element by element"
+                            : describe(type) + " is " + (parameter && value.kind == TypeKind::TypeParameter
+                                                             ? "a type parameter, compared as its argument is"
+                                                             : "a value and has no identity"));
     const auto replace_operator = [&](const std::string& message) {
         if (expr.operator_span)
             error.suggest(message, *expr.operator_span, plain, Applicability::MachineApplicable);
@@ -179,7 +191,9 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
         replace_operator("test absence with '" + plain + "'");
         throw error;
     }
-    auto problem = parameter ? std::nullopt : comparison_problem(value);
+    // A type parameter part is compared as its argument is; another part
+    // can still be one that `==` does not compare.
+    auto problem = comparison_problem(value);
     const bool exact = !parameter && !problem && !equality_differs(program_, value);
     if (exact) {
         replace_operator("compare the values with '" + plain + "'");
@@ -194,10 +208,17 @@ void Lowering::reject_value_identity(const Expr& expr, const IrType& type, bool 
         throw error;
     }
     if (payload) {
-        error.note("'" + plain + "' tests absence first and compares two present values as '==' compares " +
-                   describe(value) + ", which differs from '.equals()'" +
-                   (parameter ? " for some type arguments" : problem ? "" : " for a float"))
-            .help("write '" + plain + "', or test presence and compare the present values with '.equals()'");
+        // `==` is no answer where it does not compare the payload (E0413).
+        if (problem)
+            error.note(*problem + ", so '" + plain + "' does not compare " + describe(type) + " either")
+                .help("test both for absence ('a == nil', 'b == nil'), then compare the present values with "
+                      "'a.equals(b)'; a member is not read through an optional");
+        else
+            error.note("'" + plain + "' tests absence first and compares two present values as '==' compares " +
+                       describe(value) + ", which differs from '.equals()'" +
+                       (parameter ? " for some type arguments" : " for a float"))
+                .help("write '" + plain + "', or test both for absence and compare the present values with "
+                      "'.equals()'");
         throw error;
     }
     // `a.equals(b)`, with the operands as written: from the start of the

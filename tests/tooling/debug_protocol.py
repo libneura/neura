@@ -287,6 +287,49 @@ let App = module:program.Entry (
             if value['name'] == 'letter')
         self.assertEqual((letter['type'], letter['value']), ('uint32', '233'))
 
+    def test_reference_equality_follows_the_language(self):
+        # `===` and `!==` compare two references by identity; `==` and `!=`
+        # on them would call `equals`, which a debug expression does not
+        # run, so they are refused with that reason, never answered by
+        # identity (docs/lang/Types.md, Equality).
+        source = '''import Std.Program as program;
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool => true;
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let first = new Key(1);
+        let second = new Key(2);
+        let again = first;
+        let n: int32 = 3;
+        return if (first === again && first == second) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);
+'''
+        path = self.source('identity.nra', source)
+        self.launch(path)
+        line = next(index for index, text in enumerate(source.splitlines(), 1) if text.lstrip().startswith('return if'))
+        result = self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': line}]})
+        self.assertTrue(result['breakpoints'][0]['verified'])
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+
+        def evaluate(expression, success=True):
+            return self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression,
+                                                    'context': 'watch'}, success=success)
+
+        self.assertEqual(evaluate('first === again')['result'], 'true')
+        self.assertEqual(evaluate('first === second')['result'], 'false')
+        self.assertEqual(evaluate('first !== second')['result'], 'true')
+        self.assertEqual(evaluate('first !== again')['result'], 'false')
+        for expression in ('first == second', 'first != again'):
+            refused = evaluate(expression, success=False)
+            self.assertIn("calls 'equals', which a debug expression does not call", refused['message'])
+        refused = evaluate('n === 3', success=False)
+        self.assertIn("compares class and interface references only", refused['message'])
+        self.assertEqual(evaluate('n == 3')['result'], 'true')
+
     def test_breakpoint_step_locals_condition_and_source(self):
         source = '''import Std.Program as program;
 import Std.Io.Console as console;

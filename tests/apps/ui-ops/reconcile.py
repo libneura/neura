@@ -35,12 +35,15 @@ def copy_tools(bin_dir: Path) -> None:
 BATCHES = Path(__file__).resolve().parent / "batches.json"
 ENV = dict(os.environ, NEURA_GPU="off")
 
-SHIM = """import Std.Ui.Internal.Reconcile as reconcile;
+SHIM = """import Std.Ui as ui;
+import Std.Ui.Internal.Reconcile as reconcile;
 
 /// Test access to the reconciler; present only in the layout of tests/apps/ui-ops/reconcile.py.
 export let Testing = module (
     export let Reconciler = reconcile.Reconciler;
     export let Plan = reconcile.Plan;
+    /// Marks `view` as placed by `owner`, which no program can do.
+    export let place = func(view: ui.View, owner: class) { view.owner = owner; };
 );
 """
 
@@ -219,6 +222,11 @@ const measure = func(r: testing.Reconciler, label: string, view: ui.View) {
     r.accept(plan);
 };
 
+let Agreeable = class (
+    export override let equals = func(other: class) -> bool => true;
+    export override let hash_code = func() -> uint32 => 0;
+);
+
 const scenario = func(name: string) {
     console.print_line("scenario " + name);
 };
@@ -270,6 +278,12 @@ let App = module:program.Entry (
         last mounted = page(["z"], nil, false, badge("m"), true, "", record_, false);
         show(r, "replace", mounted);
         show(r, "remount", mounted);
+        // A root knows the views it holds by identity: a view placed by an
+        // object whose `equals` agrees with everything is not this root's.
+        last lone = icon("i");
+        show(r, "lone", lone);
+        testing.place(lone, new Agreeable());
+        show(r, "foreign owner", lone);
         scenario("reconciler: keyed items before a static sibling");
         last keyed = new testing.Reconciler();
         show(keyed, "keyed 1", items(["a", "b", "c", "d", "e"], "end"));
@@ -614,6 +628,8 @@ with TemporaryDirectory() as temporary:
     check(model.html() == UPDATE, "an equal commit changed the tree")
     model.apply(commits["replace"]["ops"])
     check(commits["remount"]["invalid"].startswith("a view appears once"), "recommitting the mounted view")
+    check(commits["lone"]["invalid"] is None, commits["lone"])
+    check(commits["foreign owner"]["invalid"] is None, f"a view placed by another object: {commits['foreign owner']}")
     check(commits["limit"]["invalid"].startswith("U-4") and "index=10000" in commits["limit"]["invalid"],
           commits["limit"])
     rows = Model()

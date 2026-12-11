@@ -1408,7 +1408,7 @@ std::string setting_label(std::uint8_t tier, jit::Mode mode, std::uint64_t slice
 
 } // namespace
 
-// T1: the same program records the same ticks whether or not live background
+// The same program records the same ticks whether or not live background
 // work is serviced, and the work runs while a task computes with nothing
 // outstanding. Before the driver serviced background work between slices,
 // nothing ran it there.
@@ -1457,7 +1457,7 @@ NEURA_TEST(concurrency, live_background_work_is_serviced_while_a_task_computes_w
     check(replayed.replay.matches, "the trace of the serviced run replays: " + replayed.replay.difference);
 }
 
-// T2: a slice ends at a block boundary and changes nothing the run does, at
+// A slice ends at a block boundary and changes nothing the run does, at
 // every tier, with and without native code, in a task image and in an image
 // without tasks. Tier 3 runs only in the image without tasks, and only where
 // it is enabled (Linux x86-64); the driver keeps its frames full there.

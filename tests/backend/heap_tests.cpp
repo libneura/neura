@@ -115,7 +115,7 @@ NEURA_TEST(heap, collecting_an_unreachable_storage_alias_preserves_the_cell) {
     check_equal(heap.check(), std::string(), "the replacement alone is consistent");
 }
 
-// F2: whether a collection swept an earlier storage handle must not change
+// Whether a collection swept an earlier storage handle must not change
 // how many handles a later retain consumes.
 NEURA_TEST(heap, retaining_consumes_handles_independently_of_collection) {
     const auto run = [](bool collect) {

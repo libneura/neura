@@ -1,4 +1,4 @@
-// A borrow of a local of a loop body kept in a binding outside the loop (E0452; review a11).
+// A borrow of a local of a loop body kept in a binding outside the loop (E0452).
 import Std.Io.Console as console;
 import Std.Program as program;
 

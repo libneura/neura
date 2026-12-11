@@ -425,7 +425,7 @@ struct RandomPrograms {
         for (std::size_t q = 0; q < 4; ++q) questions.push_back(make(program, enums, {}, 3));
         // Q<X, Y, Z> = enum (V(Z)): one question decides several enums in
         // turn, so an enum decided while deciding an earlier argument is met
-        // again (the shape of H<J, M> in the test above).
+        // again (the shape of H<J, M> in the earlier test of this file).
         IrSymbol asker{};
         asker.kind = SymbolKind::Enum;
         asker.name = "Q";

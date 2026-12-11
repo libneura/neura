@@ -53,7 +53,7 @@ if(SUITE STREQUAL "build")
     foreach(other IN ITEMS from-nir from-nvr again)
         equal_files("${TEST_DIR}/source" "${TEST_DIR}/${other}")
     endforeach()
-    # The same source label gives the same bytes from another working
+    # N8 (docs/design/Standalone.md): the same source label gives the same bytes from another working
     # directory and from a copy at another absolute path.
     file(MAKE_DIRECTORY "${TEST_DIR}/other-cwd" "${TEST_DIR}/copies/deeper/still")
     file(COPY "${hello}" DESTINATION "${TEST_DIR}/copies/deeper/still")

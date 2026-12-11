@@ -157,7 +157,7 @@ def main():
     # own figure starts only when Node in Electron's main process starts.
     report["B-D1"]["met"] = (report["B-D1"]["wall_median_ms"] <= BUDGET_LAUNCH_MEDIAN and
                              report["B-D1"]["wall_p95_ms"] <= BUDGET_LAUNCH_P95)
-    # B-D2 is judged on the tree's PSS; the RSS sum, which counts every page the
+    # B-D2 is judged on the tree's PSS (docs/design/Apps030.md, B-D2); the RSS sum, which counts every page the
     # processes share once per process, is reported for comparison only.
     report["B-D2"]["met"] = (report["B-D2"]["tree_pss_mib"] <= BUDGET_TREE_MIB and
                              report["B-D2"]["child_mib"] <= BUDGET_CHILD_MIB)

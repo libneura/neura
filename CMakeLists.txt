@@ -1670,9 +1670,9 @@ if(BUILD_TESTING AND NEURA_SDK)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/tiers.cmake")
         set_tests_properties(concurrency-tiers-${section} PROPERTIES TIMEOUT 600)
     endforeach()
-    # Only x86-64 Linux emits Tier 3 machine code. Where it does not,
-    # zero native task entries are the expected failure of this independent
-    # probe.
+    # Only x86-64 Linux emits Tier 3 machine code. For now this
+    # independent probe expects zero native task entries (EXPECT_MISSING_NATIVE)
+    # and fails when there are some, so that its expectation is revisited then.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND neura_host_arch STREQUAL "x86_64")
         add_test(NAME concurrency-tiers-nonvacuity COMMAND ${CMAKE_COMMAND}
             "-DNEURA=$<TARGET_FILE:neura>"

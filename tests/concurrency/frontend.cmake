@@ -152,7 +152,7 @@ check_accepted(join_twice "${work}" [=[
 ]=] "4\ntrue\n")
 
 # Members named with the three words keep their meaning, reached through
-# their owner.
+# their owner (docs/design/Concurrency.md, C3).
 check_accepted(words_as_names [=[
 const pick = func -> int => 2;
 let Names = class (

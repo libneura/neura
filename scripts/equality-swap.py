@@ -85,7 +85,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TIMEOUT = 900
 SWAP = {"==": "===", "!=": "!==", "===": "==", "!==": "!="}
 CLASS_KINDS = {"class", "interface", "owner"}
-VALUE_KINDS = {"bool", "string", "char", "int", "float", "enum", "penum", "tuple", "list", "array"}
+VALUE_KINDS = {"bool", "string", "char", "int", "float", "enum", "penum", "tuple", "list", "array", "record"}
 KNOWN_KINDS = CLASS_KINDS | VALUE_KINDS | {"opt", "tparam", "owner", "ref", "function", "any", "callable", "void",
                                           "module", "nil"}
 PROGRAM_PARTS = ("tests/", "examples/", "templates/")

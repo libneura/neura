@@ -163,6 +163,12 @@ std::string describe_equality_type(const IrProgram& program, const IrType& type)
         }
         return "unknown:enum";
     }
+    case TypeKind::Record: {
+        // A value record (Types.md, Records): a value, compared by its
+        // components.
+        const auto args = type.arguments.empty() ? std::string() : "<" + list(type.arguments) + ">";
+        return "record:" + name() + args;
+    }
     case TypeKind::Object: {
         if (is_primitive_reference(type)) return "ref:" + quote(type.name);
         if (name().starts_with("'$signature")) return "function:" + name();

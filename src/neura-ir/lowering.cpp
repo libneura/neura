@@ -5386,6 +5386,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
     // `==` of two records compares their components (record_equality).
     if (equality && left.type.kind == TypeKind::Record) {
         require_type(right.type, left.type, rhs.span);
+        note_site("value", left.type, &right.type);
         return record_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
     if (!comparable(program_, receiver_type(left.type), op))

@@ -36,7 +36,7 @@ void add_equality_site(EqualitySite site);
 
 // A type as the migration reads it: its kind, then what the kind needs, as
 // `class:'Name'`, `interface:'Name'`, `opt(class:'Name')`,
-// `tuple(int:'int32',float:'float64')`, `penum:'Name'` (an enum with a
+// `tuple(int:'int32',float:'float64')`, `record:'Name'` (a value record), `penum:'Name'` (an enum with a
 // payload), `enum:'Name'`, `tparam:'T'` with its bound after `<:`. Names are
 // quoted. A kind this function does not know is `unknown:N`, so that
 // a reader that meets one stops instead of guessing.

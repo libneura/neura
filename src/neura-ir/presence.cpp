@@ -423,7 +423,7 @@ private:
             bool absent_matched = false;
             for (const auto& arm : expr.match->arms) {
                 auto facts = arm_facts(expr.match->expressions.front(), arm, in, absent_matched);
-                absent_matched = absent_matched || absent_arm(arm, expr.match->expressions.front());
+                absent_matched = absent_matched || absent_arm(arm, expr.match->expressions.front(), in);
                 begin_arm(arm);
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
@@ -440,13 +440,14 @@ private:
     }
 
     // The facts of an arm's pattern on `subject`, as lowering resolves it,
-    // asked once. A subject that is a binding of the body declared with a
-    // type gives lowering that type.
-    const ArmPresence& facts_of(const PatternSyntax& pattern, const Expr& subject) {
+    // asked once, with the facts before the match. A subject that is a
+    // binding of the body declared with a type, and not already proved
+    // present (which reads it as its payload), gives lowering that type.
+    const ArmPresence& facts_of(const PatternSyntax& pattern, const Expr& subject, const Present& in) {
         const auto found = arm_facts_.find(&pattern);
         if (found != arm_facts_.end()) return found->second;
         const TypeSyntax* type = nullptr;
-        if (const auto index = tracked(subject); index && *index < declared_types_.size())
+        if (const auto index = tracked(subject); index && *index < declared_types_.size() && !holds(in, *index))
             type = declared_types_[*index];
         return arm_facts_.emplace(&pattern, resolver_.arm(pattern, type)).first->second;
     }
@@ -454,8 +455,8 @@ private:
     // Whether an arm matches every absent value of the subject: its pattern
     // matches the absent value and it has no guard. The arms after it run
     // only for a present subject.
-    bool absent_arm(const MatchArm& arm, const Expr& subject) {
-        return arm.pattern && !arm.guard && facts_of(*arm.pattern, subject).matches_absent;
+    bool absent_arm(const MatchArm& arm, const Expr& subject, const Present& in) {
+        return arm.pattern && !arm.guard && facts_of(*arm.pattern, subject, in).matches_absent;
     }
 
     // The facts in an arm whose pattern proves an optional subject present
@@ -464,7 +465,7 @@ private:
     // place as present.
     Present arm_facts(const Expr& subject, const MatchArm& arm, const Present& in, bool absent_matched) {
         if (!arm.pattern) return in;
-        if (!absent_matched && !facts_of(*arm.pattern, subject).proves_present) return in;
+        if (!absent_matched && !facts_of(*arm.pattern, subject, in).proves_present) return in;
         return with(in, place(subject, true));
     }
 
@@ -577,7 +578,7 @@ private:
         bool absent_matched = false;
         for (const auto& arm : stmt.arms) {
             auto selected = fork(before, arm_facts(stmt.expressions.front(), arm, before.present, absent_matched));
-            absent_matched = absent_matched || absent_arm(arm, stmt.expressions.front());
+            absent_matched = absent_matched || absent_arm(arm, stmt.expressions.front(), before.present);
             begin_arm(arm);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);

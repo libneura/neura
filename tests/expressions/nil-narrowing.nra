@@ -4,6 +4,8 @@ let Entry = class (
     export last ready = true;
 );
 
+let Special = class : Entry ( );
+
 let Holder = class (
     export let item: Entry? = nil;
 );
@@ -206,6 +208,31 @@ const exhaustive = func(entry: Entry?) -> bool => match (entry) {
 
 const rejects_nil_pattern = func(entry: Entry) -> bool => match (entry) {
     Entry => entry.ready,  // non-nil entry
+};
+
+// An arm `v: Special?` matches the absent value, so the arm after it reads
+// a subject declared `Entry?` as present; a local declared without a type
+// narrows nothing after it, since the pattern's facts need the subject's
+// type (`v: P?` on a `P??` matches only the present layer).
+const after_optional_type = func(entry: Entry?) -> bool => match (entry) {
+    v: Special? => false,
+    _ => entry.ready,  // non-nil entry
+};
+
+const after_optional_type_inferred = func(source: Entry?) -> bool {
+    let entry = source;
+    return match (entry) {
+        v: Special? => false,
+        _ => (entry as Entry).ready,  // maybe-nil entry
+    };
+};
+
+const after_optional_type_declared = func(source: Entry?) -> bool {
+    let entry: Entry? = source;
+    return match (entry) {
+        v: Special? => false,
+        _ => entry.ready,  // non-nil entry
+    };
 };
 
 let App = module:program.Entry (

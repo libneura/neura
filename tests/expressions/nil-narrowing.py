@@ -10,7 +10,10 @@ Two marks follow rules that are easy to misread. In `captured`, the lambda's
 test of `entry` narrows it, as a captured binding is narrowed by a test inside
 the lambda (docs/lang/Types.md, optional types). In `exhaustive`, the arm after
 an unguarded `nil` arm reads the stable subject as present (Types.md, Match);
-in `selected`, a guarded `nil` arm narrows nothing after it.
+in `selected`, a guarded `nil` arm narrows nothing after it. After an arm
+`v: Special?`, which matches the absent value, the subject reads as present
+when it is declared with its type (`after_optional_type`, `..._declared`); a
+local declared without one narrows nothing there (`..._inferred`).
 """
 
 import json

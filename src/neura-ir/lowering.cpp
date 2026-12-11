@@ -703,6 +703,9 @@ private:
     [[noreturn]] void assign_last(const IrNode& destination) const;
     void check_definite_assignment(const Declaration& function, SymbolId id, Context& body_context);
     ArmPresence arm_presence(const PatternSyntax& pattern, const IrType* subject, Context& context);
+    // The facts the narrowing analysis was given for each arm pattern, which
+    // check_arm_presence compares with the lowered pattern.
+    std::map<const PatternSyntax*, std::vector<ArmPresence>> presence_used_;
     PresenceResolver presence_resolver(Context& context);
     void check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
                             bool only_present, Context& context);

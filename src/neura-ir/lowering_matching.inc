@@ -645,7 +645,9 @@ PresenceResolver Lowering::presence_resolver(Context& context) {
                         // An unresolved type is reported where it is lowered.
                     }
                 }
-                return arm_presence(pattern, resolved ? &*resolved : nullptr, context);
+                const auto facts = arm_presence(pattern, resolved ? &*resolved : nullptr, context);
+                presence_used_[&pattern].push_back(facts);
+                return facts;
             },
             [this, &context](const TypeSyntax& syntax) {
                 SpeculativeDiagnostics speculative;
@@ -659,18 +661,22 @@ PresenceResolver Lowering::presence_resolver(Context& context) {
             }};
 }
 
-// The arm's facts that the narrowing analysis used, checked against what
-// its lowered pattern covers on an optional subject: an arm the analysis
-// read as matching the absent value covers it, and one it read as proving
-// presence covers only present values. A difference is a defect in
-// arm_presence, never a program's.
+// The arm's facts that the narrowing analysis used (each answer the
+// resolver gave it for this pattern, or, when it asked none, the facts on
+// the lowered subject), checked against what its lowered pattern covers on
+// an optional subject: an arm the analysis read as matching the absent value
+// covers it, and one it read as proving presence covers only present
+// values. A difference is a defect in arm_presence, never a program's.
 void Lowering::check_arm_presence(const PatternSyntax& pattern, const IrType& subject, bool covers_absent,
                                   bool only_present, Context& context) {
     if (!optional_payload(subject)) return;
-    const auto facts = arm_presence(pattern, &subject, context);
-    if ((facts.matches_absent && !covers_absent) || (facts.proves_present && !only_present))
-        throw std::logic_error("the narrowing facts of a match arm disagree with its pattern at " + pattern.span.file +
-                               ":" + std::to_string(pattern.span.line));
+    std::vector<ArmPresence> used;
+    if (const auto found = presence_used_.find(&pattern); found != presence_used_.end()) used = found->second;
+    else used.push_back(arm_presence(pattern, &subject, context));
+    for (const auto& facts : used)
+        if ((facts.matches_absent && !covers_absent) || (facts.proves_present && !only_present))
+            throw std::logic_error("the narrowing facts of a match arm disagree with its pattern at " +
+                                   pattern.span.file + ":" + std::to_string(pattern.span.line));
 }
 
 // A local bound by a pattern, constant and assigned once, declared ahead of

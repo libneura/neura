@@ -1198,7 +1198,7 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
         check = mix(check, s${k}_level(item) as int64);
         text = text + "|" + typeof(item).name;
     }
-    if (!(text.byte_length == 0) && typeof(items[0]) != typeof(items[1])) {
+    if (!(text.byte_length == 0) && typeof(items[0]) != typeof(items[1]) && items[0] !== items[1]) {
         check = mix(check, marker as int64);
     }
     if ($fault) {

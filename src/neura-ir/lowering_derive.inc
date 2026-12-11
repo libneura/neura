@@ -54,21 +54,14 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
             shape.slots.push_back(slot(id, std::string(symbol(id).name), substitute(symbol(id).type, arguments), true));
             auto& added = shape.slots.back();
             added.defaulted = has_attribute(symbol(id), AttributeId::FieldDefault);
-            // The constructor's parameter for the component carries its
-            // default: a variant (nil is the optional's None) or a constant.
-            if (added.defaulted && added.optional && !added.twice)
-                if (const auto* record = find_attribute(symbol(input.symbol), AttributeId::ClassRecord)) {
-                    const auto constructor = record->value.symbol;
-                    resolve(constructor);
-                    for (const auto parameter : symbol(constructor).parameters) {
-                        if (symbol(parameter).name != symbol(id).name) continue;
-                        if (has_attribute(symbol(parameter), AttributeId::ParameterDefault))
-                            added.null_when_absent = true;
-                        else if (const auto* variant =
-                                     find_attribute(symbol(parameter), AttributeId::ParameterDefaultVariant))
-                            added.null_when_absent = symbol(variant->value.symbol).name != "None";
-                    }
-                }
+            // field.default's bool: the component's default is other than
+            // the library optional's absent value. Resolving the constructor
+            // lowers the defaults (record_defaults), which decides it.
+            if (added.defaulted && added.optional && !added.twice) {
+                if (const auto* record = find_attribute(symbol(input.symbol), AttributeId::ClassRecord))
+                    resolve(record->value.symbol);
+                added.null_when_absent = find_attribute(symbol(id), AttributeId::FieldDefault)->value.integer != 0;
+            }
         }
         break;
     }

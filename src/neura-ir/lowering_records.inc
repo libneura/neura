@@ -515,13 +515,13 @@ void Lowering::declare_header_constructor(SymbolId id, const Declaration& decl) 
         store.expressions.push_back(record_syntax::name(parameter.span, parameter.name));
         constructor.body.push_back(std::move(store));
     }
-    // A component's default is its field's value at its declaration (reflection's FieldInfo.has_default).
+    // A component's default is its field's value at its declaration (reflection's FieldInfo.has_default);
+    // record_defaults decides the attribute's bool once the default is lowered.
     for (const auto& parameter : decl.components)
         if (parameter.default_value)
             if (const auto field = own_member(id, parameter.name);
                 field != no_symbol && symbol(field).kind == SymbolKind::Field)
-                set_attribute(symbol(field), AttributeId::FieldDefault,
-                              attribute_bool(!absent_spelling(*parameter.default_value)));
+                set_attribute(symbol(field), AttributeId::FieldDefault, attribute_bool(true));
     header_constructors_.emplace(id, declare(constructor, id, SymbolKind::Field));
 }
 

@@ -297,10 +297,12 @@ LOOKALIKE_EXPECTED = (
 
 # The same image with the flag forged on both enums' descriptors: the lookalike is read and written as `int32?`,
 # its `None` is nil, and its schema is the optional's; Mode, whose shape is not the optional's, is unchanged.
+# The compiler recorded `empty`'s default, the lookalike's None, as a present value (field.default true), so the
+# absent `empty` is written as null, which reads back as nil.
 LOOKALIKE_FORGED = (
     'true true true\n'
     'true false\n'
-    '{"mine":3,"mode":{"variant":"Slow"}}\n'
+    '{"mine":3,"empty":null,"mode":{"variant":"Slow"}}\n'
     'Custom(reflect.json.type: $.mine: an object is not a int32)\n')
 
 # A project module at a path that ends as the library's optional does.

@@ -67,6 +67,17 @@ const IrType* Lowering::optional_payload(const IrType& type) const {
     return &type.arguments.front();
 }
 
+// Whether the lowered `value` of the type `type` is the absent value of the
+// library optional: `nil` or that enum's own None, never a user enum's None
+// variant nor a variant of a user enum named Optional. field.default's bool
+// is false for such a declared value (FieldInfo.default_not_nil).
+bool Lowering::absent_default(const IrNode& value, const IrType& type) const {
+    if (!optional_payload(type) || !value.operands.empty()) return false;
+    if (value.op == IrOp::Nil) return true;
+    return (value.op == IrOp::EnumConstruct || value.op == IrOp::Reference) && value.symbol != no_symbol &&
+           value.symbol == own_member(type.symbol, "None") && symbol(value.symbol).kind == SymbolKind::Variant;
+}
+
 // `nil` where the optional type `optional` is expected: its absent value.
 IrNode Lowering::absent_value(const IrType& optional, const Span& span) {
     const auto none = library_variant(optional.symbol, "None", span);

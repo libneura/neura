@@ -239,7 +239,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 
 `neura-server-host` and `libneura-core` each hold a copy of OpenSSL: the host's TLS listeners use its own, and `Std.Net.Tls` and libpq, in `libneura-core`, use the library's. On Linux the native launcher holds a third, for `Std.Net.Tls` in executables that `neura build --native` makes, which accounts for most of the 6.8 MB by which a native Hello World on x86-64 outgrows 0.2.1-rc.3's (11,953,251 bytes against 5,127,992; the static OpenSSL libraries hold 6.5 MB of code and data). The copies are why the SDK archive outgrows the [size budget](https://github.com/libneura/neura/blob/main/docs/design/Release030.md) of 0.3.0. The OpenSSL of the archives reads `/etc/ssl/openssl.cnf` and takes its default trust anchors from `/etc/ssl` ([installation](Install#supported-platforms)).
 
-The Windows archives carry HTTP/1.1, HTTPS, HTTP/2 and SQLite, and no PostgreSQL provider. On Windows the release qualification runs its server check (check 15) only when it is told the archives hold the server components (`--server-components`), and reports `NOT RUN` otherwise. See [release qualification](ReleaseProcess#what-the-release-workflow-checks).
+The Windows archives carry HTTP/1.1, HTTPS, HTTP/2 and SQLite, and no PostgreSQL provider. On Windows the release workflow runs the server check (check 15) with `--server-components`: it requires HTTPS with HTTP/2, h2c, and a `postgresql://` pool refused as the Windows limit. See [release qualification](ReleaseProcess#what-the-release-workflow-checks).
 
 ## Configuration, logs and signals
 

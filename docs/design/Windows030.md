@@ -2,7 +2,7 @@
 
 This note describes how Neura is built and runs natively on Windows (`x86_64-windows-msvc`) without WSL. It covers the toolchain, platform layer, Windows layout for the [SDK and runtime](Products030.md), host services, tools, installation and release. Decisions W01 to W35 also record the work deferred from 0.3.0 and its runtime refusals.
 
-The initial design decisions were made on 2026-11-20. Windows 0.3.0 defers the JIT (W11), TLS, HTTP/2 and PostgreSQL (W28), native launchers and C-import linking (W19, W30), and desktop hosting (W31). The decision table describes the intended release behavior. [Results](#results) records measured evidence, and [Verification](#verification) lists the checks still required for release qualification.
+The initial design decisions were made on 2026-11-20. Windows 0.3.0 deferred the JIT (W11), TLS, HTTP/2 and PostgreSQL (W28), native launchers and C-import linking (W19, W30), and desktop hosting (W31). In 0.3.1 the Windows archives have TLS, HTTP/2, native launchers, C-import linking and the desktop host, and still have no JIT and no PostgreSQL provider ([Install](../Install.md#supported-platforms)). The decision table describes the intended release behavior. [Results](#results) records measured evidence, and [Verification](#verification) lists the checks still required for release qualification.
 
 The port adds no language rule or NVR format revision. The verification target in W13 is byte-identical images built on Linux, macOS and Windows from the same source and options. Windows-specific code belongs in `_WIN32` branches, in the platform layer or in the Windows build hooks. Changes visible to POSIX need review and tests on those targets.
 

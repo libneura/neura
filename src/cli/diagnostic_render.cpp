@@ -857,10 +857,10 @@ std::size_t DiagnosticPrinter::warnings(std::ostream& out, const std::vector<Dia
     std::vector<const Diagnostic*> shown;
     for (const auto& warning : warnings)
         if (enabled(warning)) shown.push_back(&warning);
-    std::ranges::stable_sort(shown, [](const Diagnostic* a, const Diagnostic* b) {
-        return std::tie(a->span.file, a->span.offset) < std::tie(b->span.file, b->span.offset);
-    });
-    for (const auto* warning : shown) {
+    std::vector<Diagnostic> ordered;
+    for (const auto* warning : shown) ordered.push_back(*warning);
+    sort_by_source_order(ordered, sources_);
+    for (const auto* warning = ordered.data(); warning != ordered.data() + ordered.size(); ++warning) {
         if (!config_.warnings_are_errors) {
             print(out, *warning);
             continue;
@@ -871,6 +871,13 @@ std::size_t DiagnosticPrinter::warnings(std::ostream& out, const std::vector<Dia
         print(out, error);
     }
     return shown.size();
+}
+
+void DiagnosticPrinter::errors(std::ostream& out, const Diagnostic& error) {
+    std::vector<Diagnostic> all{error};
+    all.insert(all.end(), error.following().begin(), error.following().end());
+    sort_by_source_order(all, sources_);
+    for (const auto& diagnostic : all) print(out, diagnostic);
 }
 
 void DiagnosticPrinter::print(std::ostream& out, const Diagnostic& diagnostic) {

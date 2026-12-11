@@ -9692,8 +9692,9 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         return retired;
     };
     // An error that stops lowering carries the retired forms reported
-    // before it, each once and in source order after it, so that they
-    // are not lost and not printed again from the sink.
+    // before it, each once, so that they are not lost and not printed again
+    // from the sink. The command line prints them with the error in source
+    // order (DiagnosticPrinter::errors), not error first.
     const auto with_retired_forms = [&](Diagnostic& error) {
         auto retired = characters_taken ? std::vector<Diagnostic>{} : characters();
         if (sink) {

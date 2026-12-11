@@ -10,17 +10,6 @@ help: remove 'new'
   |               ----
 
 error[E0283]: 'new with' is retired; write 'with(source) { ... }'
- --> $DIR/retired-new-with.nra:8:23
-  |
-8 | let nested = new with(new with(user) { id: 1 }) { name: "x" };
-  |                       ^^^ remove 'new'
-  |
-help: remove 'new'
-  |
-8 | let nested = new with(new with(user) { id: 1 }) { name: "x" };
-  |                       ----
-
-error[E0283]: 'new with' is retired; write 'with(source) { ... }'
  --> $DIR/retired-new-with.nra:8:14
   |
 8 | let nested = new with(new with(user) { id: 1 }) { name: "x" };
@@ -30,6 +19,17 @@ help: remove 'new'
   |
 8 | let nested = new with(new with(user) { id: 1 }) { name: "x" };
   |              ----
+
+error[E0283]: 'new with' is retired; write 'with(source) { ... }'
+ --> $DIR/retired-new-with.nra:8:23
+  |
+8 | let nested = new with(new with(user) { id: 1 }) { name: "x" };
+  |                       ^^^ remove 'new'
+  |
+help: remove 'new'
+  |
+8 | let nested = new with(new with(user) { id: 1 }) { name: "x" };
+  |                       ----
 
 error[E0283]: 'new with' is retired; write 'with(source) { ... }'
  --> $DIR/retired-new-with.nra:9:14

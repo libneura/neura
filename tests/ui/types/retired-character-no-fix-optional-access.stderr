@@ -1,11 +1,3 @@
-error[E0494]: optional access on a receiver that is never absent
- --> $DIR/retired-character-no-fix-optional-access.nra:5:12
-  |
-5 |     return a?.to_string() ?? "none";
-  |            ^ char is not an optional type
-  |
-  = help: use '.' to read the member
-
 error[E0587]: the class Character is retired; write 'char'
  --> $DIR/retired-character-no-fix-optional-access.nra:4:12
   |
@@ -14,6 +6,14 @@ error[E0587]: the class Character is retired; write 'char'
   |
   = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
   = help: a char is never absent; read the member with '.'
+
+error[E0494]: optional access on a receiver that is never absent
+ --> $DIR/retired-character-no-fix-optional-access.nra:5:12
+  |
+5 |     return a?.to_string() ?? "none";
+  |            ^ char is not an optional type
+  |
+  = help: use '.' to read the member
 
 Some errors have detailed explanations: E0494, E0587.
 For more information about an error, try `neura explain E0494`.

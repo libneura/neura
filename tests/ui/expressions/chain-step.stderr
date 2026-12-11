@@ -1,11 +1,3 @@
-error[E0263]: a string chain takes no step
- --> $DIR/chain-step.nra:3:48
-  |
-3 | const stepped = func() -> string => "a" .. "b" : 2;
-  |                                                ^ a step is written here
-  |
-  = note: a step belongs to an integer range; this chain joins text
-
 error[E0287]: a string chain is retired; join strings with '+'
  --> $DIR/chain-step.nra:3:37
   |
@@ -15,6 +7,14 @@ error[E0287]: a string chain is retired; join strings with '+'
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
   = note: no fix: it is not a chain of '..' alone
   = help: write 'a + b'
+
+error[E0263]: a string chain takes no step
+ --> $DIR/chain-step.nra:3:48
+  |
+3 | const stepped = func() -> string => "a" .. "b" : 2;
+  |                                                ^ a step is written here
+  |
+  = note: a step belongs to an integer range; this chain joins text
 
 Some errors have detailed explanations: E0263, E0287.
 For more information about an error, try `neura explain E0263`.

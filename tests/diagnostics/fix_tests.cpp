@@ -290,15 +290,15 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     }
 
     // An ordinary error after the retired forms is still reported, once,
-    // and so is each retired form. The order is the ordinary error, then
-    // the retired forms in source order.
+    // and so is each retired form. They print in source order, whichever
+    // stopped lowering.
     write(file, source("let wrong: int = \"text\";"));
     const auto mixed = run({"check", "--color=never", name}, neura::cli::check);
     CHECK(mixed.status == 1);
     CHECK(count(mixed.err, retired_message) == 4);
     CHECK(count(mixed.err, "retired.nra:17:") == 1);
-    CHECK(in_order(mixed.err, {"retired.nra:17:", "retired.nra:13:", "retired.nra:14:", "retired.nra:15:",
-                               "retired.nra:16:"}));
+    CHECK(in_order(mixed.err, {"retired.nra:13:", "retired.nra:14:", "retired.nra:15:", "retired.nra:16:",
+                               "retired.nra:17:"}));
 
     // A site in a generic body instantiated at two types is reported once
     // and fixed once, and a run with only retired forms prints them in
@@ -319,7 +319,9 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     CHECK(count(read(generic), "retired_value") == 1);
 
     // Across files, the order is that of the file paths, as for warnings:
-    // lowering reaches the importing program first.
+    // The files print in the order the compile read them: the program that
+    // was given, then the module it imports, although the module's path
+    // sorts first.
     fs::create_directories(directory / "app");
     write(directory / "app" / "tools.nra", "let Tools = module (\n    export let get = func() -> int => retired_value;\n"
                                             "    let retired_value = 1;\n);\n");
@@ -330,8 +332,8 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
                                    "    };\n);\n");
     const auto files = run({"check", "--color=never", (directory / "zmain.nra").string()}, neura::cli::check);
     CHECK(files.status == 1 && count(files.err, retired_message) == 2);
-    CHECK(in_order(files.err, {"tools.nra:2:39", "zmain.nra:7:17"}));
-    if (!in_order(files.err, {"tools.nra:2:39", "zmain.nra:7:17"})) std::cout << files.err;
+    CHECK(in_order(files.err, {"zmain.nra:7:17", "tools.nra:2:39"}));
+    if (!in_order(files.err, {"zmain.nra:7:17", "tools.nra:2:39"})) std::cout << files.err;
 
     // A file that changes on disk while it is checked stops the whole
     // write: the other file, whose fix does not touch it, is not written
@@ -495,7 +497,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     if (visits != 1 || count(none_kept.err, retired_message) != 0) std::cout << visits << '\n' << none_kept.err;
     const auto again = with("let t = retired_value + true;");
     CHECK(again.status == 1 && visits == 2 && count(again.err, retired_message) == 1);
-    CHECK(in_order(again.err, {"error[E04", std::string(retired_message)}));
+    CHECK(in_order(again.err, {std::string(retired_message), "error[E04"}));
     if (visits != 2) std::cout << visits << '\n' << again.err;
 
     // check --fix applies every site's fix in one round and the result checks.

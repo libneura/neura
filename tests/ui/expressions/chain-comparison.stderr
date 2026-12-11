@@ -1,3 +1,13 @@
+error[E0287]: a string chain is retired; join strings with '+'
+ --> $DIR/chain-comparison.nra:3:65
+  |
+3 | const same = func(a: string, b: string, c: string) -> string => a .. b == c;
+  |                                                                 ^^^^^^^^^^^ these strings are joined with '..'
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+  = note: no fix: an operand is not a string (E1100), which '+' does not join either
+  = help: write 'a + b'
+
 error[E1100]: a string chain joins only strings, but this operand is bool
  --> $DIR/chain-comparison.nra:3:70
   |
@@ -10,16 +20,6 @@ help: convert it to text
   |
 3 | const same = func(a: string, b: string, c: string) -> string => a .. (b == c).to_string();
   |                                                                      +      +++++++++++++
-
-error[E0287]: a string chain is retired; join strings with '+'
- --> $DIR/chain-comparison.nra:3:65
-  |
-3 | const same = func(a: string, b: string, c: string) -> string => a .. b == c;
-  |                                                                 ^^^^^^^^^^^ these strings are joined with '..'
-  |
-  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
-  = note: no fix: an operand is not a string (E1100), which '+' does not join either
-  = help: write 'a + b'
 
 Some errors have detailed explanations: E0287, E1100.
 For more information about an error, try `neura explain E0287`.

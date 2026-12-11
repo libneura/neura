@@ -17,7 +17,7 @@ between, by an HTML comment that says how the block is checked:
                                      passes it.
   <!-- example: rejected: <text> --> `neura check` fails, and its diagnostic
                                      contains <text>.
-  <!-- example: error: <CODE> -->    `neura build` fails, and the first error
+  <!-- example: error: <CODE> -->    `neura build` fails, and an error
                                      it reports has the code <CODE>, such as
                                      E0401. The explain pages in
                                      docs/diagnostics use it for their failing
@@ -183,9 +183,10 @@ def verify(neura: str, block: Block, checked_file: Path | None = None) -> list[s
                                  directory)
                 if result.returncode == 0:
                     return [f"`neura build` accepted an example that should fail with {block.argument}"]
-                first = FIRST_ERROR.search(result.stderr)
-                if not first or first.group(1) != block.argument:
-                    return [f"the first error is not {block.argument}:\n{indent(result.stdout + result.stderr)}"]
+                # Errors print in source order, so a retired form written before the
+                # documented error can print first.
+                if block.argument not in {match.group(1) for match in FIRST_ERROR.finditer(result.stderr)}:
+                    return [f"no error is {block.argument}:\n{indent(result.stdout + result.stderr)}"]
             elif block.kind == "warning":
                 result = execute(neura, ["emit-ir", "--error-format=short", "example.nra"], directory)
                 if result.returncode != 0:

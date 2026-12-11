@@ -1,15 +1,3 @@
-error[E0900]: unknown tag .Inlin
- --> $DIR/closed-after-other-error.nra:6:6
-  |
-6 |     .Inlin
-  |      ^^^^^ not a registered tag
-  |
-  = note: `neura tags` lists every tag
-help: there is a tag with a similar name: .Inline
-  |
-6 |     .Inline
-  |      ~~~~~~
-
 error[E0582]: a function at file level must be declared 'const'
  --> $DIR/closed-after-other-error.nra:4:1
   |
@@ -21,6 +9,18 @@ help: declare it 'const'
   |
 4 | const f = func -> int => 1;
   | ~~~~~
+
+error[E0900]: unknown tag .Inlin
+ --> $DIR/closed-after-other-error.nra:6:6
+  |
+6 |     .Inlin
+  |      ^^^^^ not a registered tag
+  |
+  = note: `neura tags` lists every tag
+help: there is a tag with a similar name: .Inline
+  |
+6 |     .Inline
+  |      ~~~~~~
 
 error[E0583]: an interface must be declared 'let'
  --> $DIR/closed-after-other-error.nra:9:1

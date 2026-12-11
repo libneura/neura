@@ -1,12 +1,3 @@
-error[E0263]: '..=' does not join text in an expression
- --> $DIR/chain-inclusive.nra:3:50
-  |
-3 | const inclusive = func(a: string) -> string => a ..= "b";
-  |                                                  ^^^ '..=' with string operands
-  |
-  = note: in an expression, '..=' makes an inclusive integer range; a chain joins text with '..'
-  = help: to append to a string, write the statement 'place ..= text;', or join with 'a .. b'
-
 error[E0287]: a string chain is retired; join strings with '+'
  --> $DIR/chain-inclusive.nra:3:48
   |
@@ -16,6 +7,15 @@ error[E0287]: a string chain is retired; join strings with '+'
   = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
   = note: no fix: it is not a chain of '..' alone
   = help: write 'a + b'
+
+error[E0263]: '..=' does not join text in an expression
+ --> $DIR/chain-inclusive.nra:3:50
+  |
+3 | const inclusive = func(a: string) -> string => a ..= "b";
+  |                                                  ^^^ '..=' with string operands
+  |
+  = note: in an expression, '..=' makes an inclusive integer range; a chain joins text with '..'
+  = help: to append to a string, write the statement 'place ..= text;', or join with 'a .. b'
 
 Some errors have detailed explanations: E0263, E0287.
 For more information about an error, try `neura explain E0263`.

@@ -66,8 +66,7 @@ int protocol_main(const std::vector<std::string>& arguments, ProtocolCommand com
     } catch (const neura::Diagnostic& error) {
         neura::cli::DiagnosticConfig config;
         neura::cli::DiagnosticPrinter print(config, {use_color(config.color), terminal_width()}, neura::SourceMap::global());
-        print.print(std::cerr, error);
-        for (const auto& next : error.following()) print.print(std::cerr, next);
+        print.errors(std::cerr, error);
         print.finish(std::cerr);
         return 1;
     } catch (const std::exception& error) { std::cerr << "neura: " << error.what() << '\n'; return 1; }
@@ -98,8 +97,7 @@ int options_main(std::vector<std::string> arguments, OptionsCommand command) {
     } catch (const neura::Diagnostic& error) {
         auto print = printer();
         print.warnings(std::cerr, sink.entries());
-        print.print(std::cerr, error);
-        for (const auto& next : error.following()) print.print(std::cerr, next);
+        print.errors(std::cerr, error);
         print.finish(std::cerr);
     } catch (const RuntimeError& error) {
         std::cerr << "neura: runtime: " << error.what() << '\n';

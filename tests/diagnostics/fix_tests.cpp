@@ -9,7 +9,7 @@
 // is reported as a retired form whose machine-applicable fix writes
 // `current_value`, and lowering goes on with the old meaning.
 //
-// Usage: neura_fix_tests <retired|choose|library|report|options>
+// Usage: neura_fix_tests <retired|choose|library|report|options|endings>
 
 #include "cli/commands.hpp"
 #include "cli/driver.hpp"
@@ -22,6 +22,7 @@
 #include "util/source_map.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <initializer_list>
 #include <fstream>
@@ -81,6 +82,15 @@ void probe(const neura::Expr& expr) {
         neura::report_retired_form(
             neura::Diagnostic(expr.span, std::string(retired_message)).with_code("E0201")
                 .suggest("write 'current_value'", expr.span, "current_value", neura::Applicability::MachineApplicable));
+        return;
+    }
+    // `breaking_value` is fixed to a name and a line break, as a fix that
+    // inserts a line would be.
+    if (expr.text == "breaking_value") {
+        neura::report_retired_form(
+            neura::Diagnostic(expr.span, std::string(retired_message)).with_code("E0201")
+                .suggest("write 'current_value' and break the line", expr.span, "current_value\n",
+                         neura::Applicability::MachineApplicable));
         return;
     }
     if (expr.text != "retired_value") return;
@@ -761,11 +771,122 @@ int options_suite(const fs::path& directory, const fs::path& executable) {
     return failures;
 }
 
+// The line endings of a file that check --fix writes (W08): spans count the
+// text with each CR LF as one LF, and the edits are applied to the file's own
+// bytes, so every byte they do not replace is kept. A replacement that holds a
+// line break takes the ending of the line the edit starts in. The fixture bytes
+// are written here: a file in the repository would be converted by Git.
+int endings_suite(const fs::path& directory) {
+    neura::set_lowering_probe_for_testing(probe);
+    const auto previous = fs::current_path();
+    fs::current_path(directory);
+    const std::string bom = "\xEF\xBB\xBF";
+    const auto fix = [&](const std::string& name, const std::string& before) {
+        write(directory / name, before);
+        const auto result = run({"check", "--fix", name}, neura::cli::check);
+        return std::pair{result, read(directory / name)};
+    };
+
+    // The lexer's E0101 (a no-break space) and the parser's E0201 (a missing ';').
+    const auto fixed = [](std::string_view ending) {
+        std::string text;
+        for (const auto line : {"let a = 1;", "let b = 2;", "let c = a  + b;"}) text += std::string(line) + std::string(ending);
+        return text;
+    };
+    const auto broken = [](std::string_view first, std::string_view second, std::string_view third) {
+        return "let a = 1" + std::string(first) + "let b = 2" + std::string(second) +
+               "let c = a  +\xc2\xa0" "b;" + std::string(third);
+    };
+    {
+        const auto [crlf, text] = fix("crlf.nra", broken("\r\n", "\r\n", "\r\n"));
+        CHECK(crlf.status == 0);
+        CHECK(text == fixed("\r\n"));
+    }
+    {
+        // Mixed endings: each line keeps its own, and a last line without one has none.
+        const auto [mixed, text] = fix("mixed.nra", broken("\n", "\r\n", ""));
+        CHECK(mixed.status == 0);
+        CHECK(text == "let a = 1;\nlet b = 2;\r\nlet c = a  + b;");
+    }
+    {
+        // A byte order mark and CR LF.
+        const auto [marked, text] = fix("marked.nra", bom + broken("\r\n", "\r\n", "\r\n"));
+        CHECK(marked.status == 0);
+        CHECK(text == bom + fixed("\r\n"));
+    }
+    {
+        // A lone CR ends a line for the lexer and is a byte like any other for the fix: the fix
+        // goes after `y`, and the CR stays where it was.
+        const auto [lone, text] = fix("lone.nra", "let a = 1\r\n// x\ry\nlet b = 2;\r\n");
+        CHECK(lone.status == 1);
+        CHECK(text == "let a = 1;\r\n// x\ry;\nlet b = 2;\r\n");
+    }
+    {
+        // The dry run reports what the LF file would give and writes nothing.
+        const auto before = broken("\r\n", "\r\n", "\r\n");
+        write(directory / "dry.nra", before);
+        const auto crlf = run({"check", "--fix", "--dry-run", "dry.nra"}, neura::cli::check);
+        write(directory / "dry-lf.nra", broken("\n", "\n", "\n"));
+        const auto lf = run({"check", "--fix", "--dry-run", "dry-lf.nra"}, neura::cli::check);
+        CHECK(read(directory / "dry.nra") == before);
+        CHECK(crlf.status == 0 && crlf.out.find("edit E0101 dry.nra:3:13 32+2") != std::string::npos);
+        CHECK(!lf.out.empty() && count(crlf.out, "edit ") == count(lf.out, "edit "));
+    }
+    {
+        // A replacement with a line break takes the ending of the line it goes after.
+        const std::string head = "let current_value = 1;\nlet breaking_value = 1;\r\n";
+        const auto [crlf, text] = fix("insert-crlf.nra", head + "let x = breaking_value;\r\nlet y = 1;\r\n");
+        CHECK(crlf.status == 0);
+        CHECK(text == head + "let x = current_value\r\n;\r\nlet y = 1;\r\n");
+        const auto [lf, lf_text] = fix("insert-lf.nra", head + "let x = breaking_value;\nlet y = 1;\r\n");
+        CHECK(lf.status == 0);
+        CHECK(lf_text == head + "let x = current_value\n;\nlet y = 1;\r\n");
+        // An edit that starts a line goes after the line before it.
+        const auto [first, first_text] = fix("insert-first.nra", "let current_value = 1;\r\nlet breaking_value = 1;\n"
+                                                               "breaking_value;\nlet y = 1;\r\n");
+        CHECK(first.status == 0);
+        CHECK(first_text == "let current_value = 1;\r\nlet breaking_value = 1;\ncurrent_value\n;\nlet y = 1;\r\n");
+        const auto [last, last_text] = fix("insert-last.nra", head + "let x = breaking_value;");
+        CHECK(last.status == 0);
+        CHECK(last_text == head + "let x = current_value\r\n;");
+    }
+    {
+        // A file with no fix is not written: same bytes, same modification time.
+        const std::string clean = bom + "let a = 1;\r\nlet b = 2;\n";
+        const auto file = directory / "clean.nra";
+        write(file, clean);
+        fs::last_write_time(file, fs::file_time_type::clock::now() - std::chrono::hours(48));
+        const auto old = fs::last_write_time(file);
+        const auto result = run({"check", "--fix", "clean.nra"}, neura::cli::check);
+        CHECK(result.status == 0);
+        CHECK(read(file) == clean);
+        CHECK(fs::last_write_time(file) == old);
+        // A file with a fix is, while its neighbour is not.
+        write(directory / "other.nra", "let z = 1\r\n");
+        const auto both = run({"check", "--fix", "clean.nra", "other.nra"}, neura::cli::check);
+        (void)both;
+        CHECK(fs::last_write_time(file) == old);
+    }
+    // A fragment on standard input.
+    {
+        const auto crlf = run({"check", "--fix", "--syntax-only", "--stdin-filepath", "doc.nra"}, neura::cli::check,
+                              bom + "let a = 1\r\nlet b = 2\nlet c = 3\r\n");
+        CHECK(crlf.status == 0);
+        CHECK(crlf.out == bom + "let a = 1;\r\nlet b = 2;\nlet c = 3;\r\n");
+        const auto clean = run({"check", "--fix", "--syntax-only", "--stdin-filepath", "doc.nra"}, neura::cli::check,
+                               "let a = 1;\r\n");
+        CHECK(clean.out == "let a = 1;\r\n");
+    }
+    neura::set_lowering_probe_for_testing(nullptr);
+    fs::current_path(previous);
+    return failures;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::cerr << "usage: neura_fix_tests <retired|choose|library|report|options>\n";
+        std::cerr << "usage: neura_fix_tests <retired|choose|library|report|options|endings>\n";
         return 2;
     }
     const std::string_view suite = argv[1];
@@ -778,6 +899,7 @@ int main(int argc, char** argv) {
     else if (suite == "choose") result = choose_suite();
     else if (suite == "library") result = library_suite(fs::canonical(directory));
     else if (suite == "report") result = report_suite();
+    else if (suite == "endings") result = endings_suite(fs::canonical(directory));
     else if (suite == "options") result = options_suite(fs::canonical(directory), neura::tool::executable_path(argv[0]));
     else {
         std::cerr << "unknown suite " << suite << '\n';

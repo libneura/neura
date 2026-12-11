@@ -1687,6 +1687,29 @@ class LanguageServerTests(unittest.TestCase):
                        if n.get('method') == 'textDocument/publishDiagnostics']
         self.assertEqual(diagnostics[-1], [])
 
+    def test_code_action_edits_take_the_documents_line_ending(self):
+        # The edits are ranges, so the bytes outside them are the client's;
+        # their new text takes the document's first line ending (W08).
+        inline = 'let M = module ( export let f = func(value: int32) -> int32 => value; );'
+        for first, second, expected in (('\r\n', '\n', '\r\n'), ('\n', '\r\n', '\n')):
+            path = self.root / ('mixed-' + expected.strip().encode().hex() + str(len(first)) + '.nra')
+            source = inline + first + 'let next = 1;' + second
+            self.client.open(path, source)
+            selected = source.index('f =')
+            actions = self.client.request('textDocument/codeAction', {**params(path),
+                        'range': {'start': {'line': 0, 'character': selected},
+                                  'end': {'line': 0, 'character': selected + 1}},
+                        'context': {'diagnostics': [], 'only': ['refactor.rewrite']}})
+            action = next(item for item in actions if item['title'] == 'Generate Neura documentation comment')
+            edits = action['edit']['documentChanges'][0]['edits']
+            self.assertTrue(edits)
+            for edit in edits:
+                self.assertEqual(edit['range']['start']['line'], 0)
+                self.assertIn('\n', edit['newText'])
+                self.assertEqual(edit['newText'].count('\n'), edit['newText'].count(expected))
+                if expected == '\n':
+                    self.assertNotIn('\r', edit['newText'])
+
     def test_utf16_crlf_diagnostic_and_versioned_edit(self):
         path = self.root / 'unicode.nra'
         source = 'let text = "😀"; let count = 1\r\nlet next = 2;\r\n'

@@ -1,5 +1,5 @@
-// The semantic heap limit (NVM.md, "Garbage collection"; RULINGS-02 of the
-// pointer lane): a request traps exactly when the cells reachable at that
+// The semantic heap limit (NVM.md, "Garbage collection"): a request traps
+// exactly when the cells reachable at that
 // request plus the request exceed --max-heap-cells, whatever collections ran
 // before. The first argument picks what runs before the same final request.
 // Every name has five letters, since the argument's text is reachable too:

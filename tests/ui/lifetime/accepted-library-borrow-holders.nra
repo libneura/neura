@@ -1,6 +1,6 @@
 // Library generics that do not keep or return a T they are given, or return only what they built, accept a type
-// that holds a borrow: ArrayList, Set, ArrayDeque, LinkedList, Cell.of and Optional.map (review lang-m2b s02,
-// s05, s20).
+// that holds a borrow: ArrayList, Set, ArrayDeque, LinkedList, Cell.of and
+// Optional.map.
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Collections.ArrayList as lists;

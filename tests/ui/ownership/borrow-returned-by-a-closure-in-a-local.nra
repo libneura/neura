@@ -1,4 +1,4 @@
-// E0462 (review finding 1): a function value that returns the target is
+// E0462: a function value that returns the target is
 // kept in a local before a callee calls it and keeps what it returns.
 import * from Std.Core.Pointer;
 

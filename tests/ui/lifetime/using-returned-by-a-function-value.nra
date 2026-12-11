@@ -1,4 +1,4 @@
-// E0475 (review, RULINGS-10 Q4): a function value that returns the resource is
+// E0475: a function value that returns the resource is
 // given to a function that keeps what it returns.
 import Std.Io.Closeable as closeable;
 import * from Std.Core.Result;

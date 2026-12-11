@@ -1,4 +1,4 @@
-// Milestone A1, rest (lead RULINGS-06): session tickets and resumption
+// Session tickets and resumption
 // without early data, connecting by name, and the peer address. One program
 // is both peers over loopback; quic-loopback.py runs it live and replays the
 // recording with --deny-all.

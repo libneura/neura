@@ -1,4 +1,4 @@
-// E0467 (review finding 2): a with_read callback hands its target to a
+// E0467: a with_read callback hands its target to a
 // function value that writes it.
 import * from Std.Core.Pointer;
 

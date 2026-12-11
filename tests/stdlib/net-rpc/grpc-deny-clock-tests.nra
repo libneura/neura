@@ -20,7 +20,7 @@ import Std.Test as test;
 import Std.Core.Unit as unit;
 
 // Without the clock, a call cannot tell whether its deadline passed: a server's CANCEL of a call with a timeout
-// is CANCELLED, as gRPC's HTTP/2 mapping has it (RULINGS-19 item 2).
+// is CANCELLED, as gRPC's HTTP/2 mapping has it.
 let GrpcDenyClockTests = module (
     let cancel_all = func(stream: h2.H2ServerStream) -> result.Result<unit.Unit> {
         stream.cancel();
@@ -65,8 +65,8 @@ let GrpcDenyClockTests = module (
         let _ = listener.close();
     };
 
-    // Without the clock the preface cannot be timed as a whole, so it may take at most 16 reads (RULINGS-20
-    // item 1): a client that sends its preface an octet at a time is closed after them.
+    // Without the clock the preface cannot be timed as a whole, so it may take at most 16 reads:
+    // a client that sends its preface an octet at a time is closed after them.
     let serve_with = func(connection: accepted.AcceptedConnection) -> string {
         match (streams.adopt(connection)) {
             result.Result.Ok(stream) => {
@@ -138,7 +138,7 @@ let GrpcDenyClockTests = module (
         test.assert_equal_string("closed", outcome);
     };
 
-    // Without the clock a closing client cannot time its drain, so it reads at most 64 times (RULINGS-20 item 3):
+    // Without the clock a closing client cannot time its drain, so it reads at most 64 times:
     // a server that keeps sending an octet at a time does not hold the close. Returns how many octets the server
     // sent before its writes failed, at most 400.
     //
@@ -200,7 +200,7 @@ let GrpcDenyClockTests = module (
     };
 
     // Without the clock idle time cannot be measured, so a connection with no open stream may make at most 64
-    // reads (RULINGS-20, the deny-clock idle fix): a client that only pings is closed after them.
+    // reads: a client that only pings is closed after them.
     let frame = func(kind: int, stream: int, payload: List<uint8>) -> List<uint8> {
         last out: List<uint8> = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
             (payload.length & 255) as uint8, kind as uint8, 0, ((stream >> 24) & 127) as uint8,

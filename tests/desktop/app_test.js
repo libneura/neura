@@ -46,7 +46,7 @@ async function makePackage({ capabilities = [], limits = {} } = {}) {
         return { path: relative, digest: digest(bytes) };
     }
     const image = await file('app.fixture.nvr', 'synthetic image', 'application/octet-stream');
-    // The page script stands in for the renderer's NVM, which this branch does not build (A2).
+    // The page script stands in for the renderer's NVM, which this test does not build.
     await file('page.fixture.js', `
         globalThis.bridgeCall = async (operation, text) => {
             const { status, bytes } = await neuraDesktop.call(operation, new TextEncoder().encode(text));

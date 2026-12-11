@@ -1,4 +1,4 @@
-// E0462 (review finding 3): the target is put in a Cell, and a Pointer to
+// E0462: the target is put in a Cell, and a Pointer to
 // the cell is kept in a global.
 import Std.Core.Cell as cell;
 import * from Std.Core.Pointer;

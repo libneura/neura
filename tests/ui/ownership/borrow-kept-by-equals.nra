@@ -1,4 +1,4 @@
-// E0462 (review finding 5): a tuple's equality runs the target's own equals
+// E0462: a tuple's equality runs the target's own equals
 // override, which keeps a part of the target.
 import * from Std.Core.Pointer;
 

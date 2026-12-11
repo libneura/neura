@@ -7,7 +7,7 @@ import Std.Test as test;
 
 // JWE compression, "zip":"DEF" (RFC 7516 section 4.1.3): raw DEFLATE before encryption, inflation only after the
 // tag check. The independent tokens come from Node 24 (zlib.deflateRawSync and OpenSSL AES-256-GCM through
-// node:crypto); the script is recorded in lanes/net-b/RETURN-04.md.
+// node:crypto).
 let JweZipTests = module (
     let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 

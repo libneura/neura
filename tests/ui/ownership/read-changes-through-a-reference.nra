@@ -1,4 +1,4 @@
-// E0467 (RULINGS-11 item 2): a reference to a field of the target, given to a
+// E0467: a reference to a field of the target, given to a
 // function that writes through it.
 import * from Std.Core.Pointer;
 

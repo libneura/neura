@@ -516,9 +516,7 @@ const use = func {
     def test_declared_kinds_keep_the_pointer_boundaries(self):
         kinds = self.SHAREABLE + ("UniquePointer<Mutable>",)
         for kind in kinds:
-            # SharedPointer and WeakPointer have constructors since M2,
-            # AtomicPointer and LockedPointer since M3, SoftPointer since M4,
-            # and UniquePointer since M5: every kind has one now.
+            # Every kind has a constructor now.
             if not kind.startswith(("SharedPointer", "WeakPointer", "AtomicPointer", "LockedPointer", "SoftPointer",
                                     "UniquePointer")):
                 with self.subTest(constructor=kind):
@@ -724,7 +722,7 @@ const keep = func(item: Registered) {
             "const take = func -> SharedPointer<Node> {\n    let node = new Node();\n    return new(node);\n};",
             "const take = func -> SharedPointer<int[]> {\n    let data: int[] = [1, 2];\n    return new(data);\n};",
             "const take = func -> SharedPointer<List<int>> => new(new([1, 2]));",
-            # A range literal is a fresh list, whatever its bounds read: they are copied integers (M7b).
+            # A range literal is a fresh list, whatever its bounds read: they are copied integers.
             "const take = func(n: int64) -> SharedPointer<List<int64>> => new(new(0 .. n));",
             "const take = func(source: SharedPointer<Node>) -> SharedPointer<List<int64>> =>\n"
             "    new(new(0 .. source.read().value));",

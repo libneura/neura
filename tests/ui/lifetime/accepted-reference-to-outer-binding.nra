@@ -1,5 +1,5 @@
 // A value holding a borrow assigned to a binding of an outer block is accepted when the borrowed local is declared
-// in that block or an outer one, or is a global: the borrow outlives the binding (review c12).
+// in that block or an outer one, or is a global: the borrow outlives the binding.
 import Std.Io.Console as console;
 import Std.Program as program;
 

@@ -493,7 +493,7 @@ NEURA_TEST(structure, summaries_of_host_bindings_need_a_contract) {
         check(item.traps && item.host && item.scheduler && item.class_init, "and so is every other fact");
         check_equal(static_cast<int>(retention(item, 2)), static_cast<int>(Retention::Unknown), "and every argument");
         // Default-deny: code outside the program writes what every slot
-        // reaches, the receiver's included (RULINGS-11 item 5).
+        // reaches, the receiver's included.
         for (std::size_t slot = 0; slot <= program.symbols[binding].parameters.size(); ++slot)
             check(item.writes.contains(slot) && item.deep.contains(slot), "it writes slot " + std::to_string(slot));
         check_equal(static_cast<int>(item.ownership), static_cast<int>(Ownership::Unknown), "and the result");
@@ -511,7 +511,7 @@ NEURA_TEST(structure, summaries_of_host_bindings_need_a_contract) {
         check(!item.scheduler && !item.class_init, "it does not use the scheduler");
         const auto expected = static_cast<int>(retains ? Retention::Elsewhere : Retention::NotRetained);
         check_equal(static_cast<int>(retention(item, 2)), expected, "retention follows the contract");
-        // The contract has no writes flag (RULINGS-11 answer 1), so every
+        // The contract has no writes flag, so every
         // slot is written, the receiver's included.
         for (std::size_t slot = 0; slot <= program.symbols[binding].parameters.size(); ++slot)
             check(item.writes.contains(slot) && item.deep.contains(slot), "it still writes slot " + std::to_string(slot));

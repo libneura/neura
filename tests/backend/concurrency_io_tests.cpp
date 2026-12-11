@@ -1411,7 +1411,7 @@ std::string setting_label(std::uint8_t tier, jit::Mode mode, std::uint64_t slice
 // T1: the same program records the same ticks whether or not live background
 // work is serviced, and the work runs while a task computes with nothing
 // outstanding. Before the driver serviced background work between slices,
-// nothing ran it there (RETURN-03, Q6).
+// nothing ran it there.
 NEURA_TEST(concurrency, live_background_work_is_serviced_while_a_task_computes_without_changing_the_trace) {
     const auto& image = scenarios(environment);
     struct Serviced {
@@ -1586,7 +1586,7 @@ NEURA_TEST(concurrency, slices_of_any_size_change_nothing_a_run_does) {
     }
 }
 
-// Condition 2 of RULINGS-12: only an image that imports a service whose
+// Only an image that imports a service whose
 // provider has background work is sliced and keeps Tier 3's full frames.
 // Every other image runs as before: advance() only, with sparse frames where
 // Tier 3 makes them.
@@ -1683,7 +1683,7 @@ NEURA_TEST(concurrency, only_an_image_importing_background_work_is_sliced_or_kep
 
 // Started host requests (NVR 1.14 request-start, request-wait, request-take,
 // request-cancel and the request select arm; docs/runtime/NVR.md, "Started
-// host requests", and docs/lang/Concurrency.md sections 10.3 and 10.4). The compiler emits none of them before milestone S3, so the
+// host requests", and docs/lang/Concurrency.md sections 10.3 and 10.4). These tests do not compile them from source, so the
 // images are hand-built: tests/backend/concurrency-io/started/*.nvra. The
 // fakes above serve them: a read of socket N is pending until N is released
 // and answers 10 * N bytes, and a close releases it.
@@ -1900,7 +1900,7 @@ NEURA_TEST(concurrency, a_started_request_keeps_its_answer_until_its_task_takes_
     }
     {
         const auto run = started_scenario(environment, "failed-take");
-        // The wait that reported the error released the record (RULINGS-30, decision 1).
+        // The wait that reported the error released the record.
         check_trap(run, nvm::TrapKind::InvalidTaskOperation, "not a started host request", "failed-take");
     }
 }
@@ -2144,7 +2144,7 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
                 "without request operations or arms the version stays");
 }
 
-// S2b (RULINGS-30): what releases a started record, the answers that cannot
+// What releases a started record, the answers that cannot
 // be observed, duplicate request arms, collection while a task is parked on
 // a request, and a cancel that meets an answer not yet delivered.
 namespace {

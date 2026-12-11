@@ -312,7 +312,7 @@ SymbolId enum_named(const IrProgram& program, std::string_view name) {
     return found;
 }
 
-// RULINGS-04: deciding the argument J numbers K and P; K becomes provisional
+// Deciding the argument J numbers K and P; K becomes provisional
 // and leaves the stack, and M, decided next, must not take K's number and be
 // decided true for good. M holds P, which holds K, which holds J, which holds
 // a function value.
@@ -425,7 +425,7 @@ struct RandomPrograms {
         for (std::size_t q = 0; q < 4; ++q) questions.push_back(make(program, enums, {}, 3));
         // Q<X, Y, Z> = enum (V(Z)): one question decides several enums in
         // turn, so an enum decided while deciding an earlier argument is met
-        // again (the shape of H<J, M> in RULINGS-04).
+        // again (the shape of H<J, M> in the test above).
         IrSymbol asker{};
         asker.kind = SymbolKind::Enum;
         asker.name = "Q";

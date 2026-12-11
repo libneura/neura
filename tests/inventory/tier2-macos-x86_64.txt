@@ -1,6 +1,6 @@
 # Tier 2, macOS x86_64 (tier2.yml macos): Release with the server components and frame hooks. The exact
 # CTest entries this configuration registers (docs/ContinuousIntegration.md, "Test inventories").
-# Derived from the listing of the same configuration on the lane's macOS arm64 machine at this commit.
+# Derived from the listing of the same configuration on a macOS arm64 machine at this commit.
 # Tier 2 run 46190293612 at 5e00a9af registered 411 entries on macOS x86-64, this list's count before the
 # SHAKE small signing split, and ran every one not marked `not run` here.
 app-frozen-storage

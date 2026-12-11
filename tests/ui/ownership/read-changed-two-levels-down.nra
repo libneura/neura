@@ -1,4 +1,4 @@
-// E0462 (RULINGS-10 Q5, kept conservative): a callback two levels inside a
+// E0462 (kept conservative): a callback two levels inside a
 // with_read callback that writes its target is rejected at the middle one.
 import * from Std.Core.Pointer;
 

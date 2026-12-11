@@ -21,7 +21,7 @@ import Std.Test as test;
 //   Float64Slot(5, -1.5, 0.0); Uint64Slot(6, 2**64 - 1, 0); slot 7 tags; BoolSlot(8, True, False)
 //   b.Finish(b.EndObject()); print(b.Output().hex())
 // Slot 9 (an int32 with default 150) is never written. A buffer this builder writes was read back by that
-// package's Table reader (recorded in the lane notes), and the tests below read it back here too.
+// package's Table reader, and the tests below read it back here too.
 let FlatBuffersTests = module (
     const Reference: string = "1c0000000000160030002e002800240020001c0014000c0008000700160000000000000128000000ffffffffffffffff000000000000f8bf3000000058000000380000003c00000000002c01020000001000000004000000000000000000000001000000610000000300000001000000feffffffffffff7f04000000000102ff060000004f726320c3bc000008000c000a00040008000000080000000000f9ff08000000536964656b69636b00000000";
 

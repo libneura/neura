@@ -1,4 +1,4 @@
-// Accepted (review finding 4): with_mut may remove an element from a list
+// Accepted: with_mut may remove an element from a list
 // its target holds. remove_at yields nothing, so nothing leaves.
 import * from Std.Core.Pointer;
 

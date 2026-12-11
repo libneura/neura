@@ -1,7 +1,7 @@
 // Two enums that hold each other, one of them with a list payload: neither is
 // transferable, whichever the analysis asks about first. `peek` reads a
 // constant of type A, which makes the analysis ask about A before the spawn
-// asks about B (lane lang q07; without `peek`, see
+// asks about B (without `peek`, see
 // transfer-cycle-asked-directly.nra).
 let Cycle = module (
     const A = enum (Nil, X(B), Y(List<int>));

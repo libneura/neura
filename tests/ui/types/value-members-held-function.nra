@@ -1,6 +1,6 @@
 // `M` holds `P`, which holds `K`, which holds `J`, which holds a function value, so `to_string` of `H<J, M>` is
 // E0305. Deciding the argument `J` first once left `M` marked as supporting value members, and this program passed
-// `neura check` (lane lang RULINGS-04).
+// `neura check`.
 import Std.Io.Console as console;
 import Std.Program as program;
 

@@ -1,7 +1,7 @@
 // A cycle through a function value: E holds a function type, and the only
 // closure of that type captures an E, which may hold a list. The function
 // value is not transferable, whichever the analysis asks about first; `peek`
-// makes it ask about E first (lane lang c01). Before the fix this program
+// makes it ask about E first. Before the fix this program
 // built, and the spawn trapped at run time with "transferred handle has an
 // unmarked layout".
 let Cycle = module (

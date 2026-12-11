@@ -1,4 +1,4 @@
-// E0453 (RULINGS-11 item 4): a frame closure returned through another closure
+// E0453: a frame closure returned through another closure
 // that a callee calls and keeps the result of escapes its frame.
 let saved: func() -> int64 = new func() -> int64 => 0;
 

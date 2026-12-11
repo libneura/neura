@@ -1,4 +1,4 @@
-// Milestone A1-0 (lead RULINGS-03): QUIC handles are immutable and any task
+// QUIC handles are immutable and any task
 // may wait on one. One program is both peers over loopback; quic-loopback.py
 // runs it live, records it, replays the recording with --deny-all, and checks
 // the trace.
@@ -238,7 +238,7 @@ const serve = func(endpoint: endpoints.QuicEndpoint, go: channels.Sender<int>, d
                             forward(b_result[1], lines);
                             forward(c_result[1], lines);
                             done.send(1);
-                            // The peer's application close code reaches the reader (check 5 of A1-0).
+                            // The peer's application close code reaches the reader (check 5 of this program).
                             let _ = closed.receive();
                             lines.send("read after the peer closed: " + read_detail(second));
                         },

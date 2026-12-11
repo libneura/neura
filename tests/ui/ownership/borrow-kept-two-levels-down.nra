@@ -1,4 +1,4 @@
-// E0462 (RULINGS-10 Q5, kept conservative): a callback two levels inside the
+// E0462 (kept conservative): a callback two levels inside the
 // lent one that keeps the outer target is rejected at the middle callback.
 import * from Std.Core.Pointer;
 

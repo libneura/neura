@@ -1,0 +1,7 @@
+// A record is borrowed only by a parameter: a result of type '&R' is not in this release.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+let g: P = P(1, 2);
+const f = func() -> &P => &g;

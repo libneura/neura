@@ -13,6 +13,11 @@ const Reading = record (
     #[Unit("ms"), SerialName("elapsed"),] elapsed: int,
 );
 
+const Calibration = class (
+    #Unit("ms")
+    export let offset: int = 5;
+);
+
 .[Since("0.3.1"), Stable]
 /// Reads the elapsed time with calibration.
 #Example("Metrics.read(10)")
@@ -21,12 +26,9 @@ let Metrics = module (
     #NoDiscard
     export let read = func(#[Unit("ms"), Note("Input")] elapsed: int) -> int {
         .Note("The sampled reading")
-        last reading = new Reading(elapsed);
+        last reading = Reading(elapsed);
 
-        let calibration: class (
-            #Unit("ms")
-            export let offset: int = 5;
-        ) = new;
+        last calibration = new Calibration();
         return reading.elapsed + calibration.offset;
     };
 

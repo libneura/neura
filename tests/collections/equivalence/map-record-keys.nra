@@ -11,14 +11,14 @@ const Cell = record (row: int, column: int);
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let marks = map.create<Cell, string>();
-        marks.set(new Cell(1, 2), "x");
-        marks.set(new Cell(2, 1), "o");
-        marks.set(new Cell(1, 2), "X");
-        console.print_line(marks.size().to_string() + " " + marks.require(new Cell(1, 2)) + " " +
-                           marks.contains_key(new Cell(3, 3)).to_string());
+        marks.set(Cell(1, 2), "x");
+        marks.set(Cell(2, 1), "o");
+        marks.set(Cell(1, 2), "X");
+        console.print_line(marks.size().to_string() + " " + marks.require(Cell(1, 2)) + " " +
+                           marks.contains_key(Cell(3, 3)).to_string());
         let visited = set.create<Cell>();
         for (let step in 0 .. 6) {
-            visited.add(new Cell(step % 2, step % 3));
+            visited.add(Cell(step % 2, step % 3));
         }
         let order = "";
         for (let cell in visited) {

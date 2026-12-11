@@ -5,7 +5,7 @@ import Std.Reflect.Core.TypeInfo as reflect;
 let Box = class<T> ( export let item: T; export let init = func(item: T) { instance.item = item; }; );
 
 let name = typeof(3).name;
-let same: bool = typeof(1) === typeof(2);
+let same: bool = typeof(1) == typeof(2);
 let types: reflect.TypeInfo[] = [typeof(int32), typeof(string), typeof(Box<int32>), typeof(int32[]), typeof((int32, bool))];
 let nested = typeof(typeof(1)).name;
 let kind = typeof(

@@ -69,10 +69,10 @@ export let Main = module : program.Entry (
                         any_value(new Circle() as any), any_value(true as any));
         console.println("{} {} {} {}", both(new Circle(), nil), both(new Circle(), 4), both(new Shape(), 0),
                         both(new Shape(), 1));
-        console.println("{} {} {} {}", point(new Point(0, 9)), point(new Point(4, 0)), point(new Point(3, 5)),
-                        point(new Point(2, 3)));
-        console.println("{}; {}; {}", line(nil), line(new Line(new Point(0, 0), new Point(7, 1))),
-                        line(new Line(new Point(1, 0), new Point(8, 1))));
+        console.println("{} {} {} {}", point(Point(0, 9)), point(Point(4, 0)), point(Point(3, 5)),
+                        point(Point(2, 3)));
+        console.println("{}; {}; {}", line(nil), line(Line(Point(0, 0), Point(7, 1))),
+                        line(Line(Point(1, 0), Point(8, 1))));
         console.println("{} {}", generic(5), generic("s"));
         console.println("{}, {}, {}, {}", whole(nil), whole(3 as any), whole("x" as any), whole(true as any));
         return program.ExitCode.Ok;

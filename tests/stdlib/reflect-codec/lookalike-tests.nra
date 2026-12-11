@@ -64,7 +64,7 @@ let LookalikeTests = module (
         test.assert(test.assert_err(bridge.decode("{\"real\":1}", types.of<Pair>())).to_string()
             .contains("reflect.json.missing"));
         test.assert_equal_string("{\"mine\":{\"variant\":\"None\"}}",
-            bridge.encode(variants.of(new Pair(Optional<int32>.None, nil))));
+            bridge.encode(variants.of(Pair(Optional<int32>.None, nil))));
     };
 
     export let test_a_lookalike_is_described_as_an_enum = func() -> void {

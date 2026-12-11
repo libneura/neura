@@ -22,7 +22,7 @@ export let TypeId = module (
             high = (high << 8) | (digest[i] as uint64);
             low = (low << 8) | (digest[i + 8] as uint64);
         }
-        return new TypeId(high, low);
+        return TypeId(high, low);
     };
 
     /// @brief The fingerprint as 32 lowercase hexadecimal digits.

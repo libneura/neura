@@ -30,6 +30,6 @@ let Kit = module (
     export let take_pair = func(p: Pair) -> int32 => p.a + p.b;
     export let take_mode = func(m: Mode = Mode.Slow) -> int32 => if (m == Mode.Fast) 1 else 2;
     export let give = func() -> Secret => new Secret();
-    export let give_pair = func() -> Pair => new Pair(1, 2);
+    export let give_pair = func() -> Pair => Pair(1, 2);
     export let visit = func(visitor: func(Secret) -> int32) -> int32 => visitor(new Secret());
 );

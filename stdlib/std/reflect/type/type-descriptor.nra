@@ -29,7 +29,7 @@ export let TypeDescriptor = module (
     export let of_info = func(info: type_info.TypeInfo) -> TypeDescriptor? {
         for (let i in 0 .. model.count()) {
             last item = model.descriptor_of(i);
-            if (item.info() === info) {
+            if (item.info() == info) {
                 return item;
             }
         }

@@ -181,6 +181,11 @@ void Lowering::assemble_arguments(IrNode& call, const Expr& expr, std::size_t fi
         // A primitive reference is bound in place; a hidden local would copy
         // the binding, which the storage rules do not yet describe
         // (Calls030.md, Lowering and artifacts). Such a call is rejected.
+        if (mut_method(target))
+            throw Diagnostic(expr.span, "labels are not available out of parameter order in a call of a 'mut' method")
+                .with_code("E0484")
+                .label("'" + symbol(target).name + "' borrows its receiver in place")
+                .help("pass the arguments in parameter order");
         for (std::size_t i = 0; i < map.parameter.size(); ++i) {
             const auto p = map.parameter[i];
             if (!is_primitive_reference(symbol(params[p + leading]).type)) continue;
@@ -215,6 +220,7 @@ void Lowering::assemble_arguments(IrNode& call, const Expr& expr, std::size_t fi
 }
 
 IrNode Lowering::finish_call(IrNode call) {
+    check_exclusive_borrows(call);
     if (named_prelude_.empty()) return call;
     auto result = node(IrOp::ScopedValue, call.span, call.type);
     result.body = std::exchange(named_prelude_, {});
@@ -674,6 +680,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
             .label(solution->source, "gives " + describe(solution->type))
             .help("write the type arguments; no common type is computed");
     }
+    // `&T` takes the place of a T, or another borrow of one.
+    if (is_primitive_reference(parameter) && parameter.arguments.size() == 1 &&
+        !(is_primitive_reference(argument) && argument.arguments.size() == 1)) {
+        unify(parameter.arguments.front(), is_primitive_reference(argument) ? borrowed_type(argument) : argument,
+              generics, inference, source);
+        return;
+    }
     if (parameter.arguments.empty()) return;
     const auto pairwise = [&](const IrType& actual) {
         for (std::size_t i = 0; i < parameter.arguments.size(); ++i)
@@ -872,7 +885,8 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
         if (symbol(generic).bound) bounds.insert(bounds.begin(), *symbol(generic).bound);
         const auto check = [&](const IrType& declared) {
             const auto bound = substitute(declared, result);
-            if (!assignable(actual, bound) && !satisfies_by_conformance(actual, bound, solution.source, context))
+            if (!satisfies_bound(program_, actual, bound) &&
+                !satisfies_by_conformance(actual, bound, solution.source, context))
                 throw Diagnostic(solution.source, "type argument " + describe(actual) + " does not satisfy the bound " +
                                                       describe(bound) + " of type parameter '" + parameter_name + "'")
                     .with_code("E0418")
@@ -899,7 +913,7 @@ IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrTyp
         if (std::ranges::none_of(found->second, [](const auto& item) { return item.has_value(); }))
             inferred_.erase(found);
         if (is_primitive_reference(expected))
-            return bind_written_reference(expr.operands[index], std::move(lowered), expected);
+            return bind_written_reference(expr.operands[index], std::move(lowered), expected, &context);
         // Lowered without the parameter's type, such as an extension call's
         // receiver: the conversion to it is checked here (E0466, E0605).
         reject_erasure(lowered.type, expected, expr.operands[index].span);
@@ -1123,7 +1137,10 @@ std::vector<std::pair<SymbolId, SymbolId>> Lowering::enabled_extension_sets(cons
 bool Lowering::finds_member(const IrNode& receiver, std::string_view name, const Context& context,
                             const Span& span) const {
     const auto nominal = receiver_type(receiver.type);
-    if (nominal.kind != TypeKind::Object && intrinsic_value_member(name) && supports_value_members(program_, nominal))
+    // A record's components may not be resolved yet; its value members are
+    // checked where they are called.
+    if (nominal.kind != TypeKind::Object && intrinsic_value_member(name) &&
+        (nominal.kind == TypeKind::Record || supports_value_members(program_, nominal)))
         return true;
     if (nominal.kind == TypeKind::String && (name == "byte_length" || name == "byte_at" || name == "slice"))
         return true;
@@ -1165,7 +1182,7 @@ bool Lowering::accepts_receiver(SymbolId function, const IrType& type) {
     if (params.empty()) return false;
     auto expected = symbol(params.front()).type;
     if (is_primitive_reference(expected)) return reference_field(expected) != no_symbol &&
-        symbol(reference_field(expected)).type == type;
+        borrowed_type(expected) == type;
     const auto& generics = symbol(function).generics;
     if (mentions(expected, generics)) {
         Inference inference;
@@ -1594,7 +1611,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             if (!payload.empty() && optional_payload(payload.front()))
                 input = fit_optional(std::move(input), IrType(payload.front()), hole.span, context);
         } else if (input.type != string_type) {
-            if (!supports_value_members(program_, input.type))
+            if (!value_members_supported(input.type))
                 throw Diagnostic(hole.span, "cannot pack " + describe(input.type) +
                                                 " as a variadic argument; pass its text representation explicitly")
                     .with_code("E0403");

@@ -1,0 +1,4 @@
+// A generic record that holds itself in a class with larger type arguments does not terminate (E0808).
+const Box = class <U> (export let u: U);
+const R = record <T> (v: T, r: List<Box<R<(T, T)>>>);
+const code = func(a: R<int>) -> uint32 => a.hash_code();

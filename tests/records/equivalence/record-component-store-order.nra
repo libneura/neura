@@ -1,0 +1,60 @@
+// A store into a record's component evaluates the place's receivers and
+// indices once, then the value, then reads the place's other components and
+// stores: a write the value makes to another component of the same place is
+// kept. An element whose list the value shrinks traps at the store.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+const H = class (export let p: P, export let xs: List<P>);
+
+let trace: string = "";
+
+const note = func(text: string, value: int) -> int {
+    trace += text;
+    return value;
+};
+
+const holder = func(h: H) -> H {
+    trace += "h";
+    return h;
+};
+
+const set_y = func(h: H) -> int {
+    trace += "v";
+    h.p.y += 100;
+    return 10;
+};
+
+const set_element_y = func(h: H, i: int) -> int {
+    trace += "v";
+    h.xs[i].y = 40;
+    return 30;
+};
+
+const shrink = func(h: H) -> int {
+    trace += "v";
+    h.xs.remove_at(1);
+    return 50;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new H(P(1, 2), new([P(3, 4), P(5, 6)]));
+        holder(h).p.x = set_y(h);
+        console.print_line(trace + " " + h.p.to_string());
+        trace = "";
+        holder(h).p.x += set_y(h);
+        console.print_line(trace + " " + h.p.to_string());
+        trace = "";
+        holder(h).xs[note("i", 1)].x = set_element_y(h, 1);
+        console.print_line(trace + " " + h.xs[1].to_string());
+        trace = "";
+        h.xs[note("i", 0)].x++;
+        console.print_line(trace + " " + h.xs[0].to_string());
+        trace = "";
+        holder(h).xs[note("i", 1)].x = shrink(h);
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

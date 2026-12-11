@@ -1,0 +1,12 @@
+// '&T' borrows a Boolean, numeric, string or record type at each instance.
+const set = func<T>(x: &T, v: T) { x = v; };
+const replace = func<U>(value: U) {
+    let held = value;
+    set(&held, value);
+};
+const C = class (export let n: int);
+
+const main = func() {
+    replace(1);
+    replace(new C(2));
+};

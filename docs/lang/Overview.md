@@ -9,7 +9,7 @@ Neura is a statically typed language organized around modules, classes, and expl
 - **Every declaration ends with `;`**, including a function, class, or module whose body ends at `}` or `)`. Statement blocks take none. `neura check --fix` adds a missing one ([Core language](CoreLanguage.md#functions-and-control-flow)).
 - **`last`** declares a binding that is assigned exactly once, at its declaration or later on every path before it is read ([Core language](CoreLanguage.md#source-and-bindings), [`last` fields](ObjectLifecycle.md#last-fields)).
 - **Target-typed `new`**: `let origin: Point = new;` constructs the type that the annotation, the assignment, the result type, or the parameter names ([Object lifecycle](ObjectLifecycle.md#target-typed-new)). A declaration of several names gives each its own type and value ([Core language](CoreLanguage.md#multiple-declarations)).
-- **Anonymous classes**: a class body can be written where a type is expected ([Types](Types.md#anonymous-classes)).
+- **Anonymous records**: `record (x: int, y: int)` is a record type identified by its fields, and `record { x: 1, y: 2 }` a value of it ([Types](Types.md#anonymous-records)).
 - **Modifiers**: words before `let`, `const` or `last`, such as `export override let` and `sealed let`, written in any order ([Core language](CoreLanguage.md#modifiers)).
 - **Accessors**: an exported field can have `| get:` and `| set:` clauses, which `object.field` and `object.field = value` call from outside the class ([Types](Types.md#accessors)).
 - **Tags**: `#Deprecated`, `#NoDiscard`, `#Pure`, and the other tags of the [catalogue](Tags.md) tell the compiler how to treat a declaration, and the compiler checks the ones it implements.
@@ -57,10 +57,7 @@ let App = module:program.Entry (
         account.deposit(250);
         last paid = account.withdraw(100);
 
-        let limits: class (
-            export let daily: int64 = 500;
-            export let currency: string = "EUR";
-        ) = new;
+        let limits = record { daily: 500 as int64, currency: "EUR" };
 
         console.println("{} has {} {}, paid: {}, daily limit {}",
             account.owner, account.balance, limits.currency, paid, limits.daily);
@@ -73,7 +70,7 @@ let App = module:program.Entry (
 Ada has 150 EUR, paid: true, daily limit 500
 ```
 
-`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `#NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is an object of an anonymous class built from its field initializers.
+`Account` is `const`, so no class extends it. `owner` is a `last` field that the constructor assigns once, and `balance` has only a getter, so code outside the class reads `account.balance` and cannot assign it. `withdraw` is `#NoDiscard`: a call that drops its result warns. `new("Ada")` constructs the `Account` that the annotation names, and `limits` is a value of an anonymous record, `record (currency: string, daily: int64)`.
 
 ## Reading order
 

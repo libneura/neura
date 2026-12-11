@@ -32,18 +32,18 @@ const Tagged = record (.Deprecated("use b") a: int, b: int);
 .Immutable
 const Plain = record (x: int);
 
-// Case 21: a record may hold its own type.
-const Node = record (value: int, next: Node?);
-let chain = new Node(1, new Node(2, nil));
+// Case 21: a record holds itself through a list, a class or an enum of its own.
+const Node = record (value: int, children: List<Node>);
+let chain = Node(1, new([Node(2, new)]));
 
 // Case 22, in part: tuples and fieldless enums of eligible types.
 const Mode = enum (Fast, Slow);
 const Parts = record (pair: (int, string), mode: Mode, node: Node);
 
 // Case 25: positional, target-typed and named construction.
-let p = new P(1, 2);
-let typed: P = new(1, 2);
-let named = new P(y: 2, x: 1);
+let p = P(1, 2);
+let typed: P = P(1, 2);
+let named = P(y: 2, x: 1);
 
 // Case 39: a record in a module and as a static member of a class.
 let Shapes = module (
@@ -52,5 +52,5 @@ let Shapes = module (
 let Holder = class (
     export static const Inner = record (value: int);
 );
-let point = new Shapes.Point(1.0, 2.0);
-let inner = new Holder.Inner(3);
+let point = Shapes.Point(1.0, 2.0);
+let inner = Holder.Inner(3);

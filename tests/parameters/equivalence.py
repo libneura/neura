@@ -117,13 +117,18 @@ class EquivalenceTests(unittest.TestCase):
                             self.assertNotIn('section "NAME"', stream.read())
                     modes = [([], {}), (['--tier=0'], {})]
                     # Argument admission, optionals, narrowing, patterns, static stores, a
-                    # header's constructor, programs marked tiers- and every program
-                    # of a suite run with --every-mode run at every tier and with
-                    # native code on and off.
-                    if source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-', 'static-store-reentry', 'tiers-',
-                                               'header-')) or EVERY_MODE:
-                        modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {}),
-                                  *([(['--jit=on'], {})] if NATIVE_JIT else []),
+                    # header's constructor, value records, programs marked tiers- and every
+                    # program of a suite run with --every-mode run at every tier and with
+                    # native code on and off. Every program of the records directory is a
+                    # record program; their native-code modes form regions at once (eager),
+                    # so that these short programs, borrows and `mut` methods among them,
+                    # run in regions and in native code.
+                    records = DIRECTORY.parent.name == 'records' or source.name.startswith('record-')
+                    if records or source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-',
+                                                          'static-store-reentry', 'tiers-', 'header-')) or EVERY_MODE:
+                        eager = {'NEURA_TIER_EAGER': '1'} if records else {}
+                        modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], eager),
+                                  *([(['--jit=on'], eager)] if NATIVE_JIT else []),
                                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
                                   (SHADOW_ARGS, SHADOW_ENV)]
                         modes = [(tier, {**env, 'NEURA_TIER3_VERIFY': '1'}) for tier, env in modes]

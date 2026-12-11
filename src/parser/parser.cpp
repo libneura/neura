@@ -226,6 +226,9 @@ private:
     std::vector<RetiredCast> retired_casts_;
     std::size_t class_body_ = 0;
     std::size_t class_bodies_ = 0;
+    // Set while the next declaration is a member of a record's body, where
+    // `mut` marks a method.
+    bool record_member_ = false;
     unsigned block_depth_ = 0;
     // Narrowing (docs/design/Expressions030.md): the cursor where the
     // condition of the `if` being parsed starts, and whether the next cast
@@ -679,6 +682,8 @@ private:
             expect(")");
             expect("->");
             result.arguments.push_back(type());
+        } else if (at_anonymous_record_type()) {
+            result = anonymous_record_type();
         } else if (at_anonymous_class()) {
             result = anonymous_class();
         } else if (match("class")) {
@@ -846,7 +851,9 @@ private:
             body->members.push_back(std::move(member));
         }
         report_retired_casts(*body, open, convert_members, false);
+        const auto close = cursor_;
         expect(")");
+        retired_anonymous_class(*body, start, close);
         retired_set_shorthands(*body, ShorthandPlace{start, std::nullopt, std::nullopt, std::nullopt});
         expand_constructor_shorthands(*body);
         body->span = span_from(start);
@@ -1513,13 +1520,13 @@ private:
     // single declaration would make a definition is E0204, whatever the
     // declaring word. A type form (class, enum, interface, module,
     // singleton, record, derive, law, stylesheet) is one anywhere, and is no
-    // expression; a function literal is one at file level for a name without
+    // expression, except `record { x: 1 }`, an anonymous record's value; a function literal is one at file level for a name without
     // a written type, as `const f = func ...;` declares a function there. In
     // a block, and with a written function type, a function literal is a
     // value, as for one name; so is a call that returns functions.
     void multiple_declaration_value(const Statement& result, std::size_t index) {
         const bool type_form = at("class") || at("enum") || at("interface") || at("module") ||
-                               at("singleton") || at_contextual("record") ||
+                               at("singleton") || (at_contextual("record") && !next_is(1, "{")) ||
                                (next_is_word(0, "derive") && kind_at(1, TokenKind::Identifier)) ||
                                at_law_initializer();
         const bool typed = index < result.binding_types.size() && result.binding_types[index];
@@ -2462,6 +2469,7 @@ private:
         if (at_import_statement()) return import_statement();
         bool expression_body = false;
         Declaration result{};
+        const bool record_member = std::exchange(record_member_, false);
         std::optional<Span> override_word;
         result.kind = Declaration::Kind::Binding;
         result.documentation = current().documentation;
@@ -2523,8 +2531,10 @@ private:
                 result.tags.push_back(TagSyntax{word.span, word.span, word.text == "sealed" ? "Sealed" : "Synchronized",
                                                 {}, true});
             } else if (word.text == "mut") {
-                record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
-                           .label("'mut' modifies no declaration yet"));
+                if (record_member) result.mut_word = word.span;
+                else
+                    record(Diagnostic(word.span, "'mut' does not apply to this declaration").with_code("E0274")
+                               .label("'mut' marks a method of a record"));
             } else {
                 proof_word = word.span;
             }
@@ -2850,45 +2860,12 @@ private:
                               "'super.init(...)' first");
                 // The body is optional after a header.
                 if (!header || at("(")) {
-                const auto body_open = cursor_;
-                expect("(");
-                const auto open = cursor_ - 1;
-                const ClassBody class_body(*this);
-                removed_hook_clauses(result.kind == Declaration::Kind::Class       ? "a class"
-                                     : result.kind == Declaration::Kind::Interface ? "an interface"
-                                                                                   : "a module");
-                // Set when a member's error reached the end of the file.
-                bool member_failed_at_end = false;
-                bool member_failed = false;
-                std::size_t convert_members = 0;
-                while (!at_end() && !at(")")) {
-                    const auto member_start = cursor_;
-                    if (startup_member(result)) continue;
-                    Declaration member;
-                    try {
-                        member = tagged_declaration(result.kind);
-                    } catch (const Diagnostic& error) {
-                        recover(error, member_start);
-                        skip_accessor_clauses();
-                        member_failed_at_end = at_end();
-                        member_failed = true;
-                        continue;
-                    }
-                    if (!took_retired_cast(member, member_start) && member.name == "convert") ++convert_members;
-                    result.members.push_back(std::move(member));
-                }
-                report_retired_casts(result, open, convert_members, member_failed);
-                // Edge case 143 (docs/design/Records030.md): a member whose
-                // error ran to the end of the file has reported it; the body
-                // keeps its other members, as a record does (edge case 141).
-                // A body around such a member, or around such a record,
-                // stops in the same way.
-                if ((member_failed_at_end || unfinished_at_end_) && at_end())
-                    unfinished_at_end_ = true;
-                else
-                    expect(")");
-                if (!header && result.kind == Declaration::Kind::Class && !unfinished_at_end_)
-                    retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
+                    const auto body_open = cursor_;
+                    declaration_body(result, result.kind == Declaration::Kind::Class       ? "a class"
+                                             : result.kind == Declaration::Kind::Interface ? "an interface"
+                                                                                           : "a module");
+                    if (!header && result.kind == Declaration::Kind::Class && !unfinished_at_end_)
+                        retired_set_shorthands(result, ShorthandPlace{class_token, header_place, body_open, cursor_ - 1});
                 }
                 expand_constructor_shorthands(result);
             } else if (next_is_word(0, "derive") && cursor_ + 1 < tokens_.size() &&
@@ -3208,6 +3185,48 @@ private:
             if (i < tokens_.size() && tokens_[i].kind == TokenKind::Symbol && tokens_[i].text == "(") skip("(", ")");
         }
         return i < tokens_.size() && tokens_[i].kind == TokenKind::Symbol && tokens_[i].text == "|";
+    }
+
+    // The body of a class, interface, module or record, `( member* )`,
+    // from its '(' (Types.md, Classes). `kind` names the declaration in
+    // the removed hook clauses' error, such as "a record".
+    void declaration_body(Declaration& result, const char* kind) {
+        expect("(");
+        const auto open = cursor_ - 1;
+        const ClassBody class_body(*this);
+        removed_hook_clauses(kind);
+        // Set when a member's error reached the end of the file.
+        bool member_failed_at_end = false;
+        bool member_failed = false;
+        std::size_t convert_members = 0;
+        while (!at_end() && !at(")")) {
+            const auto member_start = cursor_;
+            if (startup_member(result)) continue;
+            Declaration member;
+            try {
+                record_member_ = kind && std::string_view(kind) == "a record";
+                member = tagged_declaration(result.kind);
+            } catch (const Diagnostic& error) {
+                record_member_ = false;
+                recover(error, member_start);
+                skip_accessor_clauses();
+                member_failed_at_end = at_end();
+                member_failed = true;
+                continue;
+            }
+            if (!took_retired_cast(member, member_start) && member.name == "convert") ++convert_members;
+            result.members.push_back(std::move(member));
+        }
+        report_retired_casts(result, open, convert_members, member_failed);
+        // Edge case 143 (docs/design/Records030.md): a member whose
+        // error ran to the end of the file has reported it; the body
+        // keeps its other members, as a record does (edge case 141).
+        // A body around such a member, or around such a record,
+        // stops in the same way.
+        if ((member_failed_at_end || unfinished_at_end_) && at_end())
+            unfinished_at_end_ = true;
+        else
+            expect(")");
     }
 
     void removed_hook_clauses(const char* kind) {
@@ -3925,6 +3944,7 @@ private:
         if (at("(")) return parenthesized_pattern(proof, true);
         if (!proof) {
             if (at("nil")) return nil_pattern();
+            if (at_contextual("record") && next_is(1, "{")) return anonymous_record_pattern(proof);
             if (literal_start()) return literal_pattern();
             if (type_start()) return type_pattern();
             if (current().kind == TokenKind::Identifier && next_is(1, ":")) return typed_binding();
@@ -3951,6 +3971,7 @@ private:
         if (at("(")) return parenthesized_pattern(proof, false);
         if (!proof) {
             if (at("nil")) return nil_pattern();
+            if (at_contextual("record") && next_is(1, "{")) return anonymous_record_pattern(proof);
             if (literal_start()) return literal_pattern();
             if (type_start()) return type_pattern();
             if (current().kind == TokenKind::Identifier && next_is(1, ":")) return typed_binding();
@@ -4101,6 +4122,28 @@ private:
         PatternSyntax result{};
         result.kind = PatternSyntax::Kind::Variant;
         result.name = qualified_name();
+        payload_pattern(result, proof);
+        result.span = span_from(start);
+        return result;
+    }
+
+    // `record { name: p, label }`: an anonymous record's destructuring by
+    // its fields' names (Types.md, Anonymous records); the braced form only,
+    // since an anonymous record's fields have no order.
+    PatternSyntax anonymous_record_pattern(bool proof) {
+        const auto start = cursor_;
+        advance();
+        PatternSyntax result{};
+        result.kind = PatternSyntax::Kind::Variant;
+        result.anonymous_record = true;
+        payload_pattern(result, proof);
+        result.span = span_from(start);
+        return result;
+    }
+
+    // A variant's or record's payload, `(p, q)` or `{ name: p, label }`,
+    // when one follows.
+    void payload_pattern(PatternSyntax& result, bool proof) {
         const bool positional = match("(");
         result.named = !positional && match("{");
         result.payload = positional || result.named;
@@ -4131,8 +4174,6 @@ private:
             }
             expect(close);
         }
-        result.span = span_from(start);
-        return result;
     }
 
     // The retired `[p, q]` (E0276), read as `(p, q)`.
@@ -4867,6 +4908,8 @@ private:
             }
             nesting::wrap(op_span);
             auto binary = make_expression(Expr::Kind::Binary, span_from(start), op);
+            // The operator of `===` and `!==`, which a record refuses (E0597).
+            if (op == "===" || op == "!==") binary.operator_span = op_span;
             binary.operands.push_back(std::move(left));
             binary.operands.push_back(std::move(right));
             left = std::move(binary);
@@ -5624,6 +5667,7 @@ private:
         // its parentheses, which is the copy's error. Elsewhere, as in the
         // call `with(3)`, it is read as the name it may not be, and lowering
         // reports E0284 with its rename.
+        if (at_record_value()) return record_value(start);
         if (at_contextual("with") && (copy_follows() ||
                                       (cursor_ + 1 < tokens_.size() &&
                                        tokens_[cursor_ + 1].kind == TokenKind::Identifier)))

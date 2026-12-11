@@ -207,6 +207,25 @@ private:
     void type(const TypeSyntax& value) {
         if (value.anonymous) declaration(*value.anonymous);
         else angle_span(value.span);
+        // An anonymous record type, `record (x: int)`, is spaced as a
+        // record's components are.
+        if (value.record_fields) {
+            const auto index = index_at(value.span.offset) + 1;
+            if (index < tokens_.size() && tokens_[index].text == "(") {
+                const auto open = tokens_[index].span.offset;
+                hints_.record_bodies.insert(open);
+                hints_.comma_lists.insert(open);
+                const auto end = value.span.offset + value.span.length;
+                if (source_.substr(open, end > open ? end - open : 0).find_first_of("\r\n") != std::string_view::npos) {
+                    hints_.bodies.insert(open);
+                    // One field per line, each with a trailing ','.
+                    const auto close = index_at(end - 1);
+                    if (close < tokens_.size() && close > 0 && tokens_[close].text == ")" &&
+                        tokens_[close - 1].text != ",")
+                        hints_.trailing_commas.insert(tokens_[close].span.offset);
+                }
+            }
+        }
         if (value.reference) hints_.prefix.insert(value.span.offset);
         for (const auto& argument : value.arguments) type(argument);
         // An optional suffix joins the type before it, and so does a
@@ -267,6 +286,7 @@ private:
 
     void expression(const Expr& value) {
         if (value.kind == Expr::Kind::Copy && !value.operands.empty()) copy(value);
+        if (value.kind == Expr::Kind::RecordValue) copy(value);
         // An `html` factory's parameter list, and those of its `or html`
         // signatures, hold types such as `Optional<string>` (Html030.md).
         if (value.html_factory) {
@@ -370,9 +390,11 @@ private:
     // `with(source) { a: x }` stays on one line when it is written on one
     // line; written over several, it has one replacement per line and a
     // trailing comma (docs/design/Records030.md, Formatter).
+    // An anonymous record value, `record { a: x }`, is laid out the same way.
     void copy(const Expr& value) {
-        const auto& source = value.operands.front();
-        const auto after_source = source.span.offset + source.span.length;
+        const auto after_source = value.kind == Expr::Kind::RecordValue
+                                      ? value.span.offset
+                                      : value.operands.front().span.offset + value.operands.front().span.length;
         const Token* open = nullptr;
         const Token* last = nullptr;
         const Token* close = nullptr;
@@ -450,7 +472,10 @@ private:
         if (value.initializer) expression(*value.initializer);
         // `derive G<T> { ... }`: its mappings hold no '<' or '>', so every
         // angle in the declaration belongs to the generator's type arguments.
-        if (value.derive) angle_span(value.span);
+        if (value.derive) {
+            angle_span(value.span);
+            types(value.derive->arguments);
+        }
         for (const auto& generic : value.generics) types(generic.bounds);
         for (const auto& parameter : value.parameters) {
             type(parameter.type);

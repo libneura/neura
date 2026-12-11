@@ -1,0 +1,66 @@
+// The derived codec and component defaults (Types.md, Deriving a JSON
+// codec): a missing member of a component with a default takes the default,
+// as construction evaluates it; a missing member of a component without one
+// is the missing-member error, and so is null for a component that is not
+// optional. An optional component with a default takes the default when its
+// member is missing and nil when it is null. A nested record's components
+// take their own defaults. JsonBridge decodes each input to the same record,
+// or fails where the codec fails. A default is a literal in this revision
+// (E0485), so no default here reads an earlier component.
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+const Inner = record (n: int = 4, tag: string = "t");
+const Row = record (size: int, label: string = "none", count: int? = 5, inner: Inner, more: Inner? = nil);
+let RowJson = derive json.Codec<Row>;
+
+const decoded = func(text: string) -> string => match (RowJson.decode(text)) {
+    Result.Ok(row) => row.to_string(),
+    Result.Err(error) => "error " + error.to_string(),
+};
+
+const bridged = func(text: string) -> string => match (bridge.decode(text, types.of<Row>())) {
+    Result.Ok(_) => bridge.decode_as<Row>(text).to_string(),
+    Result.Err(_) => "error",
+};
+
+const both = func(text: string) {
+    const codec = decoded(text);
+    const through = bridged(text);
+    const agree = if (codec.starts_with("error")) through == "error" else through == codec;
+    console.print_line(codec);
+    console.print_line("bridge " + (if (agree) "agrees" else "differs: " + through));
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        both("{\"size\":1,\"inner\":{}}");
+        both("{\"size\":2,\"label\":\"l\",\"count\":7,\"inner\":{\"n\":9}}");
+        both("{\"size\":3,\"count\":null,\"inner\":{\"tag\":\"u\"}}");
+        both("{\"size\":4,\"label\":null,\"inner\":{}}");
+        both("{\"label\":\"l\",\"inner\":{}}");
+        both("{\"size\":5}");
+        both("{\"size\":6,\"inner\":{},\"more\":{\"n\":1}}");
+        both("{\"size\":7,\"inner\":{},\"more\":null}");
+        // A round trip. Encoding leaves out an absent optional component
+        // and ignores defaults, so an absent `count`, whose default is 5,
+        // reads back as 5 through the codec and through the bridge alike.
+        for (let row in [Row(8, "eight", 3, Inner(2, "two"), Inner()), Row(9, "nine", nil, Inner(), nil)]) {
+            match (RowJson.encode(row)) {
+                Result.Ok(text) => {
+                    console.print_line(text + " " + (decoded(text) == row.to_string()).to_string());
+                    console.print_line(decoded(text));
+                    console.print_line("bridge " + (if (bridge.encode(variants.of(row)) == text) "writes the same"
+                                                    else "writes " + bridge.encode(variants.of(row))));
+                },
+                Result.Err(error) => { console.print_line("error " + error.to_string()); },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

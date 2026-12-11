@@ -1,0 +1,10 @@
+error[E0448]: the record Node contains itself
+ --> $DIR/contains-generic-argument.nra:3:1
+  |
+3 | const Node = record (n: int, next: Box<Node>);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a record is stored inline, so it would have no finite size
+  |
+  = note: it holds itself through next: Box<Node>, then v: Node?
+  = help: link through a class, a list, or an enum of your own, which boxes a payload that holds the enum; a record and 'T?' are never boxed
+
+For more information about this error, try `neura explain E0448`.

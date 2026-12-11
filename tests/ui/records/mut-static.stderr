@@ -1,0 +1,7 @@
+error[E0274]: 'mut' does not apply to this declaration
+ --> $DIR/mut-static.nra:7:5
+  |
+7 |     mut static const make = func() -> Q => Q(0);
+  |     ^^^ 'mut' marks a method of a record
+
+For more information about this error, try `neura explain E0274`.

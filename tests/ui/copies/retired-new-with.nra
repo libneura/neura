@@ -2,8 +2,8 @@
 // Types.md, Records). The fix removes `new` and the blanks after it,
 // so a comment after it stays, and before a line break the blanks before it
 // go instead.
-let User = record (id: int64, name: string, active: bool);
-let user = new User(7, "Ada", true);
+const User = record (id: int64, name: string, active: bool);
+let user = User(7, "Ada", true);
 let renamed = new with(user) { name: "Grace" };
 let nested = new with(new with(user) { id: 1 }) { name: "x" };
 let spaced = new // copy

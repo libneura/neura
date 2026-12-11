@@ -56,7 +56,7 @@ inline std::vector<IrType> nominal_views(const IrProgram& program, const IrType&
                 pending.push_back({*bound});
             }
             if (declaration.bound) pending.push_back({*declaration.bound});
-        } else if (type.kind == TypeKind::Object) {
+        } else if (type.kind == TypeKind::Object || type.kind == TypeKind::Record) {
             for (auto interface = declaration.interfaces.rbegin(); interface != declaration.interfaces.rend(); ++interface) {
                 pending.push_back({substitute_type(*interface, declaration.generics, type.arguments)});
             }
@@ -75,6 +75,17 @@ inline bool nominal_assignable(const IrProgram& program, const IrType& actual, c
         (actual.kind != TypeKind::Object && actual.kind != TypeKind::TypeParameter)) return false;
     const auto views = nominal_views(program, actual);
     return std::ranges::find(views, expected) != views.end();
+}
+
+// Whether `actual` meets the bound `bound` of a type parameter: it is
+// assignable to it, or it is a record that implements the bound's interface
+// (a record is never converted to the interface, but a type parameter
+// bound by it may stand for the record; value_record.hpp).
+inline bool satisfies_bound(const IrProgram& program, const IrType& actual, const IrType& bound) {
+    if (nominal_assignable(program, actual, bound)) return true;
+    if (actual.kind != TypeKind::Record || bound.kind != TypeKind::Object) return false;
+    const auto views = nominal_views(program, actual);
+    return std::ranges::find(views, bound) != views.end();
 }
 
 } // namespace neura

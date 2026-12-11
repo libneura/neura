@@ -130,10 +130,11 @@ export let Model = module (
         export let type_name = func -> string => name_of(type_ordinal);
 
         /// @brief Whether `set` can write the field: exported, not `const` or `last`, not read-only through a
-        /// getter, and its class keeps its layout.
+        /// getter, and its class keeps its layout. A record's component is never written: a Variant holds a
+        /// copy of the record.
         export let writable = func -> bool =>
             exported && dynamic && !is_const && !is_last && (!has_getter || has_setter) &&
-            descriptor(owner).policy != policies.Level.Strip;
+            descriptor(owner).policy != policies.Level.Strip && descriptor(owner).kind != kinds.TypeKind.Record;
 
         /// @brief Whether the field is a property: read and written through accessors rather than storage.
         export let is_property = func -> bool => has_getter || has_setter;
@@ -295,7 +296,7 @@ export let Model = module (
             qualified_name = unescape(head[3]);
             identity = unescape(head[4]);
             id = type_ids.of_identity(identity);
-            layout = new layouts.MemoryLayout(number(head[5]), layouts.form_of_text(head[6]), head[7] == "1",
+            layout = layouts.MemoryLayout(number(head[5]), layouts.form_of_text(head[6]), head[7] == "1",
                 number(head[8]));
             policy = policies.of_text(head[9]);
             base_ordinal = number(head[10]);
@@ -365,7 +366,7 @@ export let Model = module (
         };
 
         /// @brief The `typeof` record of this type.
-        export let info = func -> type_info.TypeInfo => new type_info.TypeInfo(kind, name, qualified_name);
+        export let info = func -> type_info.TypeInfo => type_info.TypeInfo(kind, name, qualified_name);
 
         /// @brief The base class's descriptor, or nil.
         export let base = func -> TypeDescriptor? => if (base_ordinal == 0) nil else descriptor(base_ordinal);

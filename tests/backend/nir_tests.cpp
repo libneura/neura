@@ -586,15 +586,23 @@ bool names_never_absent(const IrType& type) {
     return std::ranges::any_of(type.arguments, names_never_absent);
 }
 
+// Whether `type` names a record, which NeuraIR 1.23 writes.
+bool names_record(const IrType& type) {
+    return type.kind == TypeKind::Record || std::ranges::any_of(type.arguments, names_record);
+}
+
 int expected_minor(const IrProgram& program, int feature_minor) {
     auto minor = feature_minor;
+    const auto typed = [&](const IrType& type) {
+        if (names_never_absent(type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
+        if (names_record(type)) minor = std::max(minor, static_cast<int>(nir_value_records_minor));
+    };
     for_each_node(program, [&](const IrNode& item) {
         if (item.op == IrOp::ConcatText || item.op == IrOp::TypeOf)
             minor = std::max(minor, static_cast<int>(nir_expressions_minor));
-        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
+        typed(item.type);
     });
-    for (const auto& item : program.symbols)
-        if (names_never_absent(item.type)) minor = std::max(minor, static_cast<int>(nir_no_hooks_minor));
+    for (const auto& item : program.symbols) typed(item.type);
     return minor;
 }
 
@@ -1041,19 +1049,15 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     clean.bodies.front().instructions.front().poll = false;
     check_equal(read_nir(write_nir(clean), "clean").bodies.size(), std::size_t{1}, "a plain node reads");
 
-    // The minor after the newest is newer than this reader, and the
-    // reserved minor (another step's, not landed here) is refused too.
-    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_reserved_minor - 1) + " and 1." +
-                          std::to_string(nir_reserved_minor + 1) + " through 1." + std::to_string(nir_minor_version);
+    // The minor after the newest is newer than this reader, which accepts
+    // every minor up to its own.
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
     expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
                                 accepted);
     newer[6] = 200;
     expect_nir_error(newer, accepted);
-    newer[6] = static_cast<std::uint8_t>(nir_reserved_minor);
-    expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_reserved_minor) + " is not supported; " +
-                                accepted);
 
     // An operation tag above the newest one. Operations after the 1.9 set
     // are those of 1.12 (docs/design/Matching030.md) and, after them, those
@@ -1630,6 +1634,8 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
         {AttributeId::GeneratorResume, 23, "generator.resume", on_function, false, "s"},
         {AttributeId::UiFactory, 32, "ui.factory", on_function, false, "s"},
         {AttributeId::FieldDefault, 33, "field.default", on_field, false, "b"},
+        // Types.md, Records: a `mut` method's borrow box.
+        {AttributeId::FunctionMut, 34, "function.mut", on_function, false, "y"},
     };
     check_equal(attribute_registry().size(), rows.size(), "registered attributes");
     for (const auto& row : rows) {
@@ -4354,13 +4360,17 @@ std::uint16_t written_minor(const IrProgram& program) {
 }
 
 // A verifier refusal with the program's own names and numbers taken out, so
-// that one reason stands for every symbol it is given for.
+// that one reason stands for every symbol it is given for. The linker's own
+// E0706 refusals of a malformed symbol table count as the verifier's.
 std::string verifier_reason(const std::string& message) {
-    const std::string_view prefix = "E0706: invalid imported NeuraIR: ";
-    if (!message.starts_with(prefix)) return {};
+    const std::string_view code = "E0706: ";
+    const std::string_view verifier = "invalid imported NeuraIR: ";
+    if (!message.starts_with(code)) return {};
+    const auto start = message.compare(code.size(), verifier.size(), verifier) == 0 ? code.size() + verifier.size()
+                                                                                      : code.size();
     std::string reason;
     bool quoted = false;
-    for (std::size_t i = prefix.size(); i < message.size(); ++i) {
+    for (std::size_t i = start; i < message.size(); ++i) {
         const char c = message[i];
         if (c == '\'') {
             if (!quoted) reason += "'_'";
@@ -4387,6 +4397,8 @@ const std::map<std::string, std::set<std::string>>& verifier_reasons() {
         {"accessor.get", {"accessor %N '_' serves %N '_', which does not name it"}},
         {"accessor.set", {"accessor %N '_' serves %N '_', which does not name it"}},
         {"accessor.of", {"field %N '_' names %N '_' as an accessor that does not serve it"}},
+        // A record keeps the record type kind, which only a class.record has.
+        {"class.record", {"invalid type of '_' in .nir"}},
     };
     return reasons;
 }
@@ -5175,7 +5187,33 @@ NEURA_TEST(nir, program_bodies_reach_the_library_only_as_source_can) {
             auto program = honest;
             for (auto& body : program.bodies)
                 if (body.owner == fixture.main) body.instructions.insert(body.instructions.begin(), store);
-            refused(program, "write of a fixed library field", field.name);
+            // A store to a `last` field outside its class's constructor is
+            // invalid NeuraIR wherever it stands, so the verifier refuses it
+            // before the rule.
+            refused(program, "write of a fixed library field", field.name, false);
+        }
+        // A write of a `let` field the library does not export, of a value
+        // the program holds: valid NeuraIR, refused by the rule itself.
+        const auto s0 = fixture.symbol_named(random_file, "Random", "s0");
+        const auto seeded = fixture.find("", [&](const IrNode& node) {
+            return (node.op == IrOp::Call || node.op == IrOp::VirtualCall) && in_range(honest, node.symbol) &&
+                   honest.symbols[node.symbol].name == "seeded";
+        });
+        check(s0 != no_symbol && !honest.symbols[s0].exported && !honest.symbols[s0].constant &&
+                  !find_attribute(honest.symbols[s0], AttributeId::BindingLast) && seeded.has_value(),
+              "Random has the unexported let field s0, and main calls seeded");
+        if (s0 != no_symbol && seeded) {
+            const auto& field = honest.symbols[s0];
+            IrNode destination = literal(IrOp::Field, field.type, "", span);
+            destination.symbol = s0;
+            destination.operands.push_back(*seeded);
+            IrNode store = literal(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, "", span);
+            store.operands.push_back(std::move(destination));
+            store.operands.push_back(literal(IrOp::Integer, field.type, "0", span));
+            auto program = honest;
+            for (auto& body : program.bodies)
+                if (body.owner == fixture.main) body.instructions.insert(body.instructions.begin(), store);
+            refused(program, "write of an unexported let library field", "s0");
         }
         {
             auto program = honest;
@@ -7477,6 +7515,1596 @@ export let Main = module : program.Entry (
         fail("a value of a non-exported enum was packed");
     } catch (const Diagnostic& error) {
         check_equal(std::string(error.code()), std::string("E1301"), error.what());
+    }
+    fs::remove_all(directory);
+}
+
+// A record's layout is derived from its components, not written in .nir:
+// a construction or a type that disagrees with the record's components is
+// refused by the verifier of a program read from .nir, and by the build.
+NEURA_TEST(nir, record_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "records.nra";
+    std::ofstream(source) << R"(const P = record (x: int, y: string);
+const Plain = class (export let x: int = 0;);
+export const make = func() -> P => P(1, "a");
+export const first = func(p: P) -> int => p.x;
+)";
+    const auto honest = lower_files({source});
+    const auto reread = read_nir(write_nir(honest), "records.nir");
+    check(verify_ir(reread).empty(), "the honest program verifies after .nir");
+
+    const auto find_symbol = [](const IrProgram& program, std::string_view name, SymbolKind kind) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == kind) return id;
+        return no_symbol;
+    };
+    // Applies the edit to every node of the program; reports whether any changed.
+    const auto edit = [](IrProgram& program, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& nodes) {
+            for (auto& node : nodes) {
+                changed = change(node) || changed;
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        for (auto& body : program.bodies) walk(body.instructions);
+        return changed;
+    };
+    const auto refused = [&](IrProgram forged, std::string_view label, std::string_view expected) {
+        const auto file = read_nir(write_nir(forged), "forged.nir");
+        const auto issues = verify_ir(file);
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+        bool built = false;
+        try {
+            backend::build(file);
+            built = true;
+        } catch (const Diagnostic&) {
+        }
+        check(!built, std::string(label) + ": the build refuses it");
+    };
+    const auto is_construction = [](const IrNode& node) {
+        return node.op == IrOp::Allocate && node.type.kind == TypeKind::Record;
+    };
+
+    // A construction with a component too few.
+    auto short_construction = honest;
+    check(edit(short_construction, [&](IrNode& node) {
+              if (!is_construction(node) || node.operands.size() != 2) return false;
+              node.operands.pop_back();
+              return true;
+          }),
+          "the construction was found");
+    refused(short_construction, "a component too few", "has 1 component(s), expected 2");
+
+    // A construction whose second component has the first one's type.
+    auto swapped = honest;
+    check(edit(swapped, [&](IrNode& node) {
+              if (!is_construction(node) || node.operands.size() != 2) return false;
+              node.operands[1] = node.operands[0];
+              return true;
+          }),
+          "the construction was found again");
+    refused(swapped, "a component of another type", "component");
+
+    // A record type that names a class that is not a record.
+    auto renamed = honest;
+    const auto plain = find_symbol(renamed, "Plain", SymbolKind::Class);
+    check(plain != no_symbol, "the class Plain was found");
+    check(edit(renamed, [&](IrNode& node) {
+              if (node.type.kind != TypeKind::Record) return false;
+              node.type.symbol = plain;
+              return true;
+          }),
+          "a node of a record type was found");
+    refused(renamed, "a record type naming a class", "a record type must name a record declaration");
+
+    // A record declaration whose type is not the record kind.
+    auto object = honest;
+    const auto record = find_symbol(object, "P", SymbolKind::Class);
+    check(record != no_symbol, "the record P was found");
+    object.symbols[record].type.kind = TypeKind::Object;
+    // The reader or, failing that, the verifier refuses it.
+    bool refused_kind = false;
+    try {
+        refused_kind = !verify_ir(read_nir(write_nir(object), "forged.nir")).empty();
+    } catch (const Diagnostic&) {
+        refused_kind = true;
+    }
+    check(refused_kind, "a record without the record kind is refused");
+    fs::remove_all(directory);
+}
+
+// A `mut` method of a record carries `function.mut`, the box through which
+// it borrows the caller's place. The attribute survives .nir, the store into
+// its receiver verifies only in such a method, and the attribute on a
+// function that is not a method of the box's record is refused.
+NEURA_TEST(nir, mut_method_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-mut-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "mut.nra";
+    std::ofstream(source) << R"(const P = record (let x: int) (
+    export mut const bump = func() { x++; };
+    export const read = func() -> int => x;
+);
+export const twice = func(p: &P) { p.bump(); p.bump(); };
+export const loose = func() -> int => 1;
+)";
+    const auto honest = lower_files({source});
+    const auto reread = read_nir(write_nir(honest), "mut.nir");
+    check(verify_ir(reread).empty(), "the honest program verifies after .nir");
+    const auto find_symbol = [](const IrProgram& program, std::string_view name) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == SymbolKind::Function) return id;
+        return no_symbol;
+    };
+    const auto bump = find_symbol(reread, "bump");
+    check(bump != no_symbol && has_attribute(reread.symbols[bump], AttributeId::FunctionMut),
+          "function.mut survives .nir");
+    const auto refused = [&](IrProgram forged, std::string_view label, std::string_view expected) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    // The attribute on a function that is no method of the record.
+    auto moved = honest;
+    const auto box = find_attribute(moved.symbols[find_symbol(moved, "bump")], AttributeId::FunctionMut)->value;
+    set_attribute(moved.symbols[find_symbol(moved, "loose")], AttributeId::FunctionMut, box);
+    refused(moved, "function.mut on a free function", "does not name its record's borrow");
+    // Without the attribute the method's store into its receiver is no place.
+    auto stripped = honest;
+    auto& method = stripped.symbols[find_symbol(stripped, "bump")];
+    std::erase_if(method.attributes, [](const IrAttribute& item) { return item.id == AttributeId::FunctionMut; });
+    refused(stripped, "a receiver store without function.mut", "store destination is not a binding, field, or element");
+    fs::remove_all(directory);
+}
+
+// A `last` field or record component keeps the value its construction gave
+// it (Types.md, Records; ObjectLifecycle.md, Definite initialization), and
+// lowering relies on that, as a caller's narrowing does across a `mut` call.
+// A .nir can store anything anywhere, so the verifier admits a store to one
+// only in the forms lowering emits: in its own class's `init`, through
+// `instance`, once, before `instance` escapes; a store into a borrowed record
+// only as the rebuild that copies each `last` component from the place; and
+// a `mut` call or a borrow only on a place whose components on the way are
+// `let`. Each forgery is refused with its reason, and at the .nir build
+// route as E0706.
+NEURA_TEST(nir, last_store_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-last-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "last.nra";
+    std::ofstream(source) << R"(const P = record (c: int?, let k: int) (
+    export mut const bump = func() { k++; };
+);
+const Q = record (let p: P, let n: int);
+const D = class (export let r: P) ( );
+const none = func() -> int? => nil;
+const sink = func(c: C) { };
+const C = class (
+    export last k: int;
+    export let n: int = 0;
+    export const init = func(v: int) {
+        if (v < 0) {
+            k = 0;
+            trap_with_message("negative");
+        }
+        k = v;
+        sink(instance);
+    };
+    export const touch = func() { n = n + 1; };
+);
+const set = func(p: &P) { p.k = 7; };
+const borrow = func(p: &P) { };
+export const run = func() -> int {
+    const h = func(r: &P) { r.k = 1; };
+    let p = P(5, 0);
+    let q = Q(P(6, 0), 1);
+    let d = new D(P(7, 0));
+    set(&p);
+    p.bump();
+    q.p.bump();
+    borrow(&q.p);
+    d.r.bump();
+    return p.k + new C(1).k;
+};
+)";
+    const auto honest = lower_files({source});
+    const auto honest_bytes = write_nir(honest);
+    check(verify_ir(read_nir(honest_bytes, "last.nir")).empty(), "the honest program verifies after .nir");
+    const auto find = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto body_of = [](IrProgram& program, SymbolId owner) -> std::vector<IrNode>& {
+        for (auto& body : program.bodies)
+            if (body.owner == owner) return body.instructions;
+        throw std::runtime_error("no body");
+    };
+    const auto edit = [](std::vector<IrNode>& nodes, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& items) {
+            for (auto& node : items) {
+                if (change(node)) changed = true;
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        walk(nodes);
+        return changed;
+    };
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected,
+                             bool artifact = false) {
+        const auto bytes = write_nir(forged);
+        const auto issues = verify_ir(read_nir(bytes, "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+        if (!artifact) return;
+        std::string code;
+        try {
+            check_artifact_library(directory / "forged.nir", bytes, environment.source_dir / "stdlib");
+        } catch (const Diagnostic& error) {
+            code = std::string(error.code()) + ": " + error.what();
+        }
+        check(code.starts_with("E0706") && code.find(expected) != std::string::npos,
+              std::string(label) + ": the .nir build route refuses it as E0706, got '" + code + "'");
+    };
+    const auto P = find(honest, "P", SymbolKind::Class);
+    const auto pc = find(honest, "c", SymbolKind::Field, "P");
+    const auto none = find(honest, "none", SymbolKind::Function);
+    const auto call_none = [&](const IrNode& like) {
+        IrNode call{};
+        call.op = IrOp::Call;
+        call.symbol = none;
+        call.type = honest.symbols[pc].type;
+        call.span = like.span;
+        return call;
+    };
+    // The rebuild in `function`'s body sets the `last` component c absent.
+    const auto absent_c = [&](IrProgram& program, SymbolId function) {
+        return edit(body_of(program, function), [&](IrNode& node) {
+            if (node.op != IrOp::Allocate || node.type.kind != TypeKind::Record || node.type.symbol != P ||
+                node.operands.empty() || node.operands[0].op != IrOp::Field || node.operands[0].symbol != pc ||
+                node.operands[0].operands.empty() || node.operands[0].operands[0].op != IrOp::Load)
+                return false;
+            node.operands[0] = call_none(node.operands[0]);
+            return true;
+        });
+    };
+
+    // Through a `mut` method's receiver: the narrowing a caller keeps across
+    // the call would read an absent c as present.
+    auto through_mut = honest;
+    check(absent_c(through_mut, find(honest, "bump", SymbolKind::Function, "P")), "bump's rebuild was found");
+    refused(through_mut, "a mut method rebuilds c", "changes the 'last' component", true);
+    // Through an `&P` parameter of a function.
+    auto through_borrow = honest;
+    check(absent_c(through_borrow, find(honest, "set", SymbolKind::Function)), "set's rebuild was found");
+    refused(through_borrow, "an &P function rebuilds c", "changes the 'last' component");
+    // Through an `&P` parameter of a lambda.
+    auto through_lambda = honest;
+    bool lambda = false;
+    for (const auto& body : honest.bodies)
+        if (honest.symbols[body.owner].name == "$invoke") lambda = absent_c(through_lambda, body.owner) || lambda;
+    check(lambda, "the lambda's rebuild was found");
+    refused(through_lambda, "a lambda rebuilds c", "changes the 'last' component");
+    // A component stored directly through the borrow, not rebuilt.
+    auto direct = honest;
+    check(edit(body_of(direct, find(honest, "set", SymbolKind::Function)), [&](IrNode& node) {
+              if (node.op != IrOp::Store || node.operands[1].op != IrOp::Allocate) return false;
+              IrNode component{};
+              component.op = IrOp::Field;
+              component.symbol = pc;
+              component.type = honest.symbols[pc].type;
+              component.span = node.span;
+              component.operands.push_back(node.operands[0]);
+              node.operands = {component, call_none(node)};
+              return true;
+          }),
+          "set's store was found");
+    refused(direct, "a component stored outside its record's constructor", "a record's component is stored only");
+
+    // A class's `last` field stored outside its constructor.
+    const auto C = find(honest, "C", SymbolKind::Class);
+    const auto ck = find(honest, "k", SymbolKind::Field, "C");
+    const auto cn = find(honest, "n", SymbolKind::Field, "C");
+    auto outside = honest;
+    check(edit(body_of(outside, find(honest, "touch", SymbolKind::Function, "C")), [&](IrNode& node) {
+              if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != cn)
+                  return false;
+              node.operands[0].symbol = ck;
+              return true;
+          }),
+          "touch's store was found");
+    refused(outside, "a last field stored outside init", "outside a constructor of its class", true);
+    // In the constructor: after `instance` escaped, and twice.
+    const auto init = find(honest, "init", SymbolKind::Function, "C");
+    const auto stores_k = [&](const IrNode& node) {
+        return node.op == IrOp::Store && node.operands[0].op == IrOp::Field && node.operands[0].symbol == ck;
+    };
+    auto escaped = honest;
+    {
+        auto& instructions = body_of(escaped, init);
+        const auto at = std::ranges::find_if(instructions, stores_k);
+        check(at != instructions.end() && std::next(at) != instructions.end(), "init's store of k was found");
+        std::iter_swap(at, std::next(at));
+    }
+    refused(escaped, "a last field stored after instance escaped", "after 'instance' is used as a value");
+    auto twice = honest;
+    {
+        auto& instructions = body_of(twice, init);
+        const auto at = std::ranges::find_if(instructions, stores_k);
+        check(at != instructions.end(), "init's store of k was found again");
+        const auto copy = *at;
+        instructions.insert(at, copy);
+    }
+    refused(twice, "a last field stored twice", "more than once");
+    (void)C;
+
+    // The constructor called again on a constructed object.
+    auto again = honest;
+    check(edit(body_of(again, find(honest, "touch", SymbolKind::Function, "C")), [&](IrNode& node) {
+              if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != cn)
+                  return false;
+              IrNode call{};
+              call.op = IrOp::VirtualCall;
+              call.symbol = init;
+              call.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+              call.span = node.span;
+              call.operands = {node.operands[0].operands[0], node.operands[1]};
+              node.op = IrOp::Discard;
+              node.operands = {call};
+              return true;
+          }),
+          "touch's store was found again");
+    refused(again, "init called on a constructed object", "a constructor runs only on a new object");
+    // The borrowed record named through an expression, not a binding, so
+    // the saved copy and the store could name two records.
+    auto unbound = honest;
+    check(edit(body_of(unbound, find(honest, "set", SymbolKind::Function)), [&](IrNode& node) {
+              const bool saved = node.op == IrOp::Initialize && !node.operands.empty() &&
+                                 node.operands[0].op == IrOp::Field && node.operands[0].type.symbol == P;
+              const bool stored = node.op == IrOp::Store && node.operands[1].op == IrOp::Allocate;
+              if (!saved && !stored) return false;
+              auto& holder = node.operands[0].operands[0];
+              IrNode scoped{};
+              scoped.op = IrOp::ScopedValue;
+              scoped.type = holder.type;
+              scoped.span = holder.span;
+              scoped.body.push_back(holder);
+              holder = scoped;
+              return true;
+          }),
+          "set's place was found");
+    refused(unbound, "a borrowed record named by an expression", "is not the rebuild of its place");
+
+    // A borrow through a component made `last`.
+    auto last_component = honest;
+    auto& qp = last_component.symbols[find(honest, "p", SymbolKind::Field, "Q")];
+    qp.constant = true;
+    set_attribute(qp, AttributeId::BindingLast, attribute_bool(true));
+    refused(last_component, "a borrow of a last component", "through the 'last' component");
+    // A `mut` call through a component made `last`, and on a constant field.
+    refused(last_component, "a mut call through a last component", "is not a writable place: it is reached through");
+    auto constant_field = honest;
+    auto& dr = constant_field.symbols[find(honest, "r", SymbolKind::Field, "D")];
+    dr.constant = true;
+    set_attribute(dr, AttributeId::BindingLast, attribute_bool(true));
+    refused(constant_field, "a mut call on a constant field", "cannot be assigned");
+
+    // A `mut` call on a construction, which is no place.
+    auto temporary = honest;
+    const auto bump = find(honest, "bump", SymbolKind::Function, "P");
+    check(edit(body_of(temporary, find(honest, "run", SymbolKind::Function)), [&](IrNode& node) {
+              if (node.op != IrOp::VirtualCall || node.symbol != bump || node.operands[0].op != IrOp::Load) return false;
+              IrNode one{};
+              one.op = IrOp::Integer;
+              one.text = "1";
+              one.type = honest.symbols[find(honest, "k", SymbolKind::Field, "P")].type;
+              one.span = node.span;
+              IrNode made{};
+              made.op = IrOp::Allocate;
+              made.symbol = find(honest, "init", SymbolKind::Function, "P");
+              made.type = node.operands[0].type;
+              made.span = node.span;
+              made.operands = {call_none(node), one};
+              node.operands[0] = made;
+              return true;
+          }),
+          "p.bump() was found");
+    refused(temporary, "a mut call on a construction", "is not a writable place", true);
+}
+
+// `&instance` in a `mut` method passes on the box the method received. In
+// .nir it is a borrow of the receiver, which the verifier accepts only in a
+// `mut` method of the record with that box.
+NEURA_TEST(nir, instance_borrow_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-instance-borrow";
+    fs::create_directories(directory);
+    const auto source = directory / "instance.nra";
+    std::ofstream(source) << R"(const P = record (let x: int) (
+    export mut const reset = func() { one(&instance); };
+);
+const Q = record (let n: int) (
+    export mut const touch = func() { n++; };
+);
+const one = func(p: &P) { p.x = 0; };
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "instance.nir")).empty(), "the honest program verifies after .nir");
+    const auto function = [](const IrProgram& program, std::string_view name) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == SymbolKind::Function) return id;
+        return no_symbol;
+    };
+    const auto refused = [&](IrProgram forged, std::string_view label) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("a borrow of 'instance' is the box of a 'mut' method's own receiver") !=
+                   std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier refuses the borrow" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    const auto reset = function(honest, "reset");
+    const auto touch = function(honest, "touch");
+    check(reset != no_symbol && touch != no_symbol, "the methods were found");
+    // The method is not `mut`: its receiver is a copy, which no box holds.
+    auto plain = honest;
+    std::erase_if(plain.symbols[reset].attributes,
+                  [](const IrAttribute& item) { return item.id == AttributeId::FunctionMut; });
+    refused(plain, "a borrow of a copied receiver");
+    // The method borrows another record's box.
+    auto other = honest;
+    set_attribute(other.symbols[reset], AttributeId::FunctionMut,
+                  find_attribute(other.symbols[touch], AttributeId::FunctionMut)->value);
+    refused(other, "a borrow through another record's box");
+    fs::remove_all(directory);
+}
+
+// A record is borrowed only by a parameter, for one call: a field of a class,
+// a record's component or a closure's capture whose type is the borrow box
+// would keep the borrow past that call. Source refuses each (E0428); in .nir
+// the verifier refuses the field.
+NEURA_TEST(nir, record_borrow_field_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-borrow-fields";
+    fs::create_directories(directory);
+    const auto source = directory / "fields.nra";
+    std::ofstream(source) << R"(const P = record (let x: int);
+const Q = record (let n: int);
+const H = class (export let held: P);
+export const f = func(p: &P, n: int) -> int {
+    const g = func() -> int => n;
+    return g() + p.x;
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "fields.nir")).empty(), "the honest program verifies after .nir");
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == kind) return id;
+        return no_symbol;
+    };
+    const auto parameter = named(honest, "p", SymbolKind::Parameter);
+    check(parameter != no_symbol, "the parameter p was found");
+    const auto borrow = honest.symbols[parameter].type;
+    const auto refused = [&](std::string_view field, std::string_view label) {
+        auto forged = honest;
+        const auto id = named(forged, field, SymbolKind::Field);
+        check(id != no_symbol, std::string(label) + ": the field was found");
+        if (id == no_symbol) return;
+        forged.symbols[id].type = borrow;
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("a record borrow, which only a parameter may have") != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier refuses the field" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    refused("held", "a class's field");
+    refused("n", "a record's component");
+    refused("$capture0", "a closure's capture");
+    fs::remove_all(directory);
+}
+
+// The other ways a .nir could change a `last` field or record component of a
+// constructed object: a primitive borrow of one, and a constructor run again
+// by a route other than a call of it. A class's dispatch is by name
+// (dispatch.hpp), so a constructor is reached by a call only if it overrides
+// something, something overrides it, an attribute names it, an interface
+// requires a function named `init`, or an operation other than an
+// allocation, a base initialization or a closure construction names it.
+NEURA_TEST(nir, last_reach_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-last-reach";
+    fs::create_directories(directory);
+    const auto source = directory / "reach.nra";
+    std::ofstream(source) << R"(const P = record (j: int, let k: int);
+let I = interface (
+    export let poke = func(v: int);
+);
+let Base = class (
+    export const init = func() { };
+    export let m = func(v: int) { };
+);
+const C = class : Base implements I (
+    export last k: int;
+    export last o: int?;
+    export let n: int = 0;
+    export const init = func(v: int) {
+        super.init();
+        k = v;
+        o = v;
+    };
+    export const poke = func(v: int) { n = v; };
+    export override const m = func(v: int) { n = v; };
+);
+const setint = func(v: &int) { v = 9; };
+export const run = func(i: I, b: Base, c: C, p: P) -> int {
+    setint(&c.n);
+    i.poke(1);
+    b.m(2);
+    const f = func() -> int => 1;
+    return c.k + p.k + p.j + f();
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "reach.nir")).empty(), "the honest program verifies after .nir");
+    const auto find = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto body_of = [](IrProgram& program, SymbolId owner) -> std::vector<IrNode>& {
+        for (auto& body : program.bodies)
+            if (body.owner == owner) return body.instructions;
+        throw std::runtime_error("no body");
+    };
+    const auto edit = [](std::vector<IrNode>& nodes, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& items) {
+            for (auto& node : items) {
+                if (change(node)) changed = true;
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        walk(nodes);
+        return changed;
+    };
+    // Every issue is listed when the expected one is missing, and whether
+    // the .nir build route takes the module, so that a forge the verifier
+    // accepts is told from one it refuses for another reason. Every forge is
+    // tried, and the ones not refused are listed together.
+    std::vector<std::string> problems;
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+        const auto bytes = write_nir(forged);
+        const auto issues = verify_ir(read_nir(bytes, "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        if (found) return;
+        std::string reported;
+        for (const auto& issue : issues) reported += "\n    " + issue.message;
+        std::string route = "the .nir build route takes it";
+        try {
+            check_artifact_library(directory / "forged.nir", bytes, environment.source_dir / "stdlib");
+        } catch (const Diagnostic& error) {
+            route = "the .nir build route refuses it: " + std::string(error.code());
+        }
+        problems.push_back(std::string(label) + ": the verifier reports '" + std::string(expected) + "', but " +
+                           (issues.empty() ? std::string("it reports nothing") : "it reports:" + reported) + "; " + route);
+    };
+    const auto C = find(honest, "C", SymbolKind::Class);
+    const auto P = find(honest, "P", SymbolKind::Class);
+    const auto ck = find(honest, "k", SymbolKind::Field, "C");
+    const auto co = find(honest, "o", SymbolKind::Field, "C");
+    const auto cn = find(honest, "n", SymbolKind::Field, "C");
+    const auto pj = find(honest, "j", SymbolKind::Field, "P");
+    const auto init = find(honest, "init", SymbolKind::Function, "C");
+    const auto base_init = find(honest, "init", SymbolKind::Function, "Base");
+    const auto base_m = find(honest, "m", SymbolKind::Function, "Base");
+    const auto cm = find(honest, "m", SymbolKind::Function, "C");
+    const auto poke = find(honest, "poke", SymbolKind::Function, "I");
+    const auto run = find(honest, "run", SymbolKind::Function);
+    const auto p = find(honest, "p", SymbolKind::Parameter, "run");
+    check(C != no_symbol && P != no_symbol && ck != no_symbol && co != no_symbol && cn != no_symbol &&
+              pj != no_symbol && init != no_symbol && base_init != no_symbol && base_m != no_symbol &&
+              cm != no_symbol && poke != no_symbol && run != no_symbol && p != no_symbol,
+          "the declarations were found");
+    const auto is_borrow = [&](const IrNode& node) {
+        return node.op == IrOp::ReferencePlace && node.symbol == cn;
+    };
+    const auto is_base_call = [&](const IrNode& node) {
+        return node.op == IrOp::VirtualCall && node.symbol == base_m;
+    };
+
+    // A1. `&c.n` made a borrow of the `last` k, and of the `last` o: the
+    // callee would store through it.
+    for (const auto field : {ck, co}) {
+        auto forged = honest;
+        check(edit(body_of(forged, run), [&](IrNode& node) {
+                  if (!is_borrow(node)) return false;
+                  node.symbol = field;
+                  edit(node.operands, [&](IrNode& place) {
+                      if (place.op != IrOp::Field || place.symbol != cn) return false;
+                      place.symbol = field;
+                      place.type = honest.symbols[field].type;
+                      return true;
+                  });
+                  return true;
+              }),
+              "the borrow of c.n was found");
+        refused(forged, field == ck ? "&int of a last field" : "&int of a last optional field",
+                "a primitive reference must bind to matching mutable storage");
+    }
+    // A1. The same borrow made one of the record's `last` component j.
+    {
+        auto forged = honest;
+        check(edit(body_of(forged, run), [&](IrNode& node) {
+                  if (!is_borrow(node)) return false;
+                  IrNode holder{};
+                  holder.op = IrOp::Load;
+                  holder.symbol = p;
+                  holder.type = honest.symbols[p].type;
+                  holder.span = node.span;
+                  IrNode place{};
+                  place.op = IrOp::Field;
+                  place.symbol = pj;
+                  place.type = honest.symbols[pj].type;
+                  place.span = node.span;
+                  place.operands = {holder};
+                  node.symbol = pj;
+                  node.operands = {place};
+                  return true;
+              }),
+              "the borrow of c.n was found again");
+        refused(forged, "&int of a last component", "an element or component borrow must have a record's borrow type");
+    }
+
+    // A2a. Override links from and to a constructor.
+    {
+        auto forged = honest;
+        forged.symbols[init].overrides = base_m;
+        refused(forged, "init overrides a base method", "a constructor runs only on a new object");
+    }
+    {
+        auto forged = honest;
+        forged.symbols[cm].overrides = base_init;
+        refused(forged, "a method overrides a base constructor", "a constructor runs only on a new object");
+    }
+    // A2b. The constructor as a field's getter and setter.
+    for (const std::uint64_t kind : {0U, 1U}) {
+        auto forged = honest;
+        set_attribute(forged.symbols[init], AttributeId::AccessorOf,
+                      attribute_list({attribute_symbol(cn), attribute_unsigned(kind)}));
+        set_attribute(forged.symbols[cn], kind == 0 ? AttributeId::AccessorGet : AttributeId::AccessorSet,
+                      attribute_symbol(init));
+        refused(forged, kind == 0 ? "init as a getter" : "init as a setter", "a constructor runs only on a new object");
+    }
+    // A2c. An interface requirement the constructor implements: by the
+    // link, and by the name the runtime dispatches on.
+    {
+        auto forged = honest;
+        forged.symbols[init].overrides = poke;
+        refused(forged, "init linked to an interface requirement", "a constructor runs only on a new object");
+    }
+    {
+        auto forged = honest;
+        forged.symbols[poke].name = "init";
+        refused(forged, "an interface requirement named init", "a constructor runs only on a new object");
+    }
+    // A2d. A closure construction naming the constructor.
+    {
+        auto forged = honest;
+        check(edit(body_of(forged, run), [&](IrNode& node) {
+                  if (node.op != IrOp::MakeClosure) return false;
+                  node.symbol = init;
+                  return true;
+              }),
+              "the closure construction was found");
+        refused(forged, "a closure construction of init", "closure constructor must initialize a closure environment");
+    }
+    // A2e. Other operations naming the constructor, and attributes on it.
+    const auto replace_base_call = [&](IrProgram& forged, IrOp op) {
+        return edit(body_of(forged, run), [&](IrNode& node) {
+            if (!is_base_call(node)) return false;
+            node.op = op;
+            node.symbol = init;
+            node.operands.erase(node.operands.begin());
+            if (op == IrOp::ConformanceCall) node.type_arguments = {honest.symbols[C].type};
+            return true;
+        });
+    };
+    {
+        auto forged = honest;
+        check(replace_base_call(forged, IrOp::Call), "b.m(2) was found");
+        refused(forged, "a direct call of init", "a constructor runs only on a new object");
+    }
+    {
+        auto forged = honest;
+        check(replace_base_call(forged, IrOp::ExternalCall), "b.m(2) was found again");
+        refused(forged, "an external call of init", "external call targets non-external function");
+    }
+    {
+        auto forged = honest;
+        check(replace_base_call(forged, IrOp::ConformanceCall), "b.m(2) was found a third time");
+        refused(forged, "a conformance call of init", "which is not a static requirement of an interface");
+    }
+    {
+        auto forged = honest;
+        add_attribute(forged.symbols[init], AttributeId::StaticImplements,
+                      attribute_list({attribute_symbol(poke), attribute_type(honest.symbols[C].type)}));
+        refused(forged, "init as a static implementation", "static.implements of");
+    }
+    // A3. A store whose destination is the pending result holds no field:
+    // a field of it is stored outside a constructor.
+    {
+        auto forged = honest;
+        check(edit(body_of(forged, find(honest, "poke", SymbolKind::Function, "C")), [&](IrNode& node) {
+                  if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != cn)
+                      return false;
+                  IrNode pending{};
+                  pending.op = IrOp::Pending;
+                  pending.type = honest.symbols[C].type;
+                  pending.span = node.span;
+                  node.operands[0].symbol = ck;
+                  node.operands[0].operands = {pending};
+                  return true;
+              }),
+              "poke's store was found");
+        refused(forged, "a last field of the pending result", "outside a constructor of its class");
+    }
+    (void)P;
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused as expected:" + listed);
+    fs::remove_all(directory);
+}
+
+// A deferred `last` local is stored by its function alone, and only lowering
+// counts its stores (definite assignment). Nothing later relies on one
+// keeping its value: a closure captures a copy, a borrow of one is refused,
+// and the any-tag guard, the record rebuild and the analyses do not trust
+// it. So a second store, after a capture and around a call, is valid
+// NeuraIR, and every build of it reads the value each store leaves.
+NEURA_TEST(nir, deferred_last_locals_stored_again_run_as_stored) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-deferred-again";
+    fs::create_directories(directory);
+    const auto source = directory / "again.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last x: int;
+        x = 1;
+        const g = func() -> int => x;
+        console.print_line(g().to_string() + " " + x.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    auto program = lower_files({source});
+    SymbolId x = no_symbol;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id)
+        if (program.symbols[id].name == "x" && program.symbols[id].kind == SymbolKind::Local &&
+            deferred_binding(program.symbols[id]))
+            x = id;
+    check(x != no_symbol && deferred_binding(program.symbols[x]), "x is a deferred last local");
+    bool stored = false;
+    for (auto& body : program.bodies) {
+        auto& code = body.instructions;
+        for (auto at = code.begin(); at != code.end(); ++at) {
+            if (at->op != IrOp::Initialize || at->operands.empty() || at->operands.front().op != IrOp::MakeClosure)
+                continue;
+            // After the closure captured x = 1, before the call of it.
+            const auto first = std::ranges::find_if(code, [&](const IrNode& node) {
+                return node.op == IrOp::Store && node.operands[0].op == IrOp::Load && node.operands[0].symbol == x;
+            });
+            if (first == code.end()) break;
+            auto again = *first;
+            again.operands[1].text = "2";
+            code.insert(std::next(at), std::move(again));
+            stored = true;
+            break;
+        }
+        if (stored) break;
+    }
+    check(stored, "a second store of x was placed after the capture");
+    check(verify_ir(read_nir(write_nir(program), "again.nir")).empty(), "a second store of a deferred local verifies");
+    for (const bool optimize : {true, false}) {
+        const auto ran = run_program(program, optimize);
+        check(ran.result.completed, "the program completes");
+        check_equal(ran.output, std::string("1 2\n"), optimize ? "optimized output" : "unoptimized output");
+    }
+    fs::remove_all(directory);
+}
+
+// A record is borrowed only by a parameter (Types.md, Records), for one
+// call: the borrow box `&R` is the type of a parameter, a function value's
+// parameter, or a compiler temporary, and no other declaration's type holds
+// one, at the top or nested, and no operation's type holds one nested.
+NEURA_TEST(nir, record_borrow_types_are_refused_outside_parameters) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-borrow-types";
+    fs::create_directories(directory);
+    const auto source = directory / "types.nra";
+    std::ofstream(source) << R"(const P = record (let x: int);
+const Q = record (let n: int, o: int?, t: (int, int), l: List<int>);
+const H = class (export let held: int, export let ho: int?, export let ht: (int, int), export let hl: List<int>);
+const E = enum (V(int));
+let g: int = 0;
+export const pass = func(p: &P, n: int, spare: int[]) -> int {
+    const c = n;
+    const k = func() -> int {
+        const kept = n;
+        return 1;
+    };
+    return n + k() + p.x;
+};
+export const give = func(p: &P) -> int => p.x;
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "types.nir")).empty(), "the honest program verifies after .nir");
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    const auto walk = [](IrProgram& program, const std::function<void(IrNode&)>& visit) {
+        std::function<void(std::vector<IrNode>&)> each = [&](std::vector<IrNode>& nodes) {
+            for (auto& node : nodes) {
+                visit(node);
+                each(node.operands);
+                each(node.body);
+                each(node.alternative);
+            }
+        };
+        for (auto& body : program.bodies) each(body.instructions);
+    };
+    const auto p = named(honest, "p", SymbolKind::Parameter, "pass");
+    check(p != no_symbol, "the parameter p was found");
+    if (p == no_symbol) return;
+    const auto borrow = honest.symbols[p].type;
+    const auto load = [&](SymbolId id, const IrType& type, const Span& span) {
+        IrNode node{};
+        node.op = IrOp::Load;
+        node.symbol = id;
+        node.type = type;
+        node.span = span;
+        return node;
+    };
+    std::vector<std::string> problems;
+    const auto refused = [&](const IrProgram& forged, const std::string& label) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("which only a parameter may have") != std::string::npos;
+        });
+        if (found) return;
+        std::string reported;
+        for (const auto& issue : issues) reported += "\n    " + issue.message;
+        problems.push_back(label + ": the borrow's type is not refused; " +
+                           (issues.empty() ? std::string("the verifier reports nothing") : "it reports:" + reported));
+    };
+    // The type `like` with its first type argument made the borrow.
+    const auto holding = [&](IrType like) {
+        like.arguments.front() = borrow;
+        return like;
+    };
+    const auto type_of = [&](std::string_view name, SymbolKind kind, std::string_view owner) {
+        return honest.symbols[named(honest, name, kind, owner)].type;
+    };
+    const std::vector<std::pair<std::string, IrType>> shapes{
+        {"&P", borrow},
+        {"&P?", holding(type_of("ho", SymbolKind::Field, "H"))},
+        {"(&P, int)", holding(type_of("ht", SymbolKind::Field, "H"))},
+        {"List<&P>", holding(type_of("hl", SymbolKind::Field, "H"))},
+        {"&P[]", holding(type_of("spare", SymbolKind::Parameter, "pass"))},
+    };
+    // A value of each shape, made from p.
+    const auto value_of = [&](const IrType& type, const Span& span) {
+        auto from_p = load(p, borrow, span);
+        if (type == borrow) return from_p;
+        IrNode node{};
+        node.type = type;
+        node.span = span;
+        if (type.kind == TypeKind::Tuple) {
+            node.op = IrOp::Tuple;
+            IrNode zero{};
+            zero.op = IrOp::Integer;
+            zero.text = "0";
+            zero.type = type.arguments[1];
+            zero.span = span;
+            node.operands = {from_p, zero};
+        } else if (type.kind == TypeKind::List || type.kind == TypeKind::Array) {
+            node.op = IrOp::Collection;
+            node.operands = {from_p};
+        } else {
+            // The optional's variant with a payload.
+            node.op = IrOp::EnumConstruct;
+            for (SymbolId id = 0; id < honest.symbols.size(); ++id)
+                if (honest.symbols[id].kind == SymbolKind::Variant && honest.symbols[id].owner == type.symbol &&
+                    !honest.symbols[id].payload_types.empty())
+                    node.symbol = id;
+            node.operands = {from_p};
+        }
+        return node;
+    };
+    // `field` given `type` with what stores and reads it: the constructor
+    // parameter it is stored from, the closure construction that captures
+    // into it, and a local it is read into.
+    const auto retype_field = [&](IrProgram& forged, SymbolId field, const IrType& type) {
+        forged.symbols[field].type = type;
+        std::set<SymbolId> renamed;
+        walk(forged, [&](IrNode& node) {
+            if (node.op == IrOp::Field && node.symbol == field) node.type = type;
+            if (node.op == IrOp::Store && node.operands[0].op == IrOp::Field && node.operands[0].symbol == field &&
+                node.operands[1].op == IrOp::Load)
+                renamed.insert(node.operands[1].symbol);
+            if (node.op == IrOp::Initialize && node.operands.size() == 1 && node.operands[0].op == IrOp::Field &&
+                node.operands[0].symbol == field)
+                renamed.insert(node.symbol);
+        });
+        for (const auto id : renamed) forged.symbols[id].type = type;
+        walk(forged, [&](IrNode& node) {
+            if (node.op == IrOp::Load && renamed.contains(node.symbol)) node.type = type;
+            if (node.op != IrOp::MakeClosure || node.symbol >= forged.symbols.size()) return;
+            const auto& parameters = forged.symbols[node.symbol].parameters;
+            for (std::size_t i = 0; i < parameters.size() && i < node.operands.size(); ++i)
+                if (renamed.contains(parameters[i])) node.operands[i] = value_of(type, node.operands[i].span);
+        });
+    };
+    // Fields of a class and of a record, and a closure's capture.
+    for (const auto& [field, owner] :
+         std::vector<std::pair<std::string, std::string>>{{"held", "H"}, {"n", "Q"}, {"$capture0", ""}}) {
+        for (const auto& [shape, type] : shapes) {
+            if (shape == "&P" && owner != "") continue;  // record_borrow_field_forgeries_are_refused
+            auto forged = honest;
+            const auto id = named(forged, field, SymbolKind::Field, owner);
+            check(id != no_symbol, field + " was found");
+            if (id == no_symbol) continue;
+            retype_field(forged, id, type);
+            refused(forged, (owner.empty() ? "a capture" : owner + "." + field) + " typed " + shape);
+        }
+    }
+    // An enum's payload of the borrow.
+    {
+        auto forged = honest;
+        const auto variant = named(forged, "V", SymbolKind::Variant);
+        check(variant != no_symbol, "the variant V was found");
+        if (variant != no_symbol) {
+            forged.symbols[variant].payload_types = {borrow};
+            refused(forged, "a payload typed &P");
+        }
+    }
+    // A global of the borrow, which `pass` stores p into.
+    {
+        auto forged = honest;
+        const auto g = named(forged, "g", SymbolKind::Global);
+        const auto pass = named(forged, "pass", SymbolKind::Function);
+        forged.symbols[g].type = borrow;
+        for (auto& body : forged.bodies) {
+            std::erase_if(body.instructions,
+                          [&](const IrNode& node) { return node.op == IrOp::Initialize && node.symbol == g; });
+            if (body.owner != pass) continue;
+            IrNode store{};
+            store.op = IrOp::Store;
+            store.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            store.span = forged.symbols[pass].span;
+            store.operands = {load(g, borrow, store.span), load(p, borrow, store.span)};
+            body.instructions.insert(body.instructions.begin(), store);
+        }
+        refused(forged, "a global typed &P");
+    }
+    // The borrow given to a global of the root class, which its box
+    // derives from.
+    {
+        auto forged = honest;
+        const auto g = named(forged, "g", SymbolKind::Global);
+        const auto root = named(forged, "$class", SymbolKind::Class);
+        const auto pass = named(forged, "pass", SymbolKind::Function);
+        check(root != no_symbol, "the root class was found");
+        forged.symbols[g].type = forged.symbols[root].type;
+        for (auto& body : forged.bodies) {
+            std::erase_if(body.instructions,
+                          [&](const IrNode& node) { return node.op == IrOp::Initialize && node.symbol == g; });
+            if (body.owner != pass) continue;
+            IrNode store{};
+            store.op = IrOp::Store;
+            store.type = IrType{TypeKind::Void, "void", no_symbol, {}};
+            store.span = forged.symbols[pass].span;
+            store.operands = {load(g, forged.symbols[root].type, store.span), load(p, borrow, store.span)};
+            body.instructions.insert(body.instructions.begin(), store);
+        }
+        refused(forged, "the borrow stored in a global of the root class");
+    }
+    // A function whose result is the borrow: `give` returns its parameter.
+    {
+        auto forged = honest;
+        const auto give = named(forged, "give", SymbolKind::Function);
+        const auto given = named(forged, "p", SymbolKind::Parameter, "give");
+        forged.symbols[give].type = borrow;
+        bool changed = false;
+        for (auto& body : forged.bodies)
+            if (body.owner == give)
+                for (auto& node : body.instructions)
+                    if (node.op == IrOp::Return && node.operands.size() == 1) {
+                        node.operands.front() = load(given, borrow, node.operands.front().span);
+                        changed = true;
+                    }
+        check(changed, "give's return was found");
+        refused(forged, "a function returning &P");
+    }
+    // A local of each shape: `const c = n` made one of p.
+    for (const auto& [shape, type] : shapes) {
+        auto forged = honest;
+        const auto c = named(forged, "c", SymbolKind::Local, "pass");
+        check(c != no_symbol, "the local c was found");
+        forged.symbols[c].type = type;
+        walk(forged, [&](IrNode& node) {
+            if (node.op == IrOp::Initialize && node.symbol == c && node.operands.size() == 1)
+                node.operands.front() = value_of(type, node.operands.front().span);
+        });
+        refused(forged, "a local typed " + shape);
+    }
+    // Lowering's own temporary, `$update_place`, holds the function's `&P`
+    // parameter; one that holds another local's borrow is refused.
+    {
+        auto forged = honest;
+        const auto c = named(forged, "c", SymbolKind::Local, "pass");
+        forged.symbols[c].name = "$update_place";
+        forged.symbols[c].type = borrow;
+        IrSymbol copy = forged.symbols[c];
+        forged.symbols.push_back(copy);
+        const auto again = static_cast<SymbolId>(forged.symbols.size() - 1);
+        for (auto& body : forged.bodies) {
+            auto& code = body.instructions;
+            for (auto at = code.begin(); at != code.end(); ++at) {
+                if (at->op != IrOp::Initialize || at->symbol != c) continue;
+                at->operands.front() = load(p, borrow, at->span);
+                auto second = *at;
+                second.symbol = again;
+                second.operands.front() = load(c, borrow, at->span);
+                code.insert(std::next(at), std::move(second));
+                break;
+            }
+        }
+        refused(forged, "a temporary holding another local's &P");
+        forged.symbols.pop_back();
+        for (auto& body : forged.bodies)
+            std::erase_if(body.instructions,
+                          [&](const IrNode& node) { return node.op == IrOp::Initialize && node.symbol == again; });
+        const auto issues = verify_ir(read_nir(write_nir(forged), "temporary.nir"));
+        if (!issues.empty()) problems.push_back("the temporary as lowering makes it is refused: " + issues.front().message);
+    }
+    // A parameter whose type holds the borrow nested.
+    for (const auto& [shape, type] : shapes) {
+        if (shape == "&P") continue;
+        auto forged = honest;
+        forged.symbols[named(forged, "spare", SymbolKind::Parameter, "pass")].type = type;
+        refused(forged, "a parameter typed " + shape);
+    }
+    std::string listed;
+    for (const auto& problem : problems) listed += "\n  " + problem;
+    check(problems.empty(), "forges not refused:" + listed);
+    fs::remove_all(directory);
+}
+
+// A borrow of an element or of a record's component names its place, not a
+// binding. In .nir it is that place under a reference; the version a list's
+// borrow compares is taken when the borrow is made, at build, so a forged
+// module can change only the place and the borrow's type. The verifier
+// refuses each inconsistent one with its reason.
+NEURA_TEST(nir, element_borrow_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-view-forgeries";
+    fs::create_directories(directory);
+    const auto source = directory / "views.nra";
+    std::ofstream(source) << R"(const Q = record (let n: int);
+const P = record (let x: int, let inner: Q);
+const g = func(p: &P) { };
+const h = func(q: &Q) { };
+const k = func(v: &int) { };
+export const f = func(xs: List<P>, flag: bool) {
+    let p = P(1, Q(2));
+    const fixed = P(3, Q(4));
+    let n = 0;
+    g(&xs[0]);
+    h(&p.inner);
+    h(&p.inner);
+    k(&n);
+    h(&xs[0].inner);
+};
+)";
+    const auto honest = lower_files({source});
+    const auto reread = read_nir(write_nir(honest), "views.nir");
+    check(verify_ir(reread).empty(), "the honest program verifies after .nir");
+    const auto views = [](IrProgram& program) {
+        std::vector<IrNode*> found;
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol) found.push_back(&node);
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) walk(walk, node);
+        return found;
+    };
+    const auto named = [](const IrProgram& program, std::string_view name, SymbolKind kind) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id)
+            if (program.symbols[id].name == name && program.symbols[id].kind == kind) return id;
+        return no_symbol;
+    };
+    const auto refused = [&](IrProgram forged, std::string_view label, std::string_view expected) {
+        const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    auto counted = honest;
+    check(views(counted).size() == 4, "the program has four element or component borrows");
+    const auto unscoped = [](IrNode& node) -> IrNode& {
+        auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    };
+    {   // The element's index is not an integer.
+        auto forged = honest;
+        auto& index = unscoped(views(forged)[0]->operands.front()).operands[1];
+        index = IrNode{IrOp::Boolean, {TypeKind::Bool, "bool", no_symbol, {}}, index.span, no_symbol, "true", {}, {}, {}, {}};
+        refused(forged, "a bool index", "takes an element at an index that is not an integer");
+    }
+    {   // The container's elements are not the borrowed record.
+        auto forged = honest;
+        auto other = *views(forged)[1];
+        views(forged)[0]->type = other.type;
+        unscoped(views(forged)[0]->operands.front()).type = unscoped(other.operands.front()).type;
+        refused(forged, "an element of another type", "takes an element whose type is not its container's element type");
+    }
+    {   // The borrow's type holds another record than its place.
+        auto forged = honest;
+        views(forged)[0]->type = views(forged)[1]->type;
+        refused(forged, "a borrow type of another record", "must hold the record its borrow type names");
+    }
+    {   // The borrow names a binding as well as its place.
+        auto forged = honest;
+        views(forged)[1]->symbol = named(forged, "p", SymbolKind::Local);
+        refused(forged, "a view that names a binding", "names no binding");
+    }
+    {   // A component of a constant binding.
+        auto forged = honest;
+        auto& component = unscoped(views(forged)[2]->operands.front());
+        component.operands.front().symbol = named(forged, "fixed", SymbolKind::Local);
+        refused(forged, "a component of a constant", "takes a component of a binding that cannot be assigned");
+    }
+    {   // A scalar borrow of a record element.
+        auto forged = honest;
+        IrType scalar;
+        const auto walk = [&](const auto& self, const IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol != no_symbol) scalar = node.type;
+            for (const auto* region : {&node.operands, &node.body, &node.alternative})
+                for (const auto& child : *region) self(self, child);
+        };
+        for (const auto& body : forged.bodies)
+            for (const auto& node : body.instructions) walk(walk, node);
+        views(forged)[0]->type = scalar;
+        refused(forged, "a scalar borrow of a record element", "must have a record's borrow type");
+    }
+    {   // An element of something that is not a collection.
+        auto forged = honest;
+        auto& element = unscoped(views(forged)[0]->operands.front());
+        auto flag = IrNode{IrOp::Load, {TypeKind::Bool, "bool", no_symbol, {}}, element.span,
+                           named(forged, "flag", SymbolKind::Parameter), {}, {}, {}, {}, {}};
+        element.operands.front() = flag;
+        refused(forged, "an element of a bool", "takes an element of something that is not an array or a list");
+    }
+    fs::remove_all(directory);
+}
+
+// The forms in which a record is declared and built, forged: lowering
+// builds a record only by its header constructor (Allocate of the record
+// type, naming its `init`), and specialization erases records into tuples
+// (value_record.hpp), after which a record is built as a tuple and its
+// components are read by projection. A class's `last` field is stored once
+// in its constructor, never in a loop. Each forgery is refused with its
+// reason: those of declared programs after a .nir round trip, those of
+// erased programs (which no .nir carries) in process after specialize.
+NEURA_TEST(nir, record_construction_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-construction";
+    fs::create_directories(directory);
+    const auto source = directory / "construction.nra";
+    std::ofstream(source) << R"(const P = record (x: int, let y: int);
+const C = class (
+    export last k: int;
+    export const init = func(v: int) {
+        k = v;
+    };
+);
+export const run = func() -> int {
+    let p = P(1, 2);
+    let c = new C(3);
+    let t = (4, 5);
+    return p.x + p.y + c.k + t[0];
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "construction.nir")).empty(), "the honest program verifies after .nir");
+    const auto find = [](const IrProgram& program, std::string_view name, SymbolKind kind, std::string_view owner = {}) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto& item = program.symbols[id];
+            if (item.name != name || item.kind != kind) continue;
+            if (!owner.empty() && (item.owner >= program.symbols.size() || program.symbols[item.owner].name != owner))
+                continue;
+            return id;
+        }
+        return no_symbol;
+    };
+    // Changes the first node, in any body, that `change` accepts.
+    const auto edit = [](IrProgram& program, const std::function<bool(IrNode&)>& change) {
+        bool changed = false;
+        std::function<void(std::vector<IrNode>&)> walk = [&](std::vector<IrNode>& items) {
+            for (auto& node : items) {
+                if (changed) return;
+                if (change(node)) {
+                    changed = true;
+                    return;
+                }
+                walk(node.operands);
+                walk(node.body);
+                walk(node.alternative);
+            }
+        };
+        for (auto& body : program.bodies) walk(body.instructions);
+        return changed;
+    };
+    const auto reports = [](const std::vector<VerificationIssue>& issues, std::string_view label,
+                            std::string_view expected) {
+        const bool found = std::ranges::any_of(issues, [&](const VerificationIssue& issue) {
+            return issue.message.find(expected) != std::string::npos;
+        });
+        check(found, std::string(label) + ": the verifier reports '" + std::string(expected) + "'" +
+                         (issues.empty() ? std::string(", but it reports nothing") : ", but reports: " + issues.front().message));
+    };
+    const auto refused = [&](const IrProgram& forged, std::string_view label, std::string_view expected) {
+        reports(verify_ir(read_nir(write_nir(forged), "forged.nir")), label, expected);
+    };
+    const auto P = find(honest, "P", SymbolKind::Class);
+    const auto C = find(honest, "C", SymbolKind::Class);
+    const auto px = find(honest, "x", SymbolKind::Field, "P");
+    const auto ck = find(honest, "k", SymbolKind::Field, "C");
+    const auto c_init = find(honest, "init", SymbolKind::Function, "C");
+    check(P != no_symbol && C != no_symbol && px != no_symbol && ck != no_symbol && c_init != no_symbol,
+          "the program's declarations were found");
+    const auto builds_p = [&](const IrNode& node) {
+        return node.op == IrOp::Allocate && node.type.kind == TypeKind::Record && node.type.symbol == P;
+    };
+
+    {   // A record declared with another type kind than Record.
+        auto forged = honest;
+        forged.symbols[P].type.kind = TypeKind::Object;
+        refused(forged, "a record of the class kind", "does not have the record type kind");
+    }
+    {   // A class's `last` field stored inside a loop of its constructor.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (node.op != IrOp::Store || node.operands[0].op != IrOp::Field || node.operands[0].symbol != ck)
+                      return false;
+                  IrNode loop{};
+                  loop.op = IrOp::Loop;
+                  loop.span = node.span;
+                  IrNode condition{};
+                  condition.op = IrOp::Boolean;
+                  condition.type = {TypeKind::Bool, "bool", no_symbol, {}};
+                  condition.text = "false";
+                  condition.span = node.span;
+                  loop.operands.push_back(std::move(condition));
+                  loop.body.push_back(std::move(node));
+                  node = std::move(loop);
+                  return true;
+              }),
+              "C's store of k was found");
+        refused(forged, "a last field stored in a loop", "is stored inside a loop");
+    }
+    {   // A construction whose type names a class, not a record.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_p(node)) return false;
+                  node.type.symbol = C;
+                  return true;
+              }),
+              "P's construction was found");
+        refused(forged, "a construction of a class as a record", "which is not a record");
+    }
+    {   // A record's construction that names another constructor.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_p(node)) return false;
+                  node.symbol = c_init;
+                  return true;
+              }),
+              "P's construction was found");
+        refused(forged, "a record built by another constructor", "names its record's constructor");
+    }
+    {   // A tuple construction of a type that is no tuple.
+        auto forged = honest;
+        check(edit(forged, [&](IrNode& node) {
+                  if (node.op != IrOp::Tuple || node.type.kind != TypeKind::Tuple) return false;
+                  node.type = {TypeKind::Integer, "int32", no_symbol, {}};
+                  return true;
+              }),
+              "the tuple's construction was found");
+        refused(forged, "a tuple built as an int32", "tuple construction needs a tuple type");
+    }
+
+    // After specialization, in process.
+    auto erased = honest;
+    specialize(erased);
+    check(erased.records_erased, "specialization erases the records");
+    check(verify_ir(erased).empty(), "the erased program verifies");
+    const auto builds_erased_p = [&](const IrNode& node) {
+        return node.op == IrOp::Tuple && node.type.kind == TypeKind::Record && node.type.symbol == P;
+    };
+    {   // A component read by field, not by projection.
+        auto forged = erased;
+        check(edit(forged, [&](IrNode& node) {
+                  if (node.op != IrOp::Project || node.operands.size() != 1 ||
+                      node.operands.front().type.kind != TypeKind::Record || node.operands.front().type.symbol != P)
+                      return false;
+                  node.op = IrOp::Field;
+                  node.symbol = px;
+                  node.text.clear();
+                  return true;
+              }),
+              "a projection of p was found");
+        reports(verify_ir(forged), "a component read by field once erased", "is read by projection once records are erased");
+    }
+    {   // A record's tuple construction whose type names a class.
+        auto forged = erased;
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_erased_p(node)) return false;
+                  node.type.symbol = C;
+                  return true;
+              }),
+              "P's tuple construction was found");
+        reports(verify_ir(forged), "a record tuple naming a class", "tuple construction of a record type that names no record");
+    }
+    {   // A record built by its constructor once erased.
+        auto forged = erased;
+        const auto p_init = find(erased, "init", SymbolKind::Function, "P");
+        check(edit(forged, [&](IrNode& node) {
+                  if (!builds_erased_p(node)) return false;
+                  node.op = IrOp::Allocate;
+                  node.symbol = p_init;
+                  return true;
+              }),
+              "P's tuple construction was found");
+        reports(verify_ir(forged), "a record allocated once erased", "a record is built as a tuple once records are erased");
+    }
+    fs::remove_all(directory);
+}
+
+// The formats that add records (1.23) and `char` (1.24), forged: a file
+// stamped with an earlier minor that holds a record type, a record's
+// construction or a `mut` method (function.mut), or the char type, is
+// refused as it is read, with the format it requires, never read with the
+// newer parts ignored.
+NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-versions";
+    fs::create_directories(directory);
+    const auto minor_of = [](const std::vector<std::uint8_t>& bytes) { return bytes[6] | (bytes[7] << 8); };
+    const auto stamped = [](std::vector<std::uint8_t> bytes, std::uint16_t minor) {
+        bytes[6] = static_cast<std::uint8_t>(minor);
+        bytes[7] = static_cast<std::uint8_t>(minor >> 8);
+        return bytes;
+    };
+    {   // A record type and a record's construction under 1.22.
+        const auto source = directory / "records.nra";
+        std::ofstream(source) << "const P = record (x: int, y: int);\nexport const run = func() -> int => P(1, 2).x;\n";
+        const auto bytes = write_nir(lower_files({source}));
+        check_equal(minor_of(bytes), static_cast<int>(nir_value_records_minor), "a program with a record is 1.23");
+        expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+                         "a record type requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
+    }
+    {   // A `mut` method's function.mut under 1.22, on a record-free program.
+        const auto source = directory / "plain.nra";
+        std::ofstream(source) << "export const run = func() -> int => 1;\n";
+        auto program = lower_files({source});
+        bool marked = false;
+        for (auto& item : program.symbols)
+            if (!marked && item.kind == SymbolKind::Function && item.name == "run") {
+                set_attribute(item, AttributeId::FunctionMut, attribute_type(item.type));
+                marked = true;
+            }
+        check(marked, "run was found");
+        auto bytes = write_nir(program);
+        if (minor_of(bytes) >= nir_value_records_minor) bytes = stamped(bytes, nir_value_records_minor - 1);
+        expect_nir_error(bytes, "function.mut requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
+    }
+    {   // The char type under 1.23, in a program without records.
+        const auto source = directory / "chars.nra";
+        std::ofstream(source) << "export const run = func() -> char => 'a';\n";
+        const auto bytes = write_nir(lower_files({source}));
+        check_equal(minor_of(bytes), static_cast<int>(nir_char_minor), "a program with char is 1.24");
+        expect_nir_error(stamped(bytes, nir_char_minor - 1),
+                         "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
+        expect_nir_error(stamped(bytes, nir_value_records_minor - 1),
+                         "the char type requires NeuraIR format 1." + std::to_string(nir_char_minor));
+    }
+    fs::remove_all(directory);
+}
+
+// A record's Convertible<T> conformances (docs/lang/Types.md, Conversions):
+// specialization calls the record's own `convert` alternative for T, which
+// it selects by the call's result type, so a .nir whose record conforms to
+// Convertible<T> without an alternative that returns T is refused by the
+// verifier instead of reaching specialization.
+NEURA_TEST(nir, record_conversion_forgeries_are_refused) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-record-conversion";
+    fs::create_directories(directory);
+    const auto source = directory / "conversion.nra";
+    std::ofstream(source) << R"(import { Convertible } from Std.Core.Convertible;
+
+const R = record (n: int64) implements Convertible<int64>, Convertible<string> (
+    export const convert = func -> int64 => n
+        or func -> string => n.to_string();
+);
+
+const label = func<T: Convertible<string>>(item: T) -> string => item as string;
+
+export const run = func() -> int64 {
+    const r = R(3);
+    return (r as int64) + label(r).byte_length as int64;
+};
+)";
+    const auto honest = lower_files({source});
+    check(verify_ir(read_nir(write_nir(honest), "conversion.nir")).empty(), "the honest program verifies after .nir");
+    auto specialized = honest;
+    specialize(specialized);
+    check(verify_ir(specialized).empty(), "the specialized program verifies");
+    SymbolId alternative = no_symbol;
+    for (SymbolId id = 0; id < honest.symbols.size(); ++id) {
+        const auto& item = honest.symbols[id];
+        if (item.kind == SymbolKind::Function && item.type.kind == TypeKind::String && item.owner < honest.symbols.size() &&
+            honest.symbols[item.owner].name == "R" && item.overload_group != no_symbol)
+            alternative = id;
+    }
+    check(alternative != no_symbol, "R's alternative that returns string was found");
+    auto forged = honest;
+    forged.symbols[alternative].type = {TypeKind::Bool, "bool", no_symbol, {}};
+    const auto issues = verify_ir(read_nir(write_nir(forged), "forged.nir"));
+    check(std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+              return issue.message.find("conforms to Convertible<string> but has no 'convert' alternative that returns it") !=
+                     std::string::npos;
+          }),
+          "a record without its string alternative is refused: " +
+              (issues.empty() ? std::string("nothing reported") : issues.front().message));
+    fs::remove_all(directory);
+}
+
+// An index of a projection is spelled as the writer spells it: decimal
+// digits without a sign, spaces or a leading zero, in range of the
+// aggregate (aggregate_index). A borrow's path through a record's components
+// exists only after specialization has erased the records into tuples,
+// which no .nir file carries, so its projections are respelled in process
+// between specialization and reference storage; a tuple's projection is
+// respelled in a .nir round trip. Every other spelling, `01` among them, is
+// refused by the verifier, so reference storage never reads one.
+NEURA_TEST(nir, record_borrow_paths_take_canonical_indices) {
+    const auto directory = fs::temp_directory_path() / "neura-nir-borrow-paths";
+    fs::create_directories(directory);
+    const auto source = directory / "paths.nra";
+    std::ofstream(source) << R"(import Std.Io.Console as console;
+import Std.Program as program;
+
+const In = record (let a: int, let b: int);
+const Out = record (let x: int, let inner: In);
+
+const bump = func(v: &In) {
+    v.b = v.b + 10;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let o = Out(1, In(2, 3));
+        bump(&o.inner);
+        let xs: List<Out> = new;
+        xs.append(Out(4, In(5, 6)));
+        bump(&xs[0].inner);
+        const t = (7, 8);
+        console.print_line(o.x.to_string() + " " + o.inner.a.to_string() + " " + o.inner.b.to_string() + " " +
+            xs[0].x.to_string() + " " + xs[0].inner.a.to_string() + " " + xs[0].inner.b.to_string() + " " +
+            t[1].to_string());
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto lowered = lower_files({source});
+    check(verify_ir(read_nir(write_nir(lowered), "paths.nir")).empty(), "the honest program verifies after .nir");
+    auto honest = lowered;
+    specialize(honest);
+    check(verify_ir(honest).empty(), "the specialized program verifies");
+    // The projections `1` of a program: in a borrow's path (`borrows`) or
+    // of a tuple outside any borrow.
+    const auto projections = [](IrProgram& program, bool borrows) {
+        std::vector<IrNode*> found;
+        const auto under = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::Project && node.text == "1" && node.operands.size() == 1) found.push_back(&node);
+            for (auto& child : node.operands) self(self, child);
+            for (auto& child : node.body) self(self, child);
+        };
+        const auto walk = [&](const auto& self, IrNode& node) -> void {
+            if (node.op == IrOp::ReferencePlace && node.symbol == no_symbol) {
+                if (borrows) under(under, node);
+                return;
+            }
+            if (!borrows && node.op == IrOp::Project && node.text == "1" && node.operands.size() == 1 &&
+                node.operands.front().type.kind == TypeKind::Tuple)
+                found.push_back(&node);
+            for (auto* region : {&node.operands, &node.body, &node.alternative})
+                for (auto& child : *region) self(self, child);
+        };
+        for (auto& body : program.bodies)
+            for (auto& node : body.instructions) walk(walk, node);
+        return found;
+    };
+    auto counted = honest;
+    check_equal(projections(counted, true).size(), std::size_t{2}, "two borrows go through the component 'inner'");
+    auto lowered_count = lowered;
+    check(!projections(lowered_count, false).empty(), "the lowered program projects the tuple");
+    const auto reports_index = [](const std::vector<VerificationIssue>& issues) {
+        return std::ranges::any_of(issues, [](const VerificationIssue& issue) {
+            return issue.message.find("projection index or result type does not match the aggregate field") !=
+                   std::string::npos;
+        });
+    };
+    // `2` is the component count of In and the element count of the tuple.
+    const std::vector<std::string> spellings{"01", "1x", "-1", "+1", " 1", "1 ", "", std::string(25, '9'), "2"};
+    for (const auto& spelling : spellings) {
+        for (std::size_t which = 0; which < 2; ++which) {
+            auto forged = honest;
+            projections(forged, true)[which]->text = spelling;
+            check(reports_index(verify_ir(forged)), "borrow " + std::to_string(which) + " with its index spelled '" +
+                                                        spelling + "' is refused by the verifier");
+        }
+        auto forged = lowered;
+        projections(forged, false).front()->text = spelling;
+        check(reports_index(verify_ir(read_nir(write_nir(forged), "forged.nir"))),
+              "a .nir whose tuple index is spelled '" + spelling + "' is refused by the verifier");
+    }
+    for (const bool optimize : {true, false}) {
+        const auto ran = run_program(lower_files({source}), optimize);
+        check(ran.result.completed, "the program completes");
+        check_equal(ran.output, std::string("1 2 13 4 5 16 8\n"), optimize ? "optimized output" : "unoptimized output");
     }
     fs::remove_all(directory);
 }

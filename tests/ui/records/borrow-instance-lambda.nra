@@ -1,0 +1,8 @@
+// A lambda in a 'mut' method does not borrow 'instance'.
+const P = record (let x: int) (
+    export mut const later = func() {
+        const f = func() { one(&instance); };
+        f();
+    };
+);
+const one = func(a: &P) { a.x = 1; };

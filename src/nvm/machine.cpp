@@ -6004,11 +6004,13 @@ std::vector<DebugValue> Execution::State::debug_children(std::uint32_t index, st
                     continue;
                 }
                 std::string text = "(";
+                std::vector<DebugValue> components;
                 for (std::size_t c = 0; c < fields->size(); ++c) {
-                    text += (c == 0 ? "" : ", ") +
-                            debug_value((*fields)[c], heap_.element(entry, i * fields->size() + c), true).text;
+                    components.push_back(debug_value((*fields)[c], heap_.element(entry, i * fields->size() + c), true));
+                    text += (c == 0 ? "" : ", ") + components.back().text;
                 }
                 values.push_back(DebugValue{element, 0, true, text + ")", 0});
+                values.back().components = std::move(components);
             }
             return values;
         }

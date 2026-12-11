@@ -13,4 +13,4 @@ Box: Class Box<int32> Box<int32>
 Box type: Class Box<string> Box<string>
 interface: Interface Named Named
 int32 string Circle
-true false
+true true

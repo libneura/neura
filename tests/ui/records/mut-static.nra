@@ -1,0 +1,8 @@
+// A static function has no receiver to borrow.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const Q = record (let x: int) (
+    mut static const make = func() -> Q => Q(0);
+);

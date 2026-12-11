@@ -1,0 +1,9 @@
+error[E0449]: the record R has 65 value words, more than the inline limit of 64
+ --> $DIR/too-wide.nra:2:1
+  |
+2 | const R = record (a: (int, int, int, int, int, int, int, int, int, int, int, int, int, int, i...
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this type is stored inline
+  |
+  = help: hold some of the components in a class, which is a reference; a record is never boxed
+
+For more information about this error, try `neura explain E0449`.

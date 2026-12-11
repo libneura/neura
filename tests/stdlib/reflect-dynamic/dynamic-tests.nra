@@ -72,12 +72,12 @@ let DynamicTests = module (
         test.assert_equal_int32(1, counter.reads);
         value.set_field_named("tracked", variants.of(2 as int32));
         test.assert_equal_int32(20, counter.tracked);
-        // A field of a class type, nil and not nil.
-        test.assert(value.field_named("owner").is_nil());
-        value.set_field_named("owner", variants.of(new Point(1, 2)));
+        // A field of an optional record, absent and present: the record is lifted into it.
+        test.assert(value.field_named("owner").get<Point?>() == nil);
+        value.set_field_named("owner", variants.of(Point(1, 2)));
         last owner = counter.owner;
-        if (!owner) {
-            trap_with_message("setting the owner left it nil");
+        if (owner == nil) {
+            trap_with_message("setting the owner left it absent");
         }
         test.assert_equal_int32(2, owner.y);
         value.set_field_named("owner", variants.of(nil as Point?));
@@ -128,7 +128,7 @@ let DynamicTests = module (
         arguments.append(variants.of(3 as int32));
         arguments.append(variants.of(4 as int32));
         last point = variants.construct(types.of<Point>(), 0, arguments).get<Point>();
-        test.assert(point === new Point(3, 4));
+        test.assert(point == Point(3, 4));
         last none: List<variants.Variant> = new;
         last counter = variants.construct(types.of<Counter>(), 0, none).get<Counter>();
         test.assert_equal_int32(5, counter.tracked);
@@ -161,7 +161,7 @@ let DynamicTests = module (
 
     export let test_cursors = func() -> void {
         last counter = new Counter();
-        counter.owner = new Point(5, 6);
+        counter.owner = Point(5, 6);
         counter.names.append("z");
         last root = variants.of(counter);
         last descriptor = root.descriptor();
@@ -171,7 +171,8 @@ let DynamicTests = module (
         if (!owner_field || !names_field || !count_field) {
             trap_with_message("Counter is missing a field descriptor");
         }
-        // The owner field is a Point?: the cursor is on the enum, and its present payload is element 0.
+        // The owner field is a Point?, a record optional: the cursor is on the enum, and its present
+        // payload is element 0, then its component y.
         last at = cursors.at(root).child(owner_field.index).child(0).child(1);
         test.assert_equal_int32(6, at.value().get<int32>());
         test.assert_equal_string("int32", at.descriptor().name);

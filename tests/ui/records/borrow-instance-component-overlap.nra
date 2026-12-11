@@ -1,0 +1,6 @@
+// In a 'mut' method, '&instance' contains the component that '&q' borrows.
+const Q = record (let n: int);
+const P = record (let x: int, let q: Q) (
+    export mut const split = func() { mixed(&instance, &q); };
+);
+const mixed = func(a: &P, b: &Q) { };

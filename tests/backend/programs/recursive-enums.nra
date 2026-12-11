@@ -170,13 +170,13 @@ let Main = module:program.Entry (
         global_tree = Tree.Node(global_tree, Tree.Leaf(5));
         let trees: List<Tree> = new([tree, Tree.Leaf(6), global_tree]);
         let captured = new func() -> int => sum(tree);
-        let holder = new Holder(tree, "h");
-        let other = new Holder(mirror(mirror(tree)), "h");
+        let holder = Holder(tree, "h");
+        let other = Holder(mirror(mirror(tree)), "h");
         console.print_line("field " + sum(box.tree).to_string() + " global " + sum(global_tree).to_string());
         console.print_line("list " + sum(trees[0]).to_string() + " " + sum(trees[1]).to_string() + " " +
             sum(trees[2]).to_string());
         console.print_line("captured " + captured().to_string());
-        console.print_line("record " + (holder == other).to_string() + " " + (holder === other).to_string());
+        console.print_line("record " + (holder == other).to_string() + " " + holder.equals(other).to_string());
         let mixed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
         let same = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
         let changed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(4, Mixed.End) });

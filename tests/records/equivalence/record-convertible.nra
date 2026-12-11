@@ -1,0 +1,70 @@
+// A record conforms to Convertible<T> as a class does, by specialization
+// with no interface value (docs/lang/Types.md, Conversions): `as` to a
+// primitive, to a class and to another record, a generic function bounded
+// by Convertible<T> at a record argument, an interface's default `convert`,
+// a generic record, `as T?` by lifting, and a record with a `mut` method
+// converted through a `const` binding.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Kelvin = class (
+    export let degrees: int64 = 0;
+    export let init = func(degrees: int64) {
+        instance.degrees = degrees;
+    };
+);
+
+const Fahrenheit = record (degrees: int64);
+
+const Celsius = record (let degrees: int64) implements Convertible<int64>, Convertible<string>,
+    Convertible<Kelvin>, Convertible<Fahrenheit> (
+    export mut const warm = func(by: int64) {
+        degrees += by;
+    };
+    export const convert = func -> int64 => degrees
+        or func -> string => degrees.to_string() + " C"
+        or func -> Kelvin => new Kelvin(degrees + 273)
+        or func -> Fahrenheit => Fahrenheit(degrees * 9 / 5 + 32);
+);
+
+let Texted = interface : Convertible<string> (
+    export let convert = func -> string => "plain " + describe();
+    export let describe = func -> string;
+);
+
+const Plain = record (n: int64) implements Texted (
+    export const describe = func -> string => n.to_string();
+);
+
+const Box = record<T> (item: T) implements Convertible<T> (
+    export const convert = func -> T => item;
+);
+
+const measure = func<T: Convertible<int64>>(item: T) -> int64 => item as int64;
+const label = func<T: Convertible<string>>(item: T) -> string => item as string;
+const kelvin = func<T: Convertible<Kelvin>>(item: T) -> Kelvin => item as Kelvin;
+const fahrenheit = func<T: Convertible<Fahrenheit>>(item: T) -> Fahrenheit => item as Fahrenheit;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let c = Celsius(20);
+        c.warm(5);
+        const frozen = c;
+        console.print_line((frozen as int64).to_string() + " " + (frozen as string) + " " +
+            (frozen as Kelvin).degrees.to_string() + " " + (frozen as Fahrenheit).to_string());
+        console.print_line(measure(frozen).to_string() + " " + label(frozen) + " " +
+            kelvin(frozen).degrees.to_string() + " " + fahrenheit(frozen).degrees.to_string());
+        const text: string = frozen.convert();
+        const lifted = frozen as string?;
+        console.print_line(text + " " + (lifted ?? "none"));
+        c.warm(-30);
+        console.print_line((c as int64).to_string() + " " + (frozen as int64).to_string() + " " + label(c));
+        const p = Plain(4);
+        console.print_line((p as string) + " / " + label(p) + " / " + p.convert());
+        const b = Box<int64>(7);
+        const s = Box<string>("seven");
+        console.print_line((b as int64).to_string() + " " + measure(b).to_string() + " " + (s as string) + " " + label(s));
+        return program.ExitCode.Ok;
+    };
+);

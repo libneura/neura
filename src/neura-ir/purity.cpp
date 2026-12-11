@@ -1,4 +1,5 @@
 #include "purity.hpp"
+#include "value_record.hpp"
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
 
@@ -98,6 +99,13 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
                 if (!std::ranges::all_of(variant.payload_types, check)) return false;
             }
             return true;
+        }
+        case TypeKind::Record: {
+            // A record is a value, as immutable as its components' types.
+            if (!record_declaration(program, item.symbol) || !std::ranges::all_of(item.arguments, check)) return false;
+            if (!visiting.insert(item.symbol).second) return true;
+            return std::ranges::all_of(record_fields(program, item.symbol),
+                                       [&](SymbolId field) { return check(program.symbols[field].type); });
         }
         case TypeKind::Object: {
             // A class marked #Immutable, with immutable type arguments; a
@@ -1443,6 +1451,9 @@ bool PurityAnalysis::untracked(const IrType& type) const {
             for (auto cls = item.symbol; valid(cls) && chain.insert(cls).second; cls = symbol(cls).base) {}
             for (const auto& field : program_.symbols)
                 if (field.kind == SymbolKind::Field && chain.contains(field.owner) && holds(field.type)) return true;
+        } else if (item.kind == TypeKind::Record) {
+            for (const auto field : record_fields(program_, item.symbol))
+                if (holds(symbol(field).type)) return true;
         } else if (item.kind == TypeKind::Enum) {
             for (const auto& variant : program_.symbols)
                 if (variant.kind == SymbolKind::Variant && variant.owner == item.symbol &&

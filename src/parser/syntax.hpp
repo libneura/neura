@@ -30,6 +30,7 @@ inline const char* suffix_text(TypeSuffix suffix) {
 }
 
 struct Declaration;
+struct RecordTypeField;
 
 struct TypeSyntax {
     Span span;
@@ -42,6 +43,10 @@ struct TypeSyntax {
     // Copies of the type share the declaration, which identifies the
     // occurrence (Types.md, Anonymous classes).
     std::shared_ptr<Declaration> anonymous{};
+    // An anonymous record type, `record (x: int, y: string)`: the name is
+    // "[record]", `arguments` are the field types as written, and these
+    // their fields, in the same order.
+    std::shared_ptr<const std::vector<RecordTypeField>> record_fields{};
     // The token of each suffix, in the order of `suffixes`: both layers of
     // `??` name its one token.
     std::vector<Span> suffix_spans{};
@@ -95,6 +100,17 @@ struct TagSyntax {
     // Read from the modifier word `sealed` or `synchronized`, not written
     // as a tag: a diagnostic names it as written.
     bool word{};
+};
+
+// A field of an anonymous record type, `record (name: Type, ...)`
+// (Types.md, Anonymous records): its name, and what lowering refuses there
+// (a `let` word, a default value) or checks (its tags).
+struct RecordTypeField {
+    std::string name;
+    Span name_span;
+    std::vector<TagSyntax> tags;
+    std::optional<Span> let_word{};
+    std::optional<Span> default_value{};
 };
 
 struct Expr;
@@ -156,6 +172,10 @@ struct Expr {
         // `type` the operand read as a type, when it parses as one; lowering
         // decides which it is. The span starts at `typeof`.
         TypeOf,
+        // `record { name: value, ... }` (Types.md, Anonymous records): the
+        // operands are the values in written order, and `field_names` and
+        // `field_spans` name their fields. The span starts at `record`.
+        RecordValue,
     };
 
     Kind kind;
@@ -392,6 +412,9 @@ struct PatternSyntax {
     // A binding written `{ label }` in a braced payload, which names the
     // field and binds it to that name.
     bool shorthand{};
+    // A Variant pattern written `record { ... }`: an anonymous record's
+    // destructuring, which names no type.
+    bool anonymous_record{};
 };
 
 // A proposition in a law statement or proof. The expression operands are
@@ -649,6 +672,9 @@ struct Declaration {
     bool extension{};
     bool extension_set{};
     std::optional<Span> extension_word{};
+    // `mut` before a method of a record's body (Types.md, Records): the
+    // method's receiver is the caller's place.
+    std::optional<Span> mut_word{};
     // A record (docs/design/Records030.md): a class whose members the parser
     // built from its components. Lowering adds its value members.
     std::shared_ptr<const RecordSyntax> record{};

@@ -1,5 +1,7 @@
 #include "refactor.hpp"
 
+#include "neura-ir/value_record.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -40,6 +42,16 @@ std::string indentation(const EditorDocument& document, std::size_t offset) {
 std::string type_source(const TypeSyntax& type, const std::map<std::string, std::string>& substitutions = {}) {
     if (type.anonymous) return {};
     std::string result = type.reference ? "&" : "";
+    if (type.record_fields) {
+        // An anonymous record as it is written (Types.md, Anonymous records).
+        result += "record (";
+        for (std::size_t i = 0; i < type.record_fields->size() && i < type.arguments.size(); ++i)
+            result += (i ? ", " : "") + (*type.record_fields)[i].name + ": " +
+                      type_source(type.arguments[i], substitutions);
+        result += ')';
+        for (const auto suffix : type.suffixes) result += suffix_text(suffix);
+        return result;
+    }
     if (auto found = substitutions.find(type.name); found != substitutions.end()) result += found->second;
     else result += type.name;
     if (type.name == "[function]") {
@@ -89,6 +101,14 @@ std::string ir_type_source(const IrType& type) {
         if (type.kind == TypeKind::Callable) result += ") -> " + ir_type_source(type.arguments.back());
         else result += count == 1 ? ",)" : ")";
         return result;
+    }
+    if (type.kind == TypeKind::Record && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) {
+            arguments.push_back(ir_type_source(argument));
+            if (arguments.back().empty()) return {};
+        }
+        return anonymous_record_text(type.name, arguments);
     }
     std::string result = type.name;
     if (result.empty()) {

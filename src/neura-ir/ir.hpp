@@ -31,7 +31,16 @@ enum class TypeKind {
     // value, a code point in 0..0x10FFFF that is not a surrogate. It is not
     // an integer: no arithmetic, and `as` converts it only to and from
     // uint32. The converter gives it one uint32 word.
-    Char
+    Char,
+    // NeuraIR nir_value_records_minor (value_record.hpp): a value record,
+    // a nominal value type whose words are its components'. `symbol` is the
+    // record's declaration (a class symbol carrying class.record) and
+    // `arguments` its type arguments (none after specialization, which
+    // names the record's instance). Its words are laid out as the tuple of
+    // its components' types.
+    // Its kind follows Char so that a file without records keeps its bytes;
+    // the reader checks each kind against its own minor (type_minor).
+    Record
 };
 
 struct IrType {
@@ -412,6 +421,9 @@ struct IrProgram {
     // information from lowering, for navigation and rename; not part of a
     // .nir file, and later stages leave it as lowering wrote it.
     std::vector<std::pair<Span, SymbolId>> name_uses{};
+    // Set by erase_value_records (value_record.hpp), after which a record
+    // is built by Tuple and read by Project; not part of a .nir file.
+    bool records_erased = false;
     std::vector<DerivedCodec> derived_codecs{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not
@@ -439,6 +451,11 @@ struct IrProgram {
     // stages read optionality from here and do not recognise the library
     // declaration themselves.
     std::map<SymbolId, IrType> optional_instances{};
+    // Where the program instantiated each instance of a generic declaration
+    // and each body specialization copied, at the start of its chain of
+    // instantiations. Set by specialization (never written to .nir), read
+    // only to report a diagnostic at the program's code.
+    std::map<SymbolId, Span> instantiation_sites{};
     // Each specialized instance of a generic class, interface or enum, with
     // the generic declaration it copies and its type arguments, which the
     // instance's own type no longer carries, and each class that holds a

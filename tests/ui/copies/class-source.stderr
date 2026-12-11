@@ -4,6 +4,6 @@ error[E0572]: 'with' copies a record, and this is 'Shape'
 6 | let copy = with(shape) { };
   |                 ^^^^^ not a value of a record type
   |
-  = help: construct the class with 'new', or declare it as a record
+  = help: construct the class with 'new', or declare a record
 
 For more information about this error, try `neura explain E0572`.

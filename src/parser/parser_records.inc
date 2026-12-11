@@ -120,7 +120,7 @@ bool header_group() const {
 // constructor's parameters; lowering declares the constructor, and reports
 // a second `init` (Types.md, Class headers).
 //   component := {tag | doc-comment} ['export'] ['let'] name ':' type ['=' expression]
-void class_header(Declaration& result) {
+void class_header(Declaration& result, bool keep_unfinished = false) {
     const auto open = advance().span;
     while (!at_end() && !at(")")) {
         const nesting::Level level(current().span);
@@ -201,6 +201,18 @@ void class_header(Declaration& result) {
     }
     result.header_open = open;
     result.header_close = current().span;
+    if (keep_unfinished && at_end() && !result.components.empty()) {
+        // `const P = record (id: int64,` at the end of the buffer: the one
+        // error is the unclosed '('; the record keeps the components read
+        // so far, so that the editor knows it.
+        try {
+            expected("')'", ")");
+        } catch (const Diagnostic& error) {
+            record(error);
+        }
+        unfinished_at_end_ = true;
+        return;
+    }
     expect(")");
 }
 
@@ -609,7 +621,29 @@ bool at_record_component(std::size_t offset) const {
 bool at_record() const {
     if (!at_contextual("record")) return false;
     if (next_keyword(1, "implements")) return true;
+    // `record () implements I` and `record () (...)`: a record without
+    // components, which the declaration refuses by name.
+    if (next_is(1, "(") && next_is(2, ")") && (next_keyword(3, "implements") || next_is(3, "("))) return true;
     return next_is(1, "(") && at_record_component(2);
+}
+
+// A ';' at the top level of a record's header, which a member written
+// among the components would have: the header holds components only.
+void check_record_header_members() const {
+    std::size_t depth = 0;
+    for (std::size_t offset = 0; cursor_ + offset < tokens_.size(); ++offset) {
+        const auto& token = tokens_[cursor_ + offset];
+        if (token.kind == TokenKind::End) return;
+        if (next_is(offset, "(") || next_is(offset, "[") || next_is(offset, "{")) ++depth;
+        if (next_is(offset, ")") || next_is(offset, "]") || next_is(offset, "}")) {
+            if (--depth == 0) return;
+        }
+        if (depth == 1 && next_is(offset, ";"))
+            throw Diagnostic(token.span, "expected ',' or ')' after a record component").with_code("E0202")
+                .label("a record's components are separated by ','")
+                .help("write methods and static members in a body after the header, as in "
+                      "'record (x: int) ( export const f = func() -> int => x; )'");
+    }
 }
 
 // The initializer of an unannotated declaration, when it is a record or a
@@ -617,7 +651,8 @@ bool at_record() const {
 bool record_initializer(Declaration& result) {
     if (!at_contextual("record")) return false;
     if (next_is(1, "<")) {
-        // `record<T> (x: T)` would be a generic call with a named argument.
+        // `record<T> (x: T)`: a generic record when its generics close
+        // before a '(' that begins a component; otherwise an expression.
         std::size_t offset = 2;
         std::size_t depth = 1;
         while (cursor_ + offset < tokens_.size() && depth > 0) {
@@ -627,17 +662,9 @@ bool record_initializer(Declaration& result) {
             if (next_is(offset, ">")) --depth;
             ++offset;
         }
-        if (depth == 0 && next_is(offset, "(")) {
-            const auto component = skip_tags_ahead(offset + 1);
-            if (cursor_ + component + 1 < tokens_.size() &&
-                tokens_[cursor_ + component].kind == TokenKind::Identifier && next_is(component + 1, ":")) {
-                throw Diagnostic(tokens_[cursor_ + component + 1].span, "unexpected ':' in an argument list")
-                    .with_code("E0202")
-                    .label("'record<...>' is read as a call, and its arguments are expressions")
-                    .help("a record is not generic in this release");
-            }
-        }
-        return false;
+        if (depth != 0 || !next_is(offset, "(") || !at_record_component(offset + 1)) return false;
+        record_declaration(result);
+        return true;
     }
     if (!at_record()) return false;
     record_declaration(result);
@@ -659,131 +686,58 @@ void check_record_type(const Declaration& result) {
     if (!result.type || result.type->name != "record" || !result.type->arguments.empty() || !at("(")) return;
     throw Diagnostic(current().span, "unexpected '(' after the type 'record'").with_code("E0202")
         .label("a type ends before this")
-        .help("a record is declared as 'let Name = record (...);' and named by that name in a type");
+        .help("a record is declared as 'const Name = record (...);' and named by that name in a type");
 }
 
+// `record [generics] (components) [implements I, ...] [( members )]`
+// (Types.md, Records). The components are a header, as a class's are
+// (class_header): each declares a field and a parameter of the record's
+// one constructor, in order, `last` unless written `let`, and the record
+// exports every component. The body holds methods, `mut` methods, static
+// members and nested helpers; lowering refuses an instance field there.
 void record_declaration(Declaration& result) {
     const auto& word = advance();
     auto syntax = std::make_shared<RecordSyntax>();
     syntax->keyword = word.span;
     result.kind = Declaration::Kind::Class;
-    if (match("implements")) {
-        // Edge case 146: `let P = record implements` at the end of the
-        // buffer is an unfinished type list, E0206, not a missing name.
+    result.generics = generic_parameters();
+    if (at("implements")) {
+        // The 0.3.0 order, `record implements I (...)`: read on, so that
+        // the rest of the record is known.
+        const auto implements = advance().span;
+        syntax->problems.emplace_back(implements, "'implements' follows a record's components");
         if (at_end())
             throw Diagnostic(after_previous(), "expected an interface after 'implements'").with_code("E0206")
                 .label("the file ends before the interfaces of the record")
-                .help("name an interface, as in 'record implements Named (name: string)'");
+                .help("name an interface, as in 'record (name: string) implements Named'");
         do {
             result.interfaces.push_back(type());
         } while (match(","));
     }
-    expect("(");
-    Declaration constructor{};
-    constructor.kind = Declaration::Kind::Function;
-    constructor.name = "init";
-    constructor.name_span = word.span;
-    constructor.span = word.span;
-    constructor.exported = true;
-    constructor.has_body = true;
-    constructor.expression_body = true;
-    constructor.generated = true;
-    constructor.type = TypeSyntax{word.span, "void", {}, {}};
-    while (!at_end() && !at(")")) {
-        const auto tags_start = cursor_;
-        auto tags = tag_list();
-        const auto tags_documentation = tag_documentation(tags_start);
-        const auto component_start = cursor_;
-        const auto documentation = current().documentation ? current().documentation : tags_documentation;
-        while (at_declaration()) {
-            syntax->problems.emplace_back(current().span, "a record component takes no '" + current().text + "'");
-            advance();
-        }
-        const auto& name = identifier();
-        if (!at(":")) {
-            throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
-                             "expected ':' and a type after the component name")
-                .with_code("E0202")
-                .label(current().kind == TokenKind::End ? "expected ':' before the end of the file"
-                                                        : "expected ':', " + found_text(current()))
-                .help("a record's components are not grouped: write each as 'name: Type'");
-        }
+    if (at("(") && next_is(1, ")")) {
+        syntax->problems.emplace_back(current().span, "a record needs at least one component");
         advance();
-        auto component_type = [&] {
-            try {
-                return type();
-            } catch (Diagnostic& error) {
-                error.help("a record component is 'name: Type'; 'record' is a reserved word, so 'record(...)' "
-                           "always begins a record");
-                throw;
-            }
-        }();
-        if (at("=")) {
-            syntax->problems.emplace_back(current().span, "a record component has no default value");
-            advance();
-            expression();
-        }
-        if (at(";")) {
-            auto error = Diagnostic(current().span, "expected ',' or ')' after a record component").with_code("E0202")
-                .label("a record's components are separated by ','")
-                .help("a record holds components only: declare a class to give it methods or other members");
-            // Skip the rest of the record, so that what follows its ')' is read
-            // as the rest of the declaration.
-            std::size_t depth = 0;
-            while (!at_end()) {
-                if (at("(") || at("[") || at("{")) ++depth;
-                if (at(")") || at("]") || at("}")) {
-                    if (depth == 0) {
-                        advance();
-                        break;
-                    }
-                    --depth;
-                }
-                advance();
-            }
-            throw error;
-        }
-        Declaration field{};
-        field.kind = Declaration::Kind::Binding;
-        field.name = name.text;
-        field.name_span = name.span;
-        field.exported = true;
-        field.constant = true;
-        field.last = true;
-        field.type = component_type;
-        field.tags = std::move(tags);
-        field.documentation = documentation;
-        field.span = span_from(component_start);
-        Parameter parameter{};
-        parameter.span = name.span;
-        parameter.name = name.text;
-        parameter.type = std::move(component_type);
-        constructor.parameters.push_back(std::move(parameter));
-        result.members.push_back(std::move(field));
-        if (!match(",")) break;
-    }
-    syntax->close = current().span;
-    if (at_end() && !result.members.empty()) {
-        // Edge case 141: `let P = record (id: int64,` at the end of the
-        // buffer. The one error is the unclosed '('; the record keeps the
-        // components read so far, so that the editor knows `P`.
-        try {
-            expected("')'", ")");
-        } catch (const Diagnostic& error) {
-            record(error);
-        }
-        unfinished_at_end_ = true;
+        syntax->close = current().span;
+        advance();
     } else {
-        expect(")");
+        if (!at("(")) expected("'('", "(");
+        check_record_header_members();
+        class_header(result, true);
+        syntax->close = *result.header_close;
     }
-    if (result.members.empty()) syntax->problems.emplace_back(syntax->close, "a record needs at least one component");
-    Statement set{};
-    set.kind = Statement::Kind::Expression;
-    set.span = word.span;
-    set.expressions.push_back(make_expression(Expr::Kind::Name, word.span, "set"));
-    constructor.body.push_back(std::move(set));
-    result.members.push_back(std::move(constructor));
-    expand_constructor_shorthands(result);
+    // Every component of a record is exported.
+    for (auto& member : result.members)
+        if (member.component) member.exported = true;
+    if (match("implements")) {
+        if (at_end())
+            throw Diagnostic(after_previous(), "expected an interface after 'implements'").with_code("E0206")
+                .label("the file ends before the interfaces of the record")
+                .help("name an interface, as in 'record (name: string) implements Named'");
+        do {
+            result.interfaces.push_back(type());
+        } while (match(","));
+    }
+    if (at("(")) declaration_body(result, "a record");
     result.record = std::move(syntax);
 }
 
@@ -912,4 +866,220 @@ bool accessor_clause_form(AccessorClause& clause, Declaration::Kind owner) {
     clause.bodyless = true;
     advance();
     return true;
+}
+
+// Anonymous records (Types.md, Anonymous records). `record` begins an
+// anonymous record type in a type position when '(' follows it; a '{' there
+// is the value syntax written where a type goes, which is reported. Lowering
+// checks the fields (E0570): the parser reads a `let` word, a default value
+// and tags so that each is reported where it is written.
+//   type  := 'record' '(' field {',' field} [','] ')'
+//   field := {tag} ['let'] name ':' type ['=' expression]
+bool at_anonymous_record_type() const {
+    return at_contextual("record") && (next_is(1, "(") || next_is(1, "{"));
+}
+
+TypeSyntax anonymous_record_type() {
+    advance(); // record
+    if (at("{"))
+        throw Diagnostic(current().span, "an anonymous record type lists its fields in parentheses").with_code("E0202")
+            .label("'{' begins a record value, not a type")
+            .help("write the type as 'record (x: int, y: int)'; 'record { x: 1, y: 2 }' is a value of it");
+    expect("(");
+    auto fields = std::make_shared<std::vector<RecordTypeField>>();
+    TypeSyntax result{};
+    while (!at_end() && !at(")")) {
+        const nesting::Level level(current().span);
+        RecordTypeField field{};
+        field.tags = tag_list();
+        if (next_keyword(0, "let")) field.let_word = advance().span;
+        const auto& name = declared_name();
+        field.name = name.text;
+        field.name_span = name.span;
+        if (!at(":")) {
+            throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
+                             "expected ':' and a type after the field name")
+                .with_code("E0202")
+                .label(current().kind == TokenKind::End ? "expected ':' before the end of the file"
+                                                        : "expected ':', " + found_text(current()))
+                .help("an anonymous record's fields are written 'name: Type', as in 'record (x: int, y: int)'");
+        }
+        advance();
+        result.arguments.push_back(type());
+        if (at("=")) {
+            const auto equals = cursor_;
+            advance();
+            (void)expression();
+            field.default_value = span_from(equals);
+        }
+        fields->push_back(std::move(field));
+        if (!match(",")) break;
+    }
+    expect(")");
+    result.name = "[record]";
+    result.record_fields = std::move(fields);
+    return result;
+}
+
+// At `record` in an expression: a record value follows when '{' does, and
+// then '}' or a field name and ':'. `record` stays a name anywhere else.
+bool at_record_value() const {
+    if (!at_contextual("record") || !next_is(1, "{")) return false;
+    if (next_is(2, "}")) return true;
+    return cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, ":");
+}
+
+// `record { name: value, ... }`: the values in written order.
+Expr record_value(std::size_t start) {
+    advance(); // record
+    advance(); // {
+    auto result = make_expression(Expr::Kind::RecordValue, tokens_[start].span);
+    while (!at("}")) {
+        if (current().kind != TokenKind::Identifier) {
+            if (current().kind == TokenKind::End) expected("'}'", "}");
+            throw Diagnostic(current().span, "expected a field name").with_code("E0202")
+                .label("expected a field name, " + found_text(current()))
+                .help("a record value lists its fields as 'name: value'");
+        }
+        const auto& name = advance();
+        if (!at(":")) {
+            throw Diagnostic(current().kind == TokenKind::End ? after_previous() : current().span,
+                             "expected ':' after the field name").with_code("E0202")
+                .label(current().kind == TokenKind::End ? "expected ':' before the end of the file"
+                                                        : "expected ':', " + found_text(current()))
+                .help("a record value lists its fields as 'name: value'");
+        }
+        advance();
+        result.field_names.push_back(name.text);
+        result.field_spans.push_back(name.span);
+        result.operands.push_back(expression());
+        if (!match(",")) break;
+    }
+    expect("}");
+    result.span = span_from(start);
+    return result;
+}
+
+// Whether an anonymous class body holds only exported, typed `let` instance
+// fields: the body an anonymous record replaces (E0298).
+static bool fields_only_body(const Declaration& body) {
+    if (body.base || !body.interfaces.empty() || body.members.empty()) return false;
+    return std::ranges::all_of(body.members, [](const Declaration& member) {
+        return member.kind == Declaration::Kind::Binding && !member.static_member && !member.override_member &&
+               !member.constant && !member.last && member.exported && member.type && member.accessors.empty() &&
+               member.tags.empty() && !member.promote_import && member.overloads.empty() &&
+               !member.component && member.name != "_" &&
+               !(member.initializer && member.initializer->kind == Expr::Kind::Import);
+    });
+}
+
+// Whether `tokens` hold a comparison that could have a value of an anonymous
+// class as an operand: `==`, `!=`, `===` or `!==` with no literal beside it
+// (both operands have one type, so a literal operand makes it a scalar,
+// string or boolean comparison). The anonymous record the fix writes compares
+// its fields, where the class compared by identity.
+static bool may_compare_instances(const std::vector<Token>& tokens) {
+    const auto literal = [](const Token& token) {
+        return token.kind == TokenKind::Integer || token.kind == TokenKind::Float ||
+               (token.kind == TokenKind::String && !token.parts) ||
+               (token.kind == TokenKind::Keyword && (token.text == "true" || token.text == "false"));
+    };
+    for (std::size_t index = 0; index < tokens.size(); ++index) {
+        const auto& token = tokens[index];
+        if (token.kind == TokenKind::String && token.parts) {
+            for (const auto& part : *token.parts) {
+                if (part.kind == InterpolationPart::Kind::Hole && may_compare_instances(part.tokens)) return true;
+            }
+        }
+        if (token.kind != TokenKind::Symbol ||
+            (token.text != "==" && token.text != "!=" && token.text != "===" && token.text != "!==")) {
+            continue;
+        }
+        const bool before = index > 0 && literal(tokens[index - 1]);
+        const bool after = index + 1 < tokens.size() && literal(tokens[index + 1]);
+        if (!before && !after) return true;
+    }
+    return false;
+}
+
+// The anonymous class is retired (E0298). `start` and `close` are the
+// tokens of `class` and of the ')' that ends the body. A fields-only body is
+// an anonymous record: the fix writes its type where no field has an
+// initializer; where every field has one and the class is constructed right
+// here, by `new class (...)()` or as the annotation of `= new`, it writes the
+// record value with the initializers, in written order, and the type. Any
+// other body has no fix: a named class, a record or a closure is the author's
+// choice. Nor is there a fix where the file compares values that could be of
+// the class: `==` on the class is identity and on the record it is
+// structural, a change the author makes by hand.
+void retired_anonymous_class(const Declaration& body, std::size_t start, std::size_t close) {
+    const auto& keyword = tokens_[start].span;
+    auto error = Diagnostic(keyword, "the anonymous class is retired").with_code("E0298")
+                     .label("an anonymous class");
+    const auto file = SourceMap::global().find(keyword.file);
+    if (!fields_only_body(body) || !file) {
+        error.note("an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not "
+                   "exported 'let' fields is a class of its own")
+            .help("declare a named class, a record or a closure in its place");
+        record(error);
+        return;
+    }
+    error.note("a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and "
+               "'record { x: 1 }' a value of it, whose fields are 'last'");
+    const auto text = [&](const Span& span) { return std::string(file_text(*file, span)); };
+    std::string type_text = "record (";
+    std::string value_text = "record { ";
+    std::size_t initialized = 0;
+    for (const auto& member : body.members) {
+        const bool first = &member == &body.members.front();
+        type_text += (first ? "" : ", ") + member.name + ": " + text(member.type->span);
+        value_text += (first ? "" : ", ") + member.name + ": " +
+                      (member.initializer ? text(member.initializer->span) : std::string("..."));
+        if (member.initializer) ++initialized;
+    }
+    type_text += ")";
+    value_text += " }";
+    const auto through = [&](std::size_t from, std::size_t to) {
+        auto span = tokens_[from].span;
+        span.length = tokens_[to].span.offset + tokens_[to].span.length - span.offset;
+        return span;
+    };
+    const bool all = initialized == body.members.size();
+    if (may_compare_instances(tokens_)) {
+        error.help("this file compares values with '==', '!=', '===' or '!==', and an anonymous record compares its "
+                   "fields where the class compares identity, so the fix is not offered: write the type as '" +
+                   type_text + "' and construct each value with every field, as in '" + value_text +
+                   "', then check each comparison");
+        record(error);
+        return;
+    }
+    const bool constructed = start > 0 && tokens_[start - 1].kind == TokenKind::Keyword &&
+                             tokens_[start - 1].text == "new" && close + 2 < tokens_.size() &&
+                             tokens_[close + 1].text == "(" && tokens_[close + 2].text == ")";
+    const auto after_new = [&](std::size_t index) {
+        if (index >= tokens_.size()) return false;
+        const auto& token = tokens_[index];
+        return token.kind == TokenKind::End ||
+               (token.kind == TokenKind::Symbol &&
+                (token.text == ";" || token.text == "," || token.text == ")" || token.text == "]" ||
+                 token.text == "}"));
+    };
+    const bool annotation = close + 3 < tokens_.size() && tokens_[close + 1].text == "=" &&
+                            tokens_[close + 2].kind == TokenKind::Keyword && tokens_[close + 2].text == "new" &&
+                            after_new(close + 3);
+    if (constructed && all) {
+        error.suggest("construct the anonymous record", {{through(start - 1, close + 2), value_text}},
+                      Applicability::MachineApplicable);
+    } else if (annotation && all) {
+        error.suggest("write the anonymous record type and a value of it",
+                      {{through(start, close), type_text}, {tokens_[close + 2].span, value_text}},
+                      Applicability::MachineApplicable);
+    } else if (initialized == 0 && !constructed && !annotation) {
+        error.suggest("write the anonymous record type", through(start, close), type_text,
+                      Applicability::MachineApplicable);
+    } else {
+        error.help("write the type as '" + type_text + "', and construct each value with every field, as in '" +
+                   value_text + "'");
+    }
+    record(error);
 }

@@ -5,6 +5,7 @@
 #include "float.hpp"
 #include "integer.hpp"
 #include "optional_layout.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -34,7 +35,7 @@ std::string type_identity(const IrType& type) {
 }
 
 bool inline_value(const IrProgram& program, const IrType& type) {
-    if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Any) return true;
+    if (is_aggregate(type) || type.kind == TypeKind::Any) return true;
     return type.kind == TypeKind::Enum && type.symbol < program.symbols.size() &&
            has_enum_payload(program, type.symbol);
 }
@@ -59,7 +60,7 @@ ValueLayouts::ValueLayouts(const IrProgram& program)
 }
 
 bool ValueLayouts::inline_value(const IrType& type) const {
-    if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Any) return true;
+    if (is_aggregate(type) || type.kind == TypeKind::Any) return true;
     return type.kind == TypeKind::Enum && payload_enums_.contains(type.symbol);
 }
 
@@ -105,7 +106,13 @@ std::string ValueLayouts::word_key(const IrType& word) {
         if (!inline_value(element)) return prefix + "(" + word_key(element) + ")";
         // A tuple of one word is stored as that word.
         const IrType* single = &element;
-        while (single->kind == TypeKind::Tuple && single->arguments.size() == 1) single = &single->arguments.front();
+        IrType single_storage;
+        while (is_aggregate(*single)) {
+            auto parts = aggregate_parts(program_, *single);
+            if (parts.size() != 1) break;
+            single_storage = std::move(parts.front());
+            single = &single_storage;
+        }
         if (!inline_value(*single)) return prefix + "(" + word_key(*single) + ")";
         // The element's aggregate is named by the element's type: it may hold
         // a collection of itself, which a key built from its words could not.
@@ -125,7 +132,8 @@ void ValueLayouts::enter(SymbolId enumeration) {
     std::string path;
     if (const auto cycles = find_containment_cycles(program_); !cycles.empty())
         path = ": " + describe_containment_cycle(program_, cycles.front());
-    throw std::logic_error("an enum holds itself inline after boxing: " + program_.symbols[enumeration].name + path);
+    throw std::logic_error("an enum or record holds itself inline after boxing: " + program_.symbols[enumeration].name +
+                           path);
 }
 
 ValueLayouts::Counts ValueLayouts::counts(const IrType& type) {
@@ -146,6 +154,13 @@ ValueLayouts::Counts ValueLayouts::counts(const IrType& type) {
     }
     if (type.kind == TypeKind::Tuple) {
         for (const auto& element : type.arguments) add(result, counts(element));
+        return result;
+    }
+    if (type.kind == TypeKind::Record) {
+        // E0448 leaves no record that holds itself inline.
+        enter(type.symbol);
+        for (const auto& component : record_component_types(program_, type)) add(result, counts(component));
+        active_.erase(type.symbol);
         return result;
     }
     if (const auto found = enum_counts_.find(type.symbol); found != enum_counts_.end()) return found->second;
@@ -209,11 +224,13 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.characters.assign(result.words.size(), false);
         return result;
     }
-    if (type.kind == TypeKind::Tuple) {
+    if (is_aggregate(type)) {
+        // A record is laid out as the tuple of its components.
+        if (type.kind == TypeKind::Record) enter(type.symbol);
         result.form = ValueLayout::Form::Tuple;
-        result.parts = type.arguments;
-        for (std::size_t i = 0; i < type.arguments.size(); ++i) {
-            const auto& inner = layout(type.arguments[i], where);
+        result.parts = aggregate_parts(program_, type);
+        for (std::size_t i = 0; i < result.parts.size(); ++i) {
+            const auto& inner = layout(result.parts[i], where);
             auto& positions = result.elements.emplace_back();
             for (std::size_t word = 0; word < inner.words.size(); ++word) {
                 positions.push_back(result.words.size());
@@ -222,6 +239,7 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
                 result.suffixes.push_back("." + std::to_string(i) + inner.suffixes[word]);
             }
         }
+        if (type.kind == TypeKind::Record) active_.erase(type.symbol);
         if (result.words.empty()) throw Diagnostic(where, "a tuple without elements has no value").with_code("E0802");
         return result;
     }

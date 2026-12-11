@@ -1,0 +1,13 @@
+error[E0402]: the 'mut' method 'bump' is called on a writable place, and 'p' is a constant binding
+ --> $DIR/mut-const-receiver.nra:6:39
+  |
+6 | const f = func() { const p = P(1, 2); p.bump(); };
+  |                                       ^ cannot be changed
+  |                          - declared here
+  |
+help: consider declaring it with 'let'
+  |
+6 | const f = func() { let p = P(1, 2); p.bump(); };
+  |                    ~~~
+
+For more information about this error, try `neura explain E0402`.

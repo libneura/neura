@@ -1,0 +1,7 @@
+error[E1409]: type P is not supported in Phase 1 laws
+ --> $DIR/record-domain.nra:6:13
+  |
+6 |         for p: P;
+  |             ^
+
+For more information about this error, try `neura explain E1409`.

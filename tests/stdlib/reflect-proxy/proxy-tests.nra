@@ -81,7 +81,7 @@ let ProxyTests = module (
         last store = proxies.create<Store>(new Recorder());
         last tags: List<string> = new;
         tags.append("a");
-        test.assert(test.assert_some(store.put(new Point(4, 0), tags)) == 5);
+        test.assert(test.assert_some(store.put(Point(4, 0), tags)) == 5);
     };
 
     export let test_extended_interfaces = func() -> void {

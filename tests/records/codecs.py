@@ -111,7 +111,7 @@ class Codecs(unittest.TestCase):
         return {data[24 + 24 * i: 28 + 24 * i].decode() for i in range(count)}
 
     def test_wire_and_artifacts(self):
-        for name in ("record", "wire", "bounds", "optional", "absence", "characters"):
+        for name in ("record", "wire", "bounds", "optional", "absence", "characters", "defaults"):
             with self.subTest(name=name):
                 source = FIXTURES / (name + ".nra")
                 expected = (FIXTURES / (name + ".expected")).read_text().splitlines()
@@ -197,7 +197,7 @@ import Std.Program as program;
 import * from Std.Core.Result;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
-        match (m.KeyJson.encode(new m.Key(8))) {{
+        match (m.KeyJson.encode(m.Key(8))) {{
             Result.Ok(text) => {{ console.print_line(text); }},
             Result.Err(_) => {{ return program.ExitCode.Failure; }},
         }}

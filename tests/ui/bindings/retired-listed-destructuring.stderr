@@ -72,14 +72,14 @@ help: write the names without parentheses
 error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
   --> $DIR/retired-listed-destructuring.nra:19:9
    |
-19 |     let (u, v): (class (export let n: int = 1;), class (export let n: int = 1;)) = new, new;
+19 |     let (u, v): (record (n: int), record (n: int)) = record { n: 1 }, record { n: 1 };
    |         ^^^^^^ names in parentheses take a single tuple
    |
    = note: a multiple declaration lists its names without parentheses and gives them one value each
 help: write the names without parentheses
    |
-19 |     let u: class (export let n: int = 1;), v: class (export let n: int = 1;) = new, new;
-   |          ++++++++++++++++++++++++++++++++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+19 |     let u, v: record (n: int) = record { n: 1 }, record { n: 1 };
+   |             ~~~~~~~~~~~~~~~~~
 
 error[E0224]: a destructuring with one value per name is retired; write 'let a, b = x, y;'
   --> $DIR/retired-listed-destructuring.nra:20:13

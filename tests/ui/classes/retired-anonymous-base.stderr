@@ -1,0 +1,19 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-base.nra:6:36
+  |
+6 | const make = func() -> Base => new class : Base ( export let extra: int = 1; )();
+  |                                    ^^^^^ an anonymous class
+  |
+  = note: an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not exported 'let' fields is a class of its own
+  = help: declare a named class, a record or a closure in its place
+
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-base.nra:8:37
+  |
+8 | ...Named => new class implements Named ( export override let label = func -> string => "x"; )();
+  |                 ^^^^^ an anonymous class
+  |
+  = note: an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not exported 'let' fields is a class of its own
+  = help: declare a named class, a record or a closure in its place
+
+For more information about this error, try `neura explain E0298`.

@@ -1,6 +1,11 @@
 error[E0602]: a value of type B is not transferable, so it cannot be given to a spawned task
   --> $DIR/transfer-cycle-asked-first.nra:22:24
    |
+ 7 |     const A = enum (Nil, X(B), Y(List<int>));
+   |                                ------------ the variant 'Y' holds a value of type List<int32> here
+ 8 |     const B = enum (Z(A), W(int));
+   |                     ---- the variant 'Z' holds a value of type A here
+...
 22 |             spawn take(B.W(1));
    |                        ^^^^^^ not transferable
 

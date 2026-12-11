@@ -1,0 +1,9 @@
+// A 'mut' method's call passes its arguments in parameter order.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const Q = record (let x: int) (
+    export mut const add = func(a: int, b: int) { x += a - b; };
+);
+const f = func() { let q = Q(0); q.add(b: 1, a: 2); };

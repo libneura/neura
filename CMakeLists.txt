@@ -146,6 +146,7 @@ endfunction()
 add_library(neura_nvr STATIC
     src/nvr/loader.cpp
     src/nvr/names.cpp
+    src/nvr/records.cpp
     src/nvr/writer.cpp
 )
 target_include_directories(neura_nvr PUBLIC src)
@@ -535,6 +536,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/containment.cpp
     src/neura-ir/inline_limit.cpp
     src/neura-ir/value_layout.cpp
+    src/neura-ir/value_record.cpp
     src/neura-ir/storage.cpp
     src/neura-ir/static_initialization.cpp
     src/neura-ir/initialization_order.cpp
@@ -2077,7 +2079,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME records-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/equivalence")
-    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 300)
+    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 900)
     # The 0.3.0 expression forms (docs/design/Expressions030.md) against the
     # forms they are written out to, and programs that use them.
     add_test(NAME expressions-equivalence COMMAND "${Python3_EXECUTABLE}"

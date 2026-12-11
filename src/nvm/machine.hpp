@@ -433,6 +433,9 @@ struct DebugValue {
     std::uint32_t layout = nvr::absent;
     // Set when `text` shows only the start of a string.
     bool shortened = false;
+    // The components of an element of an array or list whose element type is
+    // a group of words, in order; empty for any other value.
+    std::vector<DebugValue> components{};
 };
 
 struct DebugFrame {

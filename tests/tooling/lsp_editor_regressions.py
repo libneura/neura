@@ -228,9 +228,9 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertEqual([item['label'] for item in items], ['useful'])
         self.assertIn('Zero', self.labels('import * from Std.Time.*;\nlet copy = Z<cursor>;'))
 
-    def test_anonymous_class_parameter_members(self):
-        self.assertTrue({'x', 'y'} <= self.labels('const work = func(point: class (export let x: int; '
-                                                'export let y: int;)) { point.<cursor> };'))
+    def test_anonymous_record_parameter_members(self):
+        self.assertTrue({'x', 'y'} <= self.labels('const work = func(point: record (x: int, y: int)) '
+                                                '{ point.<cursor> };'))
 
     def test_optional_access_and_match_is_arms_while_incomplete(self):
         # docs/design/Matching030.md: members after `?.`, and types where a

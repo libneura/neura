@@ -1,0 +1,58 @@
+// Generic library code compares and hashes a record through `===` on a type
+// parameter, which is the record's `equals` (a float component by its bits)
+// and its `hash_code`: a record works as a map key, in a set, in the search
+// of the list types and in the test assertions. 0.0 and -0.0 are different
+// keys, and a NaN component finds itself, which `==` would not.
+import Std.Io.Console as console;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.LinkedList as linked_list;
+import Std.Program as program;
+import Std.Test as test;
+
+const F = record (f: float64, tag: string);
+const P = record (x: int, inner: F?);
+
+const say = func(label: string, value: bool) {
+    console.print_line(label + " " + value.to_string());
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let zero = F(0.0, "z");
+        let negative = F(-0.0, "z");
+        let nan = F(0.0 / 0.0, "n");
+        say("zero == negative:", zero == negative);
+        say("nan == nan:", nan == nan);
+
+        let map = hash_map.create<F, string>();
+        map.put(zero, "zero");
+        map.put(nan, "nan");
+        say("map zero:", map.get(F(0.0, "z")) != nil);
+        say("map negative:", map.get(negative) != nil);
+        say("map nan:", map.get(F(0.0 / 0.0, "n")) != nil);
+
+        let set = hash_set.create<P>();
+        say("set add:", set.add(P(1, zero)));
+        say("set add again:", set.add(P(1, F(0.0, "z"))));
+        say("set add negative:", set.add(P(1, negative)));
+        say("set contains absent inner:", set.contains(P(1, nil)));
+
+        let list = array_list.create<F>();
+        list.add(zero);
+        list.add(nan);
+        say("list contains negative:", list.contains(negative));
+        console.print_line("list index of nan: " + list.index_of(F(0.0 / 0.0, "n")).to_string());
+        let linked = linked_list.create<F>();
+        linked.add(negative);
+        console.print_line("linked index of negative: " + linked.index_of(F(-0.0, "z")).to_string());
+        say("linked contains zero:", linked.contains(zero));
+
+        test.assert_equal<F>(nan, F(0.0 / 0.0, "n"));
+        test.assert_not_equal<F>(zero, negative);
+        test.assert_equal<P>(P(2, nil), P(2, nil));
+        console.print_line("assertions passed");
+        return program.ExitCode.Ok;
+    };
+);

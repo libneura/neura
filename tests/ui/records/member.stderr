@@ -4,6 +4,6 @@ error[E0202]: expected ',' or ')' after a record component
 2 | let P = record (x: int; export let f = func() -> int => x;);
   |                       ^ a record's components are separated by ','
   |
-  = help: a record holds components only: declare a class to give it methods or other members
+  = help: write methods and static members in a body after the header, as in 'record (x: int) ( export const f = func() -> int => x; )'
 
 For more information about this error, try `neura explain E0202`.

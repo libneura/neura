@@ -9,6 +9,8 @@
 #include "monitors.hpp"
 #include "purity.hpp"
 #include "tags.hpp"
+#include "value_record.hpp"
+#include "optional_layout.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -460,6 +462,14 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
     }
     case TypeKind::Object:
         return class_transferable(type.symbol, item);
+    case TypeKind::Record:
+        // A record is its components' words, copied as a tuple's are, so it
+        // is transferable when its components are. It cannot hold itself
+        // inline (E0448), so a cycle passes through an enum or a class, whose
+        // answers are cached.
+        return valid(type.symbol) && std::ranges::all_of(record_component_types(program_, type), [&](const IrType& part) {
+                   return transferable_in(part, item);
+               });
     default:
         // Arrays and lists can be assigned through; a module, a type
         // parameter, and an unspecialized callable are not values here.
@@ -468,29 +478,58 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
 }
 
 void TaskAnalysis::explain_class(Diagnostic& error, const IrType& type) const {
-    if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Enum) {
-        // A tuple or a payload enum is refused for a part. When that part is
-        // a class with synchronized methods, its label says which member keeps
-        // it from being a monitor, as for the class alone.
-        std::set<std::string> seen;
-        std::function<std::optional<IrType>(const IrType&)> blocking = [&](const IrType& part)
-            -> std::optional<IrType> {
-            if (transferable(part) || !seen.insert(display(part)).second) return std::nullopt;
-            if (part.kind == TypeKind::Object) return part;
-            std::vector<IrType> parts = part.kind == TypeKind::Tuple ? part.arguments : std::vector<IrType>{};
-            if (part.kind == TypeKind::Enum && valid(part.symbol))
-                if (const auto found = variants_.find(part.symbol); found != variants_.end())
-                    for (const auto variant : found->second)
-                        parts.insert(parts.end(), symbol(variant).payload_types.begin(),
-                                     symbol(variant).payload_types.end());
-            for (const auto& inner : parts)
-                if (auto found = blocking(inner)) return found;
-            return std::nullopt;
-        };
-        const auto part = blocking(type);
-        if (part && valid(part->symbol) && symbol(part->symbol).kind == SymbolKind::Class &&
-            has_synchronized_methods(program_, part->symbol))
-            explain_class(error, *part);
+    std::set<std::string> seen;
+    explain_part(error, type, seen);
+}
+
+// The part of a tuple, an optional, a payload enum or a record that keeps it
+// from crossing, followed to the class that is the reason, each type once.
+void TaskAnalysis::explain_part(Diagnostic& error, const IrType& type, std::set<std::string>& seen) const {
+    if (!seen.insert(display(type)).second) return;
+    if (type.kind == TypeKind::Tuple) {
+        for (const auto& element : type.arguments) {
+            if (transferable(element) || seen.contains(display(element))) continue;
+            error.note("a value of type " + display(type) + " holds a value of type " + display(element));
+            explain_part(error, element, seen);
+            return;
+        }
+        return;
+    }
+    if (type.kind == TypeKind::Enum && valid(type.symbol)) {
+        if (const auto payload = library_optional_payload(program_, type.symbol)) {
+            if (!transferable(*payload)) {
+                error.note("an optional crosses between tasks when its payload, " + display(*payload) + ", can");
+                explain_part(error, *payload, seen);
+            }
+            return;
+        }
+        if (const auto found = variants_.find(type.symbol); found != variants_.end()) {
+            for (const auto variant : found->second) {
+                for (const auto& payload : symbol(variant).payload_types) {
+                    // A part already explained closes a cycle: the reason is elsewhere.
+                    if (transferable(payload) || seen.contains(display(payload))) continue;
+                    error.label(symbol(variant).span, "the variant '" + symbol(variant).name +
+                                                          "' holds a value of type " + display(payload) + " here");
+                    explain_part(error, payload, seen);
+                    return;
+                }
+            }
+        }
+        return;
+    }
+    if (type.kind == TypeKind::Record && valid(type.symbol)) {
+        // The first component that keeps the record from crossing, then why.
+        const auto fields = all_fields(type.symbol);
+        const auto parts = record_component_types(program_, type);
+        for (std::size_t i = 0; i < fields.size() && i < parts.size(); ++i) {
+            if (transferable(parts[i]) || seen.contains(display(parts[i]))) continue;
+            error.label(symbol(fields[i]).span, "'" + symbol(type.symbol).name + "' holds a value of type " +
+                                                    display(parts[i]) + " here");
+            if (seen.insert("$record-note").second)
+                error.note("a record crosses between tasks when each of its components can");
+            explain_part(error, parts[i], seen);
+            return;
+        }
         return;
     }
     if (type.kind != TypeKind::Object || !valid(type.symbol)) return;
@@ -560,6 +599,16 @@ void TaskAnalysis::item_cause(Diagnostic& error, const IrType& type) const {
         };
         if (part.kind == TypeKind::Tuple) {
             for (const auto& element : part.arguments) blocking(element);
+        } else if (part.kind == TypeKind::Record && valid(part.symbol)) {
+            const auto fields = all_fields(part.symbol);
+            const auto parts = record_component_types(program_, part);
+            for (std::size_t i = 0; i < fields.size() && i < parts.size(); ++i) {
+                if (transferable_in(parts[i], true)) continue;
+                error.label(symbol(fields[i]).span, "'" + symbol(part.symbol).name + "' holds a value of type " +
+                                                        display(parts[i]) + " here");
+                inner = parts[i];
+                break;
+            }
         } else if (part.kind == TypeKind::Enum && valid(part.symbol)) {
             if (const auto found = variants_.find(part.symbol); found != variants_.end())
                 for (const auto variant : found->second)
@@ -576,7 +625,7 @@ void TaskAnalysis::item_cause(Diagnostic& error, const IrType& type) const {
             }
         }
         if (!inner) break;
-        if (part.kind != TypeKind::Object)
+        if (part.kind != TypeKind::Object && part.kind != TypeKind::Record)
             error.note("a value of type " + display(part) + " holds a value of type " + display(*inner));
         part = *inner;
     }

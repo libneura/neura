@@ -120,6 +120,7 @@ Errors about declarations, scopes, and name resolution.
 | [E0294](E0294.md) | retired modifier tag |
 | [E0295](E0295.md) | removed class hook clause |
 | [E0296](E0296.md) | retired constructor shorthand |
+| [E0298](E0298.md) | retired anonymous class |
 | [E0297](E0297.md) | retired list suffix |
 | [E0299](E0299.md) | retired match.is |
 | [E0301](E0301.md) | duplicate local binding |
@@ -225,7 +226,7 @@ Errors about types, values, calls, and statements.
 
 ## E05xx: Classes and lifecycle
 
-Errors about inheritance, interfaces, construction, destruction, field accessors, and anonymous classes.
+Errors about inheritance, interfaces, construction, destruction, field accessors, and records.
 
 | Code | Error |
 | --- | --- |
@@ -293,6 +294,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0577](E0577.md) | ambiguous static requirement |
 | [E0578](E0578.md) | conformance declared by a module |
 | [E0579](E0579.md) | unknown or misplaced derivation |
+| [E0585](E0585.md) | a record constructed with new |
 | [E0586](E0586.md) | an empty collection literal needs an expected type |
 | [E0590](E0590.md) | unsupported JSON codec shape |
 | [E0591](E0591.md) | override on a member that replaces nothing |
@@ -302,6 +304,9 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0595](E0595.md) | static field without an initializer |
 | [E0598](E0598.md) | a place assigned twice in one multiple assignment |
 | [E0587](E0587.md) | retired class Character |
+| [E0596](E0596.md) | a record converted to a class or interface reference |
+| [E0597](E0597.md) | identity comparison of a record |
+| [E0599](E0599.md) | overlapping borrows in one call |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
 | [E0582](E0582.md) | let on a declaration that is closed |

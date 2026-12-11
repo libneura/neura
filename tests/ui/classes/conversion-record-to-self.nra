@@ -1,0 +1,7 @@
+// A record does not convert to itself: `as` reaches it without calling
+// user code (E0588).
+import { Convertible } from Std.Core.Convertible;
+
+const Point = record (x: int64) implements Convertible<Point> (
+    export const convert = func -> Point => Point(x);
+);

@@ -35,7 +35,7 @@ let Reflection = module (
 
     /// A point written as JSON and read back.
     export let round_trip = func(p: Point) -> bool =>
-        bridge.decode_as<Point>(bridge.encode(variants.of(p))) === p;
+        bridge.decode_as<Point>(bridge.encode(variants.of(p))) == p;
 
     /// An account as JSON: the #Sensitive pin is redacted.
     export let account_json = func(account: Account) -> string => bridge.encode(variants.of(account));

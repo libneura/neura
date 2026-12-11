@@ -107,3 +107,6 @@ NEURA_ATTRIBUTE(UiFactory, 32, "ui.factory", on_function, false, "s")
 // (FieldInfo.has_default), and the reflective JSON codec does not require
 // such a field's member.
 NEURA_ATTRIBUTE(FieldDefault, 33, "field.default", on_field, false, "b")
+// NeuraIR 1.23: a `mut` method of a record (Types.md, Records): the borrow
+// box type `&R` through which the method receives the caller's place.
+NEURA_ATTRIBUTE(FunctionMut, 34, "function.mut", on_function, false, "y")

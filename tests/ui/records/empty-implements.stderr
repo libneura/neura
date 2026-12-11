@@ -1,9 +1,9 @@
 error[E0570]: invalid record declaration
- --> $DIR/empty-implements.nra:5:36
+ --> $DIR/empty-implements.nra:5:18
   |
-5 | const P = record implements Named ();
-  |                                    ^ a record needs at least one component
+5 | const P = record () implements Named;
+  |                  ^ a record needs at least one component
   |
-  = help: remove it, or declare a class instead of a record
+  = help: give the record a component, or declare a class, which may have none
 
 For more information about this error, try `neura explain E0570`.

@@ -84,7 +84,7 @@ Every error has a code, `E` and four digits; every warning a code, `W` and four 
 | `E02xx` | parser: grammar, `;`, delimiters | `E07xx` | modules and imports, kernels |
 | `E03xx` | names: unknown, duplicate, private | `E08xx` | backend and entry point |
 | `E04xx` | types and bindings, `last`, `new` | `E09xx` | tags |
-| `E05xx` | classes, accessors, anonymous classes | `W0001`–`W0005` | warnings |
+| `E05xx` | classes, accessors, records | `W0001`–`W0005` | warnings |
 
 The default `human` form shows the code, the message, the source line with the error marked `^`, related places marked `-` with a label, notes, and a `help:` with the edited line when a fix is known:
 
@@ -207,7 +207,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0224` `a destructuring with one value per name is retired` | Write `let a, b = x, y;` without parentheses (`neura check --fix`). |
 | `E0598` `'a' is assigned twice in one multiple assignment` | Assign each place once. |
 
-**Classes, accessors, and anonymous classes**
+**Classes, accessors, and records**
 
 | Diagnostic | Cause and fix |
 | --- | --- |
@@ -227,7 +227,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0515` `'code' is write-only outside its class` | The field has only `\| set:`; add a `\| get:`. |
 | `E0516` `accessors require an exported field` | Accessor clauses go only on `export let` instance fields. |
 | `E0521` `a 'last' field cannot have a setter` | A `last` field never changes; drop the setter or make the field `let`. |
-| `E0532` `field 'x' of a fields-only anonymous class is not exported` | Write `export let x: int = 0;` in the anonymous class. |
+| `E0298` `the anonymous class is retired` | Write an anonymous record, `record (x: int)`, with values `record { x: 0 }`, or declare a named class. `neura check --fix` rewrites a body of exported `let` fields. |
 
 **Tags**
 

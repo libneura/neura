@@ -58,7 +58,10 @@ inline bool supports_value_members(const IrProgram& program, const IrType& type)
             const auto found = bindings.find(item.symbol);
             return {found == bindings.end() || found->second, none};
         }
-        case TypeKind::Enum: {
+        case TypeKind::Enum:
+        case TypeKind::Record: {
+            // A record's parts are its components (value_record.hpp), an
+            // enum's its variants' payloads.
             if (item.symbol >= program.symbols.size()) return {false, none};
             const auto& parameters = program.symbols[item.symbol].generics;
             Bindings inner;
@@ -80,18 +83,26 @@ inline bool supports_value_members(const IrProgram& program, const IrType& type)
             const auto start = clock;
             deciding.emplace(node, position);
             std::size_t own = none;
-            for (const auto& variant : program.symbols) {
-                if (variant.kind != SymbolKind::Variant || variant.owner != item.symbol) continue;
-                for (const auto& payload : variant.payload_types) {
-                    const auto answer = self(self, payload, inner);
-                    if (!answer.value) {
-                        deciding.erase(node);
-                        decided[node] = false;
-                        std::erase_if(provisional, [&](const auto& entry) { return entry.second.stamp >= start; });
-                        return {false, none};
-                    }
-                    own = std::min(own, answer.low);
-                }
+            const auto part = [&](const IrType& payload) {
+                const auto answer = self(self, payload, inner);
+                if (!answer.value) return false;
+                own = std::min(own, answer.low);
+                return true;
+            };
+            bool all = true;
+            for (const auto& member : program.symbols) {
+                if (member.owner != item.symbol) continue;
+                if (item.kind == TypeKind::Record && member.kind == SymbolKind::Field) all = part(member.type);
+                if (item.kind == TypeKind::Enum && member.kind == SymbolKind::Variant)
+                    for (const auto& payload : member.payload_types)
+                        if (!(all = part(payload))) break;
+                if (!all) break;
+            }
+            if (!all) {
+                deciding.erase(node);
+                decided[node] = false;
+                std::erase_if(provisional, [&](const auto& entry) { return entry.second.stamp >= start; });
+                return {false, none};
             }
             deciding.erase(node);
             if (own == none || own >= position) {
@@ -134,8 +145,14 @@ inline std::size_t enum_ordinal(const IrProgram& program, SymbolId variant) {
     return ordinal;
 }
 
-inline std::optional<std::size_t> aggregate_index(std::string_view text) {
+// The index of a projection, an enum field order or a borrow path as the
+// writer spells it: decimal digits only, without a sign, spaces or a
+// leading zero (canonical), in range of size_t. A reader refuses any other
+// spelling (E0706), so that one index has one spelling. Source text, which
+// may be written `t[01]`, is read with `leading_zeros`.
+inline std::optional<std::size_t> aggregate_index(std::string_view text, bool leading_zeros = false) {
     if (text.empty()) return std::nullopt;
+    if (!leading_zeros && text.size() > 1 && text.front() == '0') return std::nullopt;
     std::size_t result = 0;
     const auto end = text.data() + text.size();
     const auto [next, error] = std::from_chars(text.data(), end, result);

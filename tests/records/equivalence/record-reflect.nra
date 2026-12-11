@@ -1,0 +1,61 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+let Named = interface (
+    export let label = func() -> string;
+);
+const Point = record (x: int, let y: string = "b") implements Named (
+    export const sum = func(k: int) -> int => x + k;
+    export const label = func() -> string => y + x.to_string();
+    export mut const bump = func() { y = y + "!"; };
+);
+const Box = record<T> (value: T, count: int);
+const Outer = record (inner: Point, note: int?);
+
+const describe = func(d: types.TypeDescriptor) -> string {
+    let text = d.kind.to_string() + " " + d.name + " " + d.qualified_name + " words " + d.layout.words.to_string();
+    for (let f in d.fields) {
+        text = text + " [" + f.name + ": " + f.type_name() + (if (f.is_last) " last" else " let") +
+            (if (f.writable()) " writable" else "") + "]";
+    }
+    for (let c in d.constructors) {
+        text = text + " init/" + c.parameters.length.to_string();
+    }
+    for (let m in d.methods) {
+        text = text + " " + m.name + (if (m.invocable) "+" else "-");
+    }
+    for (let i in d.interfaces) {
+        text = text + " implements " + types.of_ordinal(i).name;
+    }
+    return text;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = Point(1, "a");
+        let v = variants.of(p);
+        console.print_line(describe(v.descriptor()));
+        console.print_line(describe(types.of<Box<string>>()));
+        console.print_line(describe(types.of<Outer>()));
+        // A Variant holds a snapshot: changing the record leaves it as it was.
+        p.y = "z";
+        let copy = v.get<Point>();
+        console.print_line(copy.to_string() + " " + p.to_string() + " " + (copy == Point(1, "a")).to_string());
+        console.print_line(v.field(0).get<int>().to_string() + " " + v.field_named("y").get<string>());
+        console.print_line(v.invoke_named("sum", new([variants.of(41)])).get<int>().to_string());
+        console.print_line(v.invoke_named("label", new([])).get<string>());
+        let made = variants.construct(types.of<Point>(), 0, new([variants.of(7), variants.of("c")]));
+        console.print_line(made.get<Point>().to_string() + " " + made.to_string());
+        let boxed = variants.construct(types.of<Box<string>>(), 0, new([variants.of("s"), variants.of(2)]));
+        console.print_line(boxed.get<Box<string>>().to_string());
+        let outer = variants.of(Outer(Point(3), 4));
+        console.print_line(outer.field(0).get<Point>().y + " " + outer.field(0).field(0).get<int>().to_string());
+        console.print_line((outer.field(1).get<int?>() ?? -1).to_string());
+        let maybe: Point? = Point(5, "q");
+        console.print_line(variants.of(maybe).descriptor().name + " " + (variants.of(maybe).get<Point?>() ?? Point(0)).to_string());
+        console.print_line((types.of<Point>() == v.descriptor()).to_string() + " " + typeof(p).name);
+        return program.ExitCode.Ok;
+    };
+);

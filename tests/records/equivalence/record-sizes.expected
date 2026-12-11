@@ -1,0 +1,4 @@
+One(v: 7) [One(v: 1), One(v: 2), One(v: 7)] true
+63 true
+Full((3, Inner(a: 4, b: x))) Full((5, nil))
+3 b

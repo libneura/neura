@@ -1,0 +1,15 @@
+// A local passed anywhere as an '&' argument is not narrowed in that
+// function, so a 'last' component tested present before 'f(&p)' is still
+// optional after it.
+const C = class (export let n: int);
+const P = record (maybe: C?, let k: int);
+const f = func(p: &P) { p.k = 1; };
+
+const use = func() -> int {
+    let p = P(new C(1), 0);
+    if (p.maybe != nil) {
+        f(&p);
+        return p.maybe.n;
+    }
+    return 0;
+};

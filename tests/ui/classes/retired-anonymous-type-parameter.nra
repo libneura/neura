@@ -1,0 +1,8 @@
+// A fields-only anonymous class without initializers constructed by a
+// target-typed 'new' is retired (E0298) without a fix: an anonymous record
+// value names every field's value, and these fields have none. The anonymous
+// record type may use a type parameter: 'record (item: T)'.
+const make = func<T>(item: T) -> int {
+    let box: class (export let item: T;) = new;
+    return 0;
+};

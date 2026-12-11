@@ -1,0 +1,9 @@
+error[E0402]: a call of the 'mut' method 'bump' is not spawned
+ --> $DIR/mut-spawned.nra:5:51
+  |
+5 | const f = func() { let p = P(1, 2); scope { spawn p.bump(); } };
+  |                                                   ^^^^^^^^ its receiver would be saved as a copy of the record
+  |
+  = help: call it directly, or call a function that takes the record as an '&' parameter
+
+For more information about this error, try `neura explain E0402`.

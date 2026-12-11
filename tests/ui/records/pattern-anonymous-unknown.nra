@@ -1,0 +1,6 @@
+// An anonymous record pattern names only the record's own fields.
+const h = func(r: record (a: int, b: bool)) -> int => match (r) {
+    record { a: 1 } => 1,
+    record { c } => 2,
+    _ => 0,
+};

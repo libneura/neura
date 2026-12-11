@@ -129,6 +129,7 @@ private:
     // A diagnostic for a value that is not transferable: when its class was
     // meant to be shared, why it is not.
     void explain_class(Diagnostic& error, const IrType& type) const;
+    void explain_part(Diagnostic& error, const IrType& type, std::set<std::string>& seen) const;
     void item_note(Diagnostic& error, const IrType& type) const;
     void item_cause(Diagnostic& error, const IrType& type) const;
 

@@ -1,0 +1,10 @@
+// The receiver of a default copied into a record is refused as the result
+// of a selection's arm as well as an operand: here the right side of '??'.
+let Count = interface (
+    export let count = func() -> int;
+    export let pick = func(other: Count?) -> Count? => other ?? instance;
+);
+const Plain = record (n: int) implements Count (
+    export const count = func() -> int => n;
+);
+let picked = Plain(1).pick(nil);

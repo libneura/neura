@@ -281,14 +281,11 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
   ```
 - When a constructor only stores each parameter in a field, write a [class header](../lang/Types.md#class-headers), `class (x: int, y: int)`, instead of the fields and the constructor. Otherwise name the parameters of `init` differently from the fields they set (`left`, not `x`), so the body assigns each field by its bare name.
 
-### Anonymous Classes
-- Use an anonymous class for a small group of fields that one or two places pass around, and a named class for anything with methods or used across modules. An anonymous class with accessors or `const` or `last` fields suits a single value, such as one settings object; it is a class of its own, so no other place can name its type. Lay out a multi-line anonymous class like a class definition, with the closing parenthesis on its own line:
+### Anonymous Records
+- Use an anonymous record for a small group of values that one or two places pass around or return together, and a named record or class for anything with methods, tags, or used across modules. Write the fields of a short record on one line; break a long one after each field, with the closing parenthesis or brace on its own line:
   <!-- example: check -->
   ```neura
-  let settings: class (
-      export let retries: int = 3;
-      export let verbose: bool = false;
-  ) = new;
+  const limits = func() -> record (retries: int, verbose: bool) => record { retries: 3, verbose: false };
   ```
 
 ---
@@ -336,7 +333,7 @@ const timeout_ms = func(retrying: bool, attempts: int) -> int {
   - `#NoDiscard` on a function whose result must be used: a `Result` or `Optional`, a new value that the call computes, or a resource handle that must be closed. On a class, it covers every call that returns the class; give a `reason` when it is not obvious.
   - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
   - `#Internal` on a declaration that the other modules of the library use and its users must not.
-- Avoid tags on the members of an anonymous class that should stay fields-only: a tag makes the body a class of its own, so it no longer matches the same fields written elsewhere. Declare a named class when its fields need tags.
+- Declare a named record or class when its fields need tags: an anonymous record's fields take documentation tags only.
 - Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
 - Mark a class `synchronized` when every exported method should take the guard, rather than marking each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
   <!-- example: check -->

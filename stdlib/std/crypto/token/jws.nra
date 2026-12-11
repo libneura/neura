@@ -137,7 +137,7 @@ export let Jws = module (
         last members = protected_fields(header)?;
         last algorithm = jose.required_text(members, "alg", InvalidHeader)?;
         last encoded = payload_uses_base64(members)?;
-        last identified = new JsonSignature(header, tag, algorithm, encoded);
+        last identified = JsonSignature(header, tag, algorithm, encoded);
         return authenticate(identified, detached_payload_bytes(encoded, payload), key);
     };
 
@@ -172,7 +172,7 @@ export let Jws = module (
         }
         validate_unprotected(fields, members)?;
         last base64_payload = payload_uses_base64(members)?;
-        return Result<JsonSignature>.Ok(new JsonSignature(encoded, tag, algorithm, base64_payload));
+        return Result<JsonSignature>.Ok(JsonSignature(encoded, tag, algorithm, base64_payload));
     };
 
     let select_json_signature = func(fields: List<(string, json.JsonValue)>, index: int) -> Result<JsonSignature> {
@@ -221,7 +221,7 @@ export let Jws = module (
         last members = jose.parse_object(token, InvalidFormat, true)?;
         last selected = select_json_signature(members, signature_index)?;
         last payload = jose.string_member(members, "payload", InvalidFormat)?;
-        return Result<JsonEnvelope>.Ok(new JsonEnvelope(selected, payload));
+        return Result<JsonEnvelope>.Ok(JsonEnvelope(selected, payload));
     };
 
     /// @brief Verifies one caller-selected signature from a flattened or general JWS JSON object and returns

@@ -1,4 +1,5 @@
 #include "verifier.hpp"
+#include "value_record.hpp"
 #include "optional_layout.hpp"
 #include "visibility.hpp"
 
@@ -8,6 +9,7 @@
 #include "aggregate.hpp"
 #include "attributes.hpp"
 #include "conformance.hpp"
+#include "conversion.hpp"
 #include "control_flow.hpp"
 #include "float.hpp"
 #include "host_binding.hpp"
@@ -47,6 +49,7 @@ std::string_view kind_name(TypeKind kind) {
     case TypeKind::Tuple: return "tuple";
     case TypeKind::Any: return "any";
     case TypeKind::Char: return "char";
+    case TypeKind::Record: return "record";
     }
     return "<invalid>";
 }
@@ -62,6 +65,11 @@ std::string describe(const IrType& type) {
             result += (i == 0 ? "" : ", ") + describe(type.arguments[i]);
         }
         return result + ") -> " + describe(type.arguments.back());
+    }
+    if (type.kind == TypeKind::Record && !type.arguments.empty() && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) arguments.push_back(describe(argument));
+        return anonymous_record_text(type.name, arguments);
     }
     std::string result = type.name.empty() ? std::string(kind_name(type.kind)) : type.name;
     if (!type.arguments.empty()) {
@@ -205,6 +213,8 @@ private:
         if (value->signed_value < 0) return std::nullopt;
         return static_cast<std::uint64_t>(value->signed_value);
     }
+    // Whether each borrow box layout seen holds a record (record_borrow).
+    mutable std::map<SymbolId, bool> record_borrows_;
 
     // `AnyTag(load L) == k` or `k == AnyTag(load L)` for a constant local L
     // that keeps one value while it is in scope: not a deferred `last`
@@ -411,6 +421,16 @@ private:
         return "%" + std::to_string(id) + (valid(id) ? " '" + symbol(id).name + "'" : "");
     }
 
+    // The file of a borrow box names what it borrows; a box of a type
+    // parameter's `&T` adds a number, since two parameters may share a name.
+    static bool reference_file(const std::string& file, const IrType& type) {
+        const auto named = "<reference:" + type.name.substr(1);
+        if (file == named + ">") return true;
+        if (!file.starts_with(named + " ") || !file.ends_with(">") || file.size() <= named.size() + 2) return false;
+        const auto number = std::string_view(file).substr(named.size() + 1, file.size() - named.size() - 2);
+        return std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; });
+    }
+
     void check_type_references(const IrType& type, const Span& span) {
         if (type.symbol != no_symbol && !valid(type.symbol)) {
             report(span, "type " + describe(type) + " refers to missing symbol %" +
@@ -418,9 +438,11 @@ private:
         }
         if (is_primitive_reference(type) &&
             (!valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Class ||
-             symbol(type.symbol).name != "$reference" || symbol(type.symbol).type != type ||
+             symbol(type.symbol).name != "$reference" || type.arguments.size() > 1 ||
+             // In generic code a borrow's type carries its referent.
+             symbol(type.symbol).type != IrType{type.kind, type.name, type.symbol, {}} ||
              !valid(symbol(type.symbol).owner) || symbol(symbol(type.symbol).owner).kind != SymbolKind::File ||
-             symbol(symbol(type.symbol).owner).name != "<reference:" + type.name.substr(1) + ">")) {
+             !reference_file(symbol(symbol(type.symbol).owner).name, type))) {
             report(span, "a primitive reference must name its compiler-provided layout");
         }
         if (type.kind == TypeKind::Tuple &&
@@ -441,6 +463,18 @@ private:
             (!valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Enum ||
              type.arguments.size() != symbol(type.symbol).generics.size())) {
             report(span, "an enum type must name an enum declaration with its type arguments");
+        }
+        // A record type names a record declaration with its type arguments.
+        if (type.kind == TypeKind::Record &&
+            (!record_declaration(program_, type.symbol) ||
+             type.arguments.size() != symbol(type.symbol).generics.size())) {
+            report(span, "a record type must name a record declaration with its type arguments");
+        }
+        // A record borrow is the type of a parameter (check_symbols), so it
+        // is no part of another type but a function value's parameter.
+        if (!program_.records_erased && nested_record_borrow(type)) {
+            report(span, "the type " + describe(type) + " holds a record borrow, which only a parameter may have");
+            return;
         }
         for (const auto& argument : type.arguments) {
             check_type_references(argument, span);
@@ -463,6 +497,11 @@ private:
         if (!assignable(actual, expected)) {
             report(span, std::string(role) + " has type " + describe(actual) + ", expected " +
                          describe(expected));
+        } else if (!program_.records_erased && record_borrow(actual) && !is_primitive_reference(expected)) {
+            // The box derives from the root class; held as one, it would
+            // outlive the call.
+            report(span, std::string(role) + " is given as " + describe(expected) + " but has the type " +
+                             describe(actual) + ", a record borrow, which only a parameter may have");
         }
     }
 
@@ -566,6 +605,35 @@ private:
             }
             if (!entry.attributes.empty()) check_attributes(id, entry);
             check_type_references(entry.type, entry.span);
+            // A record is borrowed only by a parameter (Types.md, Records):
+            // no field, of a class, a record or a closure's captures, no
+            // global, result or payload holds the box, and a local only as
+            // a compiler temporary. A type that holds one nested is refused
+            // wherever it is written (check_type_references). Later stages
+            // store a borrowed field in a box of its own, so this holds for
+            // IR as lowered, before records are erased.
+            if (!program_.records_erased && entry.kind != SymbolKind::Parameter && entry.kind != SymbolKind::Class &&
+                entry.kind != SymbolKind::TypeParameter && entry.kind != SymbolKind::Alias &&
+                record_borrow(entry.type) && !(entry.kind == SymbolKind::Local && borrow_temporary(id))) {
+                const auto* kind = entry.kind == SymbolKind::Field    ? "field "
+                                   : entry.kind == SymbolKind::Global ? "global "
+                                   : entry.kind == SymbolKind::Local  ? "local "
+                                                                      : "symbol ";
+                report(entry.span, (entry.kind == SymbolKind::Function ? "function " + name(id) + " returns "
+                                                                       : kind + name(id) + " has the type ") +
+                                       describe(entry.type) + ", a record borrow, which only a parameter may have");
+            }
+            if (!program_.records_erased)
+                for (const auto& payload : entry.payload_types)
+                    if (record_borrow(payload))
+                        report(entry.span, "variant " + name(id) + " has the payload " + describe(payload) +
+                                               ", a record borrow, which only a parameter may have");
+            // A constructor runs only on a new object (ObjectLifecycle.md):
+            // the `last` fields it stores keep their value after it. A
+            // class's dispatch is by name (dispatch.hpp), so a call reaches
+            // a constructor only through an override link, an attribute or
+            // an interface requirement named `init`; none is in lowered IR.
+            if (!program_.records_erased) check_constructor_links(id, entry);
             if (entry.bound) {
                 check_type_references(*entry.bound, entry.span);
             }
@@ -758,6 +826,23 @@ private:
             case AttributeId::ClassRecord:
                 check_record(id, entry, attribute.value.symbol);
                 break;
+            case AttributeId::FunctionMut: {
+                // A `mut` method of a record: its type is the box that
+                // borrows the record, and once records are erased that box
+                // is the type of its first parameter. A generic record's
+                // method stays as written; its instances are erased.
+                const auto& box = attribute.value.type;
+                const auto held = is_primitive_reference(box) && valid(box.symbol)
+                    ? record_box_value(box.symbol) : std::optional<IrType>{};
+                const bool generic = valid(entry.owner) && !symbol(entry.owner).generics.empty();
+                const bool method = !program_.records_erased || generic
+                    ? valid(entry.owner) && has_attribute(symbol(entry.owner), AttributeId::ClassRecord) &&
+                          held && held->kind == TypeKind::Record && held->symbol == entry.owner
+                    : held && held->kind == TypeKind::Record && !entry.parameters.empty() &&
+                          symbol(entry.parameters.front()).type == box;
+                if (!method) report(entry.span, "function.mut of " + name(id) + " does not name its record's borrow");
+                break;
+            }
             case AttributeId::StaticImplements: {
                 // docs/design/Records030.md: the requirement is a bodyless
                 // static function of an interface, and its implementation a
@@ -801,16 +886,54 @@ private:
         }
     }
 
-    // A record (docs/design/Records030.md) names its own constructor, and
-    // every instance field it declares is assigned once.
+    // A record (value_record.hpp) names its own constructor, and has the
+    // record type kind. Its components are `last`, or `let` where they are
+    // assigned through a writable place.
     void check_record(SymbolId id, const IrSymbol& entry, SymbolId constructor) {
         if (symbol(constructor).kind != SymbolKind::Function || symbol(constructor).owner != id ||
             symbol(constructor).name != "init")
             report(entry.span, "record " + name(id) + " names " + name(constructor) + " as its constructor");
-        for (SymbolId field = 0; field < program_.symbols.size(); ++field) {
-            const auto& item = symbol(field);
-            if (item.kind == SymbolKind::Field && item.owner == id && !last_binding(item))
-                report(item.span, "field " + name(field) + " of record " + name(id) + " is not 'last'");
+        if (entry.type.kind != TypeKind::Record || entry.type.symbol != id)
+            report(entry.span, "record " + name(id) + " does not have the record type kind");
+        if (!program_.records_erased) check_record_conversions(id, entry);
+    }
+
+    // A record that conforms to Convertible<T> has a `convert` alternative
+    // of its own that returns T, or an interface's default `convert` that
+    // does (docs/lang/Types.md, Conversions): specialization calls the
+    // record's alternative directly, selected by the call's result type.
+    void check_record_conversions(SymbolId id, const IrSymbol& entry) {
+        const auto views = nominal_views(program_, entry.type);
+        const auto converts = [&](const IrSymbol& function, const IrType& target) {
+            return function.kind == SymbolKind::Function && function.parameters.empty() && function.type == target;
+        };
+        for (const auto& view : views) {
+            if (!convertible_interface(program_, view.symbol) || view.arguments.size() != 1) continue;
+            const auto& target = view.arguments.front();
+            bool found = false;
+            for (SymbolId member = 0; member < program_.symbols.size() && !found; ++member) {
+                const auto& item = program_.symbols[member];
+                if (item.owner != id || item.kind != SymbolKind::Function) continue;
+                const bool named = item.name == "convert" ||
+                    (valid(item.overload_group) && symbol(item.overload_group).owner == id &&
+                     symbol(item.overload_group).name == "convert");
+                found = named && converts(item, target);
+            }
+            for (const auto& other : views) {
+                if (found) break;
+                if (!valid(other.symbol) || symbol(other.symbol).kind != SymbolKind::Interface ||
+                    convertible_interface(program_, other.symbol))
+                    continue;
+                for (SymbolId member = 0; member < program_.symbols.size() && !found; ++member) {
+                    const auto& item = program_.symbols[member];
+                    found = item.owner == other.symbol && item.name == "convert" && item.has_body &&
+                            (converts(item, target) || (item.kind == SymbolKind::Function && item.parameters.empty() &&
+                                                        open_type(item.type)));
+                }
+            }
+            if (!found)
+                report(entry.span, "record " + name(id) + " conforms to Convertible<" + describe(target) +
+                                       "> but has no 'convert' alternative that returns it");
         }
     }
 
@@ -938,6 +1061,7 @@ private:
             yields_.clear();
             base_start_ = constructor_start(body);
             check_region(body.instructions, context);
+            if (!program_.records_erased) check_last_stores(body, context.function);
             check_yield_indexes(span);
             if (context.function != no_symbol && owner.type.kind != TypeKind::Void &&
                 !always_returns(body.instructions)) {
@@ -1425,6 +1549,17 @@ private:
             return;
         }
         const auto& target = symbol(node.symbol);
+        // A record borrow temporary holds its function's own `&R` parameter.
+        if (!program_.records_erased && target.kind == SymbolKind::Local &&
+            record_borrow(target.type) && borrow_temporary(node.symbol)) {
+            const auto* from = deferred ? nullptr : &node.operands.front();
+            if (!from || from->op != IrOp::Load || !from->operands.empty() || !valid(from->symbol) ||
+                symbol(from->symbol).kind != SymbolKind::Parameter || symbol(from->symbol).owner != context.function ||
+                symbol(from->symbol).type != target.type)
+                report(node.span, "local " + name(node.symbol) + " has the type " + describe(target.type) +
+                                      ", a record borrow, which only a parameter may have, and is not initialized "
+                                      "from its function's parameter");
+        }
         if (target.kind != SymbolKind::Local && target.kind != SymbolKind::Global &&
             target.kind != SymbolKind::Field) {
             report(node.span, "initialize targets " + name(node.symbol) + ", which is not a binding");
@@ -1453,14 +1588,146 @@ private:
         }
     }
 
+    // The type of the `$value` of the borrow box `layout`, when it has one.
+    std::optional<IrType> record_box_value(SymbolId layout) const {
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == layout && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value")
+                return program_.symbols[id].type;
+        return std::nullopt;
+    }
+
+    // Whether `type` is the borrow box `&R` of a record.
+    bool record_borrow(const IrType& type) const {
+        if (!is_primitive_reference(type) || !valid(type.symbol)) return false;
+        const auto known = record_borrows_.find(type.symbol);
+        if (known != record_borrows_.end()) return known->second;
+        const auto held = record_box_value(type.symbol);
+        return record_borrows_[type.symbol] = held && held->kind == TypeKind::Record;
+    }
+
+    // Whether a record borrow is a part of `type` other than `type` itself
+    // and a function value's parameter: an element, a component, a payload,
+    // a type argument or a function value's result.
+    bool nested_record_borrow(const IrType& type) const {
+        const bool function = is_function_value(type);
+        for (std::size_t i = 0; i < type.arguments.size(); ++i) {
+            const auto& argument = type.arguments[i];
+            if (!(function && i + 1 < type.arguments.size()) && record_borrow(argument)) return true;
+            if (nested_record_borrow(argument)) return true;
+        }
+        return false;
+    }
+
+    // The one local that lowering makes to hold an `&R`: `$update_place`,
+    // the saved holder of a place a component store rebuilds
+    // (capture_record_root), a constant initialized from an `&R` parameter
+    // of its function (check_initialize).
+    bool borrow_temporary(SymbolId id) const {
+        const auto& local = symbol(id);
+        return local.kind == SymbolKind::Local && local.name == "$update_place" && local.constant &&
+               !deferred_binding(local);
+    }
+
+    // Whether `id` is a constructor of a class, a record's among them.
+    bool class_constructor(SymbolId id) const {
+        return valid(id) && symbol(id).kind == SymbolKind::Function && symbol(id).name == "init" &&
+               valid(symbol(id).owner) && symbol(symbol(id).owner).kind == SymbolKind::Class;
+    }
+
+    // A class's constructor overrides nothing and nothing overrides it, no
+    // attribute names it but its own record's class.record, and no
+    // interface requires a function named `init`, which a constructor would
+    // implement by its name.
+    void check_constructor_links(SymbolId id, const IrSymbol& entry) {
+        const auto refuse = [&](const std::string& what) {
+            report(entry.span, what + ": a constructor runs only on a new object");
+        };
+        if (valid(entry.overrides) && class_constructor(id))
+            refuse("the constructor " + name(id) + " overrides " + name(entry.overrides));
+        if (valid(entry.overrides) && class_constructor(entry.overrides))
+            refuse(name(id) + " overrides the constructor " + name(entry.overrides));
+        const auto* record = find_attribute(entry, AttributeId::ClassRecord);
+        for_each_attribute_symbol(entry.attributes, [&](SymbolId target) {
+            if (class_constructor(target) && !(record && record->value.symbol == target && symbol(target).owner == id))
+                refuse("an attribute of " + name(id) + " names the constructor " + name(target));
+        });
+        if (entry.kind == SymbolKind::Function && entry.name == "init" && valid(entry.owner) &&
+            symbol(entry.owner).kind == SymbolKind::Interface)
+            refuse("the interface " + name(entry.owner) + " requires " + name(id) +
+                   ", which a class's constructor would implement");
+    }
+
+    // A borrow of an element of an array or a list, or of a record's
+    // component: a view of its container or of the record that holds it
+    // (Types.md, Records), named by its place rather than by a symbol.
+    static const IrNode& unscoped(const IrNode& node) {
+        const auto* place = &node;
+        while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+        return *place;
+    }
+
+    bool record_view(const IrNode& node) const {
+        const auto& place = unscoped(node.operands.front());
+        return place.op == IrOp::Index || place.op == IrOp::Project ||
+               (place.op == IrOp::Field && place.operands.size() == 1 &&
+                (place.operands.front().type.kind == TypeKind::Record || place.operands.front().type.kind == TypeKind::Tuple));
+    }
+
+    void check_record_view(const IrNode& node, SymbolId function) {
+        const auto& place = unscoped(node.operands.front());
+        const auto refuse = [&](const std::string& reason) {
+            report(node.span, "an element or component borrow " + reason);
+        };
+        const auto boxed = is_primitive_reference(node.type) && valid(node.type.symbol)
+            ? record_box_value(node.type.symbol) : std::optional<IrType>{};
+        if (!boxed || (boxed->kind != TypeKind::Record && boxed->kind != TypeKind::Tuple))
+            return refuse("must have a record's borrow type");
+        if (node.symbol != no_symbol) return refuse("names no binding");
+        if (place.type != *boxed) return refuse("must hold the record its borrow type names");
+        const auto* root = &place;
+        while ((root->op == IrOp::Field || root->op == IrOp::Project) && root->operands.size() == 1 &&
+               (root->operands.front().type.kind == TypeKind::Record ||
+                root->operands.front().type.kind == TypeKind::Tuple))
+            root = &root->operands.front();
+        if (root->op == IrOp::Index) {
+            if (root->operands.size() != 2) return refuse("has an element without a container and an index");
+            const auto& container = root->operands.front().type;
+            if ((container.kind != TypeKind::Array && container.kind != TypeKind::List) ||
+                container.arguments.size() != 1)
+                return refuse("takes an element of something that is not an array or a list");
+            if (container.arguments.front() != root->type)
+                return refuse("takes an element whose type is not its container's element type");
+            if (root->operands[1].type.kind != TypeKind::Integer)
+                return refuse("takes an element at an index that is not an integer");
+            return;
+        }
+        if (root == &place) return refuse("is neither an element nor a component of a record");
+        while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+        if (root->op != IrOp::Load && root->op != IrOp::Field && root->op != IrOp::Receiver)
+            return refuse("takes a component of a value that is not a place");
+        if (root->op == IrOp::Load && valid(root->symbol) &&
+            (symbol(root->symbol).constant || symbol(root->symbol).name.starts_with("$capture")))
+            return refuse("takes a component of a binding that cannot be assigned");
+        // A callee changes the record through the borrow (Types.md, Records).
+        if (!program_.records_erased)
+            if (const auto reason = unwritable_record_place(place, function))
+                return refuse("takes a place whose record cannot be changed: " + *reason);
+    }
+
     void check_store(const IrNode& node, Context& context) {
         if (!expect_operands(node, 2, "store")) {
             return;
         }
         const auto& destination = node.operands[0];
         const auto& source = node.operands[1];
+        // A `mut` method of a record stores the rebuilt record into its
+        // receiver, the caller's place (Types.md, Records).
+        const bool mut_receiver = destination.op == IrOp::Receiver && !program_.records_erased &&
+                                  destination.type.kind == TypeKind::Record && valid(context.function) &&
+                                  has_attribute(symbol(context.function), AttributeId::FunctionMut);
         if (destination.op != IrOp::Load && destination.op != IrOp::Field && destination.op != IrOp::Index &&
-            destination.op != IrOp::Pending) {
+            destination.op != IrOp::Pending && !mut_receiver) {
             report(destination.span, "store destination is not a binding, field, or element");
         }
         check_value(destination, context);
@@ -1475,6 +1742,330 @@ private:
                 report(destination.span, "store writes to const " + name(destination.symbol));
         }
         require_assignable(source.type, destination.type, node.span, "stored value");
+    }
+
+    // A `last` field or record component keeps the value its construction
+    // gave it (Types.md, Records; ObjectLifecycle.md, Definite
+    // initialization), and lowering relies on that, as a caller's narrowing
+    // does across a `mut` call. So lowered NeuraIR stores to one only in the
+    // forms lowering emits for its owner's construction:
+    //  - a deferred `last` field, a record's `last` component among them, in
+    //    an `init` of its own class through `instance`, outside any loop, once
+    //    on each path, before `instance` is used as a value (E0445, E0440,
+    //    E0593);
+    //  - any component of a record only in that record's `init`; elsewhere a
+    //    component is changed by storing the record rebuilt;
+    //  - a borrowed record, a `mut` method's receiver or the record an `&R`
+    //    borrows, only as that rebuild (E0402): an Allocate of the record's
+    //    constructor right after a constant local saved the place, each `last`
+    //    component read from that local;
+    //  - a `mut` call's receiver and a borrow of a component only on a place
+    //    whose components on the way are `let`, under a place that can be
+    //    assigned (E0402).
+    // After specialization the program is the compiler's own: records are
+    // tuples and inlining moves a constructor's stores, so this is checked
+    // only before records are erased, on NeuraIR as lowered and as .nir holds it.
+    struct LastFlow {
+        // Whether a path reaches this point, whether `instance` was used as a
+        // value on one, and the `last` fields stored on one.
+        bool live = true;
+        bool escaped = false;
+        std::set<SymbolId> assigned{};
+    };
+
+    struct LastScope {
+        SymbolId function = no_symbol;
+        // The class whose `init` the body is.
+        SymbolId constructor_of = no_symbol;
+        unsigned loops = 0;
+        // Whether `instance` was used as a value on a path that leaves a loop
+        // being checked by break, continue or return.
+        bool loop_escaped = false;
+    };
+
+    static void merge(LastFlow& into, const LastFlow& other) {
+        if (!other.live) return;
+        if (!into.live) {
+            into = other;
+            return;
+        }
+        into.escaped = into.escaped || other.escaped;
+        into.assigned.insert(other.assigned.begin(), other.assigned.end());
+    }
+
+    // The `$value` field of the borrow box `box`, when `box` is one.
+    SymbolId box_value_field(const IrType& box) const {
+        if (!is_primitive_reference(box) || !valid(box.symbol)) return no_symbol;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == box.symbol && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value")
+                return id;
+        return no_symbol;
+    }
+
+    bool last_field(SymbolId field) const {
+        return valid(field) && symbol(field).kind == SymbolKind::Field &&
+               (symbol(field).constant || deferred_binding(symbol(field)));
+    }
+
+    // Whether two nodes are the same operation on the same operands, wherever
+    // they were written.
+    static bool same_node(const IrNode& left, const IrNode& right) {
+        const auto same = [](const std::vector<IrNode>& a, const std::vector<IrNode>& b) {
+            return std::ranges::equal(a, b, [](const IrNode& x, const IrNode& y) { return same_node(x, y); });
+        };
+        return left.op == right.op && left.symbol == right.symbol && left.text == right.text &&
+               left.type == right.type && left.type_arguments == right.type_arguments &&
+               same(left.operands, right.operands) && same(left.body, right.body) &&
+               same(left.alternative, right.alternative);
+    }
+
+    // Why a borrow of `place` or a `mut` call on it cannot change the record
+    // there, or nothing when it can (E0402): every component on the way is
+    // `let`, under a binding or a field that can be assigned, an element of
+    // an array or a list, the record an `&R` borrows, or a `mut` method's
+    // receiver.
+    std::optional<std::string> unwritable_record_place(const IrNode& place, SymbolId function) const {
+        const auto* at = &unscoped(place);
+        while (at->op == IrOp::Field && at->operands.size() == 1 && valid(at->symbol) &&
+               at->operands.front().type.kind == TypeKind::Record) {
+            if (last_field(at->symbol)) return "it is reached through the 'last' component " + name(at->symbol);
+            at = &unscoped(at->operands.front());
+        }
+        switch (at->op) {
+        case IrOp::Receiver:
+            if (at->type.kind != TypeKind::Record) break;
+            if (valid(function) && has_attribute(symbol(function), AttributeId::FunctionMut)) return std::nullopt;
+            return std::string("it is the receiver of a method that is not 'mut', a copy of the record");
+        case IrOp::Index:
+            if (at->operands.size() == 2 && (at->operands.front().type.kind == TypeKind::Array ||
+                                              at->operands.front().type.kind == TypeKind::List))
+                return std::nullopt;
+            break;
+        case IrOp::Load: {
+            if (!valid(at->symbol) || (!at->operands.empty() && at->operands.front().type.kind != TypeKind::Module))
+                break;
+            const auto& target = symbol(at->symbol);
+            if (target.kind != SymbolKind::Local && target.kind != SymbolKind::Parameter &&
+                target.kind != SymbolKind::Global)
+                break;
+            if (target.constant || deferred_binding(target) || target.name.starts_with("$"))
+                return "it is held by " + name(at->symbol) + ", which cannot be assigned";
+            return std::nullopt;
+        }
+        case IrOp::Field: {
+            if (!valid(at->symbol) || at->operands.size() != 1) break;
+            if (at->symbol == box_value_field(at->operands.front().type)) return std::nullopt;
+            if (symbol(at->symbol).kind != SymbolKind::Field) break;
+            if (last_field(at->symbol) || !at->text.empty())
+                return "it is held by " + name(at->symbol) + ", which cannot be assigned";
+            return std::nullopt;
+        }
+        default:
+            break;
+        }
+        return std::string("it is a value, not a place");
+    }
+
+    // Whether `place` is a record that the body borrows from its caller: a
+    // `mut` method's receiver, or the record of an `&R` other than in the
+    // constructor of its own box.
+    bool borrowed_record(const IrNode& place, const LastScope& scope) const {
+        if (place.type.kind != TypeKind::Record) return false;
+        if (place.op == IrOp::Receiver) return true;
+        if (place.op != IrOp::Field || place.operands.size() != 1 || !valid(place.symbol)) return false;
+        const auto& box = place.operands.front().type;
+        if (place.symbol != box_value_field(box)) return false;
+        return !(place.operands.front().op == IrOp::Receiver && valid(scope.function) &&
+                 symbol(scope.function).name == "init" && symbol(scope.function).owner == box.symbol);
+    }
+
+    void check_last_stores(const IrBody& body, SymbolId function) {
+        LastScope scope{function};
+        if (valid(function) && symbol(function).name == "init" && valid(symbol(function).owner) &&
+            symbol(symbol(function).owner).kind == SymbolKind::Class)
+            scope.constructor_of = symbol(function).owner;
+        LastFlow flow;
+        last_region(body.instructions, flow, scope);
+    }
+
+    void last_region(const std::vector<IrNode>& region, LastFlow& flow, LastScope& scope) {
+        const IrNode* previous = nullptr;
+        for (const auto& node : region) {
+            last_node(node, previous, flow, scope);
+            previous = &node;
+        }
+    }
+
+    void last_operands(const IrNode& node, LastFlow& flow, LastScope& scope) {
+        for (const auto& operand : node.operands) last_node(operand, nullptr, flow, scope);
+    }
+
+    // Visits `node` in evaluation order; `previous` is the statement before
+    // it in its region, if any.
+    void last_node(const IrNode& node, const IrNode* previous, LastFlow& flow, LastScope& scope) {
+        // A constructor runs on a new object, by an allocation, as the first
+        // statement of a derived constructor (E0509), or as a closure's
+        // environment is made; named by any other operation, a call of it
+        // would store a `last` field of a constructed one.
+        if (class_constructor(node.symbol) && node.op != IrOp::Allocate && node.op != IrOp::BaseInitialize &&
+            node.op != IrOp::MakeClosure) {
+            const bool call = node.op == IrOp::Call || node.op == IrOp::VirtualCall ||
+                              node.op == IrOp::ExternalCall || node.op == IrOp::ConformanceCall;
+            report(node.span, std::string(call ? "a call of the constructor " : "a use of the constructor ") +
+                                  name(node.symbol) +
+                                  (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
+                                  ": a constructor runs only on a new object");
+        }
+        switch (node.op) {
+        case IrOp::Receiver:
+            flow.escaped = true;
+            return;
+        case IrOp::Field:
+            // Reading a field of `instance` leaves it where it is.
+            if (node.operands.size() == 1 && node.operands.front().op == IrOp::Receiver) return;
+            last_operands(node, flow, scope);
+            return;
+        case IrOp::BaseInitialize:
+            // `super.init(...)` runs on `instance` before the class's fields.
+            for (std::size_t i = 0; i < node.operands.size(); ++i)
+                if (i != 0 || node.operands[i].op != IrOp::Receiver) last_node(node.operands[i], nullptr, flow, scope);
+            return;
+        case IrOp::Store:
+            if (node.operands.size() != 2) return;
+            // The destination's holder and indices, then the value.
+            if (node.operands[0].op == IrOp::Field) last_node(node.operands[0], nullptr, flow, scope);
+            else last_operands(node.operands[0], flow, scope);
+            last_node(node.operands[1], nullptr, flow, scope);
+            last_store(node, previous, flow, scope);
+            return;
+        case IrOp::Branch:
+        case IrOp::SelectValue: {
+            last_operands(node, flow, scope);
+            auto other = flow;
+            last_region(node.body, flow, scope);
+            last_region(node.alternative, other, scope);
+            merge(flow, other);
+            return;
+        }
+        case IrOp::ShortCircuit:
+        case IrOp::ComparisonChain: {
+            last_operands(node, flow, scope);
+            const auto skipped = flow;
+            last_region(node.body, flow, scope);
+            merge(flow, skipped);
+            return;
+        }
+        case IrOp::Loop: {
+            last_operands(node, flow, scope);
+            const bool outer = scope.loop_escaped;
+            scope.loop_escaped = false;
+            ++scope.loops;
+            auto inside = flow;
+            last_region(node.body, inside, scope);
+            last_region(node.alternative, inside, scope);
+            // The condition is tested again after each iteration.
+            last_operands(node, inside, scope);
+            --scope.loops;
+            flow.escaped = flow.escaped || inside.escaped || scope.loop_escaped;
+            flow.assigned.insert(inside.assigned.begin(), inside.assigned.end());
+            scope.loop_escaped = outer || scope.loop_escaped;
+            return;
+        }
+        case IrOp::Call:
+        case IrOp::VirtualCall:
+            // A `mut` method borrows its receiver, the caller's place (E0402).
+            if (valid(node.symbol) && has_attribute(symbol(node.symbol), AttributeId::FunctionMut) &&
+                !node.operands.empty())
+                if (const auto reason = unwritable_record_place(node.operands.front(), scope.function))
+                    report(node.span, "the receiver of the 'mut' method " + name(node.symbol) +
+                                          (valid(scope.function) ? " in " + name(scope.function) : std::string()) +
+                                          " is not a writable place: " + *reason);
+            last_operands(node, flow, scope);
+            return;
+        case IrOp::Return:
+        case IrOp::Break:
+        case IrOp::Continue:
+        case IrOp::Fail:
+        case IrOp::TrapMessage:
+            last_operands(node, flow, scope);
+            last_region(node.body, flow, scope);
+            last_region(node.alternative, flow, scope);
+            if (scope.loops > 0 && flow.escaped) scope.loop_escaped = true;
+            flow.live = false;
+            return;
+        default:
+            last_operands(node, flow, scope);
+            last_region(node.body, flow, scope);
+            last_region(node.alternative, flow, scope);
+            return;
+        }
+    }
+
+    void last_store(const IrNode& store, const IrNode* previous, LastFlow& flow, const LastScope& scope) {
+        const auto& destination = store.operands[0];
+        const auto where = valid(scope.function) ? " in " + name(scope.function) : std::string(" outside a function");
+        if (destination.op == IrOp::Field && destination.operands.size() == 1 && valid(destination.symbol) &&
+            symbol(destination.symbol).kind == SymbolKind::Field) {
+            const auto field = destination.symbol;
+            const auto owner = symbol(field).owner;
+            const bool component = record_declaration(program_, owner);
+            const bool last = last_field(field);
+            const bool constructing = scope.constructor_of == owner && valid(owner) &&
+                                      unscoped(destination.operands.front()).op == IrOp::Receiver;
+            if ((component || last) && !constructing) {
+                report(store.span, component
+                    ? "a record's component is stored only by its record's constructor, and " + name(field) +
+                          " is stored" + where
+                    : "the 'last' field " + name(field) + " is stored outside a constructor of its class" + where);
+            } else if (last) {
+                if (scope.loops > 0)
+                    report(store.span, "the 'last' field " + name(field) + " is stored inside a loop" + where);
+                else if (flow.live && flow.assigned.contains(field))
+                    report(store.span, "the 'last' field " + name(field) + " is stored more than once on a path" + where);
+                else if (flow.live && flow.escaped)
+                    report(store.span, "the 'last' field " + name(field) + " is stored after 'instance' is used as a value" +
+                                           where);
+                flow.assigned.insert(field);
+            }
+        }
+        if (borrowed_record(destination, scope)) check_record_rebuild(store, previous, where);
+    }
+
+    // A store into a borrowed record is the rebuild that lowering makes of a
+    // component store: the place saved in a constant local just before, and
+    // the record's constructor given each `last` component from that copy.
+    void check_record_rebuild(const IrNode& store, const IrNode* previous, const std::string& where) {
+        const auto& place = store.operands[0];
+        const auto& source = store.operands[1];
+        // The box is held by a binding, so the copy and the store name one
+        // record; an `&R` parameter's is a load of it.
+        const auto& holder = place.op == IrOp::Field ? place.operands.front() : place;
+        const bool held = holder.op == IrOp::Receiver ||
+                          (holder.op == IrOp::Load && holder.operands.empty() && valid(holder.symbol));
+        const auto saved = held && previous && previous->op == IrOp::Initialize && previous->operands.size() == 1 &&
+                                   valid(previous->symbol) && symbol(previous->symbol).kind == SymbolKind::Local &&
+                                   symbol(previous->symbol).constant && same_node(previous->operands.front(), place)
+            ? previous->symbol : no_symbol;
+        if (source.op != IrOp::Allocate || source.type != place.type || saved == no_symbol) {
+            report(store.span, "a store into a borrowed record" + where +
+                                   " is not the rebuild of its place: a borrowed record is changed one 'let' component "
+                                   "at a time");
+            return;
+        }
+        const auto fields = record_fields(program_, place.type.symbol);
+        // check_record_construction reports a construction of another shape.
+        if (source.operands.size() != fields.size()) return;
+        for (std::size_t i = 0; i < fields.size(); ++i) {
+            if (!last_field(fields[i])) continue;
+            const auto& operand = source.operands[i];
+            const bool copied = operand.op == IrOp::Field && operand.symbol == fields[i] && operand.operands.size() == 1 &&
+                                operand.operands.front().op == IrOp::Load && operand.operands.front().symbol == saved &&
+                                operand.operands.front().operands.empty();
+            if (!copied)
+                report(operand.span, "a store into a borrowed record" + where + " changes the 'last' component " +
+                                         name(fields[i]));
+        }
     }
 
     // NeuraIR 1.12: a return may leave a scoped value, as the postfix `?`
@@ -1517,6 +2108,21 @@ private:
         }
         switch (node.op) {
         case IrOp::ReferencePlace: {
+            // `&instance` in a `mut` method passes on the box the method
+            // received (Types.md, Records); erasure makes it that box.
+            if (node.operands.size() == 1 && unscoped(node.operands.front()).op == IrOp::Receiver) {
+                const auto* box = valid(context.function)
+                    ? find_attribute(symbol(context.function), AttributeId::FunctionMut) : nullptr;
+                const auto& place = unscoped(node.operands.front());
+                if (program_.records_erased || !box || box->value.type != node.type || node.symbol != no_symbol ||
+                    place.type.kind != TypeKind::Record || record_box_value(node.type.symbol) != place.type)
+                    report(node.span, "a borrow of 'instance' is the box of a 'mut' method's own receiver");
+                break;
+            }
+            if (node.operands.size() == 1 && record_view(node)) {
+                check_record_view(node, context.function);
+                break;
+            }
             if (!expect_operands(node, 1, "reference binding") ||
                 !check_symbol_kind(node, {SymbolKind::Local, SymbolKind::Parameter, SymbolKind::Global,
                                           SymbolKind::Field}, "reference binding")) break;
@@ -1530,13 +2136,22 @@ private:
                 if (view != views.end())
                     referent = substitute_type(std::move(referent), symbol(target.owner).generics, view->arguments);
             }
-            if (!is_primitive_reference(node.type) || node.type.name != "&" + referent.name ||
+            // A record's box names the record as written; its `$value`
+            // holds the record (records are nominal, so two may share a name).
+            // So does the box of a type parameter's `&T`.
+            const bool record = referent.kind == TypeKind::Record || referent.kind == TypeKind::TypeParameter;
+            const auto boxed = record && is_primitive_reference(node.type) && valid(node.type.symbol)
+                ? record_box_value(node.type.symbol) : std::optional<IrType>{};
+            if (!is_primitive_reference(node.type) ||
+                (record ? !boxed || *boxed != referent : node.type.name != "&" + referent.name) ||
                 target.constant || deferred_binding(target) || target.name.starts_with("$capture") ||
                 (place->op != IrOp::Load && place->op != IrOp::Field) || place->symbol != node.symbol ||
                 place->type != referent ||
+                (place->op == IrOp::Field && place->operands.size() == 1 &&
+                 place->operands.front().type.kind == TypeKind::Record) ||
                 (referent.kind != TypeKind::Bool && referent.kind != TypeKind::Integer &&
                  referent.kind != TypeKind::Float && referent.kind != TypeKind::String &&
-                 referent.kind != TypeKind::Char)) {
+                 referent.kind != TypeKind::Char && !record)) {
                 report(node.span, "a primitive reference must bind to matching mutable storage");
             }
             break;
@@ -1624,6 +2239,9 @@ private:
         }
         case IrOp::Load: check_load(node, context); break;
         case IrOp::Field:
+            if (program_.records_erased && node.operands.size() == 1 &&
+                node.operands.front().type.kind == TypeKind::Record)
+                report(node.span, "a record's component is read by projection once records are erased");
             check_symbol_kind(node, {SymbolKind::Field}, "field");
             if (node.operands.size() > 1) {
                 report(node.span, "field access has more than one receiver");
@@ -1676,15 +2294,25 @@ private:
                                    node.operands[1].span, "element");
             }
             break;
-        case IrOp::Tuple:
-            if (node.type.kind != TypeKind::Tuple ||
-                !expect_operands(node, node.type.arguments.size(), "tuple construction")) {
-                if (node.type.kind != TypeKind::Tuple) report(node.span, "tuple construction needs a tuple type");
+        case IrOp::Tuple: {
+            // After erase_value_records a record is built as a tuple of
+            // its components (value_record.hpp).
+            const bool record = node.type.kind == TypeKind::Record && program_.records_erased;
+            if (record && !record_declaration(program_, node.type.symbol)) {
+                report(node.span, "tuple construction of a record type that names no record");
+                break;
+            }
+            const auto parts = aggregate_parts(program_, node.type);
+            if ((node.type.kind != TypeKind::Tuple && !record) ||
+                !expect_operands(node, parts.size(), "tuple construction")) {
+                if (node.type.kind != TypeKind::Tuple && !record)
+                    report(node.span, "tuple construction needs a tuple type");
                 break;
             }
             for (std::size_t i = 0; i < node.operands.size(); ++i)
-                require_assignable(node.operands[i].type, node.type.arguments[i], node.operands[i].span, "tuple element");
+                require_assignable(node.operands[i].type, parts[i], node.operands[i].span, "tuple element");
             break;
+        }
         case IrOp::Project:
         case IrOp::EnumProject:
             check_projection(node);
@@ -1827,6 +2455,11 @@ private:
             }
             break;
         case IrOp::Allocate:
+            if (node.type.kind == TypeKind::Record) {
+                if (program_.records_erased) report(node.span, "a record is built as a tuple once records are erased");
+                else check_record_construction(node);
+                break;
+            }
             expect_type(node, TypeKind::Object, "allocation");
             if (const auto allocated = valid(node.symbol) ? symbol(node.symbol).owner : node.type.symbol;
                 valid(allocated) && closure_environment(symbol(allocated)) &&
@@ -1940,6 +2573,28 @@ private:
     // among its nominal views: the converter reads and writes a field, and
     // dispatches a method, by its index in the owner, whatever object the
     // receiver holds.
+    // A record's construction (value_record.hpp): its header constructor,
+    // one argument per component, each of the component's type.
+    void check_record_construction(const IrNode& node) {
+        if (!record_declaration(program_, node.type.symbol)) {
+            report(node.span, "a construction of " + describe(node.type) + ", which is not a record");
+            return;
+        }
+        if (!valid(node.symbol) || symbol(node.symbol).owner != node.type.symbol || symbol(node.symbol).name != "init") {
+            report(node.span, "a record's construction names its record's constructor");
+            return;
+        }
+        const auto components = record_component_types(program_, node.type);
+        if (node.operands.size() != components.size()) {
+            report(node.span, "a construction of " + describe(node.type) + " has " +
+                                  std::to_string(node.operands.size()) + " component(s), expected " +
+                                  std::to_string(components.size()));
+            return;
+        }
+        for (std::size_t i = 0; i < components.size(); ++i)
+            require_assignable(node.operands[i].type, components[i], node.operands[i].span, "component");
+    }
+
     void check_member_receiver(const IrNode& node, const IrNode& receiver, std::string_view what) {
         if (!valid(node.symbol)) return;
         const auto owner = symbol(node.symbol).owner;
@@ -2240,7 +2895,7 @@ private:
             const auto& parameter = symbol(generics[i]);
             const auto check = [&](const IrType& declared) {
                 const auto bound = substitute_type(declared, generics, node.type_arguments);
-                if (!assignable(node.type_arguments[i], bound) &&
+                if (!satisfies_bound(program_, node.type_arguments[i], bound) &&
                     !primitive_conforms(program_, node.type_arguments[i], bound)) {
                     report(node.span, "type argument " + describe(node.type_arguments[i]) + " does not satisfy the bound " +
                                       describe(bound) + " of " + name(generics[i]));
@@ -2444,9 +3099,11 @@ private:
     void check_projection(const IrNode& node) {
         if (!expect_operands(node, 1, "projection")) return;
         const auto& source = node.operands.front().type;
-        const auto* fields = &source.arguments;
+        const auto parts = aggregate_parts(program_, source);
+        const auto* fields = &parts;
         if (node.op == IrOp::Project) {
-            if (source.kind != TypeKind::Tuple) {
+            const bool record = source.kind == TypeKind::Record && program_.records_erased;
+            if (source.kind != TypeKind::Tuple && !record) {
                 report(node.span, "tuple projection requires a tuple");
                 return;
             }

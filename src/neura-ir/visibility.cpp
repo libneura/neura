@@ -1,4 +1,5 @@
 #include "visibility.hpp"
+#include "value_record.hpp"
 
 #include "aggregate.hpp"
 #include "attributes.hpp"
@@ -9,6 +10,7 @@
 #include "tags.hpp"
 
 #include <algorithm>
+#include <set>
 #include <functional>
 #include <optional>
 #include <string>
@@ -96,7 +98,7 @@ bool LibraryVisibility::internal(SymbolId id) const {
 }
 
 bool LibraryVisibility::internal(const IrType& type) const {
-    if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum) && internal(type.symbol)) return true;
+    if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) && internal(type.symbol)) return true;
     return std::ranges::any_of(type.arguments, [&](const IrType& part) { return internal(part); });
 }
 
@@ -223,7 +225,7 @@ private:
 
     // The library-internal declaration `type` mentions, or no_symbol.
     SymbolId internal_in(const IrType& type) const {
-        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum) && visibility_.internal(type.symbol))
+        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) && visibility_.internal(type.symbol))
             return type.symbol;
         for (const auto& argument : type.arguments)
             if (const auto found = internal_in(argument); found != no_symbol) return found;
@@ -233,10 +235,22 @@ private:
     // The library-internal enum a value of `type` holds in place, whose
     // default value is one of its variants, or no_symbol.
     SymbolId internal_value_in(const IrType& type) const {
+        std::set<SymbolId> records;
+        return internal_value_in(type, records);
+    }
+
+    SymbolId internal_value_in(const IrType& type, std::set<SymbolId>& records) const {
         if (type.kind == TypeKind::Enum) return internal_in(type);
+        // A record holds its components in place, as a tuple its elements.
+        if (type.kind == TypeKind::Record) {
+            if (!records.insert(type.symbol).second) return no_symbol;
+            for (const auto& component : record_component_types(program_, type))
+                if (const auto found = internal_value_in(component, records); found != no_symbol) return found;
+            return no_symbol;
+        }
         if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Array) return no_symbol;
         for (const auto& argument : type.arguments)
-            if (const auto found = internal_value_in(argument); found != no_symbol) return found;
+            if (const auto found = internal_value_in(argument, records); found != no_symbol) return found;
         return no_symbol;
     }
 
@@ -564,7 +578,7 @@ private:
     }
 
     bool mentions(const IrType& type, SymbolId target) const {
-        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum) && type.symbol == target) return true;
+        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) && type.symbol == target) return true;
         return std::ranges::any_of(type.arguments, [&](const IrType& part) { return mentions(part, target); });
     }
 

@@ -1,0 +1,9 @@
+error[E0428]: '&T' borrows a type parameter, and it is the type of a result
+ --> $DIR/borrow-generic-result.nra:2:32
+  |
+2 | const give = func<T>(x: &T) -> &T { while (true) { } };
+  |                                ^^ an instance may borrow a record here
+  |
+  = help: take '&T' as a parameter
+
+For more information about this error, try `neura explain E0428`.

@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "value_record.hpp"
 
 #include "conversion.hpp"
 
@@ -151,6 +152,11 @@ std::vector<SymbolId> DispatchTargets::value_members(const IrType& type, IrOp op
                     for (const auto& payload : program_.symbols[variant].payload_types) self(self, payload);
                 }
             }
+            break;
+        case TypeKind::Record:
+            // A record's value member runs its components' members.
+            if (!valid(item.symbol) || !enums.insert(item.symbol).second) break;
+            for (const auto& component : record_component_types(program_, item)) self(self, component);
             break;
         default:
             for (const auto& argument : item.arguments) self(self, argument);

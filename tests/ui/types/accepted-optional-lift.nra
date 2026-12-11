@@ -26,7 +26,7 @@ const assign = func() -> int? {
     return value;
 };
 let items: int?[] = [1, nil, 3];
-let pair = new Pair(4, nil);
+let pair = Pair(4, nil);
 
 // An arm of an `if` expression whose expected type is optional.
 const choose = func(flag: bool) -> int? => if (flag) 1 else nil;

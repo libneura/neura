@@ -1013,91 +1013,41 @@ const f = func() -> int {
 };
 ]=] "3:12" "E0301.*duplicate local binding 'a'")
 
-# Anonymous classes (Types.md, Anonymous classes).
-check_rejection(anonymous-distinct-occurrences [=[
-let first: class (export let n: int = 0; export let get = func() -> int => n;) = new;
-let second: class (export let n: int = 0; export let get = func() -> int => n;) = first;
-]=] "3:83" "E0403.*expected class[(]n: int32[)]@anonymous-distinct-occurrences[.]nra:3:13, got class[(]n: int32[)]@anonymous-distinct-occurrences[.]nra:2:12")
-check_rejection(anonymous-field-order [=[
-let point: class (export let x: int = 0; export let label: string = "";) = new;
-let swapped: class (export let label: string; export let x: int;) = point;
-]=] "3:69" "E0403.*expected class[(]label: string, x: int32[)], got class[(]x: int32, label: string[)]")
+# Anonymous records (Types.md, Anonymous records): the type is its fields,
+# whose names and types must match, and its fields are `last`.
 check_rejection(anonymous-field-type [=[
-let point: class (export let x: int = 0;) = new;
-let wide: class (export let x: int64;) = point;
-]=] "3:42" "E0403.*expected class[(]x: int64[)], got class[(]x: int32[)]")
-check_rejection(anonymous-initializer-in-parameter "const f = func(p: class (export let x: int = 1;)) -> int => p.x;" "2:46" "E0530")
-check_rejection(anonymous-initializer-in-result "const f = func() -> class (export let x: int = 1;) { return new; };" "2:48" "E0530")
-check_rejection(anonymous-initializer-in-element "let items: class (export let x: int = 1;)[] = [];" "2:39" "E0530")
-check_rejection(anonymous-type-parameter "const f = func<T>(v: T) -> int { let b: class (export let item: T;) = new; return 0; };" "2:65" "E0531")
-check_rejection(anonymous-unexported "let p: class (let x: int = 1;) = new;" "2:19" "E0532")
-check_rejection(anonymous-assignment-new [=[
-let p: class (export let x: int = 1;) = new;
-const reset = func() { p = new; };
-]=] "3:28" "E0533")
-check_rejection(anonymous-element-new "let items: class (export let x: int;)[] = [new];" "2:44" "E0533")
-check_rejection(anonymous-untyped "let p: class (export let x = 1;) = new;" "2:26" "E0534")
-# A `const` or `last` field, or an accessor clause, makes a body a class of its
-# own: its own field initializers run, and two such bodies are distinct.
-check_rejection(anonymous-const-distinct [=[
-let p: class (export const x: int = 1;) = new;
-let q: class (export const x: int = 1;) = p;
-]=] "3:43" "E0403.*expected class[(]const x: int32[)]@anonymous-const-distinct[.]nra:3:8")
-check_rejection(anonymous-last-distinct [=[
-let p: class (export last x: int = 1;) = new;
-let q: class (export last x: int = 1;) = p;
-]=] "3:42" "E0403.*expected class[(]last x: int32[)]@anonymous-last-distinct[.]nra:3:8")
-check_rejection(anonymous-const-assigned "let p: class (export const x: int = 1;) = new; let f = func() { p.x = 2; };" "2:65" "E0401")
-check_rejection(anonymous-last-outside-init [=[
-let p: class (
-    export last id: int;
-    export let init = func() {
-        id = 4;
-    };
-) = new;
-const f = func() { p.id = 3; };
-]=] "8:20" "E0445")
-check_rejection(anonymous-last-destructuring "const f = func() { last (a, b) = 1, 2; };" "2:20" "E0536")
+let point = record { x: 1 };
+let wide: record (x: int64) = point;
+]=] "3:31" "E0403.*expected record [(]x: int64[)], got record [(]x: int32[)]")
+check_rejection(anonymous-field-names [=[
+let point = record { x: 1 };
+let other: record (y: int) = point;
+]=] "3:30" "E0403.*expected record [(]y: int32[)], got record [(]x: int32[)]")
+check_rejection(anonymous-let-field "const f = func(p: record (let x: int)) -> int => p.x;" "2:27" "E0570")
+check_rejection(anonymous-field-assigned "let p = record { x: 1 }; const f = func() { p.x = 2; };" "2:45" "E0402")
+check_rejection(anonymous-unknown-field "let p = record { x: 1 }; let y = p.y;" "2:34" "E0305.*unknown or inaccessible member 'y' of record [(]x: int32[)]")
+check_rejection(anonymous-duplicate-field "let p = record { x: 1, x: 2 };" "2:24" "E0303.*duplicate field 'x'")
 file(WRITE "${TEST_DIR}/anonymous-behaviour.nra" [=[
-let p: class ( export last id: int = 1; ) = new;
-let limits: class (
-    last hidden: int = 2;
-    export const most: int = 10;
-    export last least: int;
-    export let init = func() {
-        least = hidden;
-    };
-) = new;
-let named: class ( export let code = "XY"; | get: code; ) = new;
-let code = named.code;
-let total = p.id + limits.most + limits.least;
+const box = func<T>(v: T) -> record (item: T) => record { item: v };
+let p: record (label: string, id: int) = record { id: 1, label: "a" };
+let q = with(p) { id: 2 };
+let same = p == record { label: "a", id: 1 };
+let total = p.id + q.id + box(3).item;
 ]=])
 run_success(unused check "${TEST_DIR}/anonymous-behaviour.nra")
-check_rejection(anonymous-duplicate-field "let p: class (export let x: int; export let x: int;) = new;" "2:45" "E0302.*duplicate declaration of 'x'")
-check_rejection(anonymous-unknown-field "let p: class (export let x: int = 1;) = new; let y = p.y;" "2:54" "E0305.*unknown or inaccessible member 'y'")
-check_rejection(anonymous-arguments "let p: class (export let x: int;) = new(1);" "2:37" "E0407.*expected 0 argument")
-check_rejection(anonymous-new-structural-arguments "let p = new class (export let x: int = 1;)(2);" "2:9" "E0407")
-check_rejection(anonymous-unexported-method-field [=[
-let p: class (
-    let x: int = 1;
-    export let get = func() -> int => x;
-) = new;
-let y = p.x;
-]=] "6:9" "E0305.*unknown or inaccessible member 'x'")
-check_rejection(anonymous-hidden-init [=[
-let p: class (
-    export let x: int = 1;
-    let init = func() { };
-) = new;
-]=] "5:5" "E0507.*constructor is not exported")
-check_rejection(anonymous-not-a-base [=[
-let Tools = module ( );
-let p: class : Tools (export let x: int = 1;) = new;
-]=] "3:16" "E0503.*base must have the same declaration kind")
+
+# The anonymous class is retired: a class body in a type position, after
+# `new`, with a base, or empty.
+check_rejection(retired-anonymous-type "let p: class (export let x: int = 1;) = new;" "2:8" "E0298")
+check_rejection(retired-anonymous-new "let p = new class (export let x: int = 1;)();" "2:13" "E0298")
+check_rejection(retired-anonymous-base [=[
+let Point = class ( export let x: int = 0; );
+let derived: class : Point ( export let y: int = 0; ) = new;
+]=] "3:14" "E0298")
+check_rejection(retired-anonymous-empty "let empty: class () = new;" "2:12" "E0298")
 check_rejection(anonymous-umbrella-construct "let value = new class();" "2:13" "class is an umbrella type and cannot be constructed")
 
-# The umbrella type keeps its meaning where a class body could not begin, and
-# a class body with a base or interfaces is accepted in a type position.
+# The umbrella type keeps its meaning where a class body could not begin.
 file(WRITE "${TEST_DIR}/umbrella.nra" [=[
 let Point = class ( export let x: int = 0; );
 let Named = interface ( let name = func() -> string; );
@@ -1105,9 +1055,6 @@ let thing: class = new Point();
 let tested = thing is class;
 let back = thing as class;
 const pick = func(c: bool, a: Point, b: class) -> class => if (c) a as class else b;
-let empty: class () = new;
-let derived: class : Point implements Named ( export let name = func() -> string => "d"; ) = new;
-let named: class implements Named ( export let name = func() -> string => "n"; ) = new;
 const generic = func<T: class>(value: T) -> T => value;
 ]=])
 run_success(unused check "${TEST_DIR}/umbrella.nra")

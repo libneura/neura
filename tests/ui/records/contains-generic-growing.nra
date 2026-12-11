@@ -1,0 +1,3 @@
+// A generic record that holds itself inline with larger type arguments is refused at its declaration, before it grows.
+const R = record <T> (v: T, r: R<(T, T)>?);
+const text = func(a: R<int>) -> string => a.to_string();

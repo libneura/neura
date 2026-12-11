@@ -1,0 +1,8 @@
+Dot(record (x: int32, y: int32)(x: 3, y: 4))
+1 record (a: string, b: int32)(a: one, b: 1) TypeInfo.TypeInfo(kind: Record, name: record (a: string, b: int32), qualified_name: record (a: string, b: int32))
+3 72 record (x: int32, y: int32)(x: 5, y: 10)
+2
+one two -
+true false true
+Holder(point: record (x: int32, y: int32)(x: 7, y: 8), count: 1) false
+9t

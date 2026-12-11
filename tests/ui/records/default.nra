@@ -1,2 +1,0 @@
-// A component takes no default (edge case 6).
-const P = record (x: int = 0);

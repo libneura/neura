@@ -188,8 +188,14 @@ const std::vector<SymbolId>& Lowering::enum_variants(SymbolId enumeration) {
 // The components of a record, in the order of its header: the parameters
 // of its generated constructor.
 std::vector<SymbolId> Lowering::record_components(SymbolId record) const {
-    const auto& attribute = *find_attribute(symbol(record), AttributeId::ClassRecord);
     std::vector<SymbolId> result;
+    // An anonymous record's generic is lowered after the bodies that name
+    // it (pending_anonymous_): its components are its fields' names.
+    if (anonymous_record_name(symbol(record).name)) {
+        for (const auto& name : anonymous_record_fields(symbol(record).name)) result.push_back(own_member(record, name));
+        return result;
+    }
+    const auto& attribute = *find_attribute(symbol(record), AttributeId::ClassRecord);
     for (const auto parameter : symbol(attribute.value.symbol).parameters) {
         const auto field = own_member(record, symbol(parameter).name);
         result.push_back(field);
@@ -199,7 +205,7 @@ std::vector<SymbolId> Lowering::record_components(SymbolId record) const {
 
 std::vector<IrType> Lowering::constructor_arguments(const IrType& type, SymbolId constructor) const {
     if (type.kind == TypeKind::Tuple) return type.arguments;
-    if (type.kind == TypeKind::Object) {
+    if (type.kind == TypeKind::Object || type.kind == TypeKind::Record) {
         std::vector<IrType> fields;
         const auto replacements = receiver_arguments(type, constructor);
         for (const auto field : record_components(constructor))
@@ -415,7 +421,8 @@ bool Lowering::useful(const std::vector<std::vector<CoverPattern>>& matrix, cons
         if (item.front().kind == CoverPattern::Kind::Literal) listed.insert(item.front().literal);
     }
     // A record column has the one constructor its rows name.
-    if (type.kind == TypeKind::Object && present.size() == 1 && record_class(*present.begin()))
+    if ((type.kind == TypeKind::Object || type.kind == TypeKind::Record) && present.size() == 1 &&
+        record_class(*present.begin()))
         constructors.push_back(*present.begin());
     if (const auto bits = listable_bits(type); bits && listed.size() == (std::size_t{1} << bits))
         literals.assign(listed.begin(), listed.end());
@@ -480,9 +487,10 @@ std::string Lowering::cover_text(const CoverPattern& pattern, const IrType& type
             result += (i ? ", " : "") + cover_text(pattern.arguments[i], arguments[i]);
         return result + (arguments.size() == 1 ? ",)" : ")");
     }
-    if (type.kind == TypeKind::Object) {
+    if (type.kind == TypeKind::Object || type.kind == TypeKind::Record) {
         const auto components = record_components(pattern.constructor);
-        result = symbol(pattern.constructor).name + " { ";
+        result = (anonymous_record_name(symbol(pattern.constructor).name) ? std::string("record")
+                                                                           : symbol(pattern.constructor).name) + " { ";
         for (std::size_t i = 0; i < arguments.size(); ++i)
             result += (i ? ", " : "") + symbol(components[i]).name + ": " + cover_text(pattern.arguments[i], arguments[i]);
         return result + " }";
@@ -806,6 +814,16 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
     case Kind::Variant:
         break;
     }
+    // `record { name: p }`: the anonymous record the value is, or holds
+    // when it is optional.
+    if (pattern.anonymous_record) {
+        if (optional_payload(type)) return present_pattern(pattern, value, steps, declarations, context, owner);
+        if (type.kind != TypeKind::Record || type.symbol >= program_.symbols.size() ||
+            !anonymous_record_name(symbol(type.symbol).name))
+            throw Diagnostic(pattern.span, "a value of type " + describe(type) + " is never an anonymous record")
+                .with_code("E0490").label("the matched value has type " + describe(type));
+        return record_pattern(pattern, type, value, steps, declarations, context, owner);
+    }
     // A name, with or without a payload: a variant of the matched enum
     // first, then a type (a record's destructuring with a payload).
     // A name of one of the enum's variants is read as that variant, also
@@ -815,6 +833,21 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
         (variant_of(pattern.name, pattern.span, context, type) != no_symbol ||
          std::ranges::any_of(enum_variants(type.symbol), [&](SymbolId id) { return symbol(id).name == pattern.name; })))
         return variant_pattern(pattern, value, steps, declarations, context, owner);
+    // A generic record's bare name destructures each of its instances.
+    if (pattern.payload) {
+        const auto* matched = optional_payload(type) ? optional_payload(type) : &type;
+        if (matched->kind == TypeKind::Record && !matched->arguments.empty() && record_class(matched->symbol)) {
+            SymbolId named = no_symbol;
+            try {
+                named = qualified(pattern.name, pattern.span, context);
+            } catch (const Diagnostic&) {
+            }
+            if (named == matched->symbol) {
+                if (matched != &type) return present_pattern(pattern, value, steps, declarations, context, owner);
+                return record_pattern(pattern, type, value, steps, declarations, context, owner);
+            }
+        }
+    }
     if (const auto named = named_type(pattern.name, pattern.span, context)) {
         if (!pattern.payload) {
             auto as_type = pattern;
@@ -827,7 +860,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
         }
         if (optional_payload(type) && !(named->kind == TypeKind::Enum && optional_payload(*named)))
             return present_pattern(pattern, value, steps, declarations, context, owner);
-        if (named->kind == TypeKind::Object && record_class(named->symbol))
+        if ((named->kind == TypeKind::Record || named->kind == TypeKind::Object) && record_class(named->symbol))
             return record_pattern(pattern, *named, value, steps, declarations, context, owner);
         throw Diagnostic(pattern.span, "a type pattern takes no payload").with_code("E0412")
             .label(describe(*named) + " is not a record")
@@ -1031,7 +1064,14 @@ Lowering::CoverPattern Lowering::record_pattern(const PatternSyntax& pattern, co
                                                 std::vector<PatternStep>& steps, std::vector<IrNode>& declarations,
                                                 Context& context, SymbolId owner) {
     const auto& type = value.type;
-    const bool exact = type == record;
+    // A value record is matched only as itself: no other type holds one
+    // but its optional, which present_pattern unwraps first. A generic
+    // record's name matches each of its instances.
+    const bool value_record = record.kind == TypeKind::Record;
+    const bool exact = type == record || (value_record && type.kind == TypeKind::Record && type.symbol == record.symbol);
+    if (!exact && value_record)
+        throw Diagnostic(pattern.span, "a value of type " + describe(type) + " is never " + article(describe(record)))
+            .with_code("E0490").label("the matched value has type " + describe(type));
     if (!exact) {
         if (!class_reference(type) || !(assignable(record, type) || symbol(receiver_type(type).symbol).kind == SymbolKind::Interface))
             throw Diagnostic(pattern.span, "a value of type " + describe(type) + " is never " + article(describe(record)))
@@ -1043,7 +1083,7 @@ Lowering::CoverPattern Lowering::record_pattern(const PatternSyntax& pattern, co
     }
     // The record, in a hidden constant that the reads name.
     const auto saved = add(SymbolKind::Local, "$record", pattern.span, owner);
-    symbol(saved).type = record;
+    symbol(saved).type = exact ? type : record;
     symbol(saved).constant = true;
     auto save = node(IrOp::Initialize, pattern.span);
     save.symbol = saved;

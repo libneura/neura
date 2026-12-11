@@ -27,9 +27,14 @@ namespace neura {
 // 0.3.1 a cycle is no error (E0448 is no longer reported); the cycles are
 // still found, to name a cycle that boxing failed to break.
 
+// A record is held inline as its components, as a tuple is its elements
+// (value_record.hpp); a record that reaches itself through records, tuples
+// and optionals alone is E0448 (check_record_containment), and one on the
+// cycle of a payload enum lives in that enum's box.
+
 // One edge of the containment graph: enum `from` contains enum `to` in the
-// payload at `payload` of `variant`, inside the tuple elements that `tuple`
-// lists from the outside in.
+// payload at `payload` of `variant`, inside the tuple elements and record
+// components that `tuple` lists from the outside in.
 struct ContainmentStep {
     SymbolId from = no_symbol;
     SymbolId variant = no_symbol;

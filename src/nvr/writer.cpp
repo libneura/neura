@@ -1,4 +1,5 @@
 #include "format.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <array>
@@ -526,16 +527,21 @@ std::uint16_t required_minor_version(const Image& image) {
 }
 
 std::vector<std::uint8_t> encode(const Image& image) {
-    if (image.minor_version > minor_version || image.minor_version == reserved_minor_version) {
+    if (image.minor_version > minor_version) {
         throw std::invalid_argument("the image records an unsupported minor version");
     }
     // The declared version, raised to the lowest one whose features the
     // image uses: an assembled or loaded image keeps the version it declares.
     // The compiler declares 1.16 for an image that needs 1.15.
-    const auto minor = std::max(image.minor_version, required_minor_version(image));
+    auto minor = std::max(image.minor_version, required_minor_version(image));
     if (minor >= no_hooks_minor_version && uses_class_hooks(image))
         throw std::invalid_argument("class hook operations exist only in images before NVR 1." +
                                     std::to_string(no_hooks_minor_version));
+    // An image with record descriptors is written as 1.17. A RECD section
+    // read from an older image stays opaque, so the loader does not require
+    // the version for it.
+    if (std::ranges::any_of(image.other_sections, [](const RawSection& raw) { return raw.tag == record_descriptors_tag; }))
+        minor = std::max(minor, record_descriptors_minor_version);
     // A scheduler exit or a poll needs the table; the loader accepts it only
     // together with the table.
     if (!image.transferable_layouts && (concurrent_image(image) || !image.transferable_cell_layouts.empty())) {

@@ -1,4 +1,5 @@
 #include "containment.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -98,6 +99,19 @@ private:
             }
             return;
         }
+        // A record is held inline as its components; E0448 leaves no record
+        // that reaches itself without an enum between.
+        if (type.kind == TypeKind::Record) {
+            if (!records_.insert(type.symbol).second) return;
+            const auto components = record_component_types(program_, type);
+            for (std::size_t component = 0; component < components.size(); ++component) {
+                step.tuple.push_back(component);
+                walk(components[component], step, from);
+                step.tuple.pop_back();
+            }
+            records_.erase(type.symbol);
+            return;
+        }
         if (type.kind != TypeKind::Enum) return;
         if (index_.find(type.symbol) == index_.end()) return;
         auto edge = step;
@@ -162,7 +176,8 @@ private:
         return std::nullopt;
     }
 
-    [[maybe_unused]] const IrProgram& program_;
+    const IrProgram& program_;
+    std::set<SymbolId> records_;
     std::vector<SymbolId> nodes_;
     std::map<SymbolId, std::size_t> index_;
     std::vector<std::vector<ContainmentStep>> edges_;

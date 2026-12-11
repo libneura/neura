@@ -160,6 +160,14 @@ const h=func(x:bool)->bool=>!(x)&&!![x][0];"""
         self.assertEqual(self.formatted("let a=with(user){name:\"G\"};\nlet b=with(user){};\n"),
                          "let a = with(user) { name: \"G\" };\nlet b = with(user) {};\n")
 
+    def test_anonymous_record(self):
+        # docs/lang/Types.md, Anonymous records: `record (...)` is spaced as
+        # a record header is, and `record { ... }` laid out as `with` is.
+        self.assertEqual(self.formatted("const f=func(p:record(x:int,y:int))->record(x:int)=>record{x:p.x};\n"
+                                        "let a=record{\n  x:1,\n  y:2\n};\n"),
+                         "const f = func(p: record (x: int, y: int)) -> record (x: int) => record { x: p.x };\n"
+                         "let a = record {\n    x: 1,\n    y: 2,\n};\n")
+
     def test_loop(self):
         # docs/lang/CoreLanguage.md, Loops: `loop` is spaced as `while` is,
         # and a `while` after its block begins a statement of its own.
@@ -479,10 +487,11 @@ const handle=func(value:Shape){match(value){Shape.Point{x,y}=>{if(x>y){return;}}
         self.assertIn('Shape.Point { x, y } => {\n', formatted)
         self.assertIn('            if (x > y) {\n                return;', formatted)
 
-    def test_nested_anonymous_class_member_spacing_is_idempotent(self):
-        source = 'let Container=class(export let inner:class(export let value:int=1;)=new;export let name:string="nested";);'
+    def test_nested_anonymous_record_member_spacing_is_idempotent(self):
+        source = 'let Container=class(export let inner:record(\nvalue:int,\nother:string)=record{value:1,other:"o"};export let name:string="nested";);'
         formatted = self.formatted(source)
-        self.assertIn('    ) = new;\n\n    export let name:', formatted)
+        self.assertIn('        other: string,\n    ) = record { value: 1, other: "o" };\n\n    export let name:', formatted)
+        self.assertEqual(self.formatted(formatted), formatted)
 
     def test_crlf_bom_and_unicode_comment(self):
         # The source is formatted as the compiler reads it, with CR LF

@@ -1,0 +1,122 @@
+// A record crosses between tasks when its components do, as the tuple of
+// its components does: an argument and a capture of a spawned call, the
+// result of a join and of a select join arm, a channel message sent,
+// tried and selected, a select send arm, a guard's state, the item and
+// the result of a parallel map, and an #Immutable object's field. A
+// record of one word and one of 64 words make each crossing; each comes
+// out as it went in, and a copy the sender keeps is not changed.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+
+const One = record (v: int);
+const Label = record (id: int, text: string, weight: float64, note: string?);
+const Pair = record (left: Label, right: One);
+const Wide = record (c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int, c8: int, c9: int, c10: int, c11: int, c12: int, c13: int, c14: int, c15: int, c16: int, c17: int, c18: int, c19: int, c20: int, c21: int, c22: int, c23: int, c24: int, c25: int, c26: int, c27: int, c28: int, c29: int, c30: int, c31: int, c32: int, c33: int, c34: int, c35: int, c36: int, c37: int, c38: int, c39: int, c40: int, c41: int, c42: int, c43: int, c44: int, c45: int, c46: int, c47: int, c48: int, c49: int, c50: int, c51: int, c52: int, c53: int, c54: int, c55: int, c56: int, c57: int, c58: int, c59: int, c60: int, c61: int, c62: int, c63: int);
+const Box = record<T> (value: T, count: int);
+
+.Immutable
+const Frame = class (export label: Label);
+
+const shared = Label(0, "shared", 0.5, nil);
+
+const wide = func(base: int) -> Wide => Wide(base, base + 1, base + 2, base + 3, base + 4, base + 5, base + 6, base + 7, base + 8, base + 9, base + 10, base + 11, base + 12, base + 13, base + 14, base + 15, base + 16, base + 17, base + 18, base + 19, base + 20, base + 21, base + 22, base + 23, base + 24, base + 25, base + 26, base + 27, base + 28, base + 29, base + 30, base + 31, base + 32, base + 33, base + 34, base + 35, base + 36, base + 37, base + 38, base + 39, base + 40, base + 41, base + 42, base + 43, base + 44, base + 45, base + 46, base + 47, base + 48, base + 49, base + 50, base + 51, base + 52, base + 53, base + 54, base + 55, base + 56, base + 57, base + 58, base + 59, base + 60, base + 61, base + 62, base + 63);
+
+const ends = func(w: Wide) -> string => w.c0.to_string() + ".." + w.c63.to_string();
+
+const grow = func(label: Label) -> Pair => Pair(Label(label.id * 2, label.text + "!", label.weight * 2.0, label.note), One(label.id));
+
+const describe = func(pair: Pair) -> string =>
+    pair.left.text + " " + pair.left.id.to_string() + " " + pair.left.weight.to_string() + " " + (pair.left.note ?? "-") + " " + pair.right.v.to_string();
+
+const forward = func(out: channels.Sender<Label>, label: Label) -> int {
+    out.send(label);
+    return 1;
+};
+
+const read_shared = func() -> string => shared.text;
+
+const in_frame = func(frame: Frame) -> string => frame.label.text;
+
+const boxed = func(b: Box<Label>) -> int => b.value.id + b.count;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let seed = Label(4, "seed", 1.5, "kept");
+        let big = wide(100);
+        scope {
+            last weighed = spawn grow(seed);
+            last measured = spawn ends(big);
+            last global = spawn read_shared();
+            last framed = spawn in_frame(new Frame(seed));
+            last generic = spawn boxed(Box<Label>(seed, 3));
+            seed = Label(5, "changed", 0.0, nil);
+            console.print_line(describe(weighed.join()) + " | " + measured.join() + " | " + global.join() + " " + framed.join() + " " + generic.join().to_string());
+        }
+        console.print_line(seed.text);
+
+        // Channel messages: a record sent by a task, one sent and tried here.
+        // A 64-word record is no message: Received<Wide> would take 65 words.
+        const (out, inbox, closer) = channels.open<Label>(2);
+        scope {
+            last sent = spawn forward(out, Label(8, "eight", -0.0, "note"));
+            match (inbox.receive()) {
+                channels.Received.Value(label) => { console.print_line("received " + describe(Pair(label, One(0)))); },
+                channels.Received.Closed => { console.print_line("closed"); },
+                channels.Received.Cancelled => { console.print_line("cancelled"); },
+            }
+            console.print_line(sent.join().to_string());
+        }
+        out.send(Label(7, "seven", 7.0, nil));
+        match (inbox.try_receive()) {
+            channels.TryReceived.Value(label) => { console.print_line("tried " + label.to_string()); },
+            channels.TryReceived.Empty => { console.print_line("empty"); },
+            channels.TryReceived.Closed => { console.print_line("closed"); },
+        }
+        closer.close();
+
+        // Select: a send arm, a receive arm and a join arm, each carrying a record.
+        const (pass_out, pass_in, pass_closer) = channels.open<Label?>(1);
+        select {
+            let done = pass_out.send(Label(9, "nine", 9.5, nil)) => {
+                console.print_line("sent " + done.to_string());
+            },
+        }
+        select {
+            let message = pass_in.receive() => {
+                const text = match (message) {
+                    channels.Received.Value(label) => "selected " + (label?.text ?? "absent"),
+                    channels.Received.Closed => "closed",
+                    channels.Received.Cancelled => "cancelled",
+                };
+                console.print_line(text);
+            },
+        }
+        pass_closer.close();
+        scope {
+            last finisher = spawn grow(Label(6, "six", 0.25, nil));
+            select {
+                let joined = finisher.join() => {
+                    console.print_line("joined " + describe(joined));
+                },
+            }
+        }
+
+        // A guard whose state is a record.
+        let guard = guarded.create<Pair>(func() -> Pair => Pair(Label(1, "guard", 1.0, nil), One(2)));
+        console.print_line(guard.with<string>(func(state: Pair) -> string => describe(state)));
+
+        // Parallel items: a record in and a record out.
+        let labels: Label[] = [Label(1, "a", 0.5, nil), Label(2, "b", -1.5, "n"), Label(3, "c", 0.0, nil)];
+        for (let pair: Pair in parallel.map<Label, Pair>(labels, grow, parallel.limits(100000, 100000))) {
+            console.print_line(describe(pair));
+        }
+        let wides: Wide[] = [wide(0), wide(64)];
+        for (let text: string in parallel.map<Wide, string>(wides, ends, parallel.limits(100000, 100000))) {
+            console.print_line(text);
+        }
+        return program.ExitCode.Ok;
+    };
+);

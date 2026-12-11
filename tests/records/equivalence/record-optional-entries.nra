@@ -1,0 +1,58 @@
+// A `T?` of a record that enters from outside the code that made it: the
+// item and result of a parallel map, a class field written by reflection,
+// and a component decoded from JSON. Each arrives with the tag 0 or 1 that
+// a construction wrote: a `match` that tests `Some` first, which reads any
+// other tag as absent, agrees with the presence test on every value.
+import Std.Concurrent.Parallel as parallel;
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+
+const P = record (name: string, n: int);
+const Holder = class (export let p: P? = nil);
+const Team = record (lead: P?, size: int);
+let TeamJson = derive json.Codec<Team>;
+
+const show = func(p: P?) -> string {
+    const tested = if (p != nil) "present" else "absent";
+    const matched = match (p) {
+        Optional.Some(q) => "present " + q.name + " " + q.n.to_string(),
+        nil => "absent",
+    };
+    return tested + " / " + matched;
+};
+
+const half = func(n: int) -> P? => if (n % 2 == 0) P("half", n / 2) else nil;
+const again = func(p: P?) -> P? => match (p) { Optional.Some(q) => P(q.name + "!", q.n + 1), nil => nil, };
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let numbers: int[] = [4, 7];
+        for (let p: P? in parallel.map<int, P?>(numbers, half, parallel.limits(100000, 100000))) {
+            console.print_line("parallel result " + show(p));
+        }
+        let items: P?[] = [P("item", 1), nil];
+        for (let p: P? in parallel.map<P?, P?>(items, again, parallel.limits(100000, 100000))) {
+            console.print_line("parallel item " + show(p));
+        }
+        let holder = new Holder();
+        let present: P? = P("set", 2);
+        let absent: P? = nil;
+        variants.of(holder).set_field_named("p", variants.of(present));
+        console.print_line("reflection set " + show(holder.p));
+        variants.of(holder).set_field_named("p", variants.of(absent));
+        console.print_line("reflection set " + show(holder.p));
+        variants.of(holder).set_field_named("p", variants.of(P("payload", 3)));
+        console.print_line("reflection set " + show(holder.p));
+        for (let text in ["{\"lead\":{\"name\":\"d\",\"n\":4},\"size\":1}", "{\"lead\":null,\"size\":2}", "{\"size\":3}"]) {
+            match (TeamJson.decode(text)) {
+                Result.Ok(team) => { console.print_line("json decode " + show(team.lead)); },
+                Result.Err(error) => { console.print_line("error " + error.to_string()); },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

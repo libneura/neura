@@ -1,9 +1,8 @@
-error[E0202]: unexpected '(' after the type 'record'
- --> $DIR/type-position.nra:4:15
+error[E0403]: expected record (x: int32), got P
+ --> $DIR/type-position.nra:6:26
   |
-4 | let p: record (x: int) = q;
-  |               ^ a type ends before this
-  |
-  = help: a record is declared as 'let Name = record (...);' and named by that name in a type
+6 | let p: record (x: int) = q;
+  |                          ^ expected record (x: int32), found P
+  |        --------------- expected because of this type
 
-For more information about this error, try `neura explain E0202`.
+For more information about this error, try `neura explain E0403`.

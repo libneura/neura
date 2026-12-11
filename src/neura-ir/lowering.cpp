@@ -34,6 +34,8 @@
 #include "static_initialization.hpp"
 #include "tags.hpp"
 #include "visibility.hpp"
+#include "value_layout.hpp"
+#include "value_record.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
 #include "lexer/builtin_types.hpp"
@@ -211,6 +213,11 @@ std::string describe(const IrType& type) {
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     if (type.arguments.empty()) return type.name;
+    if (type.kind == TypeKind::Record && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) arguments.push_back(describe(argument));
+        return anonymous_record_text(type.name, arguments);
+    }
     // The library optional is written `T?`. A message has no program to tell it
     // from another enum named Optional, so it goes by name and shape.
     if (type.kind == TypeKind::Enum && type.name == "Optional" && type.arguments.size() == 1)
@@ -374,6 +381,9 @@ private:
     Names library_files_;
     std::map<SymbolId, std::string> artifact_origins_;
     std::map<std::string, SymbolId, std::less<>> reference_layouts_;
+    // The borrow boxes of records (`&R`), by the record's type: two records
+    // may share a name.
+    std::vector<std::pair<IrType, SymbolId>> record_reference_layouts_;
     std::set<const Statement*> reference_field_bindings_;
     // The single assignments of deferred `last` bindings (definite_assignment.hpp).
     std::set<const Expr*> deferred_assignments_;
@@ -479,25 +489,12 @@ private:
     // Construction); every other one where a list is expected is E0450.
     std::set<const Expr*> constructed_lists_;
 
-    // Anonymous classes (Types.md, Anonymous classes). A fields-only
-    // class is interned by its fields; any other is one class per written
-    // occurrence. Bodies written as a binding's own annotation may give
-    // field initializers to a fields-only class.
-    std::map<std::string, SymbolId, std::less<>> structural_classes_;
-    std::map<const Declaration*, SymbolId> occurrence_classes_;
-    std::set<const Declaration*> binding_bodies_;
+    // The generic records of anonymous records declared during lowering,
+    // lowered after the files (lowering_records.inc).
     std::vector<SymbolId> pending_anonymous_;
-    std::map<SymbolId, std::size_t> anonymous_ordinals_;
-    std::map<SymbolId, std::string> anonymous_owners_;
     std::map<SymbolId, std::size_t> closure_ordinals_;
-    void mark_binding_annotation(const TypeSyntax& syntax);
-    IrType anonymous_class(const TypeSyntax& syntax, const Context& context);
-    std::string structural_key(SymbolId cls) const;
     std::string canonical_type(const IrType& type, bool lexical = false) const;
-    bool structural_class(const IrType& type) const;
     IrNode construct(const Expr& expr, Context& context, const IrType* expected);
-    IrNode construct_structural(const Expr& expr, Context& context, const IrType& object,
-                                const Declaration* body);
     IrNode construct_list(const Expr& expr, Context& context, const IrType& list);
     void require_new_for_list(const Expr& expr, const IrType* expected) const;
     IrNode destructure_source(const Statement& stmt, Context& context, std::vector<std::optional<IrType>>& declared);
@@ -582,12 +579,16 @@ private:
     bool inside(SymbolId scope, SymbolId owner) const;
     IrType type(const TypeSyntax& syntax, const Context& context);
     IrType written_type(const TypeSyntax& syntax, const Context& context);
-    IrType primitive_reference(const IrType& referent, const Span& span);
+    IrType primitive_reference(IrType referent, const Span& span);
+    bool mentions_type_parameter(const IrType& type) const;
+    IrType borrowed_type(const IrType& type) const;
+    IrType canonical_borrow(const IrType& type, const Span& span);
     SymbolId reference_field(const IrType& type) const;
     IrNode read_reference(IrNode handle);
     bool can_bind_reference(const IrNode& place, const IrType& type) const;
-    IrNode bind_reference(IrNode place, const IrType& type);
-    IrNode bind_written_reference(const Expr& source, IrNode place, const IrType& type);
+    IrNode bind_reference(IrNode place, const IrType& type, const Context* context = nullptr);
+    IrNode bind_written_reference(const Expr& source, IrNode place, const IrType& type,
+                                  const Context* context = nullptr);
     IrType callable_type(std::vector<IrType> signature, const Span& span);
     std::string closure_owner_name(SymbolId owner) const;
     SymbolId closure_layout(const Span& span, const Context& context);
@@ -607,6 +608,7 @@ private:
     IrNode closure_field(SymbolId field, const Span& span);
     IrNode capture(ClosureEnvironment& environment, SymbolId key, IrNode input, const Span& span);
     IrNode receiver(SymbolId id, const Span& span, Context& context);
+    void reject_captured_mut_receiver(SymbolId record, const Span& span, const Context& context) const;
     Substitution type_arguments(const std::vector<SymbolId>& params,
                                 const std::vector<TypeSyntax>& args,
                                 const Span& span, const Context& context);
@@ -697,7 +699,7 @@ private:
                              const IrType* wrapped_receiver = nullptr);
     void arguments(IrNode& call, const Expr& expr, std::size_t first, SymbolId target,
                    const Substitution& replacements, Context& context, std::size_t leading = 0);
-    void place(const IrNode& destination) const;
+    void place(const IrNode& destination, const Context* context = nullptr) const;
     // `last` bindings (definite_assignment.hpp).
     void mark_last_member(SymbolId id, const Declaration& decl, SymbolKind kind);
     [[noreturn]] void assign_last(const IrNode& destination) const;
@@ -712,6 +714,34 @@ private:
     IrNode save_temporary(IrNode initializer, std::vector<IrNode>& instructions,
                           Context& context, std::string name, bool constant = true);
     IrNode capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context);
+    // Stores through a record's components; lowering_record_places.inc.
+    bool record_component_place(const IrNode& place) const;
+    const IrNode& stored_place(const IrNode& destination, const Context& context) const;
+    IrNode& record_place_root(IrNode& place) const;
+    bool header_component_store(const IrNode& destination, const Context& context) const;
+    void check_record_place(const IrNode& destination, const Context* context,
+                            std::string_view use = "assigned") const;
+    bool mut_method(SymbolId function) const;
+    bool implements_requirement(SymbolId method) const;
+    void reject_saved_mut_call(const IrNode& call, const Span& span, const char* how) const;
+    std::optional<std::string> borrowed_place(const IrNode& place) const;
+    void check_exclusive_borrows(const IrNode& call) const;
+    bool record_view_place(const IrNode& place, const IrType& type) const;
+    IrNode bind_record_view(IrNode place, const IrType& type, const Context* context);
+    void resolve_mut_method(SymbolId id, const Declaration& decl);
+    void check_mut_receiver(const IrNode& receiver, SymbolId method, const Context& context);
+    void declare_mut_method(SymbolId id, const Declaration& decl, SymbolId record);
+    void reject_stored_record_borrow(const IrType& type, const Span& span, const char* what) const;
+    bool record_borrow(const IrType& type) const;
+    void reject_captured_record_borrow(const IrType& type, const Span& span) const;
+    void capture_record_root(IrNode& place, std::vector<IrNode>& instructions, Context& context);
+    IrNode record_place_from(const IrNode& place, const IrNode& old) const;
+    IrNode rebuilt_record(const IrNode& place, IrNode replacement, const IrNode& old);
+    void store_record_component(IrNode place, IrNode value, const Span& span, std::vector<IrNode>& instructions,
+                                Context& context);
+    IrNode assign_record_component(IrNode destination, const Statement& stmt, Context& context);
+    void store_captured(IrNode place, IrNode value, const Span& span, std::vector<IrNode>& instructions,
+                        Context& context);
     IrNode statement(const Statement& stmt, Context& context);
     IrNode discard_binding(const Declaration& decl, Context& context);
     void append_statement(std::vector<IrNode>& instructions, const Statement& stmt, Context& context);
@@ -1112,6 +1142,14 @@ private:
     bool record_class(SymbolId cls) const;
     void check_record_syntax(const Declaration& decl) const;
     void declare_record(SymbolId id, const Declaration& decl);
+    // Anonymous records (Types.md, Anonymous records); lowering_records.inc.
+    // The generic record of each set of field names, by its name.
+    std::map<std::string, SymbolId, std::less<>> anonymous_records_;
+    void check_anonymous_fields(const std::vector<std::pair<std::string, Span>>& fields, const Span& at) const;
+    void check_anonymous_field_type(const IrType& type, const std::string& name, const Span& at) const;
+    IrType anonymous_record(std::vector<std::pair<std::string, IrType>> fields);
+    IrType anonymous_record_type(const TypeSyntax& syntax, const Context& context);
+    IrNode record_value(const Expr& expr, Context& context, const IrType* expected);
     // Class headers (Types.md, Class headers); lowering_records.inc.
     std::map<SymbolId, SymbolId> header_constructors_;
     // The number of instructions of a header's constructor that it writes
@@ -1134,8 +1172,15 @@ private:
     std::vector<TagSyntax> declared_tags(const Declaration& decl, SymbolId lexical) const;
     void check_closed_declaration(const Declaration& decl, const Declaration* owner);
     void check_closed_declarations(const Declaration& decl, const Declaration* owner);
-    std::optional<std::string> record_ineligible(const IrType& type, IrType& inner, std::vector<IrType> path = {}) const;
     void check_record(SymbolId id);
+    IrNode record_equality(IrNode left, IrNode right, const Span& span, bool equal);
+    void reject_record_identity(const Expr& expr, const IrType& type);
+    std::optional<std::string> record_comparison_problem(const IrType& type);
+    void resolve_records(const IrType& type, std::set<std::string>& seen);
+    bool value_members_supported(const IrType& type);
+    IrNode construct_record(const Expr& expr, Context& context, const IrType& type, std::size_t first);
+    void retired_record_new(const Expr& expr, const IrType* expected = nullptr);
+    IrType written_record_type(const Expr& expr, Context& context, IrType record, const IrType* expected);
     void reject_record_destroy(const IrNode& object) const;
     static void record_call_help(const Expr& initializer, Diagnostic& error);
     IrNode copy(const Expr& expr, Context& context);
@@ -1501,6 +1546,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     }
     auto id = add(kind, decl.name, decl.span, owner);
     record_names(id, decl);
+    if (decl.mut_word) declare_mut_method(id, decl, lexical);
     if (const auto [earlier, added] = entries_[lexical].names.emplace(decl.name, id); !added) {
         auto error = Diagnostic(decl.name_span.value_or(decl.span), "duplicate declaration of '" + decl.name + "'")
             .with_code("E0302")
@@ -1983,7 +2029,8 @@ Substitution Lowering::type_arguments(const std::vector<SymbolId>& params,
         const auto check = [&](const IrType& declared) {
             const auto bound = substitute(declared, result);
             const auto& actual = result.at(params[i]);
-            if (!assignable(actual, bound) && !satisfies_by_conformance(actual, bound, args[i].span, context)) {
+            if (!satisfies_bound(program_, actual, bound) &&
+                !satisfies_by_conformance(actual, bound, args[i].span, context)) {
                 auto error = Diagnostic(args[i].span, "type argument " + describe(actual) +
                                                       " does not satisfy the bound " + describe(bound) +
                                                       " of type parameter '" + name + "'")
@@ -2029,8 +2076,11 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         std::vector<IrType> signature;
         for (const auto& part : syntax.arguments) signature.push_back(type(part, context));
         result = callable_type(std::move(signature), syntax.span);
+    } else if (syntax.record_fields) {
+        result = anonymous_record_type(syntax, context);
     } else if (syntax.anonymous) {
-        result = anonymous_class(syntax, context);
+        // The parser reports every anonymous class (E0298).
+        throw Diagnostic(syntax.span, "the anonymous class is retired").with_code("E0298");
     } else if (syntax.name == "class") {
         result = symbol(root_class()).type;
     } else if (auto builtin = primitive(syntax.name)) {
@@ -2078,22 +2128,45 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
     return syntax.reference ? primitive_reference(result, syntax.span) : result;
 }
 
-IrType Lowering::primitive_reference(const IrType& referent, const Span& span) {
-    // A `char` is one word, as a uint32 is (docs/lang/Types.md, Characters).
+IrType Lowering::primitive_reference(IrType referent, const Span& span) {
+    // A record is borrowed as a primitive is (Types.md, Records): the box
+    // holds the record's words. A `char` is one word, as a uint32 is
+    // (docs/lang/Types.md, Characters).
+    // `&T` of a type parameter has a box of its own in the generic code;
+    // specialization gives each instance the box of its type argument, which
+    // must then be one of these types.
+    const bool record = referent.kind == TypeKind::Record || referent.kind == TypeKind::TypeParameter;
     if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
-        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char)
-        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, or string type").with_code("E0428");
-    if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end())
+        referent.kind != TypeKind::Bool && referent.kind != TypeKind::String && referent.kind != TypeKind::Char &&
+        !record)
+        throw Diagnostic(span, "a primitive reference needs a Boolean, numeric, character, string or record type")
+            .with_code("E0428");
+    // The type of a box whose referent names a type parameter carries the
+    // referent, so that substituting the parameter substitutes the borrow;
+    // canonical_borrow then names the box of the substituted referent.
+    const auto with_referent = [&](IrType type) {
+        if (mentions_type_parameter(referent)) type.arguments = {referent};
+        return type;
+    };
+    if (record) {
+        for (const auto& [type, layout] : record_reference_layouts_)
+            if (type == referent) return with_referent(symbol(layout).type);
+    } else if (const auto found = reference_layouts_.find(referent.name); found != reference_layouts_.end()) {
         return symbol(found->second).type;
+    }
 
-    const Span built_in{"<reference:" + referent.name + ">"};
+    const auto written = record ? describe(referent) : referent.name;
+    // Two type parameters may share a name; each box's file is its own.
+    const Span built_in{"<reference:" + written +
+                        (mentions_type_parameter(referent) ? " " + std::to_string(program_.symbols.size()) : "") + ">"};
     const auto base = root_class();
     const auto file = add(SymbolKind::File, built_in.file, built_in);
     const auto layout = add(SymbolKind::Class, "$reference", built_in, file);
-    const IrType type{TypeKind::Object, "&" + referent.name, layout, {}};
+    const IrType type{TypeKind::Object, "&" + written, layout, {}};
     symbol(layout).type = type;
     symbol(layout).base = base;
-    reference_layouts_.emplace(referent.name, layout);
+    if (record) record_reference_layouts_.emplace_back(referent, layout);
+    else reference_layouts_.emplace(referent.name, layout);
 
     const auto field = add(SymbolKind::Field, "$value", built_in, layout);
     symbol(field).type = referent;
@@ -2115,7 +2188,26 @@ IrType Lowering::primitive_reference(const IrType& referent, const Span& span) {
     symbol(empty).has_body = true;
     symbol(empty).overload_group = initialize;
     program_.bodies.push_back({empty, {}});
-    return type;
+    return with_referent(type);
+}
+
+bool Lowering::mentions_type_parameter(const IrType& type) const {
+    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, [&](const IrType& argument) {
+        return mentions_type_parameter(argument);
+    });
+}
+
+// What the borrow `type` holds: the referent its type carries in generic
+// code, which substitution keeps current, or its box's `$value`.
+IrType Lowering::borrowed_type(const IrType& type) const {
+    if (!type.arguments.empty()) return type.arguments.front();
+    return symbol(reference_field(type)).type;
+}
+
+// The box of what `type` borrows, after a substitution changed its referent.
+IrType Lowering::canonical_borrow(const IrType& type, const Span& span) {
+    if (!is_primitive_reference(type) || type.arguments.empty()) return type;
+    return primitive_reference(type.arguments.front(), span);
 }
 
 SymbolId Lowering::reference_field(const IrType& type) const {
@@ -2124,26 +2216,51 @@ SymbolId Lowering::reference_field(const IrType& type) const {
 
 IrNode Lowering::read_reference(IrNode handle) {
     const auto field = reference_field(handle.type);
-    auto result = node(IrOp::Field, handle.span, symbol(field).type);
+    auto result = node(IrOp::Field, handle.span, borrowed_type(handle.type));
     result.symbol = field;
     result.operands.push_back(std::move(handle));
     return result;
 }
 
 bool Lowering::can_bind_reference(const IrNode& place, const IrType& type) const {
-    return place.type == symbol(reference_field(type)).type &&
+    if (record_view_place(place, type)) return true;
+    return place.type == borrowed_type(type) &&
         (place.op == IrOp::Load || place.op == IrOp::Field) && place.symbol != no_symbol &&
+        !record_component_place(place) &&
         !symbol(place.symbol).constant && !symbol(place.symbol).name.starts_with("$capture");
 }
 
-IrNode Lowering::bind_reference(IrNode place, const IrType& type) {
+IrNode Lowering::bind_reference(IrNode place, const IrType& written, const Context* context) {
+    const auto type = canonical_borrow(written, place.span);
     if (place.type == type) return place;
+    if (record_view_place(place, type)) return bind_record_view(std::move(place), type, context);
+    // `&instance` in a `mut` method: the caller's place, which the method
+    // already borrows, passed on for the call (Types.md, Records). A lambda
+    // does not reach the receiver (E0452).
+    if (place.op == IrOp::Receiver && place.type.kind == TypeKind::Record && context && !context->closure &&
+        mut_method(context->function) && place.type == borrowed_type(type) &&
+        find_attribute(symbol(context->function), AttributeId::FunctionMut)->value.type == type) {
+        auto result = node(IrOp::ReferencePlace, place.span, type);
+        result.operands.push_back(std::move(place));
+        return result;
+    }
     if (!can_bind_reference(place, type) && place.op == IrOp::VirtualCall && place.symbol != no_symbol &&
         has_attribute(symbol(place.symbol), AttributeId::AccessorOf))
         accessor_reference(place, type);
-    if (!can_bind_reference(place, type))
+    if (!can_bind_reference(place, type)) {
+        // A component or an element that is not a record is a place that a
+        // borrow does not reach yet (Status.md, Records).
+        const auto referent = borrowed_type(type);
+        if (place.type == referent && (record_component_place(place) || place.op == IrOp::Index))
+            throw Diagnostic(place.span, record_component_place(place)
+                                             ? "a borrow of a record's component that is not a record is not supported yet"
+                                             : "a borrow of an array or list element that is not a record is not supported yet")
+                .with_code("E0428")
+                .label(describe(type) + " would borrow this place in place")
+                .help("copy the value into a 'let' binding, pass that, and assign the result back");
         throw Diagnostic(place.span, describe(type) + " requires mutable storage of type " +
-                                     describe(symbol(reference_field(type)).type)).with_code("E0428");
+                                     describe(referent)).with_code("E0428");
+    }
     if (place.op == IrOp::Field && place.symbol == reference_field(type))
         return std::move(place.operands.front());
     auto result = node(IrOp::ReferencePlace, place.span, type);
@@ -2186,12 +2303,13 @@ Diagnostic reference_mark_not_place(const Expr& source) {
 // `place`, lowered from `source`, bound as a reference of type `type`: an
 // argument, a '&T' initializer or a returned value. A '&' before what is
 // not a place is E0293.
-IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const IrType& type) {
+IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const IrType& type,
+                                        const Context* context) {
     if (!source.reference_mark) {
         // A call returns a reference that no place holds; any other value
         // bound here is a place, which '&' marks (E0286).
         const bool place_bound = place.type != type || place.op == IrOp::Load || place.op == IrOp::Field;
-        auto result = bind_reference(std::move(place), type);
+        auto result = bind_reference(std::move(place), type, context);
         if (source.reference_position && place_bound) note_missing_reference_mark(source);
         return result;
     }
@@ -2201,9 +2319,9 @@ IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const 
     if (place.type == type && place.op != IrOp::Load && place.op != IrOp::Field)
         throw reference_mark_not_place(source);
     try {
-        return bind_reference(std::move(place), type);
+        return bind_reference(std::move(place), type, context);
     } catch (const Diagnostic& error) {
-        if (error.code() != "E0428") throw;
+        if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
         throw reference_mark_not_place(source).note(error.what());
     }
 }
@@ -2216,6 +2334,14 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
                             const ExpectedOrigin* origin) const {
     if (origin && origin->native_boundary && contains_pointer_type(program_, actual))
         throw Diagnostic(span, "a managed pointer is not a native value in Std.DynamicForeign").with_code("E0403");
+    // A record is a value: no class or interface reference holds one (E0596).
+    if (actual.kind == TypeKind::Record && expected.kind == TypeKind::Object && !is_primitive_reference(expected)) {
+        auto error = Diagnostic(span, "a record is not converted to " + describe(expected)).with_code("E0596")
+                         .label(describe(actual) + " is a value, and " + describe(expected) + " is a reference");
+        if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
+        error.help("hold the record in a class field, or take a type parameter bound by the interface");
+        throw error;
+    }
     if (assignable(actual, expected)) return;
     if ((contains_pointer_type(program_, actual) && contains_native_type(program_, expected)) ||
         (contains_native_type(program_, actual) && contains_pointer_type(program_, expected)))
@@ -2230,15 +2356,6 @@ void Lowering::require_type(const IrType& actual, const IrType& expected, const 
                                                           *optional_payload(*payload) == actual)
         error.help("a lift adds exactly one optional layer: cast to " + describe(*payload) + " first, 'value as " +
                    describe(*payload) + "'");
-    const auto distinct = [&](const IrType& type) {
-        return type.kind == TypeKind::Object && type.symbol < program_.symbols.size() && !structural_class(type) &&
-               has_attribute(symbol(type.symbol), AttributeId::ClassAnonymous);
-    };
-    if (distinct(actual) || distinct(expected)) {
-        error.note("an anonymous class with methods, a constructor, accessors, const or last fields, tagged "
-                   "members, a base, or interfaces is a type of its own at each place it is written")
-            .help("declare a named class and use it in both places");
-    }
     throw error;
 }
 
@@ -2257,7 +2374,7 @@ Substitution Lowering::receiver_arguments(const IrType& type, SymbolId owner) co
         if (view == views.end()) return result;
         nominal = *view;
     }
-    if (nominal.kind == TypeKind::Object) {
+    if (nominal.kind == TypeKind::Object || nominal.kind == TypeKind::Record) {
         const auto& parameters = symbol(nominal.symbol).generics;
         for (std::size_t i = 0; i < std::min(parameters.size(), nominal.arguments.size()); ++i)
             result.emplace(parameters[i], nominal.arguments[i]);
@@ -2318,8 +2435,6 @@ std::string Lowering::closure_owner_name(SymbolId owner) const {
     }
     if (item.kind == SymbolKind::Class && item.name.starts_with(stable_closure_prefix))
         return item.name.substr(stable_closure_prefix.size());
-    if (const auto found = anonymous_owners_.find(owner); found != anonymous_owners_.end())
-        return found->second;
 
     auto name = closure_name_component(item.name);
     if (item.overload_group != no_symbol) {
@@ -2386,6 +2501,7 @@ IrNode Lowering::capture(ClosureEnvironment& environment, SymbolId key, IrNode i
     if (scope_bound(input.type))
         throw Diagnostic(span, "a value of type " + describe(input.type) +
                                " cannot leave its scope: a lambda cannot capture it").with_code("E0605");
+    reject_captured_record_borrow(input.type, span);
     const auto field = add(SymbolKind::Field, "$capture" + std::to_string(environment.inputs.size()),
                            span, environment.layout);
     symbol(field).type = input.type;
@@ -2402,6 +2518,7 @@ IrNode Lowering::receiver(SymbolId id, const Span& span, Context& context) {
         return result;
     }
     if (context.closure) {
+        reject_captured_mut_receiver(id, span, context);
         return capture(*context.closure, id, receiver(id, span, context.closure->enclosing), span);
     }
     auto result = node(IrOp::Receiver, span, symbol(id).type);
@@ -2475,6 +2592,7 @@ IrNode Lowering::lambda(const Declaration& declaration, Context& context, const 
         check_tags(parameter.tags, TagTarget::Parameter, parameter.span);
     }
     signature.push_back(type(*declaration.type, context));
+    reject_stored_record_borrow(signature.back(), declaration.type->span, "a result");
     const auto callable = callable_type(std::move(signature), span);
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto method = closure_method(environment.layout, callable, span, names);
@@ -2658,7 +2776,6 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
         return;
     }
     if (!decl.type) throw Diagnostic(decl.span, "declaration needs a type or initializer").with_code("E0205");
-    if (decl.initializer) mark_binding_annotation(*decl.type);
     const auto retired_sites = retired_character_sites_.size();
     auto declared = type(*decl.type, ctx);
     if (const auto site = retired_character_since(retired_sites)) {
@@ -2668,6 +2785,7 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     }
     if (declared.kind == TypeKind::Void) throw Diagnostic(decl.span, "a binding cannot have type void")
         .with_code("E0416");
+    reject_stored_record_borrow(declared, decl.type->span, symbol(id).kind == SymbolKind::Field ? "a field" : "a binding");
     if (scope_bound(declared))
         throw Diagnostic(decl.type->span, "a value of type " + describe(declared) +
                                           " cannot leave its scope: it cannot be stored in a field or global")
@@ -2755,7 +2873,9 @@ void Lowering::resolve(SymbolId id) {
         requirement_scope_ = symbol(symbol(id).owner).owner;
     auto ctx = context(id);
     if (class_or_interface(symbol(id).kind) || decl.kind == DeclKind::Module) {
-        auto kind = decl.kind == DeclKind::Module ? TypeKind::Module : TypeKind::Object;
+        auto kind = decl.kind == DeclKind::Module ? TypeKind::Module
+                  : decl.record                   ? TypeKind::Record
+                                                  : TypeKind::Object;
         symbol(id).type = {kind, decl.name, id, {}};
         if (const auto instance = entries_[id].singleton_instance; instance != no_symbol)
             symbol(instance).type = symbol(id).type;
@@ -2778,6 +2898,10 @@ void Lowering::resolve(SymbolId id) {
                 base = symbol(base).type.symbol;
             if (symbol(base).kind != symbol(id).kind)
                 throw Diagnostic(decl.base->span, "base must have the same declaration kind").with_code("E0503");
+            if (record_class(base))
+                throw Diagnostic(decl.base->span, "a record cannot be extended").with_code("E0503")
+                    .label("'" + symbol(base).name + "' is a record, a value type")
+                    .help("hold the record in a field of the class instead");
             if (entries_[base].singleton_instance != no_symbol)
                 throw Diagnostic(decl.base->span, "a singleton cannot be extended").with_code("E0503");
             if (symbol(base).kind == SymbolKind::Module && symbol(base).constant)
@@ -2786,6 +2910,8 @@ void Lowering::resolve(SymbolId id) {
                 !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "generic inheritance is not supported").with_code("E0503");
             symbol(id).base = base;
+        } else if (decl.record) {
+            // A record is a value: it has no base, not even `class`.
         } else if (class_or_interface(symbol(id).kind)) {
             if (decl.base && !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "a base must be a class type").with_code("E0421");
@@ -2848,6 +2974,8 @@ void Lowering::resolve(SymbolId id) {
     } else if (decl.kind == DeclKind::Function) {
         resolve_generics(id, decl, ctx);
         symbol(id).type = type(*decl.type, ctx);
+        reject_stored_record_borrow(symbol(id).type, decl.type->span, "a result");
+        resolve_mut_method(id, decl);
         for (const auto& parameter : decl.parameters) {
             auto argument_type = parameter_type(parameter, ctx);
             if (argument_type.kind == TypeKind::Void)
@@ -3284,7 +3412,9 @@ void Lowering::check_interfaces(SymbolId id) {
             if (!shadowed) ++defaults;
         }
         if (defaults > 1) {
-            const auto kind = is_class ? std::string("class") : std::string("interface");
+            const auto kind = record_declaration(program_, id) ? std::string("record")
+                              : is_class                       ? std::string("class")
+                                                               : std::string("interface");
             throw Diagnostic(symbol(id).span, "more than one interface gives '" + name +
                                                   "' a default; the " + kind + " must declare '" + name + "' itself")
                 .with_code("E0504")
@@ -3292,7 +3422,8 @@ void Lowering::check_interfaces(SymbolId id) {
                       "requirement and replaces no inherited member");
         }
         if (defaults == 0 && is_class) {
-            throw Diagnostic(symbol(id).span, "class must declare interface method '" + name + "'").with_code("E0504");
+            throw Diagnostic(symbol(id).span, std::string(record_declaration(program_, id) ? "record" : "class") +
+                                                  " must declare interface method '" + name + "'").with_code("E0504");
         }
     }
     if (!conversions.empty()) check_conversions(id, conversions);
@@ -3305,8 +3436,9 @@ void Lowering::check_interfaces(SymbolId id) {
 // implements one conformance. A derived class inherits its base's
 // alternatives: it declares only those it adds, and those it overrides,
 // with 'override'. An interface's default `convert` implements its
-// conformance as any default does. An interface conforms through its
-// members' classes, so only a class is checked.
+// conformance as any default does. A record conforms as a class without a
+// base does. An interface conforms through its members' classes and
+// records, so only a class or a record is checked.
 void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets) {
     if (symbol(id).kind != SymbolKind::Class) return;
     const auto describe_targets = [&] {
@@ -3315,11 +3447,9 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
             text += (i == 0 ? "" : i + 1 == targets.size() ? " and " : ", ") + describe(targets[i]);
         return text;
     };
-    if (record_class(id))
-        throw Diagnostic(symbol(id).span, "a record cannot conform to Convertible<T>")
-            .with_code("E0504")
-            .label("conforms to Convertible<T> for " + describe_targets())
-            .note("a record has no methods to declare 'convert' with; only a class conforms to Convertible<T>");
+    // A record conforms as a class does, by specialization: it has no base
+    // and no interface value (docs/lang/Types.md, Conversions).
+    const std::string kind = record_class(id) ? "record" : "class";
     const auto nominal = symbol(id).type;
     // `as` reaches the class itself, its bases and its interfaces without
     // calling user code, so none of them is a conversion's target.
@@ -3330,8 +3460,9 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
                                                   ", which it already is")
                 .with_code("E0588")
                 .label("conforms to Convertible<" + describe(target) + ">, and " + describe(target) +
-                       (target == nominal ? " is the class itself" : " is a base or an interface of the class"))
-                .note("'as' reaches the class itself, its bases and its interfaces without calling user code");
+                       (target == nominal ? " is the " + kind + " itself" : " is a base or an interface of the " + kind))
+                .note(kind == "record" ? "'as' reaches the record itself and its interfaces without calling user code"
+                                       : "'as' reaches the class itself, its bases and its interfaces without calling user code");
     const auto own_head = own_member(id, "convert");
     if (own_head != no_symbol && (symbol(own_head).kind != SymbolKind::Function || static_member(own_head)))
         throw Diagnostic(symbol(own_head).span, "'convert' does not implement a Convertible conformance")
@@ -3350,7 +3481,7 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
             throw Diagnostic(symbol(branch).span, "'convert' does not implement a Convertible conformance")
                 .with_code("E0504")
                 .label("each alternative of 'convert' is exported, takes no parameters, and returns the T of one of "
-                       "the class's Convertible<T>: " + describe_targets());
+                       "the " + kind + "'s Convertible<T>: " + describe_targets());
         }
         if (!covered.emplace(key, branch).second)
             throw Diagnostic(symbol(branch).span, "duplicate overload parameter signature for 'convert'")
@@ -3416,15 +3547,16 @@ void Lowering::check_conversions(SymbolId id, const std::vector<IrType>& targets
     for (const auto& target : targets) {
         if (covered.contains(type_key(target))) continue;
         if (own.empty() && covered.empty())
-            throw Diagnostic(symbol(id).span, "class must declare 'convert' for its Convertible conformances")
+            throw Diagnostic(symbol(id).span, kind + " must declare 'convert' for its Convertible conformances")
                 .with_code("E0504")
                 .label("conforms to Convertible<T> for " + describe_targets())
-                .help("declare 'export let convert = func() -> T => ...', with an 'or func() -> U => ...' alternative "
-                      "for each further type");
+                .help("declare 'export " + std::string(kind == "record" ? "const" : "let") +
+                      " convert = func() -> T => ...', with an 'or func() -> U => ...' alternative for each further "
+                      "type");
         throw Diagnostic(own.empty() ? symbol(id).span : symbol(own.front()).span,
                          "'convert' has no alternative that returns " + describe(target))
             .with_code("E0504")
-            .label("the class conforms to Convertible<" + describe(target) + ">")
+            .label("the " + kind + " conforms to Convertible<" + describe(target) + ">")
             .help("add 'or func() -> " + describe(target) + " => ...'");
     }
 }
@@ -3606,7 +3738,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
         (receiver.op != IrOp::Reference ||
          (receiver.symbol != no_symbol && symbol(receiver.symbol).kind == SymbolKind::Variant)) &&
         intrinsic_value_member(expr.text)) {
-        if (!supports_value_members(program_, nominal)) {
+        if (!value_members_supported(nominal)) {
             if (nominal.kind == TypeKind::Enum)
                 throw Diagnostic(expr.span, "a payload of " + describe(nominal) + " does not support '" + expr.text + "'")
                     .with_code("E0305");
@@ -3658,7 +3790,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     if (nominal.kind == TypeKind::Char && expr.text == "code_point" && receiver.op != IrOp::Reference)
         return retired_code_point(expr, std::move(receiver));
     if (nominal.kind != TypeKind::Object && nominal.kind != TypeKind::Module &&
-        nominal.kind != TypeKind::Enum) {
+        nominal.kind != TypeKind::Enum && nominal.kind != TypeKind::Record) {
         if (for_call && primitive_wrapper(nominal) && receiver.op != IrOp::Reference)
             return wrapped_member(expr, nominal, context, std::move(receiver));
         if (receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
@@ -3679,7 +3811,10 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
     const bool exported = !inside(lexical_owner(context), nominal.symbol);
     auto target = type_reference || nominal.kind != TypeKind::Object
         ? member(nominal.symbol, expr.text, exported) : no_symbol;
-    if (target == no_symbol && nominal.kind == TypeKind::Object)
+    // A record's value also has the default members of its interfaces,
+    // which specialization copies into the record.
+    const bool views = nominal.kind == TypeKind::Object || (nominal.kind == TypeKind::Record && !type_reference);
+    if (target == no_symbol && views)
         target = value_member(receiver.type, expr.text, exported);
     // A static requirement is not called through its interface or a value.
     if (static_requirement(target)) requirement_misuse(expr.span, expr.text, false);
@@ -3700,7 +3835,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
             .arg("kind", "member").arg("name", expr.text).arg("owner", describe(nominal));
         auto hidden = type_reference || nominal.kind != TypeKind::Object
             ? member(nominal.symbol, expr.text, false) : no_symbol;
-        if (hidden == no_symbol && nominal.kind == TypeKind::Object) hidden = value_member(receiver.type, expr.text, false);
+        if (hidden == no_symbol && views) hidden = value_member(receiver.type, expr.text, false);
         if (hidden != no_symbol && exported) {
             not_exported(error, hidden);
         } else {
@@ -3803,7 +3938,9 @@ bool Lowering::convertible_view(const IrType& view) const {
 // or else the interface's requirement, which dispatch selects by the
 // result type. No symbol where the source does not conform.
 SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
-    if (source.kind != TypeKind::Object && source.kind != TypeKind::TypeParameter) return no_symbol;
+    if (source.kind != TypeKind::Object && source.kind != TypeKind::TypeParameter &&
+        !(source.kind == TypeKind::Record && record_class(source.symbol)))
+        return no_symbol;
     const auto views = nominal_views(program_, source);
     const auto conformance = std::ranges::find_if(views, [&](const IrType& view) {
         return convertible_view(view) && view.arguments.front() == target;
@@ -3812,7 +3949,8 @@ SymbolId Lowering::cast_method(const IrType& source, const IrType& target) {
     const auto requirement = own_member(conformance->symbol, "convert");
     // A class's own alternative or its nearest base's: dispatch runs the
     // most derived one.
-    if (source.kind == TypeKind::Object && symbol(source.symbol).kind == SymbolKind::Class)
+    if ((source.kind == TypeKind::Object || source.kind == TypeKind::Record) &&
+        symbol(source.symbol).kind == SymbolKind::Class)
         if (const auto found = inherited_conversion(source.symbol, source, target); found != no_symbol)
             return found;
     if (requirement == no_symbol) return no_symbol;
@@ -3848,7 +3986,9 @@ IrNode Lowering::cast_call(SymbolId target, IrNode source, const IrType& type, c
     return result;
 }
 
-bool has_type_parameter(const IrType& type);
+bool has_type_parameter(const IrType& type) {
+    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, has_type_parameter);
+}
 
 // An optional argument of a variadic parameter (Types.md, Optional types):
 // a class or interface reference `C?` packs into `Argument.Object` when that
@@ -4090,7 +4230,7 @@ IrNode Lowering::pack_argument(const Expr& expr, const IrType& argument, Context
         if (!payload.empty() && optional_payload(payload.front()))
             input = fit_optional(std::move(input), IrType(payload.front()), expr.span, context);
     } else if (input.type != string_type) {
-        if (!supports_value_members(program_, input.type))
+        if (!value_members_supported(input.type))
             throw Diagnostic(expr.span, "cannot pack " + describe(input.type) +
                                         " as a variadic argument; pass its text representation explicitly")
                 .with_code("E0403");
@@ -4273,6 +4413,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         }
         return result;
     }
+    // `R(...)`: a record is constructed without `new` (Types.md, Records).
+    if (callee.op == IrOp::Reference && callee.type.kind == TypeKind::Record && record_class(callee.symbol) &&
+        callee.operands.empty())
+        return construct_record(expr, context, written_record_type(expr, context, callee.type, expected), 1);
     if (callee.type.kind != TypeKind::Callable)
         throw Diagnostic(expr.operands.front().span, "expression is not callable").with_code("E0423");
     auto target = callee.symbol;
@@ -4415,6 +4559,10 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     result.symbol = select_overload(target, expr, 1, replacements, context, result,
                                     wrapped_receiver ? &*wrapped_receiver : nullptr);
     result.type = substitute(symbol(result.symbol).type, replacements);
+    if (mut_method(result.symbol) && !result.operands.empty())
+        check_mut_receiver(result.operands.front().op == IrOp::ScopedValue && !result.operands.front().body.empty()
+                               ? result.operands.front().body.back() : result.operands.front(),
+                           result.symbol, context);
     if (const auto& bound = symbol(result.symbol).host_binding; bound && bound->started && !symbol(result.symbol).has_body) {
         // A starting host binding: the call starts the request and yields
         // its uint64 handle, which becomes a Started<T>, as a spawn's task
@@ -4986,7 +5134,7 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
         // checked against its parameter's type yet (E0466, E0605).
         reject_erasure(argument.type, selected->types[i], input.span);
         if (is_primitive_reference(selected->types[i]))
-            argument = bind_written_reference(input, std::move(argument), selected->types[i]);
+            argument = bind_written_reference(input, std::move(argument), selected->types[i], &context);
         else if (selected->casts[i] != no_symbol) {
             // The parameter as its declaration writes it.
             const auto* declaration = entries_[selected->branch].declaration;
@@ -5050,6 +5198,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // Otherwise `a.equals(b)`, with the lookup, dispatch and argument
         // checks of an explicit call, on the operand already evaluated.
         auto left = value(expr.operands[0], context);
+        reject_record_identity(expr, left.type);
         if (optional_payload(left.type)) {
             IrNode right;
             try {
@@ -5185,6 +5334,11 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         auto result = arithmetic(op, expr.span, std::move(left), std::move(right));
         if (result.type.kind == TypeKind::String) return concatenate_text(std::move(result.operands), expr.span);
         return result;
+    }
+    // `==` of two records compares their components (record_equality).
+    if (equality && left.type.kind == TypeKind::Record) {
+        require_type(right.type, left.type, rhs.span);
+        return record_equality(std::move(left), std::move(right), expr.span, op == "==");
     }
     if (!comparable(program_, receiver_type(left.type), op))
         throw Diagnostic(expr.span, "operator '" + op + "' is not defined for " + describe(left.type))
@@ -5879,7 +6033,7 @@ IrNode Lowering::concatenation_assignment(const Statement& stmt, Context& contex
         note_string_chain(right, stmt.keyword, stmt.keyword);
     }
     auto text = concatenate_text(std::move(operands), stmt.span);
-    result.body.push_back(store_place(std::move(destination), std::move(text), stmt.span));
+    store_captured(std::move(destination), std::move(text), stmt.span, result.body, context);
     return result;
 }
 
@@ -6096,7 +6250,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto receiver = value(expr.operands[0], context);
         if (receiver.type.kind == TypeKind::Tuple) {
             const auto& index = expr.operands[1];
-            const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text)
+            const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text, true)
                                                                                     : std::nullopt;
             if (!field || *field >= receiver.type.arguments.size())
                 throw Diagnostic(index.span, "tuple indexing requires a nonnegative literal in range")
@@ -6161,6 +6315,8 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return construct(expr, context, expected);
     case ExprKind::Copy:
         return copy(expr, context);
+    case ExprKind::RecordValue:
+        return record_value(expr, context, expected);
     case ExprKind::NamedVariant: {
         const auto target = expression(expr.operands.front(), context);
         if (target.op != IrOp::Reference || target.symbol == no_symbol ||
@@ -6276,11 +6432,31 @@ IrNode Lowering::plain_cast(const Expr& expr, IrNode source, IrType target, Cont
             // A conformance to the optional of the target is not used for
             // the target itself: `as` takes the conformance to exactly T.
             if (expr.kind == ExprKind::Cast && !optional_payload(target) &&
-                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::TypeParameter)) {
+                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::TypeParameter ||
+                 (source.type.kind == TypeKind::Record && record_class(source.type.symbol)))) {
                 const auto optional = optional_type(target, expr.span, context);
                 if (cast_method(source.type, optional) != no_symbol)
                     error.help(describe(source.type) + " converts to " + describe(optional) + ": write 'as " +
                                describe(optional) + "'");
+            }
+            // A class or record that declares a `convert` returning the
+            // target without listing the conformance: `as` calls only a
+            // conformance's `convert` (Types.md, Conversions).
+            if (expr.kind == ExprKind::Cast &&
+                (source.type.kind == TypeKind::Object || source.type.kind == TypeKind::Record) &&
+                source.type.symbol < program_.symbols.size() && symbol(source.type.symbol).kind == SymbolKind::Class) {
+                const auto head = own_member(source.type.symbol, "convert");
+                if (head != no_symbol && symbol(head).kind == SymbolKind::Function && !static_member(head)) {
+                    resolve(head);
+                    auto alternatives = entries_[head].overloads;
+                    alternatives.insert(alternatives.begin(), head);
+                    if (std::ranges::any_of(alternatives, [&](SymbolId branch) {
+                            return symbol(branch).parameters.empty() && symbol(branch).type == target;
+                        }))
+                        error.help("'" + symbol(source.type.symbol).name + "' declares 'convert' to " +
+                                   describe(target) + " but does not implement Convertible<" + describe(target) +
+                                   ">: add 'implements Convertible<" + describe(target) + ">'");
+                }
             }
             throw error;
         }
@@ -6304,9 +6480,9 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
         // are not what the '&' marks (E0293).
         try {
             auto result = expression(expr, context, expected, call_argument, use);
-            return bind_written_reference(expr, std::move(result), *expected);
+            return bind_written_reference(expr, std::move(result), *expected, &context);
         } catch (const Diagnostic& error) {
-            if (error.code() != "E0428") throw;
+            if (error.code() != "E0428" || std::string_view(error.what()).ends_with("is not supported yet")) throw;
             note_reference_mark(expr, true);
             throw reference_mark_not_place(expr).note(error.what());
         }
@@ -6323,7 +6499,7 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
     auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
     if (expected && is_primitive_reference(*expected))
-        return bind_written_reference(expr, std::move(result), *expected);
+        return bind_written_reference(expr, std::move(result), *expected, &context);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Variant) {
         const auto& variant = symbol(result.symbol);
@@ -6333,6 +6509,11 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
     }
     if (result.op == IrOp::Reference && result.type.kind == TypeKind::Callable && result.symbol != no_symbol &&
         symbol(result.symbol).kind == SymbolKind::Function) {
+        if (mut_method(result.symbol))
+            throw Diagnostic(expr.span, "the 'mut' method '" + symbol(result.symbol).name +
+                                            "' is called, not taken as a value").with_code("E0402")
+                .label("a function value would hold a copy of the record")
+                .help("call the method, or wrap the call in a lambda that takes the record as an '&' parameter");
         result = bind_function(std::move(result), context);
     }
     if (result.type.kind == TypeKind::Void || result.type.kind == TypeKind::Module ||
@@ -6404,13 +6585,28 @@ bool Lowering::optional_reference(const IrType& type) const {
     return payload && class_reference(*payload);
 }
 
-void Lowering::place(const IrNode& destination) const {
+void Lowering::place(const IrNode& destination, const Context* context) const {
     if (destination.op == IrOp::Index) return;
     if (destination.op != IrOp::Load && destination.op != IrOp::Field)
         throw Diagnostic(destination.span, "assignment requires a mutable binding, field, or element")
             .with_code("E0402");
     if (symbol(destination.symbol).name.starts_with("$capture"))
         throw Diagnostic(destination.span, "a captured binding cannot be reassigned").with_code("E0402");
+    // A record's component (Types.md, Records): through a writable place,
+    // and every component on the path `let`.
+    // A record that an `&R` parameter borrows is changed through its `let`
+    // components; its `last` ones never change after construction.
+    if (destination.op == IrOp::Field && destination.type.kind == TypeKind::Record &&
+        destination.operands.size() == 1 && is_primitive_reference(destination.operands.front().type) &&
+        destination.symbol == reference_field(destination.operands.front().type))
+        throw Diagnostic(destination.span, "a borrowed record is not replaced as a whole").with_code("E0402")
+            .label("this borrows the caller's record")
+            .help("assign its 'let' components one by one; the caller replaces the record by assigning its place");
+    if (record_component_place(destination)) {
+        if (context && header_component_store(destination, *context)) return;
+        check_record_place(destination, context);
+        return;
+    }
     if (const auto& target = symbol(destination.symbol); target.constant) {
         if (last_binding(target)) assign_last(destination);
         auto error = Diagnostic(destination.span, "cannot assign to const '" + target.name + "'")
@@ -6738,7 +6934,11 @@ IrNode Lowering::save_temporary(IrNode initializer, std::vector<IrNode>& instruc
 
 IrNode Lowering::capture_place(const Expr& expr, std::vector<IrNode>& instructions, Context& context) {
     auto destination = place_expression(expr, context);
-    place(destination);
+    place(destination, &context);
+    if (record_component_place(destination)) {
+        capture_record_root(destination, instructions, context);
+        return destination;
+    }
     if (destination.op == IrOp::Load && !destination.operands.empty() &&
         destination.operands.front().type.kind != TypeKind::Module) {
         auto discard = node(IrOp::Discard, destination.operands.front().span);
@@ -6768,7 +6968,7 @@ IrNode Lowering::update(const Expr& expr, Context& context) {
     auto updated = arithmetic(expr.text == "++" ? "+" : "-", expr.span, previous, std::move(one));
     if (!postfix)
         updated = save_temporary(std::move(updated), result.body, context, "$update_new");
-    result.body.push_back(store_place(std::move(destination), updated, expr.span));
+    store_captured(std::move(destination), updated, expr.span, result.body, context);
     result.body.push_back(postfix ? std::move(previous) : std::move(updated));
     return result;
 }
@@ -7148,6 +7348,7 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
     // The parent evaluates the arguments of a reordered named call in
     // written order before it starts the task (Calls030.md).
     auto prelude = named_call_prelude(invocation);
+    reject_saved_mut_call(invocation, operand.span, "spawned");
     if (invocation.op != IrOp::Call && invocation.op != IrOp::VirtualCall && invocation.op != IrOp::CallClosure)
         throw Diagnostic(operand.span, "spawn requires a call of a function, a method, or a function value")
             .with_code("E0603");
@@ -7164,6 +7365,15 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
         if (scope_bound(input.type))
             throw Diagnostic(input.span, "a value of type " + describe(input.type) +
                                          " cannot leave its scope: it cannot be passed to spawn").with_code("E0605");
+        // A record borrow is not transferable (task analysis), and the task's
+        // captures, which would hold it, are fields that the verifier refuses.
+        if (record_borrow(input.type))
+            throw Diagnostic(input.span, "a value of type " + describe(input.type) +
+                                         " is not transferable, so it cannot be given to a spawned task")
+                .with_code("E0602")
+                .label("not transferable")
+                .note("a record is borrowed by a parameter for one call, and a task does not share it")
+                .help("give the task a copy of the record, and assign the result back after 'join'");
         const auto span = input.span;
         const auto field = add(SymbolKind::Field, "$capture" + std::to_string(environment.inputs.size()),
                                span, environment.layout);
@@ -7268,6 +7478,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             auto declared = type(*declaration.type, context);
             if (declared.kind == TypeKind::Void)
                 throw Diagnostic(declaration.type->span, "a binding cannot have type void").with_code("E0416");
+            reject_stored_record_borrow(declared, declaration.type->span, "a binding");
             if (is_primitive_reference(declared))
                 throw Diagnostic(declaration.type->span, "a deferred 'last' binding cannot have a primitive reference type")
                     .with_code("E0428");
@@ -7298,7 +7509,6 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         std::optional<IrType> declared;
         std::optional<Span> retired_site;
         if (declaration.type) {
-            mark_binding_annotation(*declaration.type);
             const auto sites = retired_character_sites_.size();
             declared = type(*declaration.type, context);
             retired_site = retired_character_since(sites);
@@ -7307,6 +7517,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             if (declared->kind == TypeKind::Void) {
                 throw Diagnostic(declaration.type->span, "a binding cannot have type void").with_code("E0416");
             }
+            reject_stored_record_borrow(*declared, declaration.type->span, "a binding");
         }
         if (declared)
             expected_origin_ = ExpectedOrigin{declaration.type->span, "expected because of this type",
@@ -7383,7 +7594,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             // operands, then one join.
             if (source.type.kind == TypeKind::String)
                 source = concatenate_text(std::move(source.operands), stmt.span);
-            result.body.push_back(store_place(std::move(destination), std::move(source), stmt.span));
+            store_captured(std::move(destination), std::move(source), stmt.span, result.body, context);
             return result;
         }
         const auto& written = stmt.expressions[0];
@@ -7393,7 +7604,9 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         assigning_code_point_ = assigning;
         if (destination.type.kind == TypeKind::Char && stmt.expressions[1].kind == ExprKind::Nil)
             decline_retired_binding(destination, nil_character_reason);
-        if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination);
+        if (record_component_place(destination) && !header_component_store(destination, context))
+            return assign_record_component(std::move(destination), stmt, context);
+        if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination, &context);
         if ((destination.op == IrOp::Load || destination.op == IrOp::Field) && destination.symbol != no_symbol)
             expected_origin_ = ExpectedOrigin{name_span(destination.symbol),
                                               "'" + symbol(destination.symbol).name + "' is declared here with type " +
@@ -8471,6 +8684,7 @@ void Lowering::seed(LinkedImports linked) {
         if (item.owner == no_symbol || singleton_values.contains(id)) continue;
         if (item.kind == SymbolKind::Field && item.name == "$value" &&
             is_primitive_reference(symbol(item.owner).type)) {
+            if (item.type.kind == TypeKind::Record) record_reference_layouts_.emplace_back(item.type, item.owner);
             entries_[item.owner].names.emplace(item.name, id);
             continue;
         }
@@ -8504,11 +8718,13 @@ void Lowering::seed(LinkedImports linked) {
         if (group != no_symbol && symbol(group).kind == SymbolKind::Function)
             entries_[group].overloads.push_back(id);
     }
-    // A fields-only anonymous class from a linked module is the class that
-    // the same fields written here denote.
+    // An anonymous record's generic record from a linked module is the one
+    // that the same field names written here denote.
     for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
-        if (structural_class(symbol(id).type) && symbol(id).type.symbol == id)
-            structural_classes_.emplace(structural_key(id), id);
+        if (record_class(id) && anonymous_record_name(symbol(id).name) && symbol(id).owner != no_symbol &&
+            symbol(symbol(id).owner).kind == SymbolKind::File &&
+            symbol(symbol(id).owner).name.starts_with(anonymous_record_file_prefix))
+            anonymous_records_.emplace(symbol(id).name, id);
     }
 }
 
@@ -8709,6 +8925,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 
 #include "lowering_accessors.inc"
 #include "lowering_records.inc"
+#include "lowering_record_places.inc"
 #include "lowering_derive.inc"
 #include "lowering_properties.inc"
 #include "lowering_static.inc"
@@ -8725,48 +8942,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 // Anonymous classes and target-typed `new` (Types.md, Anonymous classes;
 // ObjectLifecycle.md, Target-typed new).
 
-bool plain_anonymous(const TypeSyntax& syntax) {
-    return syntax.anonymous && syntax.suffixes.empty() && !syntax.reference;
-}
-
-// A body whose members are all plain `let` instance fields denotes a
-// structural class. A method, lifecycle function, static member, cast, base,
-// or interface, and also a `const` or `last` field, an accessor clause, or a
-// tag on a member (Tags.md), gives the class behaviour or attributes of its
-// own, so such a body is a class of its own at each place it is written. A
-// structural class has no tags, so two bodies with the same fields never
-// merge two different sets of tags.
-bool fields_only(const Declaration& body) {
-    if (body.base || !body.interfaces.empty()) return false;
-    return std::ranges::all_of(body.members, [](const Declaration& member) {
-        return member.kind == DeclKind::Binding && !member.static_member && !member.override_member &&
-               !member.constant && member.accessors.empty() && member.tags.empty() &&
-               !member.promote_import && member.overloads.empty() &&
-               member.name != "_" && member.name != "init" && member.name != "deinit" &&
-               !(member.initializer && member.initializer->kind == ExprKind::Import);
-    });
-}
-
-bool has_type_parameter(const IrType& type) {
-    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, has_type_parameter);
-}
-
-// The identity of a type in a structural key: its symbol, not its name.
-std::string identity_key(const IrType& type) {
-    std::string result = std::to_string(static_cast<int>(type.kind)) + ":" + type.name + "#" +
-                         (type.symbol == no_symbol ? std::string("-") : std::to_string(type.symbol));
-    if (!type.arguments.empty()) {
-        result += "<";
-        for (const auto& argument : type.arguments) result += identity_key(argument) + ",";
-        result += ">";
-    }
-    return result;
-}
-
-std::string field_key(bool constant, const std::string& name, const IrType& type) {
-    return (constant ? "const " : "let ") + name + ":" + identity_key(type) + ";";
-}
-
 Span join_spans(const Span& first, const Span& last) {
     auto result = first;
     result.length = last.offset + last.length - first.offset;
@@ -8775,35 +8950,13 @@ Span join_spans(const Span& first, const Span& last) {
 
 #include "lowering_multiple.inc"
 
-void Lowering::mark_binding_annotation(const TypeSyntax& syntax) {
-    if (plain_anonymous(syntax)) binding_bodies_.insert(syntax.anonymous.get());
-}
-
-bool Lowering::structural_class(const IrType& type) const {
-    if (type.kind != TypeKind::Object || type.symbol >= program_.symbols.size()) return false;
-    const auto* found = find_attribute(symbol(type.symbol), AttributeId::ClassAnonymous);
-    return found && found->value.kind == AttributeValueKind::List && !found->value.items.empty() &&
-           found->value.items.front().kind == AttributeValueKind::Bool && found->value.items.front().integer != 0;
-}
-
 std::string Lowering::canonical_type(const IrType& type, bool lexical) const {
     // A type as every compilation spells it: a declared type by the identity
     // of its file and its qualified name, never by a symbol number.
     std::string result = std::to_string(static_cast<int>(type.kind)) + ":";
     if (type.symbol != no_symbol && type.symbol < program_.symbols.size() &&
         (type.kind == TypeKind::Object || type.kind == TypeKind::Enum)) {
-        if (lexical && structural_class(type)) {
-            // The generated file for a structural class can encode absolute
-            // source identities in its hash. Use its fields for closure names.
-            result += "class(";
-            for (const auto& field : program_.symbols) {
-                if (field.owner == type.symbol && field.kind == SymbolKind::Field) {
-                    result += field.constant ? "const " : "let ";
-                    result += field.name + ":" + canonical_type(field.type, true) + ";";
-                }
-            }
-            result += ")";
-        } else if (lexical) {
+        if (lexical) {
             result += closure_owner_name(type.symbol);
         } else {
             std::string qualified = symbol(type.symbol).name;
@@ -8827,150 +8980,6 @@ std::string Lowering::canonical_type(const IrType& type, bool lexical) const {
     return result;
 }
 
-std::string Lowering::structural_key(SymbolId cls) const {
-    std::string result;
-    for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
-        const auto& field = symbol(id);
-        if (field.owner == cls && field.kind == SymbolKind::Field)
-            result += field_key(field.constant, field.name, field.type);
-    }
-    return result;
-}
-
-IrType Lowering::anonymous_class(const TypeSyntax& syntax, const Context& context) {
-    auto& body = *syntax.anonymous;
-    if (const auto found = occurrence_classes_.find(&body); found != occurrence_classes_.end())
-        return symbol(found->second).type;
-    // The body sees the names of the module or file that encloses it.
-    auto owner = lexical_owner(context);
-    while (owner != no_symbol && symbol(owner).kind != SymbolKind::File &&
-           (symbol(owner).kind != SymbolKind::Module || is_static_scope(symbol(owner))))
-        owner = symbol(owner).owner;
-    const bool structural = fields_only(body);
-    const bool binding = binding_bodies_.contains(&body);
-    std::string fields;
-    std::string key;
-    std::vector<std::pair<const Declaration*, IrType>> resolved;
-    for (const auto& member : body.members) {
-        if (member.kind != DeclKind::Binding || member.static_member) continue;
-        const auto at = member.name_span.value_or(member.span);
-        if (structural) {
-            if (!member.type)
-                throw Diagnostic(at, "field '" + member.name + "' of a fields-only anonymous class needs a type")
-                    .with_code("E0534")
-                    .label("'" + member.name + "' has no type annotation")
-                    .note("the types of its fields are what identify a fields-only anonymous class")
-                    .help("write the type after the name, as in '" + member.name + ": int'");
-            if (!member.exported)
-                throw Diagnostic(at, "field '" + member.name + "' of a fields-only anonymous class is not exported")
-                    .with_code("E0532")
-                    .label("nothing can read or write '" + member.name + "'")
-                    .note("only the methods of a class can use its unexported fields, and this class has none")
-                    .suggest("export the field",
-                             Span{member.span.file, member.span.line, member.span.column, member.span.offset, 0},
-                             "export ", Applicability::MachineApplicable);
-            if (member.initializer && !binding)
-                throw Diagnostic(member.initializer->span,
-                                 "this field initializer of a fields-only anonymous class never runs")
-                    .with_code("E0530")
-                    .label("never evaluated")
-                    .label(syntax.span, "this class is not the annotation of a binding that 'new' initializes")
-                    .note("a fields-only anonymous class takes its field initializers from the annotation of the "
-                          "'let', 'const', or 'last' binding that a 'new' initializes; written anywhere else, they "
-                          "would never run")
-                    .help("remove the initializer, and write it where a binding declared with this class is "
-                          "initialized with 'new'");
-        }
-        if (member.type && member.initializer) mark_binding_annotation(*member.type);
-        std::optional<IrType> field;
-        if (member.type) {
-            field = type(*member.type, context);
-            if (has_type_parameter(*field))
-                throw Diagnostic(member.type->span,
-                                 "an anonymous class cannot use a type parameter of an enclosing declaration")
-                    .with_code("E0531")
-                    .label("the type of '" + member.name + "' uses a type parameter")
-                    .note("an anonymous class is not generic, and it is not part of the generic declaration "
-                          "that encloses it")
-                    .help("declare a generic class, as in 'let Box = class<T> ( ... );', and use 'Box<T>' here");
-            if (field->kind == TypeKind::Void)
-                throw Diagnostic(member.type->span, "a field cannot have type void").with_code("E0416");
-        }
-        const std::string keyword = member.last ? "last " : member.constant ? "const " : "";
-        fields += (fields.empty() ? "" : ", ") + keyword + member.name +
-                  (field ? ": " + describe(*field) : std::string());
-        if (structural) {
-            key += field_key(member.constant, member.name, *field);
-            resolved.emplace_back(&member, *field);
-        }
-    }
-    auto name = "class(" + fields + ")";
-    if (structural) {
-        if (const auto found = structural_classes_.find(key); found != structural_classes_.end()) {
-            occurrence_classes_.emplace(&body, found->second);
-            return symbol(found->second).type;
-        }
-        // The class belongs to a file of its own, named after a hash of its
-        // fields, with every span at the start of that file. Every program
-        // and prebuilt module that writes these fields then declares the
-        // same file, and linking coalesces it like any shared file.
-        std::string canonical;
-        for (const auto& [member, field_type] : resolved)
-            canonical += "let " + member->name + ":" + canonical_type(field_type) + ";";
-        std::uint64_t hash = 14695981039346656037ull;
-        for (const auto byte : canonical) {
-            hash ^= static_cast<unsigned char>(byte);
-            hash *= 1099511628211ull;
-        }
-        constexpr std::string_view digits = "0123456789abcdef";
-        std::string file_name = "<anonymous class ";
-        for (int shift = 60; shift >= 0; shift -= 4) file_name += digits[(hash >> shift) & 15];
-        file_name += ">";
-        const Span at{file_name, 1, 1, 0, 0};
-        const auto file = add(SymbolKind::File, file_name, at);
-        const auto cls = add(SymbolKind::Class, name, at, file);
-        symbol(cls).type = {TypeKind::Object, name, cls, {}};
-        symbol(cls).base = root_class();
-        name_spans_.emplace(cls, body.name_span.value_or(body.span));
-        for (const auto& [member, field_type] : resolved) {
-            const auto field = add(SymbolKind::Field, member->name, at, cls);
-            symbol(field).type = field_type;
-            symbol(field).constant = member->constant;
-            symbol(field).exported = true;
-            name_spans_.emplace(field, member->name_span.value_or(member->span));
-            if (const auto [earlier, added] = entries_[cls].names.emplace(member->name, field); !added)
-                throw Diagnostic(member->name_span.value_or(member->span),
-                                 "duplicate declaration of '" + member->name + "'")
-                    .with_code("E0302")
-                    .label("'" + member->name + "' is declared again here")
-                    .label(name_span(earlier->second), "'" + member->name + "' is first declared here")
-                    .help("rename one of them");
-        }
-        add_attribute(symbol(cls), AttributeId::ClassAnonymous, anonymous_class_payload(true, name, at));
-        structural_classes_.emplace(std::move(key), cls);
-        occurrence_classes_.emplace(&body, cls);
-        return symbol(cls).type;
-    }
-    // Any other body is a class of its own, named after where it is written.
-    auto file_name = std::string_view(body.span.file);
-    if (const auto slash = file_name.find_last_of("/\\"); slash != std::string_view::npos)
-        file_name.remove_prefix(slash + 1);
-    name += "@" + std::string(file_name) + ":" + std::to_string(body.span.line) + ":" +
-            std::to_string(body.span.column);
-    body.name = name;
-    const auto id = declare(body, owner, SymbolKind::Class);
-    entries_[owner].names.erase(name);
-    occurrence_classes_.emplace(&body, id);
-    const auto lexical = closure_owner(context);
-    const auto ordinal = ++anonymous_ordinals_[lexical];
-    anonymous_owners_.emplace(id, closure_owner_name(lexical) + "/$class" + std::to_string(ordinal));
-    add_attribute(symbol(id), AttributeId::ClassAnonymous, anonymous_class_payload(false, name, body.span));
-    for (const auto& member : body.members) prepare_promotions(member, id);
-    resolve(id);
-    pending_anonymous_.push_back(id);
-    return symbol(id).type;
-}
-
 IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* expected) {
     std::optional<ExpectedOrigin> origin;
     if (new_origin_ && new_origin_->first == &expr) origin = std::move(new_origin_->second);
@@ -8979,16 +8988,19 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
     if (!expr.type && expected && expected->kind == TypeKind::Char) return retired_character_new(expr, context);
     if (expr.type) {
         if (names_retired_character(*expr.type, context)) return retired_character_new(expr, context);
-        // `new class ( ... )()`: the body written here is constructed.
-        mark_binding_annotation(*expr.type);
         auto object = type(*expr.type, context);
         if (object.kind == TypeKind::List) return construct_list(expr, context, object);
-        if (structural_class(object))
-            return construct_structural(expr, context, object,
-                                        plain_anonymous(*expr.type) ? expr.type->anonymous.get() : nullptr);
+        if (object.kind == TypeKind::Record) {
+            retired_record_new(expr);
+            return construct_record(expr, context, object, 0);
+        }
         return allocate(expr, context, &object);
     }
     if (expected && expected->kind == TypeKind::List) return construct_list(expr, context, *expected);
+    if (expected && expected->kind == TypeKind::Record) {
+        retired_record_new(expr, expected);
+        return construct_record(expr, context, *expected, 0);
+    }
     const auto problem = [&]() -> std::string {
         if (!expected) return {};
         if (expected->kind == TypeKind::TypeParameter) return "a type parameter";
@@ -9014,32 +9026,6 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
         error.help("name the class to construct, as in 'new T(...)'");
         throw error;
     }
-    if (structural_class(*expected)) {
-        const Declaration* body = nullptr;
-        if (origin && origin->syntax && plain_anonymous(*origin->syntax)) {
-            const auto found = occurrence_classes_.find(origin->syntax->anonymous.get());
-            if (found != occurrence_classes_.end() && found->second == expected->symbol)
-                body = origin->syntax->anonymous.get();
-        }
-        const bool initialized = body && std::ranges::any_of(body->members, [](const Declaration& member) {
-            return member.initializer.has_value();
-        });
-        if (!body || (initialized && !origin->initializes)) {
-            auto error = Diagnostic(expr.span, "this 'new' cannot tell which field initializers of " +
-                                               describe(*expected) + " to run")
-                .with_code("E0533")
-                .label("constructs a fields-only anonymous class");
-            if (origin && !origin->span.file.empty()) error.label(origin->span, origin->text);
-            error.note("a fields-only anonymous class takes its field initializers from the class body written in "
-                       "the annotation of the 'let', 'const', or 'last' binding that 'new' initializes, and here the "
-                       "type arrives without that body");
-            error.help("declare a binding with the class and initialize it with 'new', as in "
-                       "'let value: class ( ... ) = new;', or write the body after 'new', as in "
-                       "'new class ( ... )()'");
-            throw error;
-        }
-        return construct_structural(expr, context, *expected, origin->initializes ? body : nullptr);
-    }
     check_constructed(expected->symbol, expr.span, context, origin ? &*origin : nullptr);
     return allocate(expr, context, expected);
 }
@@ -9051,6 +9037,8 @@ IrNode Lowering::construct(const Expr& expr, Context& context, const IrType* exp
 // file is named after is reached from another file.
 SymbolId Lowering::unnameable(SymbolId id, SymbolId scope) const {
     const auto file = source_file(program_, id);
+    // An anonymous record's file: every program writes its type.
+    if (file != no_symbol && symbol(file).name.starts_with(anonymous_record_file_prefix)) return no_symbol;
     for (auto item = id; item != no_symbol && item != file; item = symbol(item).owner) {
         const auto& entry = symbol(item);
         if (is_static_scope(entry)) continue;
@@ -9186,35 +9174,6 @@ void Lowering::require_new_for_list(const Expr& expr, const IrType* expected) co
     throw error;
 }
 
-IrNode Lowering::construct_structural(const Expr& expr, Context& context, const IrType& object,
-                                      const Declaration* body) {
-    auto allocation = allocate(expr, context, &object);
-    if (!body || std::ranges::none_of(body->members, [](const Declaration& member) {
-            return member.initializer.has_value();
-        }))
-        return allocation;
-    // Allocate, then run the initializers of this body in field order.
-    auto result = node(IrOp::ScopedValue, expr.span, object);
-    auto instance = save_temporary(std::move(allocation), result.body, context, "$object");
-    for (const auto& member : body->members) {
-        if (!member.initializer) continue;
-        const auto field = own_member(object.symbol, member.name);
-        auto place = node(IrOp::Field, member.initializer->span, symbol(field).type);
-        place.symbol = field;
-        place.operands.push_back(instance);
-        expected_origin_ = ExpectedOrigin{member.type->span, "expected because of this type", &*member.type, true};
-        // A copy: lowering the initializer can add symbols.
-        const auto field_type = symbol(field).type;
-        auto initial = value(*member.initializer, context, &field_type);
-        auto store = node(IrOp::Store, member.span);
-        store.operands.push_back(std::move(place));
-        store.operands.push_back(std::move(initial));
-        result.body.push_back(std::move(store));
-    }
-    result.body.push_back(std::move(instance));
-    return result;
-}
-
 // The tuple a destructuring takes apart: its single value. A tuple written
 // in place is typed against the tuple annotation, or against `declared`, the
 // types a multiple declaration writes for its names, when it writes one for
@@ -9347,7 +9306,7 @@ std::vector<Diagnostic> implicit_conversions(DiagnosticSink* sink, std::size_t m
         auto error = Diagnostic(span, "an argument is not converted implicitly; write 'as " + typings.target + "'")
                          .with_code("E0584")
                          .label("converts to " + typings.target + " only through its Convertible conformance")
-                         .note("'as T' converts a value whose class conforms to 'Convertible<T>'; an argument "
+                         .note("'as T' converts a value whose type conforms to 'Convertible<T>'; an argument "
                                "is converted only where it is written");
         std::string reason = typings.declined;
         if (reason.empty() && typings.fixes.size() != 1)

@@ -1,0 +1,8 @@
+// `as` calls only a conformance's 'convert': a record that declares a
+// 'convert' returning the target without listing Convertible<T> does not
+// convert, and the help names the conformance to add (E0415).
+const Point = record (x: int64, y: int64) (
+    export const convert = func -> string => x.to_string();
+);
+
+const show = func(p: Point) -> string => p as string;

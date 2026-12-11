@@ -1,0 +1,4 @@
+// An ordinary method receives a copy of its record and cannot assign it.
+const P = record (let x: int) (
+    export const reset = func() { x = 0; };
+);

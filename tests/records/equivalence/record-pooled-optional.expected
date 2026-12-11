@@ -1,0 +1,9 @@
+nil nil
+x12 y34 7
+y34
+nil
+g56
+x12
+true true true
+nil Outer(inner: Spread(a: 3, label: y, b: 4), n: 7)
+15 One(x: 8)

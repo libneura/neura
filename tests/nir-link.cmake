@@ -522,13 +522,13 @@ meter.serial = "G-2";
 reject("accessor-read-only.nra:3:1: error\\[E0510\\]: 'serial' is read-only outside its class"
     check "${artifacts}/accessor-read-only.nra")
 
-# An anonymous class with accessors is a class of its own; a program that
-# imports it from a .nir file reaches its fields through the accessors too.
+# A program that imports a module from a .nir file reaches the fields of an
+# object it holds through their accessors too.
 file(WRITE "${source}/knobs.nra" [=[
 import Std.Io.Console as console;
 
 let Knobs = module (
-    export let settings: class (
+    export let Settings = class (
         export let level = 1;
             | get: level;
             | set: {
@@ -537,7 +537,8 @@ let Knobs = module (
             };
         export let name = "knobs";
             | get: name;
-    ) = new;
+    );
+    export let settings: Settings = new;
 );
 ]=])
 neura(emit-ir "${source}/knobs.nra" -o "${artifacts}/knobs.nir")
@@ -558,7 +559,7 @@ let App = module:program.Entry (
 neura(build "${artifacts}/knobs-app.nra" -o "${TEST_DIR}/knobs-app.nvr")
 neura(run "${TEST_DIR}/knobs-app.nvr")
 if(NOT output STREQUAL "set level 3\nset level 4\nknobs 4\n")
-    message(FATAL_ERROR "anonymous class accessors through .nir produced:\n${output}")
+    message(FATAL_ERROR "accessors through .nir produced:\n${output}")
 endif()
 file(WRITE "${artifacts}/knobs-read-only.nra" [=[
 import "knobs.nir".Knobs as knobs;
@@ -567,27 +568,25 @@ const rename = func() { knobs.settings.name = "x"; };
 reject("knobs-read-only.nra:2:25: error\\[E0510\\]: 'name' is read-only outside its class"
     check "${artifacts}/knobs-read-only.nra")
 
-# A fields-only anonymous class is one class across a module and the program
-# that links its artifact, and across modules compiled separately that write
-# the same fields (Types.md, Anonymous classes): each declares the class in
-# the same generated file, which linking coalesces.
+# An anonymous record type is one type across a module and the program that
+# links its artifact, and across modules compiled separately that write the
+# same fields in any order (Types.md, Anonymous records): each declares the
+# generic record of its field names in the same generated file, which linking
+# pairs.
 file(WRITE "${source}/points.nra" [=[
 let Points = module (
-    export let make = func(x: int) -> class (export let x: int; export let label: string;) {
-        let made: class (export let x: int = 0; export let label: string = "point";) = new;
-        made.x = x;
-        return made;
+    export let make = func(x: int) -> record (x: int, label: string) {
+        return record { x: x, label: "point" };
     };
-    export let show = func(p: class (export let x: int; export let label: string;)) -> string {
+    export let show = func(p: record (x: int, label: string)) -> string {
         return p.label + ":" + p.x.to_string();
     };
 );
 ]=])
 file(WRITE "${source}/other-points.nra" [=[
 let OtherPoints = module (
-    export let make = func() -> class (export let x: int; export let label: string;) {
-        let made: class (export let x: int = 1; export let label: string = "other";) = new;
-        return made;
+    export let make = func() -> record (label: string, x: int) {
+        return record { label: "other", x: 1 };
     };
 );
 ]=])
@@ -599,9 +598,9 @@ import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let mine: class (export let x: int = 5; export let label: string = "mine";) = new;
+        let mine = record { x: 5, label: "mine" };
         console.print_line(points.show(mine));
-        let back: class (export let x: int; export let label: string;) = points.make(6);
+        let back: record (label: string, x: int) = points.make(6);
         console.print_line(points.show(back) + " " + back.to_string());
         return program.ExitCode.Ok;
     };
@@ -614,8 +613,8 @@ foreach(mode IN ITEMS optimized plain)
     endif()
     neura(build ${flags} "${artifacts}/points-app.nra" -o "${TEST_DIR}/points-${mode}.nvr")
     neura(run "${TEST_DIR}/points-${mode}.nvr")
-    if(NOT output STREQUAL "mine:5\npoint:6 class(x: int32, label: string)#1\n")
-        message(FATAL_ERROR "${mode} anonymous class link produced:\n${output}")
+    if(NOT output STREQUAL "mine:5\npoint:6 record (label: string, x: int32)(label: point, x: 6)\n")
+        message(FATAL_ERROR "${mode} anonymous record link produced:\n${output}")
     endif()
 endforeach()
 neura(emit-ir "${artifacts}/points-app.nra" -o "${TEST_DIR}/points-combined.nir")
@@ -623,7 +622,7 @@ neura(build "${TEST_DIR}/points-combined.nir" -o "${TEST_DIR}/points-round-trip.
 file(SHA256 "${TEST_DIR}/points-optimized.nvr" original)
 file(SHA256 "${TEST_DIR}/points-round-trip.nvr" rebuilt)
 if(NOT original STREQUAL rebuilt)
-    message(FATAL_ERROR "linked anonymous class round trip changed the executable")
+    message(FATAL_ERROR "linked anonymous record round trip changed the executable")
 endif()
 file(WRITE "${artifacts}/points-mixed.nra" [=[
 import "points.nir".Points as points;
@@ -633,7 +632,7 @@ import Std.Program as program;
 let Mixed = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(points.show(other.make()));
-        let mine: class (export let x: int = 2; export let label: string = "mine";) = new;
+        let mine = record { label: "mine", x: 2 };
         console.print_line(points.show(mine));
         return program.ExitCode.Ok;
     };
@@ -642,22 +641,22 @@ let Mixed = module:program.Entry (
 neura(build "${artifacts}/points-mixed.nra" -o "${TEST_DIR}/points-mixed.nvr")
 neura(run "${TEST_DIR}/points-mixed.nvr")
 if(NOT output STREQUAL "other:1\nmine:2\n")
-    message(FATAL_ERROR "separately compiled anonymous classes produced:\n${output}")
+    message(FATAL_ERROR "separately compiled anonymous records produced:\n${output}")
 endif()
 neura(emit-ir "${artifacts}/points-mixed.nra" -o "${TEST_DIR}/points-mixed.nir")
 neura(build "${TEST_DIR}/points-mixed.nir" -o "${TEST_DIR}/points-mixed-round-trip.nvr")
 file(SHA256 "${TEST_DIR}/points-mixed.nvr" original)
 file(SHA256 "${TEST_DIR}/points-mixed-round-trip.nvr" rebuilt)
 if(NOT original STREQUAL rebuilt)
-    message(FATAL_ERROR "linked anonymous classes from two modules changed in the round trip")
+    message(FATAL_ERROR "linked anonymous records from two modules changed in the round trip")
 endif()
 
-# A source file compiled into two artifacts declares the classes its bodies
-# write in the same way in both, whichever file of an artifact wrote them first.
+# A source file compiled into two artifacts declares the anonymous records it
+# writes in the same way in both, whichever file of an artifact wrote them first.
 file(WRITE "${source}/shape-user.nra" [=[
 import Points as points;
 let ShapeUser = module (
-    let mine: class (export let x: int = 4; export let label: string = "user";) = new;
+    let mine = record { x: 4, label: "user" };
     export let go = func() -> string => points.show(mine);
 );
 ]=])

@@ -1,0 +1,10 @@
+error[E0428]: a record is borrowed only by a parameter, and '&P' is the type of a lambda's capture
+ --> $DIR/borrow-capture-generic-function.nra:3:76
+  |
+3 | ...ag = func<T>(p: &P, t: T) -> func() -> T { return new func() -> T { p.x += 1; return t; }; };
+  |                                                                        ^ the borrow is captured here
+  |
+  = note: a lambda may outlive the call that the borrow lasts for
+  = help: copy the record into a local before the lambda, or give the lambda an '&P' parameter
+
+For more information about this error, try `neura explain E0428`.

@@ -1,0 +1,9 @@
+error[E0571]: field 'place' has type '&int32', which a record cannot hold
+ --> $DIR/anonymous-reference-field.nra:1:50
+  |
+1 | const hold = func(value: &int) -> record (place: &int) => record { place: value };
+  |                                                  ^^^^ '&int32' is a reference to storage, not a value
+  |
+  = help: hold the value itself
+
+For more information about this error, try `neura explain E0571`.

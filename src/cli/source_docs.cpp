@@ -309,13 +309,13 @@ private:
             return declaration.name + " = derive " + derivation_text(*declaration.derive);
         } else if (declaration.record) {
             // A record shows its components, as written (docs/design/Records030.md, Tooling).
-            result = declaration.name + " = record";
+            result = declaration.name + " = record (" + components(declaration) + ")";
             if (!declaration.interfaces.empty()) {
                 result += " implements ";
                 for (std::size_t i = 0; i < declaration.interfaces.size(); ++i)
                     result += (i == 0 ? "" : ", ") + type_text(declaration.interfaces[i]);
             }
-            return result + " (" + components(declaration) + ")";
+            return result;
         } else {
             // A static function, including an interface's static requirement.
             if (declaration.kind == DeclKind::Function && declaration.static_member) result = "static ";
@@ -400,13 +400,7 @@ private:
         const DocComment none{declaration.documentation->span, {}};
         const auto& selection = declaration.name_span ? *declaration.name_span : declaration.span;
         if (declaration.record) {
-            std::string parameters;
-            for (const auto& member : declaration.members) {
-                if (member.kind != DeclKind::Function || member.name != "init") continue;
-                for (std::size_t i = 0; i < member.parameters.size(); ++i)
-                    parameters += (i == 0 ? "" : ", ") + member.parameters[i].name + ": " +
-                                  type_text(member.parameters[i].type);
-            }
+            const auto parameters = components(declaration);
             symbol("init", "function", "init = func(" + parameters + ")", declaration.span, selection, none);
         }
         if (declaration.derive && declaration.derive->arguments.size() == 1) {
@@ -541,6 +535,9 @@ std::string doxygen_type(const TypeSyntax& type) {
     } else if (type.name == "class" || type.anonymous) {
         // An anonymous class has no name to give Doxygen.
         result = "NeuraObject";
+    } else if (type.record_fields) {
+        // Nor has an anonymous record; it is a value.
+        result = "NeuraValue";
     } else {
         for (const auto character : type.name) {
             if (character == '.') result += "::";

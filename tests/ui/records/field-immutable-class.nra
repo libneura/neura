@@ -1,4 +1,0 @@
-// Only records are class-typed record fields (edge case 20).
-.Immutable
-let Money = class (export cents: int64);
-const P = record (m: Money);

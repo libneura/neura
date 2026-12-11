@@ -28,10 +28,13 @@
 #include "neura-ir/storage.hpp"
 #include "neura-ir/pointer_safety.hpp"
 #include "neura-ir/task_analysis.hpp"
+#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/value_layout.hpp"
+#include "neura-ir/value_record.hpp"
 #include "neura-ir/verifier.hpp"
 #include "nvr/format.hpp"
 #include "nvr/names.hpp"
+#include "nvr/records.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -298,7 +301,9 @@ private:
     // The operands of a node that carries one word for each value, evaluated
     // left to right, an inline value boxed.
     std::vector<Operand> boxed_operands(const IrNode& node);
-    Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span);
+    Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
+                         bool compare = false);
+    Operand class_identity(const Values& operands);
     Values external_call(const IrNode& node);
     Values bound_host_call(const IrNode& node);
     Values kernel_call(const IrNode& node);
@@ -333,7 +338,7 @@ private:
     void compile_concatenate();
     void compile_hash_text();
     void compile_char_text();
-    void compile_value_member(IrOp op);
+    void compile_value_member(IrOp op, bool compare = false);
     void compile_boundary();
     void compile_unbox_collection();
     void append_text_bytes(const Operand& buffer, const Operand& text, const Span& span);
@@ -467,7 +472,7 @@ public:
     std::uint32_t kernel_entry(SymbolId function, const Span& where);
     std::uint32_t function(const FunctionOrigin& origin);
     FunctionOrigin constructor(SymbolId cls, SymbolId selected = no_symbol) const;
-    FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span);
+    FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span, bool compare = false);
     // The function that a one-word boundary calls for `origin`: itself, or a
     // boundary function when it takes or returns an inline value.
     FunctionOrigin boundary_origin(const FunctionOrigin& origin);
@@ -514,6 +519,10 @@ public:
     void set_function(std::uint32_t index, nvr::Function function, std::vector<std::optional<Span>> spans,
                       std::vector<std::uint32_t> placeholders);
     void name_slots(std::uint32_t index, std::vector<std::string> names) { slot_names_[index] = std::move(names); }
+    // A record or a `T?` of a record stored at `first` of a place: a
+    // placement of the RECD section. Any other type is not recorded.
+    void note_record_place(nvr::RecordPlace place, std::uint32_t owner, std::uint32_t first, const IrType& type,
+                           const Span& where);
     // Whether the declaration `id` of type `type` may be nil, for the OPTN
     // section: only for a class, interface or `any` type or an optional of
     // one; nothing for any other type.
@@ -590,6 +599,24 @@ private:
     std::map<std::string, std::uint32_t> reserved_elements_;
     std::map<SymbolId, std::uint32_t> fields_;
     std::map<SymbolId, std::uint32_t> globals_;
+    // The RECD section (nvr/records.hpp): each record once, by type
+    // identity, after the records it holds, and the places holding one.
+    std::map<std::string, std::uint32_t> record_indexes_;
+    nvr::RecordDescriptors record_descriptors_;
+    std::set<nvr::RecordPlacement> record_placements_;
+    std::uint32_t record_descriptor(const IrType& record, const Span& where);
+    // A record or a `T?` of one: the record, whether it is the `T?`, and the
+    // positions among the value's words of the tag word (for a `T?`) and
+    // then of each of the record's words in its order. The pooling of
+    // payload words can put a `T?`'s record words out of component order.
+    struct RecordShape {
+        IrType record;
+        bool optional = false;
+        std::vector<std::uint32_t> words;
+    };
+    // The shape of `type`, or nothing for any other type.
+    std::optional<RecordShape> record_shape(const IrType& type, const Span& where);
+    void record_descriptor_section();
     std::map<std::string, std::uint32_t> graphs_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> imports_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> kernels_;
@@ -745,6 +772,7 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
             .with_code("E0801");
     case TypeKind::Any:
     case TypeKind::Tuple:
+    case TypeKind::Record:
     case TypeKind::Module:
     case TypeKind::Callable:
         break;
@@ -863,7 +891,7 @@ std::uint32_t Converter::box_layout(const IrType& type, const Span& where) {
     // One field for each element, an element that is inline being a box of
     // its own, or for each word of an enum.
     for (const auto& field : parts)
-        result.fields.push_back(type.kind == TypeKind::Tuple && inline_value(field) ? boxed_type(field, where) : type_of(field, where));
+        result.fields.push_back(is_aggregate(type) && inline_value(field) ? boxed_type(field, where) : type_of(field, where));
     image_.layouts[index] = std::move(result);
     return index;
 }
@@ -874,7 +902,7 @@ std::uint32_t Converter::boxed_type(const IrType& value, const Span& where) {
 
 std::uint32_t Converter::payload_box_type(const IrType& payload, const Span& where) {
     // An enum's box layout is already one field per value word.
-    if (payload.kind != TypeKind::Tuple) return boxed_type(payload, where);
+    if (!is_aggregate(payload)) return boxed_type(payload, where);
     const auto existing = std::ranges::find(payload_boxes_, payload, &std::pair<IrType, std::uint32_t>::first);
     if (existing != payload_boxes_.end()) return type_index({nvr::TypeKind::Object, 0, existing->second});
     // Reserve the index first: a field may be a box word of this payload.
@@ -909,6 +937,104 @@ std::vector<std::uint32_t> Converter::word_types(const IrType& type, const Span&
     std::vector<std::uint32_t> result;
     for (const auto& word : value_layout(type, where).words) result.push_back(type_of(word, where));
     return result;
+}
+
+std::optional<Converter::RecordShape> Converter::record_shape(const IrType& type, const Span& where) {
+    if (type.kind == TypeKind::Record) {
+        RecordShape shape{type, false, {}};
+        for (std::size_t i = 0; i < value_layout(type, where).size(); ++i)
+            shape.words.push_back(static_cast<std::uint32_t>(i));
+        return shape;
+    }
+    if (type.kind != TypeKind::Enum || type.symbol >= program_.symbols.size()) return std::nullopt;
+    const auto payload = library_optional_payload(program_, type.symbol);
+    if (!payload || payload->kind != TypeKind::Record) return std::nullopt;
+    const auto& layout = value_layout(type, where);
+    const auto& record = value_layout(*payload, where);
+    if (layout.form != ValueLayout::Form::Enum || layout.size() != record.size() + 1) return std::nullopt;
+    // The tag is word 0; the one variant with a payload holds the record,
+    // whose words are pooled by type (value_layout.hpp), so a record whose
+    // components repeat a word type apart is not in component order.
+    RecordShape shape{*payload, true, {0}};
+    for (std::size_t v = 0; v < layout.variants.size(); ++v) {
+        if (layout.payloads[v].empty()) continue;
+        if (shape.words.size() != 1 || layout.payloads[v].size() != 1) return std::nullopt;
+        for (const auto at : layout.payloads[v].front()) shape.words.push_back(static_cast<std::uint32_t>(at));
+    }
+    if (shape.words.size() != record.size() + 1) return std::nullopt;
+    // A boxed payload is one reference word, not the record's words.
+    for (std::size_t k = 0; k < record.size(); ++k)
+        if (type_of(layout.words[shape.words[k + 1]], where) != type_of(record.words[k], where)) return std::nullopt;
+    return shape;
+}
+
+std::uint32_t Converter::record_descriptor(const IrType& record, const Span& where) {
+    auto key = type_identity(record);
+    if (const auto found = record_indexes_.find(key); found != record_indexes_.end()) return found->second;
+    nvr::RecordDescriptor descriptor;
+    descriptor.name = describe_shape(program_, record);
+    const auto fields = record_fields(program_, record.symbol);
+    const auto types = record_component_types(program_, record);
+    for (std::size_t i = 0; i < fields.size() && i < types.size(); ++i) {
+        nvr::RecordComponent component;
+        component.name = symbol(fields[i]).name;
+        if (const auto shape = record_shape(types[i], where)) {
+            component.record = record_descriptor(shape->record, where);
+            if (shape->optional) {
+                component.kind = nvr::RecordComponentKind::OptionalRecord;
+                component.types.push_back(scalar(nvr::TypeKind::Unsigned, 32));
+                component.words = shape->words;
+            } else {
+                component.kind = nvr::RecordComponentKind::Record;
+            }
+        } else {
+            component.types = word_types(types[i], where);
+        }
+        descriptor.components.push_back(std::move(component));
+    }
+    const auto index = static_cast<std::uint32_t>(record_descriptors_.records.size());
+    record_descriptors_.records.push_back(std::move(descriptor));
+    record_indexes_.emplace(std::move(key), index);
+    if (nvr::record_word_types(record_descriptors_, index) != word_types(record, where))
+        throw std::logic_error("the descriptor of record " + describe_shape(program_, record) +
+                               " does not match its words");
+    return index;
+}
+
+void Converter::note_record_place(nvr::RecordPlace place, std::uint32_t owner, std::uint32_t first,
+                                  const IrType& type, const Span& where) {
+    const auto shape = record_shape(type, where);
+    if (!shape || shape->words.empty()) return;
+    std::vector<std::uint32_t> words;
+    for (const auto at : shape->words) words.push_back(first + at);
+    record_placements_.insert({place, owner, std::move(words), record_descriptor(shape->record, where), shape->optional});
+}
+
+// The RECD section, when the image holds a record anywhere: the fields of
+// every class layout and the globals; the slots and elements were noted as
+// their functions and element types were built.
+void Converter::record_descriptor_section() {
+    for (const auto& [cls, layout] : layouts_) {
+        for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
+            for (const auto& [field, index] : fields_) {
+                if (symbol(field).owner != scope) continue;
+                note_record_place(nvr::RecordPlace::Field, layout, index, symbol(field).type, symbol(field).span);
+            }
+        }
+    }
+    for (const auto& [global, index] : globals_)
+        note_record_place(nvr::RecordPlace::Global, 0, index, symbol(global).type, symbol(global).span);
+    if (record_placements_.empty()) return;
+    // Two bindings of one slot run describe it once: the first placement
+    // that names a word of a place keeps it.
+    std::map<std::pair<nvr::RecordPlace, std::uint32_t>, std::set<std::uint32_t>> taken;
+    for (const auto& placement : record_placements_) {
+        auto& words = taken[{placement.place, placement.owner}];
+        if (std::ranges::any_of(placement.words, [&](std::uint32_t at) { return words.contains(at); })) continue;
+        words.insert(placement.words.begin(), placement.words.end());
+        record_descriptors_.placements.push_back(placement);
+    }
+    image_.other_sections.push_back(nvr::encode_record_descriptors(record_descriptors_));
 }
 
 std::uint32_t Converter::aggregate_type(const std::vector<std::uint32_t>& components, bool class_reference) {
@@ -946,10 +1072,26 @@ std::uint32_t Converter::element_type(const IrType& element, const Span& where) 
     }
     const auto components = word_types(element, where);
     building_elements_.erase(key);
+    // A record's elements have an aggregate of their own, which its
+    // descriptor names; a tuple of the same words shares another.
+    if (record_shape(element, where) && !reserved_elements_.contains(key)) {
+        const auto layout_index = static_cast<std::uint32_t>(image_.layouts.size());
+        image_.layouts.push_back({absent, components, {}});
+        const auto type = type_index({nvr::TypeKind::Aggregate, 0, layout_index});
+        element_types_.emplace(std::move(key), type);
+        note_record_place(nvr::RecordPlace::Element, type, 0, element, where);
+        return type;
+    }
     if (const auto reserved = reserved_elements_.find(key); reserved != reserved_elements_.end()) {
         image_.layouts[reserved->second].fields = components;
-        aggregates_.emplace(components, reserved->second);
-        return element_types_.at(key);
+        const auto type = element_types_.at(key);
+        // A record's aggregate stays its own, as above.
+        if (record_shape(element, where)) {
+            note_record_place(nvr::RecordPlace::Element, type, 0, element, where);
+        } else {
+            aggregates_.emplace(components, reserved->second);
+        }
+        return type;
     }
     const auto type = aggregate_type(components, element.kind == TypeKind::Object);
     element_types_.emplace(std::move(key), type);
@@ -1146,12 +1288,12 @@ std::uint32_t Converter::kernel_entry(SymbolId function, const Span& where) {
     return index;
 }
 
-FunctionOrigin Converter::value_function(IrOp op, const IrType& type, const Span& span) {
+FunctionOrigin Converter::value_function(IrOp op, const IrType& type, const Span& span, bool compare) {
     using Entry = std::pair<IrType, Span>;
     const auto found = std::ranges::find(value_types_, type, &Entry::first);
     const auto id = static_cast<SymbolId>(found - value_types_.begin());
     if (found == value_types_.end()) value_types_.emplace_back(type, span);
-    const auto role = op == IrOp::ValueEquals ? Role::ValueEquals :
+    const auto role = op == IrOp::ValueEquals ? (compare ? Role::ValueCompare : Role::ValueEquals) :
         op == IrOp::ValueHash ? Role::ValueHash : Role::ValueText;
     return {role, id, no_symbol};
 }
@@ -1602,6 +1744,7 @@ Conversion Converter::run() {
     if (concurrent_) {
         mark_transferable_layouts();
     }
+    record_descriptor_section();
     if (options_.source_map) {
         source_map();
         names();
@@ -2004,6 +2147,7 @@ void Converter::names() {
         case Role::HashText: names.functions.push_back("string hash_code"); break;
         case Role::CharText: names.functions.push_back("char to_string"); break;
         case Role::ValueEquals: names.functions.push_back("aggregate equals"); break;
+        case Role::ValueCompare: names.functions.push_back("record =="); break;
         case Role::ValueHash: names.functions.push_back("aggregate hash_code"); break;
         case Role::ValueText: names.functions.push_back("aggregate to_string"); break;
         case Role::Start: names.functions.push_back("start " + qualified(origin.symbol)); break;
@@ -2112,7 +2256,8 @@ std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& t
 }
 
 bool Converter::value_member(Role role) {
-    return role == Role::ValueEquals || role == Role::ValueHash || role == Role::ValueText;
+    return role == Role::ValueEquals || role == Role::ValueCompare || role == Role::ValueHash ||
+           role == Role::ValueText;
 }
 
 void Converter::source_map() {
@@ -2450,6 +2595,16 @@ void FunctionCompiler::finish() {
         }
         close({exit});
     }
+    // A slot run holding a record is described when its words are the
+    // record's (a counter slot of the same symbol is not).
+    for (const auto& [symbol, slot] : slots_) {
+        const auto& item = c_.symbol(symbol);
+        if (item.type.kind != TypeKind::Record && item.type.kind != TypeKind::Enum) continue;
+        const auto words = c_.word_types(item.type, item.span);
+        if (slot <= function_.frame_types.size() && words.size() <= function_.frame_types.size() - slot &&
+            std::equal(words.begin(), words.end(), function_.frame_types.begin() + slot))
+            c_.note_record_place(nvr::RecordPlace::Slot, index_, slot, item.type, item.span);
+    }
     std::vector<std::string> slot_names(function_.frame_types.size());
     for (const auto& [symbol, slot] : slots_) {
         if (c_.symbol(symbol).name.starts_with("$")) continue;
@@ -2567,7 +2722,7 @@ Operand FunctionCompiler::box_words(const IrType& value, const Values& words, st
     std::vector<Operand> fields;
     const auto parts = c_.box_fields(value, span);
     for (const auto& part : parts) {
-        if (value.kind == TypeKind::Tuple && c_.inline_value(part)) fields.push_back(box_words(part, words, cursor, span));
+        if (is_aggregate(value) && c_.inline_value(part)) fields.push_back(box_words(part, words, cursor, span));
         else fields.push_back(words[cursor++]);
     }
     const auto type = c_.boxed_type(value, span);
@@ -2590,7 +2745,7 @@ Values FunctionCompiler::unbox(const IrType& value, Operand handle, const Span& 
     const auto parts = c_.box_fields(value, span);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const auto& part = parts[i];
-        const bool nested = value.kind == TypeKind::Tuple && c_.inline_value(part);
+        const bool nested = is_aggregate(value) && c_.inline_value(part);
         const auto type = nested ? c_.boxed_type(part, span) : c_.type_of(part, span);
         const auto field = state(nvr::StateOp::ReadField, static_cast<std::uint32_t>(i), {resolve(handle)}, type, span);
         if (nested) {
@@ -2675,7 +2830,7 @@ bool FunctionCompiler::needs_region(const IrNode& node) {
     if (node.op == IrOp::Allocate && local_object(node)) return true;
     if (node.op == IrOp::Block || node.op == IrOp::TaskScope || node.op == IrOp::Loop) return false;
     if (!c_.has_managed_backing(node) &&
-        (node.type.kind == TypeKind::Array || node.type.kind == TypeKind::Tuple || node.type.kind == TypeKind::Enum) &&
+        (node.type.kind == TypeKind::Array || is_aggregate(node.type) || node.type.kind == TypeKind::Enum) &&
         (node.op == IrOp::Collection || node.op == IrOp::RepeatCollection || node.op == IrOp::Call ||
          node.op == IrOp::VirtualCall || node.op == IrOp::SchedulerCall) &&
         has_array_word(result_types(node.type, node.span))) return true;
@@ -3554,7 +3709,9 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::ValueEquals:
     case IrOp::ValueHash:
     case IrOp::ValueText:
-        return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span);
+        // A ValueEquals whose text is "==" is a record's `==`.
+        return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span,
+                            node.op == IrOp::ValueEquals && node.text == "==");
     case IrOp::Nil:
         return immediate(c_.type_of(node.type, node.span), 0);
     case IrOp::ClassHash:
@@ -4377,8 +4534,27 @@ std::string describe_value_type(const IrType& type) {
     return type.name;
 }
 
-Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span) {
+// The one place a record's `==` compares a class or interface reference
+// (or an optional one, nil being its absent form): by identity, the handles'
+// lanes, as class `==` compares them. Each operand is one word.
+Operand FunctionCompiler::class_identity(const Values& operands) {
+    const auto& left = operands.front();
+    const auto& right = operands[operands.size() / 2];
+    const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+    return described(bits(boolean, {equal(current().synth.circuit(), lanes(left), lanes(right))}),
+                     binary_form("==", boolean, left, right));
+}
+
+Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
+                                       bool compare) {
     const bool equality = op == IrOp::ValueEquals;
+    if (compare && type.kind == TypeKind::Object) return class_identity(operands);
+    if (compare && type.kind == TypeKind::Float) {
+        const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+        return described(bits(boolean, {float_compare(current().synth.circuit(), lanes(operands[0]), lanes(operands[1]),
+                                                      float_of(type), FloatComparison::Equal)}),
+                         binary_form("==", boolean, operands[0], operands[1]));
+    }
     // A generic value member reaches conversion with its specialized operand
     // type. Only reachable code is converted, so an unused generic member,
     // such as an interface method copied for dispatch, is not rejected.
@@ -4392,7 +4568,7 @@ Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<
     // An inline value or a collection is compared, hashed and printed by a
     // function over its words or elements.
     if ((type.kind != TypeKind::Object && c_.inline_value(type)) || type.kind == TypeKind::Array || type.kind == TypeKind::List)
-        return invoke(c_.value_function(op, type, span), std::move(operands), result_type, span);
+        return invoke(c_.value_function(op, type, span, compare), std::move(operands), result_type, span);
     if (type.kind != TypeKind::Object) return scalar_member(op, type, std::move(operands), span);
 
     if (c_.inline_value(type)) operands.erase(operands.begin() + 1);
@@ -4930,13 +5106,20 @@ void FunctionCompiler::append_text_bytes(const Operand& buffer, const Operand& s
     begin(next, span);
 }
 
-void FunctionCompiler::compile_value_member(IrOp op) {
+void FunctionCompiler::compile_value_member(IrOp op, bool compare) {
     const auto [type, span] = c_.value_type(origin_.symbol);
     const bool equality = op == IrOp::ValueEquals;
     const bool hashing = op == IrOp::ValueHash;
     const bool inline_value = c_.inline_value(type);
     const bool enumeration = type.kind == TypeKind::Enum;
-    const bool tuple = type.kind == TypeKind::Tuple;
+    const bool tuple = is_aggregate(type);
+    // A record (value_record.hpp) prints as `Name(x: 1, y: 2)`, with its
+    // qualified name, as its type's text does.
+    const bool record = type.kind == TypeKind::Record;
+    std::vector<std::string> component_names;
+    if (record)
+        for (const auto field : record_fields(c_.program(), type.symbol))
+            component_names.push_back(c_.symbol(field).name);
     // An inline value arrives as its words, and an equality takes the words
     // of both operands; a collection arrives as one handle.
     const auto input = inline_value ? c_.word_types(type, span) : std::vector<std::uint32_t>{c_.type_of(type, span)};
@@ -4961,6 +5144,9 @@ void FunctionCompiler::compile_value_member(IrOp op) {
         Values contents;
         // A tuple is written as the source spells it, `(1, "a")` and `(7,)`;
         // an array or a list in brackets.
+        if (record)
+            for (const char ch : record_qualified_name(c_.program(), type.symbol))
+                contents.push_back(immediate(byte, static_cast<unsigned char>(ch)));
         if (!enumeration) contents.push_back(immediate(byte, tuple ? '(' : '['));
         buffer = state(nvr::StateOp::AllocateCollection, list, std::move(contents), list, span);
     }
@@ -4974,7 +5160,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     };
     // One element or component of the operand(s): its words, left then right.
     const auto process = [&](const IrType& field, Values operands) {
-        const auto value = value_member(op, field, std::move(operands), span);
+        const auto value = value_member(op, field, std::move(operands), span, compare);
         if (equality) {
             require_equal(value);
         } else if (hashing) {
@@ -5224,6 +5410,11 @@ void FunctionCompiler::compile_value_member(IrOp op) {
                 append(',');
                 append(' ');
             }
+            if (!equality && !hashing && record && i < component_names.size()) {
+                for (const char ch : component_names[i]) append(static_cast<unsigned char>(ch));
+                append(':');
+                append(' ');
+            }
             component(layout.parts[i], layout.elements[i]);
         }
     } else {
@@ -5294,7 +5485,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     } else if (hashing) {
         return_value(slot_operand(hash));
     } else {
-        if (tuple && type.arguments.size() == 1) append(',');
+        if (type.kind == TypeKind::Tuple && type.arguments.size() == 1) append(',');
         if (!enumeration) append(tuple ? ')' : ']');
         return_value(state(nvr::StateOp::ConstructText, text, {buffer}, text, span));
     }
@@ -5625,6 +5816,7 @@ void FunctionCompiler::compile() {
     case Role::HashText: compile_hash_text(); break;
     case Role::CharText: compile_char_text(); break;
     case Role::ValueEquals: compile_value_member(IrOp::ValueEquals); break;
+    case Role::ValueCompare: compile_value_member(IrOp::ValueEquals, true); break;
     case Role::ValueHash: compile_value_member(IrOp::ValueHash); break;
     case Role::ValueText: compile_value_member(IrOp::ValueText); break;
     case Role::Start: compile_start(); break;
@@ -5651,8 +5843,9 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     check_storage(program, StorageStage::Specialized);
     materialize_reference_storage(program);
     // Tuples and payload enums are stored inline, a recursive payload boxed,
-    // and an inline shape has a limit (E0449).
-    check_inline_limit(program);
+    // and an inline shape has a limit (E0449), reported in generic code at
+    // the program's site that instantiated it.
+    check_inline_limit(program, program.instantiation_sites);
     if (options.optimize) {
         optimize(program);
     } else {

@@ -797,7 +797,7 @@ class LanguageServerTests(unittest.TestCase):
                    '    };\n'
                    '};\n'
                    'const mk = func() -> int {\n'
-                   '    let p = new Point(1, 2);\n'
+                   '    let p = Point(1, 2);\n'
                    '    let i = new Item();\n'
                    '    let q: Box<Hue>? = nil;\n'
                    '    return write("a") + write("b", 2) + p.x + i.size;\n'
@@ -849,9 +849,9 @@ class LanguageServerTests(unittest.TestCase):
                          [('shapes.nra', 2, 17, 'Tint'), ('user.nra', 0, 16, 'Tint')])
         self.assertEqual(self.rename_edits(shapes, self.SHAPES, 2, 'Colour', 'Tint'),
                          [('shapes.nra', 2, 17, 'Tint'), ('user.nra', 0, 16, 'Tint')])
-        # `new` refers to the class: a listed name and an alias rename with it.
+        # A construction by name refers to the record, and `new` to the class: a listed name and an alias rename with it.
         self.assertEqual(self.rename_edits(user, source, 10, 'Point', 'Spot'),
-                         [('shapes.nra', 1, 17, 'Spot'), ('user.nra', 0, 9, 'Spot'), ('user.nra', 10, 16, 'Spot')])
+                         [('shapes.nra', 1, 17, 'Spot'), ('user.nra', 0, 9, 'Spot'), ('user.nra', 10, 12, 'Spot')])
         self.assertEqual(self.rename_edits(user, source, 11, 'Item', 'Object'),
                          [('user.nra', 0, 45, 'Object'), ('user.nra', 11, 16, 'Object')])
         # A call of the overload after `or` refers to the group: renaming at
@@ -871,8 +871,8 @@ class LanguageServerTests(unittest.TestCase):
                   'const P2 = record (x: int);\n'
                   'const w2 = func(t: string) -> int => 1 or func(t: string, n: int) -> int => n;\n'
                   'const mk = func() -> int {\n'
-                  '    let p = new Point(1, 2);\n'
-                  '    let q = new P2(1);\n'
+                  '    let p = Point(1, 2);\n'
+                  '    let q = P2(1);\n'
                   '    return write("x", 2) + w2("a", 1) + w2("b") + p.x + q.x;\n'
                   '};\n')
         self.client.open(shapes, self.SHAPES)
@@ -883,9 +883,9 @@ class LanguageServerTests(unittest.TestCase):
         self.assertEqual(self.rename_edits(star, source, 6, 'w2', 'w3'),
                          [('star.nra', 2, 6, 'w3'), ('star.nra', 6, 27, 'w3'), ('star.nra', 6, 40, 'w3')])
         self.assertEqual(self.rename_edits(star, source, 4, 'Point', 'Spot'),
-                         [('shapes.nra', 1, 17, 'Spot'), ('star.nra', 4, 16, 'Spot')])
+                         [('shapes.nra', 1, 17, 'Spot'), ('star.nra', 4, 12, 'Spot')])
         self.assertEqual(self.rename_edits(star, source, 5, 'P2', 'Q2'),
-                         [('star.nra', 1, 6, 'Q2'), ('star.nra', 5, 16, 'Q2')])
+                         [('star.nra', 1, 6, 'Q2'), ('star.nra', 5, 12, 'Q2')])
 
     def test_rename_is_refused_when_a_name_would_resolve_differently(self):
         words, main = self.root / 'words.nra', self.root / 'main.nra'
@@ -1069,7 +1069,7 @@ class LanguageServerTests(unittest.TestCase):
                   'import * from Std.Core.Result;\n'
                   'let App = module:program.Entry (\n'
                   '    export override let main = func(args: string[]) -> program.ExitCode {\n'
-                  '        last user = new User("Ada");\n'
+                  '        last user = User("Ada");\n'
                   '        match (A.encode(user)) { Result.Ok(text) => { console.print_line(text); }, '
                   'Result.Err(_) => { return program.ExitCode.Failure; }, }\n'
                   '        match (B.encode(user)) { Result.Ok(text) => { console.print_line(text); }, '
@@ -1182,7 +1182,7 @@ class LanguageServerTests(unittest.TestCase):
         # label, a copy's replacement name and a use rename together.
         path = self.root / 'users.nra'
         source = ('const User = record (id: int, name: string);\n'
-                  'const make = func() -> User => new User(id: 1, name: "a");\n'
+                  'const make = func() -> User => User(id: 1, name: "a");\n'
                   'const copy = func(u: User) -> User => with(u) { name: u.name };\n')
         self.client.open(path, source)
         definition = self.client.request('textDocument/definition', params(path, 2, 49))
@@ -1190,7 +1190,7 @@ class LanguageServerTests(unittest.TestCase):
         rename = self.client.request('textDocument/rename', {**params(path, 0, 31), 'newName': 'label'})
         starts = sorted((edit['range']['start']['line'], edit['range']['start']['character'])
                         for item in rename['documentChanges'] for edit in item['edits'])
-        self.assertEqual(starts, [(0, 30), (1, 47), (2, 48), (2, 56)])
+        self.assertEqual(starts, [(0, 30), (1, 43), (2, 48), (2, 56)])
 
     def test_record_hover_and_copy_completion(self):
         # Hover lists a record's generated members; completion in a copy's
@@ -1213,6 +1213,69 @@ class LanguageServerTests(unittest.TestCase):
         reports = [n['params']['diagnostics'] for n in self.client.notifications
                    if n['method'] == 'textDocument/publishDiagnostics' and n['params']['uri'] == unfinished.as_uri()]
         self.assertEqual([item['code'] for item in reports[-1]], ['E0203'])
+
+    RECORD_POSITIONS = (
+        'const P = record (let x: int, y: int) (\n'
+        '    export mut const bump = func(dx: int) { x += dx; };\n'
+        ');\n'
+        'const make = func() -> P => P(x: 1, y: 2);\n'
+        'const read = func(p: P) -> int => p.x;\n'
+        'const copy = func(p: P) -> P => with(p) { x: 5 };\n'
+        'const use = func() {\n'
+        '    let p = P(1, 2);\n'
+        '    p.bump(3);\n'
+        '};\n')
+
+    def test_record_hover_definition_and_rename_in_every_position(self):
+        # A record's name, a component in the header, in a construction label, in
+        # `p.x`, in the label of a copy and in a `mut` method, and the `mut`
+        # method at its declaration and its call, resolve to one declaration.
+        path = self.root / 'positions.nra'
+        self.client.open(path, self.RECORD_POSITIONS)
+        lines = self.RECORD_POSITIONS.split('\n')
+        def at(line, needle, shift=0):
+            return line, lines[line].index(needle) + shift
+        component = {'line': 0, 'character': 22}
+        for name, position, declaration, hover in (
+                ('record name in a type', at(3, 'P', 0), {'line': 0, 'character': 6}, 'record P (x: int, y: int)'),
+                ('record name in a construction', at(7, 'P'), {'line': 0, 'character': 6}, 'record P (x: int, y: int)'),
+                ('component in the header', at(0, 'x'), component, 'x: int'),
+                ('label of a construction', at(3, 'x: 1'), component, 'x: int'),
+                ('component read', at(4, 'p.x', 2), component, 'x: int'),
+                ('label of a copy', at(5, 'x: 5'), component, 'x: int'),
+                ('component in a mut method', at(1, 'x +='), component, 'x: int'),
+                ('mut method at its declaration', at(1, 'bump'), {'line': 1, 'character': 21}, 'mut bump(dx: int'),
+                ('mut method at its call', at(8, 'bump'), {'line': 1, 'character': 21}, 'mut bump(dx: int')):
+            with self.subTest(name):
+                definition = self.client.request('textDocument/definition', params(path, *position))
+                definition = definition[0] if isinstance(definition, list) else definition
+                self.assertEqual(definition['range']['start'], declaration)
+                value = self.client.request('textDocument/hover', params(path, *position))['contents']['value']
+                self.assertIn(hover, value)
+        def renamed(position):
+            rename = self.client.request('textDocument/rename', {**params(path, *position), 'newName': 'moved'})
+            return sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                          for change in rename['documentChanges'] for edit in change['edits'])
+        for position in (at(0, 'x'), at(3, 'x: 1'), at(4, 'p.x', 2), at(5, 'x: 5'), at(1, 'x +=')):
+            self.assertEqual(renamed(position), [(0, 22), (1, 44), (3, 30), (4, 36), (5, 42)])
+        for position in (at(1, 'bump'), at(8, 'bump')):
+            self.assertEqual(renamed(position), [(1, 21), (8, 6)])
+        for position in (at(0, 'P'), at(3, 'P'), at(7, 'P')):
+            self.assertEqual(renamed(position), [(0, 6), (3, 23), (3, 28), (4, 21), (5, 21), (5, 27), (7, 12)])
+
+    def test_copy_completion_of_a_generic_record_held_by_an_inferred_local(self):
+        # The record's name comes from the checked type, `Box`, and not from the
+        # spelling `Box<int32>` of the local's type.
+        path = self.root / 'generic.nra'
+        source = ('const Box = record<T> (item: T, count: int);\n'
+                  'const use = func() -> int {\n'
+                  '    let b = Box<int>(1, 2);\n'
+                  '    const q = with(b) { item: 5, };\n'
+                  '    return b.count;\n'
+                  '};\n')
+        self.client.open(path, source)
+        items = self.client.request('textDocument/completion', params(path, 3, source.split('\n')[3].index('item: 5, ') + 9))['items']
+        self.assertEqual([item['label'] for item in items], ['count:'])
 
     def test_unfinished_record_call_declares_nothing(self):
         # Edge case 142: `record (id` is an expression by the lookahead.
@@ -2040,7 +2103,7 @@ class LanguageServerTests(unittest.TestCase):
         ('E0282', RESOURCE + 'const work = func() -> Result<Unit> {\n'
                              '    using (source = new Resource()) {\n    }\n'
                              '    return Result<Unit>.Ok(Unit.Value);\n};\n'),
-        ('E0283', 'const User = record (id: int64, name: string);\nlet user = new User(7, "Ada");\n'
+        ('E0283', 'const User = record (id: int64, name: string);\nlet user = User(7, "Ada");\n'
                   'let renamed = new with(user) { name: "Grace" };\n'),
         ('E0284', 'const total = func(record: int) -> int => record + 1;\n'),
         ('E0286', 'const increment = func(value: &int) {\n    ++value;\n};\n'
@@ -2132,8 +2195,8 @@ class LanguageServerTests(unittest.TestCase):
         'for': 'for (let i = 0; i < 1; i++) { }', 'return': 'return;', 'match': 'match (E.A) { E.A => { }, E.B => { } }',
         'scope': 'scope { }', 'spawn': 'spawn work();', 'select': 'select { let v = inbox().receive() => { } }',
         'defer': 'defer work();',
-        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new P(1);',
-        'with': 'with (new P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
+        'using': 'using (const r = new Resource()) { }', 'yield': 'yield 1;', 'new': 'new Cell(1);',
+        'with': 'with (P(1)) { x: 2 };', 'typeof': 'typeof(1);', 'nameof': 'nameof(work);',
         'export': 'export let z = 1;', 'static': 'static const z = func() -> int => 1;',
         'override': 'export override let value = func() -> bool => true;', 'sealed': 'sealed let Z = class ( );',
         'synchronized': 'synchronized let Z = class ( );',
@@ -2141,8 +2204,8 @@ class LanguageServerTests(unittest.TestCase):
         'import': 'import Std.Io.Console;', 'break': 'break;', 'continue': 'continue;', 'else': 'else { }',
     }
     WORD_VALUES = {
-        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new P(1)',
-        'with': 'with (new P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil as P?',
+        'if': 'if (true) 1 else 2', 'match': 'match (E.A) { E.A => 1, E.B => 2 }', 'new': 'new Cell(1)',
+        'with': 'with (P(1)) { x: 2 }', 'typeof': 'typeof(1)', 'nameof': 'nameof(work)', 'nil': 'nil as P?',
         'true': 'true', 'false': 'false', 'func': 'func() -> int => 1', 'iterator': 'iterator() -> int { yield 1; }',
         'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
         'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )',
@@ -2152,7 +2215,7 @@ class LanguageServerTests(unittest.TestCase):
     # Typed places: what the word is written as there.
     WORD_IN_CONDITION = {
         'if': 'if (true) true else false', 'match': 'match (E.A) { E.A => true, E.B => false }',
-        'new': 'new P(1).x == 1', 'with': 'with (new P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
+        'new': 'new Cell(1).x == 1', 'with': 'with (P(1)) { x: 2 }.x == 2', 'typeof': 'typeof(1) == typeof(2)',
         'nameof': 'nameof(work) == "work"',
     }
     WORD_PLACES = (
@@ -2206,7 +2269,7 @@ class LanguageServerTests(unittest.TestCase):
          True, {'using', 'defer', 'return'}, {'return': 'return Result<Unit>.Ok(Unit.Value);'}),
         ('function initializer', 'const f = func() {\n    let x = §;\n};\n', False, {'if', 'with', 'match', 'new'}, {}),
         ('after return', 'const f = func() -> int {\n    return §;\n};\n', False, {'unless', 'if', 'match'},
-         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
+         {'new': 'new Cell(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': 'typeof(1).hash_code() as int',
           'nameof': 'nameof(work).byte_length', 'nil': None,
           'unless': 'unless (false) 1;\n    return 0', 'true': None, 'false': None, 'func': None,
           'iterator': None}),
@@ -2217,7 +2280,7 @@ class LanguageServerTests(unittest.TestCase):
         ('tag arguments', '.Since(§)\nlet z = 1;\n', False, set(), {'true': None, 'false': None}),
         ('match arm value', 'const f = func() -> int {\n    return match (E.A) {\n        E.A => §,\n        E.B => 2,\n    };\n};\n',
          False, {'if', 'match', 'new'},
-         {'new': 'new P(1).x', 'with': 'with (new P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
+         {'new': 'new Cell(1).x', 'with': 'with (P(1)) { x: 2 }.x', 'typeof': None, 'nameof': None, 'nil': None,
           'true': None, 'false': None, 'func': None, 'iterator': None}),
         ('iterable', 'const f = func() {\n    for (let i in §) { }\n};\n', False, {'if', 'match'},
          {'if': 'if (true) [1] else [2]', 'match': 'match (E.A) { E.A => [1], E.B => [2] }', 'new': None,
@@ -2231,7 +2294,7 @@ class LanguageServerTests(unittest.TestCase):
                  'import Std.Io.Closeable as closeable;\nimport * from Std.Core.Result;\nimport * from Std.Core.Unit;\n'
                  'let Resource = class implements closeable.Closeable (\n'
                  '    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);\n);\n'
-                 'const P = record (x: int);\nconst work = func() { };\n'
+                 'const P = record (x: int);\nlet Cell = class (export x: int);\nconst work = func() { };\n'
                  'const inbox = func() -> channels.Receiver<int> {\n    let (o, i, c) = channels.open<int>(1);\n'
                  '    return i;\n};\n'
                  'const make = func() -> int => 1;\nconst keep = func<T>(v: T) { };\nconst E = enum (A, B);\n'
@@ -2337,7 +2400,7 @@ class LanguageServerTests(unittest.TestCase):
         for index, text in enumerate(('let f = func(§) { };\n', 'let E = enum (A, §);\n',
                                       'let C = class<T>§ ( );\n', 'const g = func<T>§(x: T) { };\n',
                                       'let f = func(v: int) -> int {\n    return match (v) {\n        §\n    };\n};\n',
-                                      'let P = record (x: int);\nlet q = with (new P(1)) { § };\n',
+                                      'const P = record (x: int);\nlet q = with (P(1)) { § };\n',
                                       'let a = 1 §;\n', 'let s = "a";\nlet n = s.§;\n')):
             with self.subTest(text=text):
                 at = text.index('§')

@@ -92,8 +92,8 @@ let Probes = module:program.Entry (
         console.print_line("typeof " + kind_of(typeof(absent)) + " | " + kind_of(typeof(present)) + " | " +
             kind_of(typeof(plain)) + " | " + kind_of(typeof(count)) + " | " + kind_of(typeof(named)) + " | " +
             kind_of(typeof(object)) + " | " + kind_of(typeof(nested)));
-        console.print_line("same type " + (typeof(absent) === typeof(present)).to_string() + " " +
-            (typeof(no_name) === typeof(Named?)).to_string());
+        console.print_line("same type " + (typeof(absent) == typeof(present)).to_string() + " " +
+            (typeof(no_name) == typeof(Named?)).to_string());
         if (present != nil) {
             console.print_line("narrowed " + kind_of(typeof(present)));
         }

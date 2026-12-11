@@ -11,10 +11,10 @@ let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
         let inner: int? = nil;
         let five: int? = 5;
-        let a = new Item(new Tag("t"), "x", 1, nil, inner);
-        let b = new Item(new Tag("t"), "x", 1, nil, inner);
-        let c = new Item(new Tag("t"), nil, 1, new Tag("t"), five);
-        let d = new Item(new Tag("t"), nil, 1, new Tag("t"), nil);
+        let a = Item(Tag("t"), "x", 1, nil, inner);
+        let b = Item(Tag("t"), "x", 1, nil, inner);
+        let c = Item(Tag("t"), nil, 1, Tag("t"), five);
+        let d = Item(Tag("t"), nil, 1, Tag("t"), nil);
         console.print_line(a.equals(b).to_string() + " " + a.equals(c).to_string() + " " + c.equals(d).to_string());
         console.print_line((a.hash_code() == b.hash_code()).to_string() + " " +
             (c.hash_code() == d.hash_code()).to_string());

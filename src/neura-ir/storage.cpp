@@ -10,6 +10,7 @@
 #include "kernel_signature.hpp"
 #include "scheduler_ops.hpp"
 #include "util/source_map.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -106,8 +107,28 @@ public:
             if (std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_array(item); })) return true;
             return enum_holds_array(type.symbol);
         }
+        case TypeKind::Record:
+            return any_component(type, [&](const IrType& item) { return holds_array(item); });
         default: return false;
         }
+    }
+
+    // Whether a component of a record satisfies `test`. A record on the way
+    // to itself (only through `T?` or a tuple, which E0448 refuses later)
+    // adds nothing more. The answer depends on the type arguments only
+    // through `test`, so a record is on the way to itself when its
+    // declaration is, with the same answers for its arguments: a record that
+    // holds itself with growing arguments, as `R<T>` holding `R<(T, T)>?`,
+    // stops there, and the specializer refuses it (E0808).
+    bool any_component(const IrType& type, const std::function<bool(const IrType&)>& test) const {
+        auto key = std::to_string(type.symbol) + ":";
+        for (const auto& argument : type.arguments) key += test(argument) ? '1' : '0';
+        if (std::ranges::find(records_, key) != records_.end()) return false;
+        records_.push_back(key);
+        const auto components = record_component_types(program_, type);
+        const bool found = std::ranges::any_of(components, test);
+        records_.pop_back();
+        return found;
     }
 
     bool holds_reference(const IrType& type) const {
@@ -123,6 +144,8 @@ public:
             const auto found = reference_memo_.find(type.symbol);
             return found != reference_memo_.end() && found->second;
         }
+        case TypeKind::Record:
+            return any_component(type, [&](const IrType& item) { return holds_reference(item); });
         default: return false;
         }
     }
@@ -169,6 +192,27 @@ private:
             for (const auto& item : type.arguments) scan(item, node);
             if (valid(program_, type.symbol)) node.holds.push_back(type.symbol);
             break;
+        case TypeKind::Record: {
+            // A record is its components, held inline in the payload. What
+            // they add depends on the type arguments only through what each
+            // argument adds, so that is the record's key on the way to
+            // itself, as in any_component.
+            auto key = "scan " + std::to_string(type.symbol) + ":";
+            for (const auto& argument : type.arguments) {
+                Node part;
+                scan(argument, part);
+                std::ranges::sort(part.holds);
+                part.holds.erase(std::ranges::unique(part.holds).begin(), part.holds.end());
+                key += std::string(part.array ? "a" : "") + (part.reference ? "r" : "") + "{";
+                for (const auto held : part.holds) key += std::to_string(held) + ",";
+                key += "}";
+            }
+            if (std::ranges::find(records_, key) != records_.end()) break;
+            records_.push_back(key);
+            for (const auto& item : record_component_types(program_, type)) scan(item, node);
+            records_.pop_back();
+            break;
+        }
         default: break;
         }
     }
@@ -233,6 +277,8 @@ private:
     std::map<SymbolId, bool> memo_;
     std::map<SymbolId, bool> reference_memo_;
     mutable std::optional<std::set<RecursivePayload>> boxed_;
+    // The records being walked, against a record that reaches itself.
+    mutable std::vector<std::string> records_;
 };
 
 // -- Origins -----------------------------------------------------------------
@@ -451,6 +497,10 @@ private:
         case IrOp::AnyUnpack:
             if (!node.operands.empty()) out = origins(node.operands.front(), scope);
             break;
+        case IrOp::Allocate:
+            // A record's construction holds what its components hold.
+            if (node.type.kind != TypeKind::Record) break;
+            [[fallthrough]];
         case IrOp::Tuple:
         case IrOp::EnumConstruct:
             for (const auto& child : node.operands) {
@@ -589,6 +639,11 @@ private:
             const auto found = closures(part);
             result.insert(found.begin(), found.end());
         };
+        // A record's construction is its components, as a tuple's is.
+        if (value.op == IrOp::Allocate && value.type.kind == TypeKind::Record) {
+            for (const auto& part : value.operands) add(part);
+            return result;
+        }
         switch (value.op) {
         case IrOp::Collection:
         case IrOp::Tuple:
@@ -991,6 +1046,9 @@ private:
         case IrOp::Allocate:
             if (closure_allocation(program_, node)) {
                 captured(node, tasks_.contains(&node), scope);
+            } else if (node.type.kind == TypeKind::Record) {
+                // A record's construction keeps its components in the value,
+                // as a tuple does; where the value goes is followed instead.
             } else {
                 retained(node, scope);
             }

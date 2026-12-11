@@ -1,0 +1,10 @@
+// An anonymous class with a method is a class of its own: retired (E0298)
+// without a fix, at each place it is written.
+let first: class (
+    export let count: int = 0;
+    export let next = func() -> int => count + 1;
+) = new;
+let second: class (
+    export let count: int = 0;
+    export let next = func() -> int => count + 1;
+) = first;

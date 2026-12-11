@@ -4,7 +4,7 @@ error[E0584]: an argument is not converted implicitly; write 'as (int64, string)
 23 |     let text = pair(source);
    |                     ^^^^^^ converts to (int64, string) only through its Convertible conformance
    |
-   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
 help: write 'as (int64, string)'
    |
 23 |     let text = pair(source as (int64, string));
@@ -16,7 +16,7 @@ error[E0584]: an argument is not converted implicitly; write 'as List<int32>'
 24 |     return count(source) + apply(source) + small(source);
    |                  ^^^^^^ converts to List<int32> only through its Convertible conformance
    |
-   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
 help: write 'as List<int32>'
    |
 24 |     return count(source as List<int32>) + apply(source) + small(source);
@@ -28,7 +28,7 @@ error[E0584]: an argument is not converted implicitly; write 'as func(int32) -> 
 24 |     return count(source) + apply(source) + small(source);
    |                                  ^^^^^^ converts to func(int32) -> int32 only through its Convertible conformance
    |
-   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
 help: write 'as func(int32) -> int32'
    |
 24 |     return count(source) + apply(source as func(int32) -> int32) + small(source);
@@ -40,7 +40,7 @@ error[E0584]: an argument is not converted implicitly; write 'as int'
 24 |     return count(source) + apply(source) + small(source);
    |                                                  ^^^^^^ converts to int only through its Convertible conformance
    |
-   = note: 'as T' converts a value whose class conforms to 'Convertible<T>'; an argument is converted only where it is written
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
 help: write 'as int'
    |
 24 |     return count(source) + apply(source) + small(source as int);

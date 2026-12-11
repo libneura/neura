@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Records, copies, properties and derivations across the NeuraIR boundary
-(docs/design/Records030.md).
 
 A record compiled to a `.nir` module is imported by a program that constructs,
 copies and compares it, with the same output as the program built from source;
@@ -8,6 +7,8 @@ the record's attributes survive the round trip.
 
 Usage: records.py <neura>
 """
+import itertools
+import os
 import pathlib
 import re
 import struct
@@ -17,6 +18,8 @@ import tempfile
 import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
+# A forged run that takes no arm of a match and traps with reason 3.
+NO_ARM = object()
 
 LIBRARY = '''
 export let Shapes = module (
@@ -32,13 +35,13 @@ import {source} as shapes;
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {{
-        let a = new shapes.Point(1, 2);
-        let segment = new shapes.Segment(a, new shapes.Point(3, 4), "s");
-        let same = new shapes.Segment(new shapes.Point(1, 2), new shapes.Point(3, 4), "s");
+        let a = shapes.Point(1, 2);
+        let segment = shapes.Segment(a, shapes.Point(3, 4), "s");
+        let same = shapes.Segment(shapes.Point(1, 2), shapes.Point(3, 4), "s");
         console.print_line(segment.to_string());
         console.print_line(segment.hash_code().to_string());
-        console.print_line((segment === same).to_string() + " " + (segment == same).to_string());
-        let moved = with(segment) {{ label: "t", start: new shapes.Point(0, 0) }};
+        console.print_line((segment == same).to_string() + " " + (segment != same).to_string());
+        let moved = with(segment) {{ label: "t", start: shapes.Point(0, 0) }};
         console.print_line(moved.to_string() + " " + (moved.end == segment.end).to_string());
         return program.ExitCode.Ok;
     }};
@@ -50,9 +53,9 @@ EXPECTED = ('Shapes.Segment(start: Shapes.Point(x: 1, y: 2), end: Shapes.Point(x
             'Shapes.Segment(start: Shapes.Point(x: 0, y: 0), end: Shapes.Point(x: 3, y: 4), label: t) true\n')
 
 
-def run(*arguments, cwd=None):
+def run(*arguments, cwd=None, env=None):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, text=True, timeout=120, cwd=cwd,
-                          env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin'})
+                          env={'NEURA_GPU': 'off', 'PATH': '/usr/bin:/bin', **(env or {})})
 
 
 def segment_hash():
@@ -96,10 +99,11 @@ class RecordBoundaryTests(unittest.TestCase):
         return result.stdout
 
     def test_the_decompiler_names_records_accessors_and_derivations(self):
-        # docs/design/Records030.md, Lowering and artifacts: with names, a
-        # record is a layout with its generated methods, a getter a method,
-        # and a derived module's functions carry its name; nothing claims
-        # the `record` or `derive` spelling. Without names none is shown.
+        # With names, a record is the generated comparison its `==` calls
+        # and no layout (it is a value, a tag and words, not an object), a
+        # getter a method, and a derived module's functions carry its name;
+        # nothing claims the `record` or `derive` spelling. Without names
+        # none is shown.
         (self.directory / 'decompiled.nra').write_text('''
 import Std.Io.Console as console;
 import Std.Encoding.Json as json;
@@ -110,21 +114,23 @@ let Named = interface (
     let name: string;
         | get;
 );
-const User = record implements Named (id: int64, name: string);
+const User = record (id: int64, name: string) implements Named;
 let Badge = class implements Named (
     export let name: string = "badge";
         | get: "badge " + name;
 );
 let UserJson = derive json.Codec<User>;
 
+const show = func<T: Named>(item: T) {
+    console.print_line(item.name);
+};
+
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let named: Named[] = [new User(1 as int64, "ada"), new Badge()];
-        for (let item in named) {
-            console.print_line(item.name);
-        }
-        console.print_line((new User(2 as int64, "bo") === new User(2 as int64, "bo")).to_string());
-        match (UserJson.encode(new User(2 as int64, "bo"))) {
+        show(User(1 as int64, "ada"));
+        show(new Badge());
+        console.print_line((User(2 as int64, "bo") == User(2 as int64, "bo")).to_string());
+        match (UserJson.encode(User(2 as int64, "bo"))) {
             Result.Ok(text) => { console.print_line(text); },
             Result.Err(_) => { return program.ExitCode.Failure; },
         }
@@ -135,16 +141,25 @@ export let Main = module : program.Entry (
         self.assertEqual(self.build_and_run('decompiled.nra'), 'ada\nbadge badge\ntrue\n{"id":2,"name":"bo"}\n')
         named = run('decompile', 'app.nvr', cwd=self.directory)
         self.assertEqual(named.returncode, 0, named.stderr)
-        for text in ('{ field0: int64, field1: text }  // provenance: User\n', '// provenance: User.init\n',
-                     '// provenance: User.equals\n', '// provenance: User.$get_name\n',
+        for text in ('// provenance: record ==\n', '// provenance: User.$get_name\n', '// provenance: show<User>\n',
                      '// provenance: Badge.$get_name\n', '// provenance: UserJson.encode\n'):
             self.assertIn(text, named.stdout)
+        self.assertNotRegex(named.stdout, r'// provenance: User(\.init|\.equals)?\n')
+        # The record's structure is metadata of the image (its RECD
+        # descriptors), shown as such with or without provenance; no other
+        # line shows a source construct.
+        descriptor = 'record R0 User (id: int64, name: text)  [descriptors]\n'
+        self.assertIn(descriptor, named.stdout)
         for line in named.stdout.splitlines():
+            if line.endswith('[descriptors]'):
+                continue
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line.split('//', 1)[0])
             self.assertNotRegex(code, r'\b(record|derive)\b|\bnew with\b', line)
         bare = run('decompile', '--no-provenance', 'app.nvr', cwd=self.directory)
         self.assertEqual(bare.returncode, 0, bare.stderr)
-        self.assertNotRegex(bare.stdout, r'User|Badge|UserJson|\$get_')
+        self.assertIn(descriptor, bare.stdout)
+        undescribed = '\n'.join(line for line in bare.stdout.splitlines() if not line.endswith('[descriptors]'))
+        self.assertNotRegex(undescribed, r'User|Badge|UserJson|\$get_')
 
     def test_a_record_from_a_nir_module_behaves_as_from_source(self):
         expected = EXPECTED.format(hash=segment_hash())
@@ -247,10 +262,14 @@ let Main = module:program.Entry (
         point = next(line for line in listing.stdout.splitlines() if 'class "Point"' in line)
         self.assertIn('@class.record(', point)
         self.assertIn('"Final"', point)
-        self.assertIn('"Immutable"', point)
+        # A record is a value, not an immutable object.
+        self.assertNotIn('"Immutable"', point)
         generated = [line for line in listing.stdout.splitlines() if '@generated(["record"' in line]
-        # init, equals, hash_code and to_string of each of the two records.
-        self.assertEqual(len(generated), 8)
+        # Only the init of each of the two records; equality, hash and text
+        # are generated where they are used.
+        self.assertEqual(len(generated), 2)
+        # A module that contains a record type is written as NeuraIR 1.23.
+        self.assertEqual((self.directory / 'shapes.nir').read_bytes()[4:8], bytes([1, 0, 23, 0]))
 
 
 PROPERTIES = '''
@@ -522,7 +541,9 @@ export let Main = module : program.Entry (
     def test_images_from_source_and_through_nir_are_the_same(self):
         directory = pathlib.Path(__file__).resolve().parent / 'equivalence'
         with tempfile.TemporaryDirectory() as scratch:
-            for name in ('values', 'copies', 'properties', 'virtual', 'static'):
+            # A borrow, a `mut` method and an anonymous record are among them.
+            for name in ('values', 'copies', 'properties', 'virtual', 'static', 'record-borrow-parameter',
+                         'record-mut-method', 'record-anon-values'):
                 with self.subTest(program=name):
                     source = directory / (name + '.nra')
                     module = pathlib.Path(scratch) / (name + '.nir')
@@ -536,6 +557,360 @@ export let Main = module : program.Entry (
                     self.assertEqual(run('build', str(source), '-o', str(second)).returncode, 0)
                     self.assertEqual(first.read_bytes(), second.read_bytes())
 
+
+def without_section(data, tag):
+    """The image `data` without its section `tag`, other bytes kept: the
+    header's count and size and each later section's offset shift."""
+    count = struct.unpack_from('<I', data, 12)[0]
+    entries = [struct.unpack_from('<4sIQQ', data, 24 + 24 * i) for i in range(count)]
+    kept = [entry for entry in entries if entry[0] != tag]
+    offset = 24 + 24 * len(kept)
+    directory, body = b'', b''
+    for name, flags, start, size in kept:
+        directory += struct.pack('<4sIQQ', name, flags, offset, size)
+        body += data[start:start + size]
+        offset += size
+    return data[:12] + struct.pack('<IQ', len(kept), offset) + directory + body
+
+
+class RecordDescriptorTests(unittest.TestCase):
+    """The RECD section is metadata: nothing executes from it. Each record
+    program runs the same with and without it, output, status, trap and step
+    count alike, built optimized or not, at every tier and with native code on and off; the
+    decompiler shows record structure only from it."""
+
+    DIRECTORY = pathlib.Path(__file__).resolve().parent / 'equivalence'
+    # Tier 2 forms regions only for hot blocks; the eager modes form them at
+    # once, so regions and native code run these short programs.
+    MODES = [(['--tier=0'], {}), (['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {'NEURA_TIER_EAGER': '1'}),
+             *([(['--jit=on'], {'NEURA_TIER_EAGER': '1'})] if os.name != 'nt' else []),
+             ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'})]
+
+    def test_a_program_runs_the_same_without_its_record_descriptors(self):
+        sources = sorted(self.DIRECTORY.glob('record-*.nra'))
+        self.assertGreaterEqual(len(sources), 20)
+        with tempfile.TemporaryDirectory() as scratch:
+            for source, build in ((source, build) for source in sources for build in ([], ['--no-optimize'])):
+                with self.subTest(program=source.name, build=build):
+                    # One name in two directories: a trap names the image.
+                    kind = ''.join(build) or 'optimized'
+                    image = pathlib.Path(scratch) / 'described' / kind / (source.stem + '.nvr')
+                    stripped = pathlib.Path(scratch) / 'stripped' / kind / (source.stem + '.nvr')
+                    image.parent.mkdir(parents=True, exist_ok=True)
+                    stripped.parent.mkdir(parents=True, exist_ok=True)
+                    result = run('build', *build, str(source), '-o', str(image))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    data = image.read_bytes()
+                    self.assertIn(b'RECD', data[24:24 + 24 * struct.unpack_from('<I', data, 12)[0]])
+                    stripped.write_bytes(without_section(data, b'RECD'))
+                    self.assertEqual(stripped.read_bytes()[6:8], data[6:8])
+                    for mode, env in self.MODES:
+                        outcomes = []
+                        for path in (image, stripped):
+                            result = run('run', '--stats', *mode, path.name, cwd=path.parent, env=env)
+                            # The image's size and directory are what differ.
+                            errors = re.sub(r', image bytes \d+', '', result.stderr).replace(
+                                str(path.parent.resolve()), '<directory>')
+                            outcomes.append((result.returncode, result.stdout, errors))
+                        self.assertEqual(outcomes[0], outcomes[1], (mode, env))
+                        self.assertRegex(outcomes[0][2], r'stats: steps \d+', (mode, env))
+
+    def test_the_decompiler_shows_records_only_from_their_descriptors(self):
+        source = self.DIRECTORY / 'record-pooled-optional.nra'
+        with tempfile.TemporaryDirectory() as scratch:
+            image = pathlib.Path(scratch) / 'app.nvr'
+            # A build without debugging data keeps the descriptors.
+            result = run('build', '--no-source-map', str(source), '-o', str(image))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            described = run('decompile', str(image))
+            self.assertEqual(described.returncode, 0, described.stderr)
+            self.assertIn('record R0 Spread (a: int32, label: text, b: int32)  [descriptors]\n', described.stdout)
+            self.assertIn('record R1 Outer (inner: R0? words 0 1 3 2, n: int32)  [descriptors]\n', described.stdout)
+            self.assertRegex(described.stdout, r'\n  R0\? at global, words (\d+) (\d+) (\d+) (\d+)  \[descriptors\]\n')
+            for line in described.stdout.splitlines():
+                if re.match(r'(record R|  R)\d', line):
+                    self.assertTrue(line.endswith('  [descriptors]'), line)
+            image.write_bytes(without_section(image.read_bytes(), b'RECD'))
+            bare = run('decompile', str(image))
+            self.assertEqual(bare.returncode, 0, bare.stderr)
+            self.assertNotIn('[descriptors]', bare.stdout)
+            self.assertNotRegex(bare.stdout, r'(?m)^(record R|  R)\d')
+            # The words themselves are shown as they are without the section.
+            undescribed = lambda text: [line for line in text.splitlines() if not line.endswith('[descriptors]')]
+            self.assertEqual(undescribed(described.stdout), undescribed(bare.stdout))
+
+    def test_two_records_of_one_name_load_run_and_decompile_as_two(self):
+        # A RECD name is a label: a record is identified by its index, so a
+        # loader that refused equal names would fail this program, which
+        # declares `P` at file level and again in a module.
+        source = self.DIRECTORY / 'record-same-name.nra'
+        with tempfile.TemporaryDirectory() as scratch:
+            for build in ([], ['--no-optimize']):
+                image = pathlib.Path(scratch) / ((''.join(build) or 'optimized').lstrip('-') + '.nvr')
+                result = run('build', *build, str(source), '-o', str(image))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for mode, env in self.MODES:
+                    result = run('run', *mode, image.name, cwd=image.parent, env=env)
+                    self.assertEqual((result.returncode, result.stdout),
+                                     (0, 'P(x: 1, y: a) Inner.P(a: true, b: 2)\n'), (build, mode, result.stderr))
+                described = run('decompile', str(image))
+                self.assertEqual(described.returncode, 0, described.stderr)
+                names = re.findall(r'(?m)^record R(\d+) P \(', described.stdout)
+                self.assertEqual(len(names), 2, described.stdout)
+                self.assertEqual(len(set(names)), 2)
+
+    # A record list whose elements are written in a loop and read in another,
+    # so that the reads run in regions and native code when tiers allow. The
+    # forged images change one word of each element as written.
+    FORGED = """
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+const Box = class (export let v: int = 1);
+const R = record (c: Box, n: int);
+const Z = record (c: Box, s: string, l: List<int>);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        let box = new Box();
+        let rs: List<{element}> = new;
+        for (let i = 0; i < 200; i++) {{
+            rs.append({value});
+        }}
+        let total = 0;
+        for (let r in rs) {{
+            {read}
+        }}
+        console.print_line(total.to_string());
+        return program.ExitCode.Ok;
+    }};
+);
+"""
+    def forged_runs(self, element, value, read, forge, build=()):
+        """Builds the program, applies `forge(listing, append, constant)` to
+        its listing, where `append` is the element append's argument list and
+        `constant` the next constant index, and runs the image in each mode."""
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'app.nra').write_text(self.FORGED.format(element=element, value=value, read=read))
+            result = run('build', *build, '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run('disassemble', 'app.nvr', '-o', 'app.nvra', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            listing = (directory / 'app.nvra').read_text()
+            appends = re.findall(r'exit state append-element immediate 0 arguments \[ ([^]]*) \]', listing)
+            self.assertEqual(len(appends), 1, 'the program appends its records in one place')
+            constants = re.findall(r'(?m)^constant (\d+) ', listing)
+            forged = forge(listing, appends[0], len(constants))
+            self.assertNotEqual(forged, listing)
+            (directory / 'forged.nvra').write_text(forged)
+            result = run('assemble', 'forged.nvra', '-o', 'forged.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            outcomes = []
+            for tier, env in self.MODES:
+                result = run('run', *tier, 'forged.nvr', cwd=directory, env=env)
+                outcomes.append((result.returncode, result.stdout, result.stderr))
+            return outcomes
+
+    @staticmethod
+    def add_constant(listing, line):
+        last = list(re.finditer(r'(?m)^constant .*\n', listing))[-1]
+        return listing[:last.end()] + line + '\n' + listing[last.end():]
+
+    def test_a_nil_class_word_in_a_never_absent_record_traps_at_every_tier(self):
+        # The loader takes the image: it checks word types, not values.
+        def forge(listing, append, constant):
+            words = append.split()
+            reference = next(word for word in words[1:] if word.startswith('slot:'))
+            object_type = reference.split(':')[1]
+            forged = listing.replace(append, append.replace(reference, f'constant:{object_type}:{constant}'))
+            return self.add_constant(forged, f'constant {constant} type {object_type} bytes -')
+        for status, stdout, stderr in self.forged_runs('R', 'R(box, i)', 'total += r.c.v + r.n;', forge):
+            self.assertEqual((status, stdout), (139, ''), stderr)
+            self.assertIn('trap: nil class reference', stderr)
+
+    # Each construct over a `T?` of a record, read in the loop of OPTIONAL;
+    # R holds a class word and an int, J a string and an int.
+    OPTIONAL = """
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+
+const Box = class (export let v: int = 1);
+const R = record (c: Box, n: int);
+const J = record (s: string, n: int);
+const W = record (o: R?, k: int);
+const JW = record (o: J?, k: int);
+let JWJson = derive json.Codec<JW>;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {{
+        let box = new Box();
+        let rs: List<{element}?> = new;
+        for (let i = 0; i < 200; i++) {{
+            rs.append({value});
+        }}
+        let total = 0;
+        let text = "";
+        for (let r in rs) {{
+            {read}
+        }}
+        console.print_line(total.to_string() + " " + text);
+        return program.ExitCode.Ok;
+    }};
+);
+"""
+
+    @staticmethod
+    def forge_tag(listing, append, constant, tag='07000000'):
+        """Writes the element's tag word, the first word after the list, from
+        a new constant of the tag's type."""
+        word = append.split()[1]
+        assert word.startswith('constant:'), append
+        tag_type = word.split(':')[1]
+        forged = listing.replace(append, append.replace(word, f'constant:{tag_type}:{constant}', 1))
+        return RecordDescriptorTests.add_constant(forged, f'constant {constant} type {tag_type} bytes {tag}')
+
+    def tag_runs(self, element, value, read, build=()):
+        """The output of OPTIONAL as built, at tier 0, and of the image whose
+        appended elements carry the tag 7, in each mode."""
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = pathlib.Path(scratch)
+            (directory / 'app.nra').write_text(self.OPTIONAL.format(element=element, value=value, read=read))
+            result = run('build', *build, '--no-source-map', 'app.nra', '-o', 'app.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            built = run('run', '--tier=0', 'app.nvr', cwd=directory)
+            result = run('disassemble', 'app.nvr', '-o', 'app.nvra', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            listing = (directory / 'app.nvra').read_text()
+            # The element append takes the list and the tag and record
+            # words; text and JSON append bytes with two arguments.
+            appends = [append for append in
+                       re.findall(r'exit state append-element immediate 0 arguments \[ ([^]]*) \]', listing)
+                       if len(append.split()) == 4]
+            self.assertEqual(len(appends), 1, 'the program appends its elements in one place')
+            constants = re.findall(r'(?m)^constant (\d+) ', listing)
+            (directory / 'forged.nvra').write_text(self.forge_tag(listing, appends[0], len(constants)))
+            result = run('assemble', 'forged.nvra', '-o', 'forged.nvr', cwd=directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            outcomes = []
+            for tier, env in self.MODES:
+                result = run('run', *tier, 'forged.nvr', cwd=directory, env=env)
+                outcomes.append((result.returncode, result.stdout, result.stderr))
+            return (built.returncode, built.stdout, built.stderr), outcomes
+
+    def test_a_tag_word_out_of_range_in_an_optional_record_reads_no_wild_word(self):
+        # A `T?` tag of 7, which no variant has, written with each element.
+        # The loader takes the image and nothing range-checks the tag word.
+        # Every construct reads the words as values of their own types, so
+        # no run reads a wild word: over a record's words the tag reads as
+        # present with the real values; over the absent form's words (a nil
+        # class word, zeros) it reads as present with those, and only a use
+        # of the nil class word traps. Where a construct compares the tag
+        # with another value than 0 the tag reads otherwise, stated below.
+        # Each row: construct, its read, then the output for present
+        # elements as built and as forged, and for absent ones the same.
+        rows = (
+            ('presence', 'if (r != nil) { total += r.n; }', '19900', '19900', '0', '0'),
+            ('coalesce', 'total += (r ?? R(box, -1)).n;', '19900', '19900', '-200', '0'),
+            ('unwrap', 'if (r != nil) { total += 1; } total += (r as R).n;', '20100', '20100', None, '200'),
+            ('chain', 'total += r?.n ?? -3;', '19900', '19900', '-600', '0'),
+            ('nil test', 'if (r == nil) { total += 100; } else { total += 1; }', '200', '200', '20000', '200'),
+            ('value test', 'if (r == R(box, 5)) { total += 1000; } if (r != R(box, 5)) { total += 1; }',
+             '1199', '1199', '200', '200'),
+            # A match tests each arm in written order, the last one too: the
+            # nil arm tests the tag against 0 and `Some` against 1, so a tag
+            # of 7 takes neither, and the match traps, in either order; with
+            # `_` it takes `_`.
+            ('match, nil first', 'total += match (r) { nil => -1, Optional.Some(p) => p.n, };',
+             '19900', NO_ARM, '-200', NO_ARM),
+            ('match, Some first', 'total += match (r) { Optional.Some(p) => p.n, nil => -1, };',
+             '19900', NO_ARM, '-200', NO_ARM),
+            ('match, wildcard', 'total += match (r) { Optional.Some(p) => p.n, _ => -1, };',
+             '19900', '-200', '-200', '-200'),
+            # A record pattern and a typed binding test the tag against 0,
+            # so a tag of 7 takes their arm, present.
+            ('match, record pattern', 'total += match (r) { nil => -1, R(c, n) => n, };',
+             '19900', '19900', '-200', '0'),
+            ('match, record pattern first', 'total += match (r) { R { n } => n, nil => -1, };',
+             '19900', '19900', '-200', '0'),
+            ('match, typed binding', 'total += match (r) { nil => -1, p: R => p.n, };',
+             '19900', '19900', '-200', '0'),
+            ('hash', 'if (W(r, 1).hash_code() == W(R(box, 5), 1).hash_code()) { total += 1; } '
+                     'if (W(r, 1).hash_code() == W(nil, 1).hash_code()) { total += 1000; }', '1', '1', '200000', '0'),
+            # A record's equality compares the tag words of its optional
+            # components with each other, so 7 differs from a present 1.
+            ('component equality', 'if (W(r, 1) == W(R(box, 5), 1)) { total += 1000; } '
+                                   'if (W(r, 1).equals(W(R(box, 5), 1))) { total += 1; }', '1001', '0', '0', '0'),
+            ('to_string', 'if (total < 2) { text = text + W(r, 1).to_string() + ";"; } total += 1;',
+             '200 W(o: R(c: Box#, n: 0), k: 1);W(o: R(c: Box#, n: 1), k: 1);',
+             '200 W(o: R(c: Box#, n: 0), k: 1);W(o: R(c: Box#, n: 1), k: 1);',
+             '200 W(o: nil, k: 1);W(o: nil, k: 1);', '200 W(o: R(c: nil, n: 0), k: 1);W(o: R(c: nil, n: 0), k: 1);'),
+        )
+        # A derived JSON encoder matches the component with a `Some` arm
+        # and then a `None` arm: a tag of 7 takes neither, and it traps.
+        json_row = ('JSON encode', 'if (total < 2) { text = text + match (JWJson.encode(JW(r, 1))) '
+                    '{ Result.Ok(t) => t, Result.Err(e) => "error", } + ";"; } total += 1;',
+                    '200 {"o":{"s":"s0","n":0},"k":1};{"o":{"s":"s1","n":1},"k":1};',
+                    NO_ARM, '200 {"k":1};{"k":1};', NO_ARM)
+        tidy = lambda text: re.sub(r'Box#\d+', 'Box#', text.strip())
+        cases = [('R', 'R(box, i)', 'nil', row) for row in rows]
+        cases.append(('J', 'J("s" + i.to_string(), i)', 'nil', json_row))
+        for element, present, absent, (name, read, built_present, forged_present, built_absent, forged_absent) in cases:
+            for value, built_text, forged_text in ((present, built_present, forged_present),
+                                                   (absent, built_absent, forged_absent)):
+                for build in ((), ('--no-optimize',)):
+                    with self.subTest(construct=name, value=value, build=build):
+                        built, outcomes = self.tag_runs(element, value, read, build)
+                        if built_text is None:
+                            self.assertEqual(built[0], 134, built[2])
+                            self.assertIn('absent optional value', built[2])
+                        else:
+                            self.assertEqual((built[0], tidy(built[1])), (0, built_text), built[2])
+                        for status, stdout, stderr in outcomes:
+                            if forged_text is NO_ARM:
+                                self.assertEqual((status, stdout), (134, ''), stderr)
+                                self.assertIn('no match arm matches the value', stderr)
+                            else:
+                                self.assertEqual((status, tidy(stdout)), (0, forged_text), stderr)
+        # Over the absent form's words, a use of the nil class word traps;
+        # a match takes no arm for the tag and traps before any use.
+        def forge(listing, append, constant):
+            return self.forge_tag(listing, append, constant)
+        reads = (('if (r != nil) { total += r.c.v + r.n; }',
+                  (139, '', 'trap: nil class reference'), (0, '20100\n', '')),
+                 ('total += match (r) { nil => 0, Optional.Some(present) => present.c.v + present.n, };',
+                  (134, '', 'no match arm matches the value'), (134, '', 'no match arm matches the value')),
+                 ('total += match (r) { Optional.Some(present) => present.c.v + present.n, _ => 0, };',
+                  (0, '0\n', ''), (0, '0\n', '')))
+        for (read, absent, present), build in itertools.product(reads, ((), ('--no-optimize',))):
+            for value, expected in (('nil', absent), ('R(box, i)', present)):
+                with self.subTest(read=read, value=value, build=build):
+                    for status, stdout, stderr in self.forged_runs('R?', value, read, forge, build):
+                        self.assertEqual((status, stdout), expected[:2], stderr)
+                        self.assertIn(expected[2], stderr)
+
+    def test_a_forged_present_tag_over_a_zeroed_payload_gives_one_outcome_per_component(self):
+        # A `Z?` whose record holds a class, a string and a list, written
+        # absent and then forged present (tag 7) over the words of the absent
+        # form. Each component is dereferenced on its own; the outcome is the
+        # same in every mode and for both builds. The class word is nil and
+        # traps; the string word is the empty text and reads as such; the
+        # list word is no live handle and traps as an invalid handle.
+        def forge(listing, append, constant):
+            return self.forge_tag(listing, append, constant)
+        reads = (('class', 'if (r != nil) { total += r.c.v; }', (139, '', 'trap: nil class reference')),
+                 ('string', 'if (r != nil) { if (r.s == "") { total += 1; } }', (0, '200\n', '')),
+                 ('list', 'if (r != nil) { total += r.l.length; }', (139, '', 'trap: invalid reference handle')))
+        for (component, read, expected), build in itertools.product(reads, ((), ('--no-optimize',))):
+            with self.subTest(component=component, build=build):
+                outcomes = self.forged_runs('Z?', 'nil', read, forge, build)
+                for status, stdout, stderr in outcomes:
+                    self.assertEqual((status, stdout), expected[:2], stderr)
+                    self.assertIn(expected[2], stderr)
 
 CLOSED = '''let Shape = class (
     export const sides = func -> int => 0;

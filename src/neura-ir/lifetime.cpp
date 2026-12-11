@@ -1,4 +1,5 @@
 #include "lifetime.hpp"
+#include "value_record.hpp"
 
 #include "reference_storage.hpp"
 #include "util/diagnostic.hpp"
@@ -20,7 +21,7 @@ namespace {
 // Gen = enum<T> (A(&int), B(T)) holds frame storage through A.
 bool frame_owned_in(const IrProgram& program, const IrType& type, std::set<SymbolId>& expanded) {
     if (type.kind == TypeKind::Array || is_primitive_reference(type)) return true;
-    if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Enum) return false;
+    if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Enum && type.kind != TypeKind::Record) return false;
     if (std::ranges::any_of(type.arguments,
                             [&](const IrType& item) { return frame_owned_in(program, item, expanded); }))
         return true;
@@ -30,6 +31,10 @@ bool frame_owned_in(const IrProgram& program, const IrType& type, std::set<Symbo
                 std::ranges::any_of(item.payload_types,
                                     [&](const IrType& payload) { return frame_owned_in(program, payload, expanded); }))
                 return true;
+    // A record, as an enum: its arguments, then its declared components.
+    if (type.kind == TypeKind::Record && record_declaration(program, type.symbol) && expanded.insert(type.symbol).second)
+        for (const auto field : record_fields(program, type.symbol))
+            if (frame_owned_in(program, program.symbols[field].type, expanded)) return true;
     return false;
 }
 

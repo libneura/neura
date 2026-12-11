@@ -114,7 +114,7 @@ const Holding = enum (Empty, Full(Node?));
 let Optionals = class (
     export let count: int32? = 3;
     export let label: string? = nil;
-    export let place: Address? = new Address("P", 1);
+    export let place: Address? = Address("P", 1);
     export let pair: (int32, int32)? = (1, 2);
     export let absent_layers: Node?? = nil;
     export let inner_absent: Node?? = Optional<Node?>.Some(nil);
@@ -185,16 +185,16 @@ let Upper = class implements walks.ReflectMutVisitor (
 
 let CodecTests = module (
     export let test_record_round_trip = func() -> void {
-        last user = new User(7, "Ada", 2.5, true, (1, 9), new Address("Paris", 75001), Optional<string>.Some("ace"));
+        last user = User(7, "Ada", 2.5, true, (1, 9), Address("Paris", 75001), Optional<string>.Some("ace"));
         last text = bridge.encode(variants.of(user));
         test.assert_equal_string(
             "{\"id\":7,\"name\":\"Ada\",\"score\":2.5,\"active\":true,\"span\":[1,9],\"home\":{\"city\":\"Paris\",\"zip\":75001},\"nickname\":\"ace\"}",
             text);
         last back: User = bridge.decode_as<User>(text);
-        test.assert(back === user);
-        last plain = new User(1, "B", 0.5, false, (0, 0), new Address("X", 1), Optional<string>.None);
+        test.assert(back == user);
+        last plain = User(1, "B", 0.5, false, (0, 0), Address("X", 1), Optional<string>.None);
         last none_text = bridge.encode(variants.of(plain));
-        test.assert(bridge.decode_as<User>(none_text) === plain);
+        test.assert(bridge.decode_as<User>(none_text) == plain);
     };
 
     export let test_class_round_trip_with_tags = func() -> void {
@@ -327,7 +327,7 @@ let CodecTests = module (
     };
 
     export let test_a_record_with_a_sensitive_component_is_not_rebuilt = func() -> void {
-        last text = bridge.encode(variants.of(new Login("ada", "secret")));
+        last text = bridge.encode(variants.of(Login("ada", "secret")));
         test.assert_equal_string("{\"user\":\"ada\",\"password\":\"<redacted>\"}", text);
         last problem = test.assert_err(bridge.decode(text, types.of<Login>()));
         test.assert(problem.to_string().contains("reflect.json.missing"));

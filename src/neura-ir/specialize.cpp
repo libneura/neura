@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "value_record.hpp"
 #include "optional_layout.hpp"
 
 #include "frozen.hpp"
@@ -139,6 +140,11 @@ std::string display(const IrType& type) {
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + display(type.arguments[i]);
         return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
+    if (type.kind == TypeKind::Record && !type.arguments.empty() && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) arguments.push_back(display(argument));
+        return anonymous_record_text(type.name, arguments);
+    }
     std::string result = type.name;
     if (!type.arguments.empty()) {
         result += "<";
@@ -256,7 +262,10 @@ public:
             const auto instructions = program_.bodies[item.body].instructions;
             auto copied = region(instructions, context);
             program_.bodies.push_back({item.owner, std::move(copied)});
+            if (!item.origin.span.file.empty()) sites_.emplace(item.owner, item.origin.span);
         }
+        for (const auto& [instance, origin] : instance_origin_)
+            if (!origin.span.file.empty()) sites_.emplace(instance, origin.span);
         check_result();
         // Template bodies belong to pre-specialization IR. Their references
         // still use structural types, while concrete declarations have been
@@ -284,7 +293,7 @@ private:
         for (auto scope = id; scope != no_symbol && scope < original_symbols_;
              scope = program_.symbols[scope].owner) {
             const auto& item = program_.symbols[scope];
-            if (!item.generics.empty() || item.kind == SymbolKind::TypeParameter) {
+            if (!item.generics.empty() || item.kind == SymbolKind::TypeParameter || generic_borrow(scope)) {
                 return true;
             }
             // Class static members are shared across all instances and
@@ -299,7 +308,7 @@ private:
         if (!type.arguments.empty()) {
             return 1 + depth(type.arguments);
         }
-        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
+        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) {
             const auto found = instance_depth_.find(type.symbol);
             return found == instance_depth_.end() ? 0 : found->second;
         }
@@ -334,6 +343,18 @@ private:
     // A type as the program writes it, an optional as `T?`, for the name of
     // an instantiation in a diagnostic.
     std::string written(const IrType& type) const {
+        // An instance already made of the library Optional is written as its
+        // payload's optional, and an anonymous record as its header.
+        if (type.kind == TypeKind::Enum && type.arguments.empty())
+            if (const auto found = instance_of_.find(type.symbol);
+                found != instance_of_.end() && found->second.second.size() == 1 &&
+                is_library_optional(program_, found->second.first))
+                return written(found->second.second.front()) + "?";
+        if (type.kind == TypeKind::Record && !type.arguments.empty() && anonymous_record_name(type.name)) {
+            std::vector<std::string> arguments;
+            for (const auto& argument : type.arguments) arguments.push_back(written(argument));
+            return anonymous_record_text(type.name, arguments);
+        }
         if (type.kind == TypeKind::Enum && type.symbol < program_.symbols.size()) {
             if (type.arguments.size() == 1 && is_library_optional(program_, type.symbol))
                 return written(type.arguments.front()) + "?";
@@ -519,7 +540,8 @@ private:
     // type that grows inside a generic wrapper such as W<[T, T]> is counted
     // as it grows. The count saturates.
     std::size_t parts(const IrType& type) const {
-        if (type.arguments.empty() && (type.kind == TypeKind::Object || type.kind == TypeKind::Enum)) {
+        if (type.arguments.empty() &&
+            (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record)) {
             if (const auto found = instance_parts_.find(type.symbol); found != instance_parts_.end())
                 return found->second;
         }
@@ -614,7 +636,14 @@ private:
         if (is_function_value(result) && std::ranges::all_of(result.arguments, concrete)) {
             return callable_type(result, where);
         }
-        if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum) && result.symbol < original_symbols_ &&
+        if (result.kind == TypeKind::Object && generic_borrow(result.symbol)) {
+            const auto referent = result.arguments.empty() ? type(symbol(box_value(result.symbol)).type, context, where)
+                                                           : result.arguments.front();
+            if (concrete(referent)) return borrow_box(referent, where, context);
+            return result;
+        }
+        if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum || result.kind == TypeKind::Record) &&
+            result.symbol < original_symbols_ &&
             !program_.symbols[result.symbol].generics.empty() && !result.arguments.empty() &&
             std::ranges::all_of(result.arguments, concrete)) {
             const auto instance = nominal_instance(result.symbol, result.arguments, where, context);
@@ -626,6 +655,98 @@ private:
     SymbolId add(IrSymbol item) {
         program_.symbols.push_back(std::move(item));
         return program_.symbols.size() - 1;
+    }
+
+    // The `$value` field of the borrow box `layout`, if it is one.
+    SymbolId box_value(SymbolId layout) const {
+        if (layout >= program_.symbols.size() || program_.symbols[layout].kind != SymbolKind::Class ||
+            !is_primitive_reference(program_.symbols[layout].type))
+            return no_symbol;
+        if (const auto found = box_values_.find(layout); found != box_values_.end()) return found->second;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (program_.symbols[id].owner == layout && program_.symbols[id].kind == SymbolKind::Field &&
+                program_.symbols[id].name == "$value") {
+                box_values_.emplace(layout, id);
+                return id;
+            }
+        return no_symbol;
+    }
+
+    // The box of `&T` in generic code, whose record or type parameter is
+    // not concrete; each instance has the box of its type argument.
+    bool generic_borrow(SymbolId layout) const {
+        const auto value = box_value(layout);
+        return value != no_symbol && !concrete(program_.symbols[value].type);
+    }
+
+    // The box that borrows `referent`: the one lowering made, or a new one
+    // like it, so that one type has one box.
+    IrType borrow_box(const IrType& referent, const Span& where, const Context& context) {
+        const auto wanted = key(referent);
+        if (const auto found = borrow_boxes_.find(wanted); found != borrow_boxes_.end())
+            return program_.symbols[found->second].type;
+        for (SymbolId id = 0; id < original_symbols_; ++id) {
+            const auto value = box_value(id);
+            if (value == no_symbol || generic_borrow(id)) continue;
+            Context plain{nullptr, nullptr, no_symbol, no_symbol, no_symbol, context.origin, false};
+            const auto held = program_.symbols[value].type;
+            if (key(held) == wanted || key(type(held, plain, where)) == wanted) {
+                borrow_boxes_.emplace(wanted, id);
+                return program_.symbols[id].type;
+            }
+        }
+        if (referent.kind != TypeKind::Integer && referent.kind != TypeKind::Float &&
+            referent.kind != TypeKind::Bool && referent.kind != TypeKind::String &&
+            referent.kind != TypeKind::Record) {
+            auto error = Diagnostic(where, "'&' borrows a Boolean, numeric, string or record type, and " +
+                                               type_text(referent) + " is none of them").with_code("E0428");
+            if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+            throw error;
+        }
+        return make_borrow_box(referent);
+    }
+
+    IrType make_borrow_box(const IrType& referent) {
+        const auto type = make_reference_box(program_, referent, type_text(referent));
+        box_values_.erase(type.symbol);
+        borrow_boxes_.emplace(key(referent), type.symbol);
+        return type;
+    }
+
+    // `&T` of a type parameter as the type of a field, a binding or a
+    // result: at an instance whose `T` is a record that is E0428, as in code
+    // that names the record (Types.md, Records).
+    void reject_stored_record_borrow(const IrType& stored, const Span& span, const char* what,
+                                     const Context& context) const {
+        if (!is_primitive_reference(stored)) return;
+        const auto value = box_value(stored.symbol);
+        if (value == no_symbol || program_.symbols[value].type.kind != TypeKind::Record) return;
+        auto error = Diagnostic(span, "a record is borrowed only by a parameter, and " + stored.name +
+                                          " is the type of " + what).with_code("E0428")
+                         .label("a stored record borrow");
+        if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+        throw error.help("take " + stored.name + " as a parameter, or hold a copy of the record");
+    }
+
+    // `x = v` through `&T` in generic code replaces what `x` borrows: at an
+    // instance whose `T` is a record that is E0402, as it is in code that
+    // names the record (Types.md, Records): through a borrow a function
+    // assigns a record's `let` components, and the place's owner replaces it.
+    void check_generic_borrow_store(const IrNode& node, const IrNode& result, const Context& context) {
+        const auto& destination = node.operands.front();
+        if (destination.op != IrOp::Field || destination.operands.size() != 1 ||
+            !generic_borrow(destination.operands.front().type.symbol) ||
+            symbol(destination.symbol).type.kind != TypeKind::TypeParameter)
+            return;
+        const auto& stored = result.operands.front().type;
+        if (stored.kind != TypeKind::Record) return;
+        auto error = Diagnostic(destination.span, "a record that '&' borrows is not replaced whole through the borrow")
+                         .with_code("E0402")
+                         .label("this replaces the " + type_text(stored) + " that the '&' parameter borrows");
+        if (!context.origin.span.file.empty()) error.label(context.origin.span, "instantiated here");
+        throw error.note("through a borrow, a function assigns the record's 'let' components; the owner of the "
+                         "place replaces the record")
+            .help("assign the components one by one, or return the new record and let the caller assign it");
     }
 
     // A copy's attributes (attributes.hpp): types are substituted like the
@@ -724,6 +845,8 @@ private:
         return symbol(layout_id).type;
     }
 
+    // A type as the source writes it, for the text of an anonymous record
+    // type: display(), with an instance of the library optional as `T?`.
     SymbolId nominal_instance(SymbolId generic, const std::vector<IrType>& arguments, const Span& where,
                               const Context& context) {
         check_size(generic, arguments, where, context);
@@ -733,7 +856,10 @@ private:
             return found->second;
         }
         IrSymbol copy = program_.symbols[generic];
-        const auto display_name = copy.name + display(arguments);
+        // An anonymous record's instance is named by its type's text,
+        // `record (x: A, y: B)`, which typeof and to_string print.
+        const auto display_name = kind == TypeKind::Record && anonymous_record_name(copy.name)
+            ? written(IrType{kind, copy.name, generic, arguments}) : copy.name + display(arguments);
         const Origin origin =
             context.copying ? context.origin : Origin{where, display_name, shown_instance(generic, arguments)};
         check_limits(display_name, 1 + depth(arguments), where, origin);
@@ -800,6 +926,7 @@ private:
                 IrSymbol field = item;
                 field.owner = instance;
                 field.type = type(item.type, inner, item.span);
+                reject_stored_record_borrow(field.type, item.span, "a field", inner);
                 member_map_[instance][member] = add(std::move(field));
             } else if (item.kind == SymbolKind::Function && item.generics.empty()) {
                 if (deferrable(item, instance, dispatched)) {
@@ -835,6 +962,7 @@ private:
         copy.parameters.clear();
         Context inner{&substitution, nullptr, no_symbol, owner, context.instance, context.origin, true};
         copy.type = type(declaration.type, inner, declaration.span);
+        reject_stored_record_borrow(copy.type, declaration.span, "a result", inner);
         const auto parameters = declaration.parameters;
         const auto function = add(std::move(copy));
         function_origin_[function] = context.origin;
@@ -1023,6 +1151,7 @@ private:
         result.operands = region(node.operands, context);
         result.body = region(node.body, context);
         result.alternative = region(node.alternative, context);
+        if (default_copies_.contains(context.owner)) check_default_receiver(node, result, context);
         result.type = type(node.type, context, node.span);
         for (const auto& argument : node.type_arguments) {
             result.type_arguments.push_back(type(argument, context, node.span));
@@ -1157,6 +1286,7 @@ private:
                         .label(*problem).help("proxy an interface whose requirements are non-generic instance methods");
             }
         }
+        if (node.op == IrOp::Store && node.operands.size() == 2) check_generic_borrow_store(node, result, context);
         if (node.op == IrOp::CallClosure) {
             result.op = IrOp::VirtualCall;
             result.symbol = callable_methods_.at(result.operands.front().type.symbol);
@@ -1217,6 +1347,7 @@ private:
                 IrSymbol local = program_.symbols[node.symbol];
                 local.owner = context.owner;
                 local.type = type(local.type, context, local.span);
+                reject_stored_record_borrow(local.type, local.span, "a binding", context);
                 local.attributes = specialized_attributes(std::move(local.attributes), context, local.span);
                 result.symbol = add(std::move(local));
                 (*context.symbols)[node.symbol] = result.symbol;
@@ -1227,16 +1358,33 @@ private:
         case IrOp::Field:
             if (owned_by_generic_class(node.symbol) && !result.operands.empty()) {
                 result.symbol = member_of(node.symbol, result.operands.front().type.symbol);
+            } else if (generic_borrow(symbol(node.symbol).owner) && !result.operands.empty()) {
+                // `$value` of `&T`: the field of the box its instance has.
+                if (const auto value = box_value(result.operands.front().type.symbol); value != no_symbol)
+                    result.symbol = value;
             }
             break;
         case IrOp::ReferencePlace: {
             const auto* place = &result.operands.front();
             while (place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
-            result.symbol = place->symbol;
+            // A borrow of an element or of a record's component names no
+            // binding; its place is what it borrows.
+            const bool view = place->op == IrOp::Index ||
+                (place->op == IrOp::Field && place->operands.size() == 1 &&
+                 place->operands.front().type.kind == TypeKind::Record);
+            result.symbol = view ? no_symbol : place->symbol;
             break;
         }
         case IrOp::Receiver:
         case IrOp::Destroy:
+            if (node.op == IrOp::Receiver && default_copies_.contains(context.owner) &&
+                node.symbol < program_.symbols.size() && symbol(node.symbol).kind == SymbolKind::Interface) {
+                // An interface default copied into a record: its receiver is
+                // the record.
+                result.symbol = context.instance;
+                result.type = symbol(context.instance).type;
+                break;
+            }
             if (node.symbol < original_symbols_ && !program_.symbols[node.symbol].generics.empty()) {
                 result.symbol = node.op == IrOp::Receiver ? context.instance : result.operands.front().type.symbol;
             }
@@ -1281,6 +1429,10 @@ private:
                 result.type_arguments.clear();
             } else if (owned_by_generic_class(target)) {
                 result.symbol = member_of(target, owner);
+            }
+            if (!result.operands.empty() && result.operands.front().type.kind == TypeKind::Record) {
+                const auto copy = record_default(result.operands.front().type.symbol, result.symbol, node.span, context);
+                if (copy != no_symbol) result.symbol = copy;
             }
             break;
         }
@@ -1366,6 +1518,132 @@ private:
         }
     }
 
+    // Records (Types.md, Records): a record gets the default members of the
+    // interfaces it implements by specialization, with no interface value.
+    // A call of an interface member on a record whose own members do not
+    // include it runs the most specific default of that name among the
+    // record's interfaces, as dispatch would for a class, copied into the
+    // record with the record as its receiver. The copy is made once per
+    // record and default, before its body is copied, so defaults that call
+    // one another end.
+    SymbolId record_default(SymbolId record, SymbolId called, const Span& span, const Context& context) {
+        if (!record_declaration(program_, record) || called >= program_.symbols.size()) return no_symbol;
+        const auto& wanted = symbol(called);
+        const auto owner = wanted.owner;
+        if (wanted.kind != SymbolKind::Function || owner >= program_.symbols.size() ||
+            symbol(owner).kind != SymbolKind::Interface)
+            return no_symbol;
+        const auto name = wanted.name;
+        const auto arity = wanted.parameters.size();
+        const auto functions = [&](SymbolId scope) {
+            std::vector<SymbolId> found;
+            for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+                const auto& item = program_.symbols[id];
+                if (item.owner == scope && item.kind == SymbolKind::Function && item.name == name &&
+                    item.parameters.size() == arity && !default_copies_.contains(id))
+                    found.push_back(id);
+            }
+            return found;
+        };
+        if (const auto found = record_defaults_.find({record, called}); found != record_defaults_.end())
+            return found->second;
+        // The record's own member runs; the eraser calls it directly.
+        if (!functions(record).empty()) {
+            record_defaults_.emplace(std::pair{record, called}, no_symbol);
+            return no_symbol;
+        }
+        // The candidates: each interface of the record that has a default of
+        // that name; the one that derives from every other is chosen.
+        std::vector<SymbolId> candidates;
+        for (const auto& view : nominal_views(program_, symbol(record).type)) {
+            if (view.kind != TypeKind::Object || symbol(view.symbol).kind != SymbolKind::Interface) continue;
+            for (const auto function : functions(view.symbol))
+                if (symbol(function).has_body) candidates.push_back(function);
+        }
+        SymbolId chosen = no_symbol;
+        for (const auto candidate : candidates) {
+            const auto views = nominal_views(program_, symbol(symbol(candidate).owner).type);
+            if (std::ranges::all_of(candidates, [&](SymbolId other) {
+                    return std::ranges::any_of(views, [&](const IrType& view) {
+                        return view.symbol == symbol(other).owner;
+                    });
+                })) {
+                chosen = candidate;
+                break;
+            }
+        }
+        if (chosen == no_symbol) return no_symbol;
+        // The declaration to copy, and the type arguments of the interface
+        // instance that owns it (an interface declares no generic method).
+        auto original = chosen;
+        Substitution substitution;
+        if (const auto instance = instance_of_.find(symbol(chosen).owner); instance != instance_of_.end()) {
+            const auto& [generic, arguments] = instance->second;
+            const auto& generics = program_.symbols[generic].generics;
+            for (std::size_t i = 0; i < generics.size() && i < arguments.size(); ++i)
+                substitution.emplace(generics[i], arguments[i]);
+            for (const auto& [member, copy] : member_map_[symbol(chosen).owner])
+                if (copy == chosen) original = member;
+        }
+        // A copy made from code that is itself a copy keeps that chain's
+        // start; otherwise the call is where the copy is needed.
+        const auto origin = context.copying ? context.origin : Origin{span, name};
+        Context inner{&substitution, nullptr, no_symbol, record, record, origin, true};
+        const auto copy = clone_function(original, record, substitution, name, inner);
+        record_defaults_.emplace(std::pair{record, called}, copy);
+        default_copies_.insert(copy);
+        default_origin_.emplace(copy, original);
+        default_calls_.emplace(copy, std::pair{span, context.copying ? context.origin.span : Span{}});
+        return copy;
+    }
+
+    // In a default copied into a record, the receiver is the record, a value:
+    // the copy may call members on it, but may not use it as a value of the
+    // interface, which no record is converted to (E0596).
+    // Every position is checked, a region's (a selection's arm, a scoped
+    // value's result) as well as an operand.
+    void check_default_receiver(const IrNode& node, const IrNode& result, const Context& context) const {
+        std::vector<const IrNode*> parts;
+        for (const auto* region : {&result.operands, &result.body, &result.alternative})
+            for (const auto& part : *region) parts.push_back(&part);
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const auto& operand = *parts[i];
+            if (operand.op != IrOp::Receiver || operand.type.kind != TypeKind::Record) continue;
+            if (i == 0 && !result.operands.empty() && (node.op == IrOp::Call || node.op == IrOp::VirtualCall) &&
+                node.symbol < program_.symbols.size()) {
+                const auto& called = program_.symbols[node.symbol];
+                const auto owner = called.owner;
+                if (owner < program_.symbols.size() && program_.symbols[owner].kind == SymbolKind::Interface) continue;
+                if ((called.name == "to_string" || called.name == "hash_code") && result.operands.size() == 1) continue;
+            }
+            const auto& record = program_.symbols[context.instance];
+            const auto& original = program_.symbols[default_origin_.at(context.owner)];
+            const auto& interface = program_.symbols[original.owner];
+            auto error = Diagnostic(operand.span, "the default member '" + original.name + "' of '" + interface.name +
+                                                      "' uses its receiver as a value, and the record '" + record.name +
+                                                      "' is not converted to '" + interface.name + "'")
+                .with_code("E0596")
+                .label("the receiver is used here other than to call one of its members");
+            // The call that needed the copy, and, when it is in generic code,
+            // where the program instantiated that code.
+            const auto& [call, instantiated] = default_calls_.at(context.owner);
+            if (!call.file.empty()) error.label(call, "the default is called on '" + record.name + "' here");
+            if (!instantiated.file.empty() && (instantiated.file != call.file || instantiated.offset != call.offset))
+                error.label(instantiated, "instantiated here");
+            error.note("a record gets an interface's default member as a copy whose receiver is the record");
+            error.help("declare '" + original.name + "' in '" + record.name + "', or declare '" + record.name +
+                       "' as a class");
+            throw error;
+        }
+    }
+
+public:
+    // Where the program instantiated each instance and copied body: the
+    // start of its chain of instantiations.
+    const std::map<SymbolId, Span>& instantiation_sites() const { return sites_; }
+
+private:
+    std::map<SymbolId, Span> sites_;
     IrProgram& program_;
     SpecializationLimits limits_;
     const std::size_t original_symbols_;
@@ -1373,6 +1651,9 @@ private:
     std::map<SymbolId, std::vector<SymbolId>> members_;
     std::map<SymbolId, std::size_t> body_of_;
     std::map<std::string, SymbolId> instances_;
+    // Borrow boxes: each box's `$value`, and the box of each borrowed type.
+    mutable std::map<SymbolId, SymbolId> box_values_;
+    std::map<std::string, SymbolId> borrow_boxes_;
     std::map<SymbolId, std::size_t> instance_depth_;
     // The parts of each instance's type: itself and its type arguments at
     // any depth, an instance among them by its own count.
@@ -1391,6 +1672,12 @@ private:
     std::map<std::string, SymbolId> callable_types_;
     std::map<SymbolId, SymbolId> callable_methods_;
     std::deque<Work> work_;
+    // Interface defaults copied into records: by record and the member
+    // called, the copy; the copies; and the declaration each was copied from.
+    std::map<std::pair<SymbolId, SymbolId>, SymbolId> record_defaults_;
+    std::set<SymbolId> default_copies_;
+    std::map<SymbolId, SymbolId> default_origin_;
+    std::map<SymbolId, std::pair<Span, Span>> default_calls_;
 };
 
 // NeuraIR 1.20: a `request.take` of Std.Core.Unit, which a generic
@@ -1763,14 +2050,38 @@ void require_concrete_value_members(const IrProgram& program) {
 
 } // namespace
 
+// The boxes of `&T` in generic code have served their instances, which use
+// the box of each type argument; their constructors run nowhere.
+void erase_generic_borrow_boxes(IrProgram& program) {
+    std::set<SymbolId> generic;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& field = program.symbols[id];
+        if (field.kind != SymbolKind::Field || field.name != "$value" || field.owner >= program.symbols.size() ||
+            program.symbols[field.owner].kind != SymbolKind::Class ||
+            !is_primitive_reference(program.symbols[field.owner].type) || concrete(field.type))
+            continue;
+        generic.insert(field.owner);
+    }
+    if (generic.empty()) return;
+    std::erase_if(program.bodies, [&](const IrBody& body) {
+        return body.owner < program.symbols.size() && generic.contains(program.symbols[body.owner].owner);
+    });
+}
+
 void specialize(IrProgram& program, const SpecializationLimits& limits) {
     erase_laws(program);
     // Std.Reflect (docs/design/Reflect030.md): calls of the trusted
     // intrinsics become Reflect nodes, which specialization makes concrete.
     const bool reflects = prepare_reflection(program);
+    // A generic record that holds itself whatever its arguments is refused
+    // at its declaration, before an instance of it, which may grow without
+    // end (E0808), is made.
+    check_generic_record_containment(program);
     Specializer specializer(program, limits);
     specializer.run();
     const auto origins = specializer.origins();
+    program.instantiation_sites = specializer.instantiation_sites();
+    erase_generic_borrow_boxes(program);
     take_unit_as_void(program);
     // typeof (docs/design/Expressions030.md) needs the concrete types and
     // the program's classes, which exist only now. It and reflection run
@@ -1780,8 +2091,12 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     for (const auto& instance : program.instances)
         if (instance.arguments.size() == 1 && is_library_optional(program, instance.generic))
             program.optional_instances.emplace(instance.instance, instance.arguments.front());
+    check_record_containment(program);
     expand_type_of(program);
     if (reflects) expand_reflection(program, &origins);
+    // A record is its components' words from here on (value_record.hpp),
+    // before a one-word optional is chosen: R? stays a tag and words.
+    erase_value_records(program);
     // C? is one word from here on (optional_layout.hpp), before anything
     // below reads a type's layout.
     if (limits.one_word_optionals) erase_reference_optionals(program);

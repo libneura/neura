@@ -1,0 +1,10 @@
+error[E0452]: a lambda in the 'mut' method 'grow' uses its receiver, which is the caller's borrowed place
+ --> $DIR/mut-closure-read.nra:8:41
+  |
+8 |         const direct = func() -> int => scale + 1;
+  |                                         ^^^^^ 'scale' is used through the borrowed receiver here
+  |
+  = note: a lambda in a 'mut' method cannot capture 'instance' or its components in this release
+  = help: copy it into a local before the lambda, as in 'const s = scale;', and use the local in the lambda
+
+For more information about this error, try `neura explain E0452`.

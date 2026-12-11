@@ -1,0 +1,3 @@
+// A 'new func' that captures a record borrow would keep it past the call.
+const P = record (let x: int, let y: int);
+const watch = func(p: &P) -> func() -> int { return new func() -> int => p.x; };

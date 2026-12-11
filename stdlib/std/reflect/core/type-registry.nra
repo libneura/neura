@@ -20,7 +20,7 @@ export let TypeRegistry = module (
     export let find_id = func(id: type_ids.TypeId) -> model.TypeDescriptor? {
         for (let i in 0 .. model.count()) {
             last item = model.descriptor_of(i);
-            if (item.id === id) {
+            if (item.id == id) {
                 return item;
             }
         }

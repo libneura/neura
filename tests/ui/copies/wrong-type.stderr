@@ -3,7 +3,7 @@ error[E0403]: expected int64, got string
   |
 2 | const User = record (id: int64, name: string, active: bool);
   |                      -- field 'id' is declared here
-3 | let user = new User(7, "Ada", true);
+3 | let user = User(7, "Ada", true);
 4 | let copy = with(user) { id: "seven" };
   |                             ^^^^^^^ expected int64, found string
 

@@ -200,6 +200,7 @@ A value given to another task through a spawn (the callee value, a receiver, and
 | `bool`, integers, floats, fieldless enums | Class instances, except the `Std.Concurrent` handles, `#Immutable` classes, and monitors; this includes library collections |
 | `string`, and immutable bytes where a library exposes them | Arrays and lists, whose elements can be assigned, so a variadic call whose arguments are packed into an array cannot be spawned |
 | A tuple whose elements are transferable | Primitive references (`&int`) |
+| A record whose components are transferable ([Types](Types.md#records)) | A record with a component that is not transferable, which the diagnostic labels |
 | A payload enum all of whose variants carry transferable payloads | `MemorySegment`, arenas, and every other native handle |
 | A function value, when every closure of its type that the program creates has transferable captures | A function value for which some closure of its type captures an object, array, or list |
 | The handles of `Std.Concurrent`: channel endpoints, `Timer`, `AtomicInt64`, `Semaphore`, `Guarded<T>`, and the other classes declared in `std/concurrent/` other than `Task`, `Scope`, and those marked `#NotThreadSafe` (`Pending<T>`). Tasks share a handle by reference, so it is not a parallel item (section 12) | `Task<T>` and `Scope` (scope-bound, section 4.3) |

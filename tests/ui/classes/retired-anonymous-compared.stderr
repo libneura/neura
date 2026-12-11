@@ -1,0 +1,28 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-compared.nra:4:22
+  |
+4 | ... same = func(a: class (export let x: int;), b: class (export let x: int;)) -> bool => a == b;
+  |                    ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+  = help: this file compares values with '==', '!=', '===' or '!==', and an anonymous record compares its fields where the class compares identity, so the fix is not offered: write the type as 'record (x: int)' and construct each value with every field, as in 'record { x: ... }', then check each comparison
+
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-compared.nra:4:53
+  |
+4 | ... same = func(a: class (export let x: int;), b: class (export let x: int;)) -> bool => a == b;
+  |                                                   ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+  = help: this file compares values with '==', '!=', '===' or '!==', and an anonymous record compares its fields where the class compares identity, so the fix is not offered: write the type as 'record (x: int)' and construct each value with every field, as in 'record { x: ... }', then check each comparison
+
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-compared.nra:5:13
+  |
+5 | let origin: class (export let x: int = 0;) = new;
+  |             ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+  = help: this file compares values with '==', '!=', '===' or '!==', and an anonymous record compares its fields where the class compares identity, so the fix is not offered: write the type as 'record (x: int)' and construct each value with every field, as in 'record { x: 0 }', then check each comparison
+
+For more information about this error, try `neura explain E0298`.

@@ -1,6 +1,8 @@
-// Anonymous classes in type positions (Types.md, Anonymous classes): a
-// fields-only body is one class wherever its fields are written, and a body
-// with methods or a base is a class of its own.
+// Anonymous records in type positions (Types.md, Anonymous records): an
+// anonymous record type is one type wherever its fields are written, in any
+// order, and its values evaluate their fields in written order. Classes with
+// methods or a base, which the retired anonymous class wrote in place, are
+// named classes.
 import Std.Io.Console as console;
 import Std.Program as program;
 
@@ -14,78 +16,66 @@ const note = func(text: string, value: int) -> int {
     return value;
 };
 
-// The parameter repeats the shape of the binding below: the same class.
-const show = func(point: class (export let x: int; export let label: string;)) -> string {
+// The parameter repeats the type of the binding below: the same type.
+const show = func(point: record (x: int, label: string)) -> string {
     return point.label + "=" + point.x.to_string();
 };
 
-// A result type with the same fields, and a 'new' that writes its body.
-const make = func(x: int) -> class (export let x: int; export let label: string;) {
-    let made: class (
-        export let x: int = 0;
-        export let label: string = "made";
-    ) = new;
-    made.x = x;
+// A result type with the same fields, and a value written with them.
+const make = func(x: int) -> record (x: int, label: string) {
+    let made = record { x: 0, label: "made" };
+    made = with(made) { x: x };
     return made;
 };
 
-const fresh = func() -> class (export let x: int; export let label: string;) {
-    return new class (export let x: int = 99; export let label: string = "body";)();
+const fresh = func() -> record (x: int, label: string) {
+    return record { x: 99, label: "body" };
 };
 
-// A function in another declaration that writes the same fields in another
-// order is a different class: the field order is part of the shape.
-const swapped = func(point: class (export let label: string; export let x: int;)) -> string => point.label;
+// The same fields written in another order are the same type.
+const swapped = func(point: record (label: string, x: int)) -> string => point.label;
+
+let Counter = class (
+    export let count: int = 0;
+    export let bump = func() -> int {
+        count = count + 1;
+        return count;
+    };
+);
+
+let Square = class:Shape (
+    export let side: int = 3;
+    export override let area = func() -> int => side * side;
+);
 
 let Main = module:program.Entry (
-    // A field whose type is a class with a method: one class for this field.
-    let counter: class (
-        export let count: int = 0;
-        export let bump = func() -> int {
-            count = count + 1;
-            return count;
-        };
-    ) = new;
-
-    // A body with a base class and an override.
-    let square: class:Shape (
-        export let side: int = 3;
-        export override let area = func() -> int => side * side;
-    ) = new;
+    let counter: Counter = new;
+    let square: Square = new;
 
     export override let main = func(args: string[]) -> program.ExitCode {
-        // The headline form: the annotation is the class, and 'new' runs its
-        // field initializers in order.
-        let my_instance: class (
-            export let x: int = note("x", 7);
-            export let label: string = "seven";
-            export let y: int = note("y", 1);
-        ) = new;
+        // The fields are evaluated in the order they are written.
+        let my_instance = record {
+            x: note("x", 7),
+            label: "seven",
+            y: note("y", 1),
+        };
         console.print_line(order);
-        my_instance.x = my_instance.x + my_instance.y;
+        my_instance = with(my_instance) { x: my_instance.x + my_instance.y };
         console.print_line(my_instance.label + " " + my_instance.x.to_string());
 
-        let point: class (export let x: int = 5; export let label: string = "point";) = new;
+        let point: record (x: int, label: string) = record { x: 5, label: "point" };
         console.print_line(show(point));
         console.print_line(show(make(9)));
         console.print_line(show(fresh()));
-        const kept: class (export let x: int; export let label: string;) = make(3);
+        const kept: record (x: int, label: string) = make(3);
         console.print_line(kept.to_string());
+        console.print_line(swapped(kept));
 
-        // Fields without initializers start uninitialized, as in any class.
-        let bare: class (export let x: int; export let label: string;) = new;
-        bare.x = 1;
-        bare.label = "bare";
-        console.print_line(show(bare));
-
-        // Nested anonymous classes and multi-binding.
-        let nested: class (
-            export let inner: class (export let v: int = 11;) = new;
-            export let tag: string = "n";
-        ) = new;
+        // Nested anonymous records.
+        let nested = record { inner: record { v: 11 }, tag: "n" };
         console.print_line(nested.tag + nested.inner.v.to_string());
-        let left: class (export let v: int = 1;), right: class (export let v: int = 2;) = new, new;
-        let values: class (export let v: int;)[] = [left, right, nested.inner];
+        let left: record (v: int), right: record (v: int) = record { v: 1 }, record { v: 2 };
+        let values: record (v: int)[] = [left, right, nested.inner];
         console.print_line(values.length.to_string() + " " + (values[0].v + values[1].v + values[2].v).to_string());
 
         // Classes with methods.
@@ -93,8 +83,7 @@ let Main = module:program.Entry (
         console.print_line(counter.bump().to_string());
         let shape: Shape = square;
         console.print_line(shape.area().to_string());
-        console.print_line(counter.to_string());
-        console.print_line((point is class (export let x: int; export let label: string;)).to_string());
+        console.print_line((point == record { label: "point", x: 5 }).to_string());
         return program.ExitCode.Ok;
     };
 );

@@ -18,13 +18,13 @@ const outcome = func(decoded: result.Result<variants.Variant>) -> string => matc
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let glyph = new Glyph('\u{E9}', ('\u{1F600}', 7));
+        let glyph = Glyph('\u{E9}', ('\u{1F600}', 7));
         let value = variants.of(glyph);
         console.print_line(value.field(0).to_string() + " " + value.field(1).element(0).to_string());
         let text = bridge.encode(value);
         console.print_line(text);
         let back: Glyph = bridge.decode_as<Glyph>(text);
-        console.print_line((back === glyph).to_string() + " " + (back.pair[0] as uint32).to_string());
+        console.print_line(back.equals(glyph).to_string() + " " + (back.pair[0] as uint32).to_string());
         console.print_line(outcome(bridge.decode("{\"mark\":\"ab\",\"pair\":[\"x\",1]}", types.of<Glyph>())));
         console.print_line(outcome(bridge.decode("{\"mark\":\"\",\"pair\":[\"x\",1]}", types.of<Glyph>())));
         console.print_line(outcome(bridge.decode("{\"mark\":65,\"pair\":[\"x\",1]}", types.of<Glyph>())));

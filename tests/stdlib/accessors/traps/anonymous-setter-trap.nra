@@ -1,12 +1,12 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): non_zero must not be zero in function [0-9]+ block [0-9]+ at std/core/failure[.]nra:[0-9]+:[0-9]+
-// The setter of a field of an anonymous class runs for an assignment from
-// outside the class body, and its trap ends the run (Types.md, Accessors).
+// The setter of a field runs for an assignment from outside the class body,
+// and its trap ends the run (Types.md, Accessors).
 import Std.Io.Console as console;
 import Std.Program as program;
 import Std.Core.Failure as failure;
 
-let my_data: class (
+let MyData = class (
     export let non_zero = 18000;
         | get: non_zero;
         | set: {
@@ -15,7 +15,9 @@ let my_data: class (
             }
             non_zero = value;
         };
-) = new;
+);
+
+let my_data = new MyData();
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {

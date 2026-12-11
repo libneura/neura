@@ -1,0 +1,7 @@
+error[E0402]: assignment requires a mutable binding, field, or element
+ --> $DIR/mut-whole-receiver.nra:7:39
+  |
+7 |     export mut const reset = func() { instance = Q(0); };
+  |                                       ^^^^^^^^
+
+For more information about this error, try `neura explain E0402`.

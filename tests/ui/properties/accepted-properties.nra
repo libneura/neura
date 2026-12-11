@@ -56,7 +56,7 @@ let Box = class implements Holder<int> (
 );
 let boxed: Holder<int> = new Box();
 let item = boxed.item + 1;
-// Case 77: a record implements a get requirement.
-const User = record implements Named (id: int, name: string);
+// Case 77: a class with get-only fields implements a get requirement.
+const User = class (export id: int, export name: string) implements Named;
 let user: Named = new User(1, "u");
 let user_name = user.name;

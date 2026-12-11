@@ -54,8 +54,9 @@ public:
             const auto& item = program_.symbols[id];
             if (item.kind != SymbolKind::Class) continue;
             if (item.name == "$class") root_ = id;
+            // A record is a value, never the class of a reference.
             if (item.generics.empty() && !item.name.starts_with('$') && !item.name.starts_with('&') &&
-                allocated_.contains(id))
+                !has_attribute(item, AttributeId::ClassRecord) && allocated_.contains(id))
                 classes_.push_back(id);
         }
         // Deeper classes first, so that the first test that holds names the
@@ -187,6 +188,10 @@ private:
             const auto kind = has_attribute(item, AttributeId::ClassRecord) ? Kind::Record : Kind::Class;
             return {kind, item.name, qualified(type.symbol)};
         }
+        case TypeKind::Record:
+            // A record is named as a class is, with the record kind.
+            if (!valid(type.symbol)) return {Kind::Record, type.name, type.name};
+            return {Kind::Record, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Void: return {Kind::Other, "void", "void"};
         default: return {Kind::Other, type.name, type.name};
         }

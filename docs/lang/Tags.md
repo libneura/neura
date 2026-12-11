@@ -33,7 +33,7 @@ arg   := [ident ':'] literal
 
 A literal is a string, an integer or floating-point number (with an optional `-`), `true` or `false`, a qualified name such as `area` or `Shapes.area`, or a bracketed list of those. Tag names are PascalCase. `.[A, B]` is a group of tags on one line; several tag lines and groups may stack, and their tags apply together. Tags belong to the declaration that follows them:
 
-- a `let`, `const`, or `last` declaration, with or without `export` and `static`, including functions, overload groups (the tags apply to every alternative), classes, interfaces, modules, enums, and singletons, at the top of a file, inside a module, class, interface, or [anonymous class](Types.md#anonymous-classes) body, or as a local binding inside a function body;
+- a `let`, `const`, or `last` declaration, with or without `export` and `static`, including functions, overload groups (the tags apply to every alternative), classes, interfaces, modules, enums, and singletons, at the top of a file, inside a module, class, or interface body, or as a local binding inside a function body;
 - an enum variant, written before the variant's name: `#Likely Ready,`;
 - a parameter, written before its name: `func(#Unit("ms") timeout: int64)`.
 
@@ -56,9 +56,9 @@ let Ticket = class (
 );
 ```
 
-[download.nra](../../examples/tags/download.nra) shows tags with `last` fields, accessors, and anonymous classes in one program.
+[download.nra](../../examples/tags/download.nra) shows tags with `last` fields and accessors, beside an anonymous record, in one program.
 
-A tag on a member of an anonymous class makes that body a class of its own where it is written, as a method or an accessor does, so two bodies whose fields differ only in their tags are never the same type ([Types](Types.md#anonymous-classes)).
+A field of an [anonymous record](Types.md#anonymous-records) takes documentation tags only, which are kept nowhere: every anonymous record with the same fields is one type, whose fields keep no tags.
 
 ### The tag sigil
 

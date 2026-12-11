@@ -1,0 +1,19 @@
+// A record holding a borrow of a local is a value in its frame, as a tuple is.
+import Std.Io.Console as console;
+import Std.Program as program;
+const Slot = enum (Empty, Borrow(&int));
+const R = record (s: Slot);
+const peek = func(slot: Slot) -> int => match (slot) {
+    Slot.Borrow(value) => value,
+    Slot.Empty => 0,
+};
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let local: int = 41;
+        let t = (Slot.Borrow(&local), 1);
+        match (t) { (s, n) => { console.print_line(peek(s).to_string()); } }
+        let r = R(Slot.Borrow(&local));
+        console.print_line(peek(r.s).to_string());
+        return program.ExitCode.Ok;
+    };
+);

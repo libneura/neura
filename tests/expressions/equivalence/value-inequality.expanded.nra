@@ -2,7 +2,7 @@
 import Std.Io.Console as console;
 import Std.Program as program;
 
-const Point = record (x: int, y: int);
+let Point = class (export x: int, export y: int);
 
 let Box = class (
     export let size: int = 0;

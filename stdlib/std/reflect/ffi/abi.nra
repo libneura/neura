@@ -143,7 +143,7 @@ export let Abi = module (
 
         export override let equals = func(other: class) -> bool {
             if (other is that: AbiLayout) {
-                return to_string() == that.to_string() && target === that.target;
+                return to_string() == that.to_string() && target == that.target;
             }
             return false;
         };
@@ -165,17 +165,17 @@ export let Abi = module (
         last arch = before(triple, "-");
         if (arch == "x86_64" || arch == "amd64") {
             if (contains(triple, "windows")) {
-                return Optional<Target>.Some(new Target(triple, CallingConvention.Win64, 8, 4));
+                return Optional<Target>.Some(Target(triple, CallingConvention.Win64, 8, 4));
             }
-            return Optional<Target>.Some(new Target(triple, CallingConvention.SystemV64, 8, 8));
+            return Optional<Target>.Some(Target(triple, CallingConvention.SystemV64, 8, 8));
         }
         if (arch == "aarch64" || arch == "arm64") {
             if (contains(triple, "windows")) {
                 return Optional<Target>.None;
             }
-            return Optional<Target>.Some(new Target(triple, CallingConvention.Aapcs64, 8, 8));
+            return Optional<Target>.Some(Target(triple, CallingConvention.Aapcs64, 8, 8));
         }
-        return if (arch == "wasm32") Optional<Target>.Some(new Target(triple, CallingConvention.Wasm32, 4, 4))
+        return if (arch == "wasm32") Optional<Target>.Some(Target(triple, CallingConvention.Wasm32, 4, 4))
         else Optional<Target>.None;
     };
 

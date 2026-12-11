@@ -149,7 +149,7 @@ let App = module:program.Entry (
         let xs: char[] = ['a', '\\u{1F600}'];
         let items: List<char> = new(['a', 'b']);
         let grid: char[][] = [['a'], ['c', 'd']];
-        let marks: Mark[] = [new Mark('m', 1)];
+        let marks: Mark[] = [Mark('m', 1)];
         let pairs: (char, int32)[] = [('p', 2)];
         initial = 'Z';
         let code = letter as uint32;
@@ -463,7 +463,7 @@ let Circle = class: Shape (
 );
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let user = new User(7 as int64, "ada");
+        let user = User(7 as int64, "ada");
         let badge = new Badge();
         let circle: Shape = new Circle();
         console.print_line(user.name);
@@ -497,6 +497,157 @@ let App = module:program.Entry (
         self.client.event('terminated')
         outputs = ''.join(e['body']['output'] for e in self.client.events if e.get('event') == 'output')
         self.assertEqual(outputs, 'ada\n')
+
+    def test_a_record_and_an_optional_record_show_their_components(self):
+        # A record local, a T? of a record present and absent, a record in a
+        # field and a nested record: the variables view and a watch show
+        # the components, or nil, as the image's record descriptors give
+        # them (docs/runtime/NVR.md, Record descriptors). A Spread? has its
+        # record's words out of component order (a, b, then label), in a
+        # local, a field and a component.
+        path = self.source('values.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
+const Point = record (x: int32, label: string);
+const Line = record (from: Point, to: Point?);
+const Spread = record (a: int32, label: string, b: int32);
+const Outer = record (inner: Spread?, n: int32);
+let Holder = class (
+    export let point: Point = Point(5, "held");
+    export let spread: Spread? = Spread(3, "far", 4);
+    export let init = func { };
+);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let point = Point(7, "ada");
+        let some: Point? = Point(8, "bo");
+        let none: Point? = nil;
+        let line = Line(point, nil);
+        let holder = new Holder();
+        let spread: Spread? = Spread(1, "near", 2);
+        let outer = Outer(spread, 9);
+        console.print_line(point.label);
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 22}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        variables = {item['name']: item for item in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        children = lambda item: {child['name']: child for child in self.client.request(
+            'variables', {'variablesReference': item['variablesReference']})['variables']}
+        point = children(variables['point'])
+        self.assertEqual(point['x']['value'], '7')
+        self.assertIn('ada', point['label']['value'])
+        self.assertEqual(variables['none']['value'], 'nil')
+        self.assertEqual(variables['none']['variablesReference'], 0)
+        # An `R?` is typed `R?`, present or absent, as every optional is.
+        self.assertEqual((variables['point']['type'], variables['some']['type'], variables['none']['type']),
+                         ('Point', 'Point?', 'Point?'))
+        some = children(variables['some'])
+        self.assertEqual(some['x']['value'], '8')
+        self.assertIn('bo', some['label']['value'])
+        line = children(variables['line'])
+        self.assertEqual(children(line['from'])['x']['value'], '7')
+        self.assertEqual((line['to']['value'], line['to']['type']), ('nil', 'Point?'))
+        held = children(children(variables['holder'])['point'])
+        self.assertEqual(held['x']['value'], '5')
+        spread = children(variables['spread'])
+        self.assertEqual((spread['a']['value'], spread['b']['value']), ('1', '2'))
+        self.assertIn('near', spread['label']['value'])
+        inner = children(children(variables['outer'])['inner'])
+        self.assertEqual((inner['a']['value'], inner['b']['value']), ('1', '2'))
+        far = children(children(variables['holder'])['spread'])
+        self.assertEqual((far['a']['value'], far['b']['value']), ('3', '4'))
+        self.assertIn('far', far['label']['value'])
+        for expression, expected in (('point.x', '7'), ('some.x', '8'), ('line.from.x', '7'), ('holder.point.x', '5'),
+                                     ('spread.b', '2'), ('outer.inner.b', '2'), ('outer.n', '9'),
+                                     ('holder.spread.b', '4')):
+            result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+            self.assertEqual(result['result'], expected, expression)
+        self.assertEqual(self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'none'})['result'],
+                         'nil')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_a_list_element_of_a_record_type_shows_its_components(self):
+        # A record in a list is shown as the record is in a local: one element
+        # variable with the record's components as children, and `points[0].x`
+        # evaluates to the component. The element is shown as words today.
+        path = self.source('points.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
+const Point = record (x: int32, label: string);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let points: List<Point> = new([Point(7, "ada"), Point(8, "bo")]);
+        console.print_line(points[0].label);
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 7}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        variables = {item['name']: item for item in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        elements = self.client.request('variables', {'variablesReference': variables['points']['variablesReference']})['variables']
+        self.assertEqual(len(elements), 2)
+        self.assertNotEqual(elements[0]['variablesReference'], 0, elements[0])
+        first = {child['name']: child for child in self.client.request(
+            'variables', {'variablesReference': elements[0]['variablesReference']})['variables']}
+        self.assertEqual(first['x']['value'], '7')
+        self.assertIn('ada', first['label']['value'])
+        result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': 'points[1].x'})
+        self.assertEqual(result['result'], '8')
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
+
+    def test_an_optional_record_in_a_list_shows_nil_or_its_components(self):
+        # A `Point?` element of a list: a present one is the record, shown
+        # with its components as a record local is, and an absent one is
+        # nil, in the variables view and in a watch.
+        path = self.source('maybes.nra', '''import Std.Io.Console as console;
+import Std.Program as program;
+const Point = record (x: int32, label: string);
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let maybes: List<Point?> = new([Point(7, "ada"), nil]);
+        console.print_line(maybes.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);
+''')
+        self.launch(path)
+        self.client.request('setBreakpoints', {'source': {'path': str(path)}, 'breakpoints': [{'line': 7}]})
+        self.client.request('configurationDone')
+        self.assertEqual(self.client.event('stopped')['reason'], 'breakpoint')
+        frame = self.frame()
+        scopes = self.client.request('scopes', {'frameId': frame['id']})['scopes']
+        variables = {item['name']: item for item in self.client.request(
+            'variables', {'variablesReference': scopes[0]['variablesReference']})['variables']}
+        elements = self.client.request('variables', {'variablesReference': variables['maybes']['variablesReference']})['variables']
+        self.assertEqual([(item['type'], item['value']) for item in elements],
+                         [('Point?', 'Point(x: 7, label: "ada")'), ('Point?', 'nil')])
+        self.assertEqual(elements[1]['variablesReference'], 0)
+        first = {child['name']: child for child in self.client.request(
+            'variables', {'variablesReference': elements[0]['variablesReference']})['variables']}
+        self.assertEqual(first['x']['value'], '7')
+        for expression, expected, typed in (('maybes[0].x', '7', 'int32'), ('maybes[0]', 'Point(x: 7, label: "ada")', 'Point?'),
+                                            ('maybes[1]', 'nil', 'Point?')):
+            result = self.client.request('evaluate', {'frameId': frame['id'], 'expression': expression})
+            self.assertEqual((result['result'], result['type']), (expected, typed), expression)
+        self.client.request('continue')
+        self.assertEqual(self.client.event('exited')['exitCode'], 0)
+        self.client.event('terminated')
 
     def test_private_namesakes_stop_in_the_class_that_declares_them(self):
         # docs/lang/Polymorphism.md, Private members: Base's call of its

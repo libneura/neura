@@ -881,6 +881,71 @@ export let Main = module:program.Entry (
     cleanup();
 }
 
+// A `T?` of a record is no host data: a host binding cannot answer one or
+// take one, and a host callback cannot take or give one, each E0710 at the
+// declaration. So no host answer, and no foreign call through the host
+// services of Std.DynamicForeign, writes the tag word of such an optional:
+// a construction in the program writes 0 or 1.
+NEURA_TEST(conversion, a_record_optional_does_not_cross_the_host_boundary) {
+    const auto library = fs::temp_directory_path() / ("neura-record-host-" + std::to_string(::getpid()));
+    const auto program_dir = library.string() + "-program";
+    fs::remove_all(library);
+    fs::remove_all(program_dir);
+    fs::create_directories(library / "std" / "probe");
+    fs::create_directories(program_dir);
+    fs::copy(library_root() / "std", library / "std", fs::copy_options::recursive | fs::copy_options::skip_existing);
+    const auto main = fs::path(program_dir) / "main.nra";
+    std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Answers as probe;
+import Std.Program as program;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = probe.used();
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"    let answer = func -> Answer host(\"neura.probe.answer\", 1);\n",
+         "a host result needs exactly Ok or Ok(T), and Error(uint32)"},
+        {"    let take = func(p: P?) -> Plain host(\"neura.probe.take\", 1);\n",
+         "this parameter cannot cross the host boundary"},
+        {"    let called = func(p: P?) -> int64 { return 0; } callback(\"neura.probe.called\", 1);\n",
+         "this parameter cannot cross the host boundary"},
+        {"    let given = func(n: int64) -> P? { return nil; } callback(\"neura.probe.given\", 1);\n",
+         "a host callback result must be void or cross the host boundary"},
+    };
+    const auto cleanup = [&] {
+        fs::remove_all(library);
+        fs::remove_all(program_dir);
+    };
+    try {
+        for (const auto& [declaration, message] : cases) {
+            std::ofstream(library / "std" / "probe" / "answers.nra", std::ios::binary)
+                << "export let Answers = module (\n"
+                   "    export const P = record (name: string, n: int64);\n"
+                   "    export const Answer = enum (Ok(P?), Error(uint32));\n"
+                   "    export const Plain = enum (Ok(int64), Error(uint32));\n"
+                << declaration
+                << "    export let used = func -> int64 => 0;\n"
+                   ");\n";
+            bool rejected = false;
+            try {
+                lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library);
+            } catch (const Diagnostic& error) {
+                rejected = true;
+                check_equal(std::string(error.code()), std::string("E0710"), "the code for " + declaration);
+                check_equal(std::string(error.what()), message, "the message for " + declaration);
+                check(error.span.file.ends_with("answers.nra"), "in the library module: " + error.span.file);
+            }
+            check(rejected, "refused: " + declaration);
+        }
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
+}
+
 #endif
 
 

@@ -1,0 +1,10 @@
+parallel result present / present half 2
+parallel result absent / absent
+parallel item present / present item! 2
+parallel item absent / absent
+reflection set present / present set 2
+reflection set absent / absent
+reflection set present / present payload 3
+json decode present / present d 4
+json decode absent / absent
+json decode absent / absent

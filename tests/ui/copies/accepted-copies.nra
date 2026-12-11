@@ -1,9 +1,9 @@
 // Copies that compile (docs/design/Records030.md, edge cases 41, 42, 43, 53,
 // 54, 55 and 56).
 const User = record (id: int64, name: string, active: bool);
-let user = new User(7, "Ada", true);
-const Node = record (value: int, next: Node?);
-let node = new Node(1, nil);
+let user = User(7, "Ada", true);
+const Node = record (value: int, children: List<Node>);
+let node = Node(1, new);
 
 // Cases 41 and 42.
 let renamed = with(user) { name: "Grace" };
@@ -14,7 +14,7 @@ let trailing = with(user) { name: "G", };
 // Case 53: a copy of a copy.
 let twice = with(with(user) { id: 1 }) { name: "x" };
 // Case 54: a replacement that is itself a copy.
-let linked = with(node) { next: with(node) { } };
+let linked = with(node) { children: new([with(node) { }]) };
 // Case 55: the copy has the source's type.
 let typed: User = with(user) { };
 // Case 56: a comment between `new` and `with`, and a line break before `{`.

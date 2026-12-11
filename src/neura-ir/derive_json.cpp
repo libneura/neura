@@ -46,7 +46,7 @@ public:
              << "> => from_json(CodecSupport.parse(text)?);\n";
         for (std::size_t i = 0; i < shapes_.size(); ++i) {
             const auto& shape = shapes_[i];
-            if (shape.type.kind != TypeKind::Enum && shape.type.kind != TypeKind::Object) continue;
+            if (shape.type.kind != TypeKind::Enum && shape.type.kind != TypeKind::Record) continue;
             out_ << "    let encode" << i << " = func(value: " << shape.spelling
                  << ", path: string) -> CodecResult<CodecJson> {\n";
             encode(shape);
@@ -85,7 +85,7 @@ private:
         const auto& shape = shapes_[index];
         if (shape.type.kind != TypeKind::Tuple) {
             const auto direction = std::string(encoding ? "encode" : "decode");
-            const bool aggregate = shape.type.kind == TypeKind::Object || shape.type.kind == TypeKind::Enum;
+            const bool aggregate = shape.type.kind == TypeKind::Record || shape.type.kind == TypeKind::Enum;
             const auto callee = aggregate ? direction + std::to_string(index)
                                           : "CodecSupport." + direction + "_" + shape.spelling;
             return callee + "(" + value + ", " + path + ")?";
@@ -202,6 +202,7 @@ private:
             error(result, prefix.empty() ? "type" : "payload", "path + " + literal(prefix));
             out_ << " }\n";
         }
+        bool defaults = false;
         for (std::size_t i = 0; i < slots.size(); ++i) {
             const auto& slot = slots[i];
             const auto number = std::to_string(i);
@@ -211,29 +212,66 @@ private:
             if (named)
                 out_ << "        let null" << number << " = match (raw" << number
                      << ") { CodecJson.Null => true, _ => false, };\n";
+            // A component with a default is decoded, in its turn, only when
+            // its member is present; a missing member takes the default once
+            // every component without one is decoded (decode_defaults).
+            const bool defaulted = named && slot.defaulted;
+            defaults = defaults || defaulted;
+            const auto name = defaulted ? "given" + number : nth(i);
             if (named && !slot.optional) {
-                out_ << "        if (!seen" << i << " || null" << number << ") { ";
+                out_ << "        if (" << (defaulted ? "seen" + number + " && " : "!seen" + number + " || ") << "null"
+                     << number << ") { ";
                 error(result, "missing", place);
                 out_ << " }\n";
             }
             const auto value = named ? "raw" + number : "items[" + number + "]";
             const auto opt = "CodecOptional<" + shapes_[slot.shape].spelling + ">";
             const auto outer = "CodecOptional<" + opt + ">";
+            const auto held = slot.twice ? outer : slot.optional ? opt : shapes_[slot.shape].spelling;
+            if (defaulted)
+                out_ << "        last " << name << ": CodecOptional<" << held << ">; if (!seen" << number << ") { "
+                     << name << " = CodecOptional<" << held << ">.None; } else {\n";
+            const auto target = defaulted ? "present" + number : name;
             if (slot.twice) {
-                out_ << "        last " << nth(i) << ": " << outer << "; if (!seen" << i << ") { " << nth(i) << " = "
-                     << outer << ".None; } else if (null" << number << ") { " << nth(i) << " = " << outer
+                out_ << "        last " << target << ": " << outer << "; if (!seen" << i << ") { " << target << " = "
+                     << outer << ".None; } else if (null" << number << ") { " << target << " = " << outer
                      << ".Some(" << opt << ".None); } else {\n";
             } else if (slot.optional) {
-                out_ << "        last " << nth(i) << ": " << opt << "; if (seen" << i << " && !null" << number
+                out_ << "        last " << target << ": " << opt << "; if (seen" << i << " && !null" << number
                      << ") {\n";
             }
             const auto expr = convert(slot.shape, value, place, result, false);
             if (slot.twice)
-                out_ << "        " << nth(i) << " = " << outer << ".Some(" << opt << ".Some(" << expr << ")); }\n";
+                out_ << "        " << target << " = " << outer << ".Some(" << opt << ".Some(" << expr << ")); }\n";
             else if (slot.optional)
-                out_ << "        " << nth(i) << " = " << opt << ".Some(" << expr << "); } else { "
-                     << nth(i) << " = " << opt << ".None; }\n";
-            else out_ << "        last " << nth(i) << " = " << expr << ";\n";
+                out_ << "        " << target << " = " << opt << ".Some(" << expr << "); } else { "
+                     << target << " = " << opt << ".None; }\n";
+            else out_ << "        last " << target << " = " << expr << ";\n";
+            if (defaulted)
+                out_ << "        " << name << " = CodecOptional<" << held << ">.Some(" << target << "); }\n";
+        }
+        if (defaults) decode_defaults(slots, result);
+    }
+
+    // The components with a default whose member is missing take the
+    // default as construction evaluates it: the record is constructed from
+    // the components without one, by name, and each missing component is
+    // read from it.
+    void decode_defaults(const std::vector<CodecSlot>& slots, const std::string& result) {
+        out_ << "        const defaults = " << result << "(";
+        bool first = true;
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            if (slots[i].defaulted) continue;
+            out_ << (first ? "" : ", ") << slots[i].name << ": " << nth(i);
+            first = false;
+        }
+        out_ << ");\n";
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            if (!slots[i].defaulted) continue;
+            const auto number = std::to_string(i);
+            out_ << "        last " << nth(i) << " = match (given" << number << ") { CodecOptional.Some(item"
+                 << number << ") => item" << number << ", CodecOptional.None => defaults." << slots[i].name
+                 << ", };\n";
         }
     }
 
@@ -267,7 +305,8 @@ private:
             out_ << "        match (value) {\n"
                  << "        CodecJson.Object(items) => {\n";
             decode_slots(s.slots, true, result, "");
-            out_ << "        return CodecResult<" << result << ">.Ok(new " << result << "(";
+            // A record is constructed without `new`, from every component.
+            out_ << "        return CodecResult<" << result << ">.Ok(" << result << "(";
             for (std::size_t i = 0; i < s.slots.size(); ++i) {
                 if (i) out_ << ", ";
                 out_ << nth(i);

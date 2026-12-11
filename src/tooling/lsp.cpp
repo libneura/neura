@@ -1476,14 +1476,12 @@ class Server {
                 std::string parameters;
                 const auto declared = session_.documents.find(symbol->file);
                 for (const auto &member : symbol->declaration->members)
-                    if (member.kind == Declaration::Kind::Function && member.name == "init" &&
+                    if (member.kind == Declaration::Kind::Binding && !member.static_member && member.type &&
                         declared != session_.documents.end())
-                        for (const auto &parameter : member.parameters)
-                            parameters += (parameters.empty() ? "" : ", ") + parameter.name + ": " +
-                                          declared->second.source.substr(parameter.type.span.offset,
-                                                                         parameter.type.span.length);
+                        parameters += (parameters.empty() ? "" : ", ") + member.name + ": " +
+                                      declared->second.source.substr(member.type->span.offset, member.type->span.length);
                 markdown.insert(markdown.size() - 3, "// generated\nexport let init = func(" + parameters +
-                                ");\nexport let equals = func(other: class) -> bool;\n"
+                                ");\nexport let equals = func(other: " + symbol->declaration->name + ") -> bool;\n"
                                 "export let hash_code = func() -> uint32;\nexport let to_string = func() -> string;\n");
             }
             if (!symbol->documentation.empty())

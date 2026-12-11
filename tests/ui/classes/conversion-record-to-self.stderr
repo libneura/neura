@@ -1,0 +1,9 @@
+error[E0588]: 'Point' converts to Point, which it already is
+ --> $DIR/conversion-record-to-self.nra:5:1
+  |
+5 | const Point = record (x: int64) implements Convertible<Point> (
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... conforms to Convertible<Point>, and Point is the record itself
+  |
+  = note: 'as' reaches the record itself and its interfaces without calling user code
+
+For more information about this error, try `neura explain E0588`.

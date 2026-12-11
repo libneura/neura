@@ -18,7 +18,7 @@ The complete language as of Neura 0.2.0, in the order you need it. The specifica
 - [Tuples and destructuring](#tuples-and-destructuring)
 - [Enums and `match`](#enums-and-match)
 - [Classes](#classes)
-- [Fields, accessors, construction, and anonymous classes](#fields-accessors-construction-and-anonymous-classes)
+- [Fields, accessors, construction, and anonymous records](#fields-accessors-construction-and-anonymous-records)
 - [Static members and singletons](#static-members-and-singletons)
 - [Inheritance and abstract classes](#inheritance-and-abstract-classes)
 - [Interfaces](#interfaces)
@@ -507,7 +507,7 @@ let line = warning.format();
 - Reading a field before anything stored to it traps at run time (`read of an uninitialized field`).
 - `new` with the wrong arguments: `expected 2 argument(s)`. Several standard library classes have private constructors (a `Seal` parameter): use their module's `create`/`of` functions.
 
-## Fields, accessors, construction, and anonymous classes
+## Fields, accessors, construction, and anonymous records
 
 These are covered in full, with their rules and error codes, in [classes.md](classes.md). In short:
 
@@ -541,15 +541,12 @@ const bump = func -> int {
 };
 
 let low: Gauge, high: int = new, 10;      // a multiple declaration
-let point: class (
-    export let x: int = 0;
-    export let y: int = 0;
-) = new;                                      // an anonymous class
+let point: record (x: int, y: int) = record { x: 0, y: 0 };  // an anonymous record
 ```
 
 - `obj.field` and `obj.field = v` call the accessors from outside the class; inside it a bare name is the storage. Get-only fields are read-only outside (`E0510`).
 - `= new;` / `= new(args);` construct the type the annotation, assignment, result type, or parameter names; `let a = new;` is `E0420`.
-- A `class ( ... )` body in a type position is an anonymous class; a body of plain exported typed `let` fields is the same type wherever it is written.
+- `record (x: int, y: int)` is an anonymous record type, the same type wherever the same fields are written in any order; `record { x: 0, y: 0 }` is a value of it, and `with(point) { x: 1 }` a copy with a field replaced. A `class ( ... )` body in a type position is retired (`E0298`).
 
 ## Static members and singletons
 

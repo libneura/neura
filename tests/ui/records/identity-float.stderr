@@ -1,0 +1,10 @@
+error[E0597]: '!==' is not defined for a record
+ --> $DIR/identity-float.nra:3:43
+  |
+3 | const f = func(a: P?, b: P?) -> bool => a !== b;
+  |                                           ^^^ P? is a value and has no identity
+  |
+  = note: '==' compares a float component by IEEE 754 and a class component by identity; '.equals()' compares a float by its bits and a class component with its 'equals'
+  = help: compare with '!a.equals(b)' to keep this comparison, or with '!='
+
+For more information about this error, try `neura explain E0597`.

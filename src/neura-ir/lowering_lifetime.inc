@@ -84,6 +84,7 @@ void Lowering::lower_defer(std::vector<IrNode>& instructions, const Statement& s
                        : "defer a function that handles the result");
         throw error;
     }
+    reject_saved_mut_call(call, syntax.span, "deferred");
     const auto number = ++lifetime_statements_;
     std::vector<IrNode> saved;
     hoist_operands(call, saved, number, context);
@@ -149,7 +150,6 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     // binding's type.
     std::optional<IrType> declared;
     if (stmt.binding_type) {
-        mark_binding_annotation(*stmt.binding_type);
         declared = type(*stmt.binding_type, context);
         expected_origin_ = ExpectedOrigin{stmt.binding_type->span, "expected because of this type", &*stmt.binding_type, true};
     }

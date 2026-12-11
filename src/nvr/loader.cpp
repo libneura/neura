@@ -2,6 +2,7 @@
 
 #include "kernel_binding.hpp"
 #include "names.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2239,11 +2240,9 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
     }
     const auto major = header.u16();
     const auto minor = header.u16();
-    if (major != major_version || minor > minor_version || minor == reserved_minor_version) {
+    if (major != major_version || minor > minor_version) {
         fail(Kind::Unsupported, "header: format version " + std::to_string(major) + "." + std::to_string(minor) +
                                     " is not supported; this loader accepts 1.0 through 1." +
-                                    std::to_string(reserved_minor_version - 1) + " and 1." +
-                                    std::to_string(reserved_minor_version + 1) + " through 1." +
                                     std::to_string(minor_version));
     }
     const auto profile = header.u32();
@@ -2518,6 +2517,20 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         }
     }
     Validator(image).run();
+    // The record descriptors of an image of 1.17 or later, when it has them,
+    // must describe its words; before 1.17 a RECD section is opaque. They are
+    // metadata that nothing executes from, so an image without them runs the
+    // same and loads.
+    if (minor >= record_descriptors_minor_version) {
+        std::optional<RecordDescriptors> descriptors;
+        try {
+            descriptors = decode_record_descriptors(image);
+        } catch (const std::exception& error) {
+            fail(Kind::Malformed, error.what());
+        }
+        if (descriptors)
+            if (const auto refusal = record_descriptor_refusal(image, *descriptors)) fail(Kind::Invalid, *refusal);
+    }
     return image;
 }
 

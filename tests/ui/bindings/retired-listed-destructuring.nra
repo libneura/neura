@@ -1,7 +1,7 @@
 // Names in parentheses with one value each are retired (E0224); the fix
 // writes the names without parentheses and moves the annotation's types
 // after them, one type for a run of names written alike. A comment between
-// the names stays, and each anonymous class keeps a type of its own.
+// the names stays, and two anonymous record types written alike are one run.
 let Counter = class (
     export let count: int = 0;
 );
@@ -16,7 +16,7 @@ let f = func() -> int {
                  int) = 4, 5;
     let (g, // the first
          h) = 6, 7;
-    let (u, v): (class (export let n: int = 1;), class (export let n: int = 1;)) = new, new;
+    let (u, v): (record (n: int), record (n: int)) = record { n: 1 }, record { n: 1 };
     if (let (r, s) = 1, 2; r < s) {
         return r;
     }

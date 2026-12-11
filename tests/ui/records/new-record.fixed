@@ -1,0 +1,3 @@
+// A record is constructed without 'new'; the fix removes it.
+const P = record (x: int, y: int);
+const f = func() -> P => P(1, 2);

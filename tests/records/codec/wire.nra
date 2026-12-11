@@ -52,7 +52,7 @@ let App = module:program.Entry (
         result_line(EntryJson.decode("{\"key\":null,\"low\":1.0}"));
         result_line(EntryJson.decode("{\"key\":null,\"low\":1e2}"));
         result_line(EntryJson.decode("{\"key\":{\"id\":18446744073709551616},\"low\":0}"));
-        result_line(NumberJson.encode(new Number(float64.from_bits(9221120237041090561))));
+        result_line(NumberJson.encode(Number(float64.from_bits(9221120237041090561))));
         result_line(NumberJson.decode("{\"real\":1e999}"));
         result_line(VariantJson.decode("{\"variant\":\"Stop\"}"));
         result_line(VariantJson.decode("{\"variant\":\"Stop\",\"payload\":null}"));

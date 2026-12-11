@@ -55,14 +55,14 @@ Minor version 16 is the version without class hooks, which 0.3.1 removed. It add
 
 ### Version 1.17
 
-Minor version 17 belongs to another step of the 0.3.1 language revision (value records), which this runtime does not implement: the loader and the writer refuse an image that declares it.
+Minor version 17 adds the optional `RECD` section of [record descriptors](#record-descriptors-117). A writer that writes the section declares 1.17 or later; in an image of 1.16 or less a section tagged `RECD` is opaque.
 
 ### Version 1.18
 
 Minor version 18 marks the words that hold a `char` in the optional `NAME` section: their names end in `.$char` ([Names](#names)). Nothing that execution reads changes, and the loader accepts an image of an earlier version with such names, which a tool reads as plain `uint32` words. `neura build` declares 1.18 only for an image whose `NAME` section has the marker, so an image built with `--no-source-map`, or for a program without a `char` binding, keeps its lower version.
 
 - A writer emits the lowest minor version whose features the image uses. A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 16 and 18, and refuses 17 ([Version 1.17](#version-117)). A feature newer than the version declared by the image makes the image malformed.
+- The loader accepts major version 1 with minor versions 0 through 18. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |
@@ -72,6 +72,7 @@ Minor version 18 marks the words that hold a `char` in the optional `NAME` secti
 | `FUNC` | Function, frame, block, and exit records | Yes |
 | `GETR` | Fields the program reads through a getter, for the debugger (checked by the loader; never read by execution) | Optional |
 | `GLOB` | Global slot declarations | Yes |
+| `RECD` | [Record descriptors](#record-descriptors-117) (1.17): the records of the image and the words that hold each; metadata that the loader checks | Optional |
 | `GRPH` | Neuron graph records | Yes |
 | `IMPT` | Host import declarations | Yes |
 | `KERN` | Kernel records (1.6); present exactly when the image has a kernel exit | Yes, when present |
@@ -493,6 +494,51 @@ Names are qualified source names, such as `Objects.Counter.bump`, or description
 A value of several words is named by its first word and then by suffixes on the same name (`pair.0`, `pair.1`; for an enum `x.tag` and `x.Some.0`). Two suffixes mark a value whose words a debugger should show as one: `.$any.tag` on the first word of an `any` ([Backend](../Backend.md)), and `.$optional.tag` on the tag word of an instance of the library's `Optional` enum, whose payload words are then named `.Some.0` and the rest of the payload's own suffixes after it. Where an optional holds an optional or an `any`, each layer carries its own marker (`x.Some.0.$optional.tag`). A `char` payload keeps its `.$char` after the payload's suffixes, under every layer (`x.Some.0.$char`, `x.Some.0.Some.0.$char`); a pooled word of an enum is marked only when every variant that uses it holds a `char` there. The marker is decided by the compiler's own record of the enum, not by a name, so a user enum keeps `.tag`. These are names, which a loader never reads: an image written without them or with older names runs and re-encodes identically, an older debugger shows the words under the names it finds, and the image's executable sections are the same bytes with or without the markers. They add no format version of their own; `.$optional` belongs to the definition of version 15.
 
 Every record must name an entity of the image: `index` is below the image's count of functions, layouts or globals, a field's `sub` is below its layout's field count, a slot's `sub` is below its function's frame size, and `sub` is zero for the other kinds. A section with a record that does not, or that is truncated, has trailing bytes or an unknown kind, is unreadable as a whole, and tools show no names. The loader does not check the section, so the image loads and runs the same either way.
+### Record descriptors (1.17)
+
+A [record](../lang/Types.md#records) is stored as the words of its components, in frame slots, fields, globals and collection elements, so nothing else in an image says which words form one record. The `RECD` section does. It is metadata: nothing executes from it, and an image runs the same without it, its output, traps, step count and peak heap cells alike, at every tier. `neura build` writes it whenever the program holds a record anywhere, with or without `--no-source-map` (which omits only debugging data, while this section is checked by the loader), and an image built from `.nir` has the same bytes as one built from source. A writer that writes the section declares 1.17; an image of 1.17 without the section loads and runs. In an image that declares 1.16 or less a section tagged `RECD` is an unknown optional section, kept as opaque bytes, so such images load and run as before.
+
+All integers are little-endian; a text is `length:u32` and that many UTF-8 bytes, and a word list is `count:u32` and that many `u32` word indices. The section contains `version:u32` (1), `records:u32`, and the records; then `placements:u32` and the placements.
+
+- A record is `name:text`, `components:u32`, and per component `name:text`, `kind:u8` and its contents: kind 0 is words, `count:u32` and that many type indexes; kind 1 is a record held inline, `record:u32`; kind 2 is a `T?` of a record, `tag:u32`, the type of its tag word, then `record:u32` and a word list: the position, among the component's own words, of the tag word and then of each of the record's words in the record's order. A component names only an earlier record, so no record holds itself.
+- A placement is `place:u8` (0 frame slots of a function, 1 fields of a layout, 2 elements of a collection, 3 globals), `owner:u32` (the function, the layout, the element type, or 0 for globals), `record:u32`, `optional:u8` (1 when the place holds a `T?` of the record) and a word list: the index of each word of the place that holds the record, in the record's order, after the index of the tag word for a `T?`. Placements are in ascending order of place, owner and word list.
+
+A record is identified by its index in the section, which is what a component or a placement names. Its name is a label for display, the name the source gives the record without its module, so two records may have one name, as `P` and `Inner.P` do; the decompiler shows each with its index.
+
+The words of a record are its components' words in order. A kind 0 or kind 1 component's words are in the component's order; a `T?` of a record, as a kind 2 component or an optional placement, has its tag word and its record's words wherever its word list says, because the pooling of [payload words](#types-constants-and-storage) puts a record whose components repeat a word type apart out of component order. `neura build` describes the frame slots of each local and parameter, each class field, each global and the elements of each collection whose type is a record or a `T?` of one, except a record element of one word: its element type is the word's own type, which a collection of that word type shares, so a placement on it would describe both. A record held inside a tuple or inside the payload of an enum other than `T?` is described only as that value's words.
+
+The loader reads a 1.17 image's section, when it has one, after the validator and refuses the image as invalid, naming the reason, when:
+
+- a word index of a placement or of a kind 2 component is past its slot, field, element or component (`a record word index is past its slot, field or element`);
+- a word list names one word twice (`a record's word list names one word twice`);
+- a word list's length is not that of its record's words, with the tag word for a `T?` (`a record's word list differs in length from its record`);
+- placements are not in ascending order (`record placements are out of order`);
+- two placements of one place and owner name one word (`two record placements name one word`);
+- a component's type differs from the type of the word it describes (`a component's type differs from its word's type`);
+- an element placement names an object type (`a record descriptor is on a class-reference word`): a record is held inline, never behind a reference;
+- an optional placement or a kind 2 component has a tag word that is not `uint32` (`an optional record has no tag word`);
+- a record's or a component's name is not UTF-8 (`a record or component name is not UTF-8`);
+- a record has no components (`has no components`): the language has no record without one;
+- a record names two components alike (`has two components named`);
+- a placement or a component names a function, layout, type or record the image lacks (`a record descriptor names a type the image lacks`).
+
+The loader checks the descriptors against the image's types, not against the values the words hold at run time. In particular it does not refuse a record whose words could hold what the language never puts there, such as nil in a class component the record's type says is never absent, or a tag word other than 0 or 1 in a `T?`: an image carries no proof of which values a word holds, and the loader does no data flow, so no such check could be sound. Each word keeps the run-time checks of its own type: a nil reference traps where the program uses it.
+
+Nothing range-checks the tag word of a `T?`, at load or at run time. For a tag other than 0 or 1 the result of each construct is deterministic and the same at every tier, and safety does not depend on the tag: each construct reads the tag and the record's words as values of their own types, so such a tag only chooses among the construct's own paths. The constructs do not agree on whether such a tag is present, because each tests the tag its own way:
+
+| Construct | What it tests the tag against | A tag of 7 |
+| --- | --- | --- |
+| Presence test (`== nil`, `!= nil`), `??`, `?.`, unwrap, `==` with a value, `hash_code`, `to_string` | 0, the ordinal of `None` | present |
+| Equality of a record, tuple or collection that holds a `T?` | none: the two tag words are compared with each other | differs from a present 1 and from an absent 0 |
+| `match`: a `nil` arm, and a `Some(p)` arm | the `nil` arm against 0, the `Some` arm against 1, each arm in written order | no arm: a `match` without `_` traps with reason 3 (`no match arm matches the value`), whichever arm is first |
+| `match` with a record pattern, `R(c, n)` or `R { n }`, or a binding `p: R` | 0: the arm is taken when the tag is not 0 | present: that arm |
+| `match` with `_` | as above, then `_` | the `_` arm |
+| Derived JSON encoder, which matches each optional component with a `Some` arm and then a `None` arm | 1, then 0 | no arm: the encoding traps with reason 3 |
+
+A `match` tests its arms in written order and checks the last one too ([Match](../lang/Types.md#match)): a `nil` arm tests the tag against 0, a `Some(p)` arm against 1, and a record pattern or a typed binding takes a tag that is not 0. So a tag that is neither 0 nor 1 takes the first record pattern or typed binding, and otherwise no arm unless one is `_`. A tag that reads as present reads the record's words as they are. Over the words of the absent form, which are a nil class word, the empty text word and a zero list word, each component keeps the run-time check of its own type: using the class word traps as a nil class reference, the text word reads as the empty text, and using the list word traps as an invalid reference handle. A program's own code writes only 0 or 1: every `T?` value is made by a construction in the image. No host answer or host callback carries one, as a host binding takes and gives only host data (scalars, text, and arrays, lists and tuples of them), which is also all that a foreign call through `Std.DynamicForeign` exchanges; a parallel item's argument and result, a value written by reflection and a value decoded from JSON carry the words such a construction wrote.
+
+A section whose bytes do not parse makes the image malformed. The decompiler shows each record and each placement as read from the section, marked `[descriptors]` ([Decompiler](../Decompiler.md#reconstruction-form)); without the section it shows the words alone. Execution reads no descriptor: `typeof`, a record's default `to_string`, derived codecs and reflection compile the names they need into constants ([Project](../Project.md)).
+
 
 ### Getter reads
 

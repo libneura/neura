@@ -1,0 +1,4 @@
+const twice = func() -> int {
+    let value = record { x: 1, y: 2, x: 3 };
+    return value.y;
+};

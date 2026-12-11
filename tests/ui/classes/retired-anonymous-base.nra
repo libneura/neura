@@ -1,0 +1,8 @@
+// An anonymous class with a base, or with interfaces, is retired (E0298)
+// without a fix: declare a named class.
+let Base = class ( export let n: int = 0; );
+let Named = interface ( export let label = func -> string; );
+
+const make = func() -> Base => new class : Base ( export let extra: int = 1; )();
+
+const name = func() -> Named => new class implements Named ( export override let label = func -> string => "x"; )();

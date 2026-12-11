@@ -1,2 +1,0 @@
-// The umbrella type holds any class (edge case 19).
-const P = record (c: class);

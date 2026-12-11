@@ -1,6 +1,7 @@
 #include "decompile.hpp"
 
 #include "nvr/names.hpp"
+#include "nvr/records.hpp"
 
 #include <algorithm>
 #include <array>
@@ -732,6 +733,53 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
             if (const auto state = generator_state(*names, i); !state.empty()) out << "\n  " << state;
         }
         out << "\n";
+    }
+    // Records come from the RECD descriptors (NVR 1.17), metadata that the
+    // loader checks against the words they describe; they are not inferred
+    // from the circuit. Without the section a record's words are shown as
+    // the words they are.
+    std::optional<nvr::RecordDescriptors> records;
+    if (std::max(image.minor_version, nvr::required_minor_version(image)) >= nvr::record_descriptors_minor_version) {
+        try {
+            records = nvr::decode_record_descriptors(image);
+        } catch (const std::invalid_argument&) {
+        }
+    }
+    if (records) {
+        static constexpr const char* places[] = {"slot of", "field of", "element of", "global"};
+        for (std::uint32_t r = 0; r < records->records.size(); ++r) {
+            const auto& record = records->records[r];
+            out << "record R" << r << " " << record.name << " (";
+            for (std::size_t c = 0; c < record.components.size(); ++c) {
+                const auto& component = record.components[c];
+                out << (c == 0 ? "" : ", ") << component.name << ": ";
+                switch (component.kind) {
+                case nvr::RecordComponentKind::Words:
+                    for (std::size_t w = 0; w < component.types.size(); ++w)
+                        out << (w == 0 ? "" : " ") << type_name(image, component.types[w]);
+                    break;
+                case nvr::RecordComponentKind::Record: out << "R" << component.record; break;
+                case nvr::RecordComponentKind::OptionalRecord:
+                    out << "R" << component.record << "? words";
+                    for (const auto word : component.words) out << " " << word;
+                    break;
+                }
+            }
+            out << ")  [descriptors]\n";
+        }
+        for (const auto& placement : records->placements) {
+            out << "  R" << placement.record << (placement.optional ? "? at " : " at ")
+                << places[static_cast<int>(placement.place)];
+            switch (placement.place) {
+            case nvr::RecordPlace::Slot: out << " " << printer.function_name(placement.owner); break;
+            case nvr::RecordPlace::Field: out << " L" << placement.owner; break;
+            case nvr::RecordPlace::Element: out << " " << type_name(image, placement.owner); break;
+            case nvr::RecordPlace::Global: break;
+            }
+            out << (placement.words.size() == 1 ? ", word" : ", words");
+            for (const auto word : placement.words) out << " " << word;
+            out << "  [descriptors]\n";
+        }
     }
     for (std::uint32_t i = 0; i < image.globals.size(); ++i) {
         const auto& global = image.globals[i];

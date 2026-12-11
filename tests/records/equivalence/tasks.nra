@@ -1,5 +1,5 @@
-// A record is shared between tasks as an #Immutable object is: passed to
-// `spawn` and sent on a channel, the same object arrives (edge case 36).
+// A record crosses between tasks as the tuple of its components does: passed
+// to `spawn` and sent on a channel, an equal value arrives (edge case 36).
 import Std.Concurrent.Channel as channels;
 import Std.Io.Console as console;
 import Std.Program as program;
@@ -16,7 +16,7 @@ const forward = func(paths: channels.Sender<Path>, path: Path) -> int {
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let path = new Path(new Point(1, 2), new Point(4, 6), "diagonal");
+        let path = Path(Point(1, 2), Point(4, 6), "diagonal");
         const (sender, receiver, closer) = channels.open<Path>(1);
         scope {
             last measured = spawn length(path);
@@ -25,7 +25,7 @@ export let Main = module : program.Entry (
                 channels.Received.Value(value) => value,
                 _ => nil,
             };
-            if (!arrived) {
+            if (arrived == nil) {
                 trap_with_message("the record did not arrive on the channel");
             }
             console.print_line(measured.join().to_string() + " " + sent.join().to_string());

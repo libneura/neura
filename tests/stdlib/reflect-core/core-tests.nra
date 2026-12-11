@@ -74,7 +74,7 @@ let CoreTests = module (
         last point = types.of<Point>();
         test.assert_equal_string("7:Point@core-tests.nra", point.identity);
         test.assert_equal_string("92f14a6d22122dc1fc818b3296d5b226", type_ids.to_hex(point.id));
-        test.assert(point.id === type_ids.of_identity(point.identity));
+        test.assert(point.id == type_ids.of_identity(point.identity));
     };
 
     export let test_scalars_have_the_fixed_ordinals = func() -> void {
@@ -90,7 +90,7 @@ let CoreTests = module (
     };
 
     export let test_record_descriptor = func() -> void {
-        last point = types.of_value(new Point(1, 2));
+        last point = types.of_value(Point(1, 2));
         test.assert(point.kind == kinds.TypeKind.Record);
         test.assert_equal_string("Point", point.name);
         test.assert_equal_int32(2, point.fields.length);
@@ -100,8 +100,8 @@ let CoreTests = module (
         test.assert(!point.fields[0].writable());
         test.assert_equal_int32(1, point.constructors.length);
         test.assert_equal_string("init(x: int32, y: int32)", point.constructors[0].to_string());
-        test.assert(point.layout.form == layouts.Form.Reference);
-        test.assert(point.info() === typeof(new Point(1, 2)));
+        test.assert(point.layout.form == layouts.Form.Tuple);
+        test.assert(point.info() == typeof(Point(1, 2)));
     };
 
     export let test_class_descriptor_with_base_interface_property_and_tags = func() -> void {
@@ -232,24 +232,24 @@ let CoreTests = module (
         test.assert(registry.find_id(point.id) == point);
         test.assert(registry.at(point.ordinal) == point);
         test.assert(registry.find_name("NoSuchType") == nil);
-        test.assert(types.of_info(typeof(new Point(0, 0))) == point);
+        test.assert(types.of_info(typeof(Point(0, 0))) == point);
     };
 
     export let test_reflectable = func() -> void {
         test.assert(reflectables.descriptor<Point>() == types.of<Point>());
         test.assert_equal_string("Circle", reflectables.descriptor_of(new Circle() as Shape).name);
-        test.assert_equal_int32(2, reflectables.cursor(new Point(1, 2)).child(1).value().get<int32>());
+        test.assert_equal_int32(2, reflectables.cursor(Point(1, 2)).child(1).value().get<int32>());
     };
 
     // The descriptor of a value agrees with typeof, which describes an object of a class it cannot name by its
     // static type (Expressions030 ec829ffd).
     export let test_descriptor_agrees_with_typeof = func() -> void {
-        last anonymous: Base = new class : Base ( export let extra: int32 = 1; )();
-        test.assert(types.of_value(anonymous).info() === typeof(anonymous));
-        test.assert(types.of_value(Holder.kept).info() === typeof(Holder.kept));
+        last derived: Base = new Circle();
+        test.assert(types.of_value(derived).info() == typeof(derived));
+        test.assert(types.of_value(Holder.kept).info() == typeof(Holder.kept));
         last shape: Shape = new Circle();
-        test.assert(types.of_value(shape).info() === typeof(shape));
+        test.assert(types.of_value(shape).info() == typeof(shape));
         last none: Shape? = nil;
-        test.assert(types.of_value(none).info() === typeof(none));
+        test.assert(types.of_value(none).info() == typeof(none));
     };
 );

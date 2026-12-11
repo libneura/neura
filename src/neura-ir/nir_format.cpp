@@ -135,8 +135,11 @@ bool never_absent_type(const IrType& type) {
 
 std::uint16_t type_minor(const IrType& type) {
     if (type.kind == TypeKind::Char) return nir_char_minor;
+    if (type.kind == TypeKind::Record) return nir_value_records_minor;
     if (never_absent_type(type)) return nir_non_null_minor;
-    if (type.kind == TypeKind::Object && type.name.starts_with('&')) return 7;
+    // A borrow of a type parameter names its referent as its argument (0.3.1).
+    if (type.kind == TypeKind::Object && type.name.starts_with('&'))
+        return type.arguments.empty() ? 7 : nir_value_records_minor;
     if (is_function_value(type) || (type.kind == TypeKind::Enum && !type.arguments.empty())) return 3;
     return type.kind == TypeKind::Tuple ? 2 : 0;
 }
@@ -776,10 +779,9 @@ public:
         position_ = magic.size();
         const auto major = u16();
         minor_ = u16();
-        if (major != nir_major_version || minor_ > nir_minor_version || minor_ == nir_reserved_minor) {
+        if (major != nir_major_version || minor_ > nir_minor_version) {
             fail("NeuraIR format " + std::to_string(major) + "." + std::to_string(minor_) +
-                 " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_reserved_minor - 1) +
-                 " and 1." + std::to_string(nir_reserved_minor + 1) + " through 1." + std::to_string(nir_minor_version));
+                 " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_minor_version));
         }
         // 1.11 and 1.12 belong to milestones merged beside this one and add
         // no operation here.
@@ -1085,10 +1087,12 @@ private:
     IrType type(std::size_t depth) {
         enter(depth);
         IrType value;
-        const auto max_kind = minor_ >= nir_char_minor ? TypeKind::Char
-                            : minor_ >= nir_any_minor  ? TypeKind::Any
-                            : aggregates_              ? TypeKind::Tuple
-                                                       : TypeKind::Callable;
+        // Char (1.24) precedes Record (1.23) in kind order. From the any
+        // minor on, either kind is read and type_minor refuses it, with the
+        // format it requires, in a file older than its own minor.
+        const auto max_kind = minor_ >= nir_any_minor ? TypeKind::Record
+                              : aggregates_           ? TypeKind::Tuple
+                                                      : TypeKind::Callable;
         value.kind = static_cast<TypeKind>(tag(static_cast<std::uint8_t>(max_kind), "type kind"));
         value.name = text();
         value.symbol = reference();
@@ -1096,7 +1100,12 @@ private:
         // Before 1.21 a class, interface or any type could hold nil. The file
         // is read as it was written; whoever links it reads each of those
         // types as its optional (legacy_optional.hpp).
-        if (!never_absent_type(value) && type_minor(value) > minor_) fail("type requires a newer NeuraIR format");
+        if (!never_absent_type(value) && type_minor(value) > minor_)
+            fail(value.kind == TypeKind::Record ? "a record type requires NeuraIR format 1." +
+                                                      std::to_string(nir_value_records_minor)
+                 : value.kind == TypeKind::Char ? "the char type requires NeuraIR format 1." +
+                                                      std::to_string(nir_char_minor)
+                                                : std::string("type requires a newer NeuraIR format"));
         return value;
     }
 
@@ -1221,9 +1230,17 @@ private:
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
+                if (has_attribute(value, AttributeId::FunctionMut) && minor_ < nir_value_records_minor)
+                    fail("symbol '" + value.name + "': function.mut requires NeuraIR format 1." +
+                         std::to_string(nir_value_records_minor));
                 if (has_attribute(value, AttributeId::GeneratorResume) && minor_ < nir_lifetime_minor)
                     fail("symbol '" + value.name + "': generator.resume requires NeuraIR format 1." +
                          std::to_string(nir_lifetime_minor));
+                // A record before 1.23 was a final reference class, and is
+                // read as one: its values stay references, as written.
+                if (minor_ < nir_value_records_minor)
+                    std::erase_if(value.attributes,
+                                  [](const IrAttribute& item) { return item.id == AttributeId::ClassRecord; });
             }
         }
         return value;

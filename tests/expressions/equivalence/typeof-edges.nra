@@ -1,5 +1,5 @@
-// typeof edge cases (docs/design/Expressions030.md, typeof): an anonymous
-// class held as its base, an absent optional interface value, a class
+// typeof edge cases (docs/design/Expressions030.md, typeof): a subclass
+// held as its base, an absent optional interface value, a class
 // constructed only in a static initializer and held as an optional, the same
 // value narrowed, and a plain base reference. typeof of an optional `T?` is
 // the optional type, absent or present; a plain class reference, narrowed or
@@ -10,13 +10,14 @@ import Std.Program as program;
 let Named = interface ( export let label = func -> string; );
 let Base = class ( export let n: int = 0; );
 let Only = class : Base ( );
+let Extended = class : Base ( export let extra: int = 1; );
 let Holder = class (
     export static let kept: Base? = new Only();
 );
 
 export let Main = module : program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        let anon: Base = new class : Base ( export let extra: int = 1; )();
+        let anon: Base = new Extended();
         let named: Named? = nil;
         console.print_line(typeof(anon).kind.to_string() + " " + typeof(anon).name);
         console.print_line(typeof(named).kind.to_string() + " " + typeof(named).name);

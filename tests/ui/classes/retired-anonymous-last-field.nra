@@ -1,0 +1,6 @@
+// An anonymous class with a 'last' field is a class of its own: retired
+// (E0298) without a fix.
+let ticket: class (
+    export last id: int;
+    export let label: string = "";
+) = new;

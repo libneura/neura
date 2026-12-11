@@ -32,7 +32,7 @@ export let Members = module (
 
     /// @brief The flags of a field. `Secret` is the `#Sensitive` tag; Neura has no volatile fields.
     .Since("0.3.0")
-    export const FieldFlags = record (constant: bool, last: bool, property: bool, secret: bool, skipped: bool);
+    export const FieldFlags = record (constant: bool, last_field: bool, property: bool, secret: bool, skipped: bool);
 
     /// @brief The visibility of a field.
     .Since("0.3.0")
@@ -41,7 +41,7 @@ export let Members = module (
     /// @brief The flags of a field.
     .Since("0.3.0")
     export let flags = func(field: FieldInfo) -> FieldFlags =>
-        new FieldFlags(field.is_const, field.is_last, field.is_property(),
+        FieldFlags(field.is_const, field.is_last, field.is_property(),
             model.find_attribute(field.attributes, "Sensitive") != nil,
             model.find_attribute(field.attributes, "Skip") != nil);
 

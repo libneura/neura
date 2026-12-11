@@ -1,6 +1,6 @@
-// The derived codec and absence (Types.md, Deriving a JSON codec): a record's components take no default, so the
-// member of every component that is not optional is required, missing or null; an optional component's member is
-// left out when absent and decodes from a missing member or null to nil. A program's own enum named `Optional`
+// The derived codec and absence (Types.md, Deriving a JSON codec): the member of every component that is not
+// optional and has no default is required, missing or null; an optional component's member is left out when
+// absent and decodes from a missing member or null to nil. Components with a default are in defaults.nra. A program's own enum named `Optional`
 // with `None` and `Some(T)` is not the optional: its member is required and written as an enum.
 import Std.Encoding.Json as json;
 import Std.Io.Console as console;
@@ -26,8 +26,8 @@ const written = func(row: Row) -> string => match (RowJson.encode(row)) {
 
 let App = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(written(new Row(1, nil, Optional<int>.None)));
-        console.print_line(written(new Row(2, "n", Optional<int>.Some(3))));
+        console.print_line(written(Row(1, nil, Optional<int>.None)));
+        console.print_line(written(Row(2, "n", Optional<int>.Some(3))));
         console.print_line(show("{\"mine\":{\"variant\":\"None\"}}"));
         console.print_line(show("{\"size\":null,\"mine\":{\"variant\":\"None\"}}"));
         console.print_line(show("{\"size\":1,\"mine\":{\"variant\":\"None\"}}"));

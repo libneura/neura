@@ -107,13 +107,23 @@ auto process_id() {
 #endif
 }
 
-// A fresh directory below the system temporary directory, removed with
-// everything in it when the test ends.
+// Where a test's Unix socket paths go. A socket address holds 103 bytes of
+// path on macOS, and the temporary directory of a macOS user is some 60 bytes
+// below the root, which leaves too little for the paths of the grant tests.
+fs::path short_temporary_root() {
+#ifdef __APPLE__
+    return "/tmp";
+#else
+    return fs::temp_directory_path();
+#endif
+}
+
+// A fresh directory below the system temporary directory, or below `root`,
+// removed with everything in it when the test ends.
 class TemporaryDirectory {
 public:
-    explicit TemporaryDirectory(std::string_view name) {
-        path_ = fs::temp_directory_path() /
-                ("neura-host-" + std::string(name) + "-" + std::to_string(process_id()));
+    explicit TemporaryDirectory(std::string_view name, const fs::path& root = fs::temp_directory_path()) {
+        path_ = root / ("neura-host-" + std::string(name) + "-" + std::to_string(process_id()));
         fs::remove_all(path_);
         fs::create_directories(path_);
         path_ = fs::canonical(path_);
@@ -836,6 +846,26 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
     check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
+    // A part with a leading zero is no address on any host, whatever the C
+    // library's inet_pton makes of it, and is a shorthand where the library's
+    // resolver would read it as a number.
+    {
+        using neura::nvm::provider::strict_inet_pton;
+        unsigned char raw[16];
+        for (const char* address : {"177.0.0.1", "0.0.0.0", "10.0.200.1", "255.255.255.255"}) {
+            check(strict_inet_pton(AF_INET, address, raw) == 1, address);
+        }
+        for (const char* refused : {"0177.0.0.1", "1.02.3.4", "1.2.3.00", "08.1.1.1", "127.1", ""}) {
+            check(strict_inet_pton(AF_INET, refused, raw) == 0, std::string("refused: ") + refused);
+        }
+        for (const char* address : {"::1", "fe80::1", "::ffff:127.0.0.1", "2001:db8::10.0.0.1", "::"}) {
+            check(strict_inet_pton(AF_INET6, address, raw) == 1, address);
+        }
+        for (const char* refused : {"::ffff:0177.0.0.1", "::ffff:1.2.3.04", "1.2.3.4"}) {
+            check(strict_inet_pton(AF_INET6, refused, raw) == 0, std::string("refused: ") + refused);
+        }
+        check(neura::nvm::provider::numeric_shorthand("0177.0.0.1"), "a leading zero");
+    }
     // A timeout near INT64_MAX is no practical limit: the deadline stops at
     // the clock's last point instead of wrapping into the past.
     {
@@ -1588,7 +1618,7 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
 // grant; an abstract name needs only the network grant. A path outside the
 // --allow-fs prefixes is CapabilityDenied whether or not it exists.
 NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
-    TemporaryDirectory dir("unixgrant");
+    TemporaryDirectory dir("unixgrant", short_temporary_root());
     const auto allowed = dir.path() / "allowed";
     const auto outside = dir.path() / "outside";
     fs::create_directories(allowed);
@@ -1727,7 +1757,7 @@ NEURA_TEST(host, unix_socket_paths_need_the_file_grant) {
 // descriptor. Either way no socket is made or reached beside the link's
 // target.
 NEURA_TEST(host, unix_socket_paths_refuse_a_directory_swapped_after_the_check) {
-    TemporaryDirectory dir("unixswap");
+    TemporaryDirectory dir("unixswap", short_temporary_root());
     const auto allowed = dir.path() / "allowed";
     const auto outside = dir.path() / "outside";
     fs::create_directories(allowed / "d");

@@ -92,7 +92,7 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
     const auto percent = text.find('%');
     if (percent != std::string::npos) {
         std::uint32_t scope = 0;
-        if (::inet_pton(AF_INET6, text.substr(0, percent).c_str(), &v6->sin6_addr) != 1 ||
+        if (strict_inet_pton(AF_INET6, text.substr(0, percent).c_str(), &v6->sin6_addr) != 1 ||
             !zone_index(text.substr(percent + 1), scope))
             return false;
         v6->sin6_family = AF_INET6;
@@ -100,12 +100,12 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
         v6->sin6_scope_id = scope;
         address.info.ai_family = AF_INET6;
         address.info.ai_addrlen = sizeof(sockaddr_in6);
-    } else if (::inet_pton(AF_INET, host, &v4->sin_addr) == 1) {
+    } else if (strict_inet_pton(AF_INET, host, &v4->sin_addr) == 1) {
         v4->sin_family = AF_INET;
         v4->sin_port = htons(static_cast<std::uint16_t>(port));
         address.info.ai_family = AF_INET;
         address.info.ai_addrlen = sizeof(sockaddr_in);
-    } else if (::inet_pton(AF_INET6, host, &v6->sin6_addr) == 1) {
+    } else if (strict_inet_pton(AF_INET6, host, &v6->sin6_addr) == 1) {
         v6->sin6_family = AF_INET6;
         v6->sin6_port = htons(static_cast<std::uint16_t>(port));
         address.info.ai_family = AF_INET6;

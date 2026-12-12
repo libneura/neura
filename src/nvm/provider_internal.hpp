@@ -228,9 +228,16 @@ GrantedPath granted_path(const Capabilities& capabilities, const std::vector<Res
 // shorthands such as "127.1", "2130706433", "0x7f.0.0.1" or "0177.0.0.1".
 // The address services treat such text as a host name, which no name
 // service answers (NotFound), so a program that checked a host with the
-// library reaches only what it checked. The forms inet_pton takes, an IPv6
-// address with a "%zone" included, are numeric addresses as before.
+// library reaches only what it checked. The forms strict_inet_pton takes, an
+// IPv6 address with a "%zone" included, are numeric addresses as before.
 bool numeric_shorthand(const std::string& host);
+
+// inet_pton with one reading on every host. C libraries differ on an IPv4
+// part written with a leading zero: glibc refuses "0177.0.0.1", macOS reads
+// it as 177.0.0.1, and inet_aton reads it as the octal 127.0.0.1. Such text
+// is not an address here, alone or at the end of an IPv6 address, as it is
+// none to Std.Net.Core.IpAddr. Every provider parses with this.
+int strict_inet_pton(int family, const char* text, void* out);
 
 using Adder = std::function<void(HostSignature, FunctionService::Handler)>;
 // Adds version 1 and cancellable version 2, or a later version alone.

@@ -125,19 +125,41 @@ HostType option_values() { return HostType(Kind::List, std::vector<HostType>{int
 
 } // namespace
 
+int strict_inet_pton(int family, const char* text, void* out) {
+    const std::string_view whole(text);
+    std::string_view quad = whole;
+    if (family == AF_INET6) {
+        const auto colon = whole.rfind(':');
+        quad = colon == std::string_view::npos ? std::string_view{} : whole.substr(colon + 1);
+        if (quad.find('.') == std::string_view::npos) quad = {};
+    }
+    for (std::size_t start = 0; start < quad.size();) {
+        const auto dot = quad.find('.', start);
+        const auto part = quad.substr(start, dot == std::string_view::npos ? dot : dot - start);
+        if (part.size() > 1 && part.front() == '0') return 0;
+        if (dot == std::string_view::npos) break;
+        start = dot + 1;
+    }
+    return ::inet_pton(family, text, out);
+}
+
 bool numeric_shorthand(const std::string& host) {
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
-    // This build never asks the system's resolver, and takes only inet_pton's
-    // forms already.
+    // This build never asks the system's resolver, and takes only
+    // strict_inet_pton's forms already.
     (void)host;
     return false;
 #else
     if (host.empty() || host.find('\0') != std::string::npos) return false;
     in_addr v4{};
-    if (::inet_pton(AF_INET, host.c_str(), &v4) == 1) return false;
+    if (strict_inet_pton(AF_INET, host.c_str(), &v4) == 1) return false;
     in6_addr v6{};
     const auto zone = host.find('%');
-    if (::inet_pton(AF_INET6, host.substr(0, zone).c_str(), &v6) == 1) return false;
+    if (strict_inet_pton(AF_INET6, host.substr(0, zone).c_str(), &v6) == 1) return false;
+    // What this C library's inet_pton takes and strict_inet_pton does not has
+    // a part with a leading zero, which its resolver may read as a number too.
+    if (::inet_pton(AF_INET, host.c_str(), &v4) == 1 ||
+        ::inet_pton(AF_INET6, host.substr(0, zone).c_str(), &v6) == 1) return true;
 #ifdef _WIN32
     // GetAddrInfoW reads the same shorthands; with AI_NUMERICHOST it never
     // asks a name service.
@@ -224,13 +246,13 @@ bool numeric_address(const std::string& host, std::int32_t port, sockaddr_storag
     const std::string text = host.empty() ? "0.0.0.0" : host == "localhost" ? "127.0.0.1" : host;
     auto* v4 = reinterpret_cast<sockaddr_in*>(&out);
     auto* v6 = reinterpret_cast<sockaddr_in6*>(&out);
-    if (::inet_pton(AF_INET, text.c_str(), &v4->sin_addr) == 1) {
+    if (strict_inet_pton(AF_INET, text.c_str(), &v4->sin_addr) == 1) {
         v4->sin_family = AF_INET;
         v4->sin_port = htons(static_cast<std::uint16_t>(port));
         length = sizeof(sockaddr_in);
         return true;
     }
-    if (::inet_pton(AF_INET6, text.c_str(), &v6->sin6_addr) == 1) {
+    if (strict_inet_pton(AF_INET6, text.c_str(), &v6->sin6_addr) == 1) {
         v6->sin6_family = AF_INET6;
         v6->sin6_port = htons(static_cast<std::uint16_t>(port));
         length = sizeof(sockaddr_in6);
@@ -785,13 +807,13 @@ bool numeric_address(const std::string& host, std::int32_t port, sockaddr_storag
     const std::string text = host.empty() ? "0.0.0.0" : host == "localhost" ? "127.0.0.1" : host;
     auto* v4 = reinterpret_cast<sockaddr_in*>(&out);
     auto* v6 = reinterpret_cast<sockaddr_in6*>(&out);
-    if (::inet_pton(AF_INET, text.c_str(), &v4->sin_addr) == 1) {
+    if (strict_inet_pton(AF_INET, text.c_str(), &v4->sin_addr) == 1) {
         v4->sin_family = AF_INET;
         v4->sin_port = htons(static_cast<std::uint16_t>(port));
         length = sizeof(sockaddr_in);
         return true;
     }
-    if (::inet_pton(AF_INET6, text.c_str(), &v6->sin6_addr) == 1) {
+    if (strict_inet_pton(AF_INET6, text.c_str(), &v6->sin6_addr) == 1) {
         v6->sin6_family = AF_INET6;
         v6->sin6_port = htons(static_cast<std::uint16_t>(port));
         length = sizeof(sockaddr_in6);
@@ -2174,8 +2196,8 @@ HostCompletion multicast_exchange(const std::string& bytes, std::int64_t window,
     if (const auto error = start_sockets()) return fail(*error);
 #endif
     ip_mreq group{};
-    ::inet_pton(AF_INET, "224.0.0.251", &group.imr_multiaddr);
-    if (!interface_address.empty() && ::inet_pton(AF_INET, interface_address.c_str(), &group.imr_interface) != 1) {
+    strict_inet_pton(AF_INET, "224.0.0.251", &group.imr_multiaddr);
+    if (!interface_address.empty() && strict_inet_pton(AF_INET, interface_address.c_str(), &group.imr_interface) != 1) {
         return fail(host_error::invalid_input);
     }
     const ScopedSocket socket{new_socket(AF_INET, SOCK_DGRAM)};

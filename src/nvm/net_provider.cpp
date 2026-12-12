@@ -1065,12 +1065,12 @@ std::optional<std::uint32_t> resolve(const std::string& host, std::int32_t port,
         auto node = std::make_unique<NumericAddress>();
         auto* v4 = reinterpret_cast<sockaddr_in*>(&node->storage);
         auto* v6 = reinterpret_cast<sockaddr_in6*>(&node->storage);
-        if (::inet_pton(AF_INET, text, &v4->sin_addr) == 1) {
+        if (strict_inet_pton(AF_INET, text, &v4->sin_addr) == 1) {
             v4->sin_family = AF_INET;
             v4->sin_port = htons(static_cast<std::uint16_t>(port));
             node->info.ai_family = AF_INET;
             node->info.ai_addrlen = sizeof(sockaddr_in);
-        } else if (::inet_pton(AF_INET6, text, &v6->sin6_addr) == 1) {
+        } else if (strict_inet_pton(AF_INET6, text, &v6->sin6_addr) == 1) {
             v6->sin6_family = AF_INET6;
             v6->sin6_port = htons(static_cast<std::uint16_t>(port));
             node->info.ai_family = AF_INET6;

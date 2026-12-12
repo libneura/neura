@@ -237,8 +237,8 @@ struct Address {
     int family = AF_UNSPEC;
 
     explicit Address(const char* text) {
-        if (::inet_pton(AF_INET, text, bytes.data()) == 1) family = AF_INET;
-        else if (::inet_pton(AF_INET6, text, bytes.data()) == 1) family = AF_INET6;
+        if (strict_inet_pton(AF_INET, text, bytes.data()) == 1) family = AF_INET;
+        else if (strict_inet_pton(AF_INET6, text, bytes.data()) == 1) family = AF_INET6;
     }
 
     bool operator==(const Address&) const = default;
@@ -337,7 +337,7 @@ Url parse_url(std::string_view text) {
         const auto remainder = host.substr(close + 1);
         host = host.substr(1, close - 1);
         unsigned char raw[16];
-        if (::inet_pton(AF_INET6, std::string(host).c_str(), raw) != 1) reject(host_error::invalid_input);
+        if (strict_inet_pton(AF_INET6, std::string(host).c_str(), raw) != 1) reject(host_error::invalid_input);
         if (!remainder.empty()) {
             if (remainder.front() != ':') reject(host_error::invalid_input);
             port = remainder.substr(1);
@@ -521,8 +521,8 @@ class Connection {
                     reject(host_error::other);
                 X509_VERIFY_PARAM_set_hostflags(SSL_get0_param(ssl_), X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
                 unsigned char address[16];
-                const bool numeric = ::inet_pton(AF_INET, url.host.c_str(), address) == 1 ||
-                                     ::inet_pton(AF_INET6, url.host.c_str(), address) == 1;
+                const bool numeric = strict_inet_pton(AF_INET, url.host.c_str(), address) == 1 ||
+                                     strict_inet_pton(AF_INET6, url.host.c_str(), address) == 1;
                 if (numeric ? !X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl_), url.host.c_str())
                             : !(SSL_set_tlsext_host_name(ssl_, url.host.c_str()) &&
                                 SSL_set1_dnsname(ssl_, url.host.c_str())))

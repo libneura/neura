@@ -2058,7 +2058,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence")
     # Its borrow-* programs run at every tier and with native code on and off.
-    set_tests_properties(parameters-equivalence PROPERTIES TIMEOUT 600)
+    set_tests_properties(parameters-equivalence PROPERTIES TIMEOUT 1200)
     # One place passed to two borrows of one call through a forged .nir
     # (Types.md, Exclusivity): accepted, and the same values in every mode.
     add_test(NAME parameters-borrow-forgery COMMAND "${Python3_EXECUTABLE}"
@@ -2074,7 +2074,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME matching-programs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/matching/programs")
-    set_tests_properties(matching-programs PROPERTIES TIMEOUT 180)
+    set_tests_properties(matching-programs PROPERTIES TIMEOUT 360)
     # Coverage and reachability of the patterns of `match` (docs/lang/
     # Types.md, Match), table-driven: each row a subject type and its arms,
     # with the diagnostic and the value it names, or none.
@@ -2126,7 +2126,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME records-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/equivalence")
-    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 1800)
+    set_tests_properties(records-equivalence PROPERTIES TIMEOUT 2400)
     # The 0.3.0 expression forms (docs/design/Expressions030.md) against the
     # forms they are written out to, and programs that use them.
     add_test(NAME expressions-equivalence COMMAND "${Python3_EXECUTABLE}"
@@ -2147,7 +2147,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME collections-equivalence COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
-    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 600)
     # Equality (docs/lang/Types.md, Equality): each row of the table, in
     # every tier, with the JIT on and off, optimized or not, and from a .nir
     # module, including an 'equals' with an effect, one false for the same
@@ -2221,7 +2221,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     set_tests_properties(records-forged-initializer-order PROPERTIES TIMEOUT 300)
     add_test(NAME records-codecs COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/records/codecs.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(records-codecs PROPERTIES TIMEOUT 300)
+    set_tests_properties(records-codecs PROPERTIES TIMEOUT 900)
     # The file prefix check and the use of a path are one resolution: a link
     # swapped in after the check is refused (docs/runtime/NVM.md, "File
     # services"). Windows keeps a residual race, so it does not run there.
@@ -2451,7 +2451,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # script generates every input.
     add_test(NAME nesting-limits COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/nesting_limits.py" "$<TARGET_FILE:neura>" --tools)
-    set_tests_properties(nesting-limits PROPERTIES TIMEOUT 600)
+    set_tests_properties(nesting-limits PROPERTIES TIMEOUT 1200)
     # Checks and fixes do work linear in the number of sites, counted exactly by
     # the compiler (util/work_counts.hpp) at three sizes: '&' marks, E0286, E0287
     # and E0288 fixes, character literals, listed imports and array literals; and

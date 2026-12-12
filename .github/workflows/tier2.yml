@@ -5,6 +5,13 @@ name: Tier 2
 # workflow. It holds no secrets and its token can only read the repository.
 on:
   workflow_dispatch:
+    inputs:
+      blacksmith_sanitizers:
+        description: >-
+          Also run the six address sanitizer shards on Blacksmith runners
+          (paid minutes, counted at twice their wall time)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -307,14 +314,22 @@ jobs:
   # The tests are split into six shards by CTest number, each built and run
   # by its own job: in two shards the 0.3.0 suite no longer fit the time
   # limits.
+  #
+  # With the blacksmith_sanitizers input, each shard also runs on a 4-vCPU
+  # Blacksmith runner, beside the copy on GitHub's runner and not in its
+  # place: those minutes are paid for, so the input is off unless the person
+  # who starts the run sets it, and a Blacksmith shard ends after 200 minutes.
+  # A difference between the two copies of a shard is first a finding about
+  # the runner's image.
   sanitizers:
-    name: Address and undefined-behavior sanitizers (Linux x86-64, shard ${{ matrix.shard }} of 6)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    name: Address and undefined-behavior sanitizers (Linux x86-64, shard ${{ matrix.shard }} of 6${{ matrix.runner != 'ubuntu-24.04' && ', Blacksmith' || '' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.runner == 'ubuntu-24.04' && 360 || 200 }}
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+        runner: ${{ fromJSON(inputs.blacksmith_sanitizers && '["ubuntu-24.04", "blacksmith-4vcpu-ubuntu-2404"]' || '["ubuntu-24.04"]') }}
     env:
       CC: gcc-14
       CXX: g++-14
@@ -322,10 +337,12 @@ jobs:
       # Tells the suites with a latency limit of their own that the build is
       # sanitized (tests/server/server_host_test.py).
       NEURA_TEST_SANITIZERS: "1"
-      # The decompiler's trace replay takes every fourth image of its corpus
-      # here: the whole corpus, about 8 hours under the address sanitizer,
-      # does not fit a job. Every other job replays every image.
-      NEURA_DECOMPILER_REPLAY_STRIDE: "4"
+      # The decompiler's trace replay, its lift claims and the placement tests
+      # take every fifth compiled image of the corpus here: the whole corpus,
+      # 4 to 8 hours each under the address sanitizer, does not fit a job.
+      # Five is not a multiple of a program's four builds, so the builds
+      # alternate. Every other job takes every image.
+      NEURA_TEST_CORPUS_STRIDE: "5"
       ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:abort_on_error=0
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     steps:
@@ -348,7 +365,7 @@ jobs:
       # the scale, each backend-reference-library shard inherits the former
       # suite's 5.5-hour limit (it ran for more than 3),
       # each decompiler behavior case gets 4 hours (trace-replay took 2.2,
-      # then reached its former 3, and replays a quarter of its corpus now),
+      # then reached its former 3, and replays a fifth of its corpus now),
       # and program-fuzz 2 hours
       # (it took 1), expressions-equivalence 1 hour (it reached its former
       # 30 minutes), and each lifecycle-* suite 3 hours (lifecycle-update took
@@ -360,13 +377,17 @@ jobs:
       # each independent fixture until the split entries have sanitizer data.
       # With NEURA_TEST_SANITIZERS they decompile only where a check needs the names.
       # backend-placement gets 4 hours: it took 8,369 s of its 9,000 in run
-      # 47451310522.
+      # 47451310522. A test without a limit of its own gets 4 hours and
+      # backend-fleet gets 4: lift-corpus took 8,745 s of the former 9,000,
+      # stdlib-crypto-pki 7,405 and backend-fleet 7,045.
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNEURA_TEST_FRAME_HOOKS=ON
           -DNEURA_STATIC_LAUNCHER=OFF
           -DNEURA_STATIC_DISPATCHER=OFF
           -DNEURA_TEST_TIMEOUT_SCALE=6
+          -DDART_TESTING_TIMEOUT=2400
+          -DNEURA_BACKEND_FLEET_TEST_TIMEOUT=2400
           -DNEURA_REFERENCE_TEST_TIMEOUT=3300
           -DNEURA_DECOMPILER_BEHAVIOR_TEST_TIMEOUT=2400
           -DNEURA_PROGRAM_FUZZ_TEST_TIMEOUT=1200
@@ -413,7 +434,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tier2-sanitizers-${{ matrix.shard }}
+          name: tier2-sanitizers-${{ matrix.shard }}${{ matrix.runner != 'ubuntu-24.04' && '-blacksmith' || '' }}
           path: |
             build/build.log
             build/ctest-junit.xml

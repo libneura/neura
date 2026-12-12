@@ -426,6 +426,34 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     return corpus;
 }
 
+std::size_t corpus_stride() {
+    const char* setting = std::getenv("NEURA_TEST_CORPUS_STRIDE");
+    if (!setting) {
+        return 1;
+    }
+    const auto stride = static_cast<std::size_t>(std::strtoull(setting, nullptr, 10));
+    check(stride >= 1 && stride <= 16, "NEURA_TEST_CORPUS_STRIDE must be a number from 1 to 16");
+    return stride;
+}
+
+const std::vector<CorpusImage>& sampled_image_corpus(const Environment& environment) {
+    const auto& corpus = image_corpus(environment);
+    const auto stride = corpus_stride();
+    if (stride == 1) {
+        return corpus;
+    }
+    static std::vector<CorpusImage> sampled;
+    if (sampled.empty()) {
+        std::size_t compiled = 0;
+        for (const auto& item : corpus) {
+            if (!item.compiled || compiled++ % stride == 0) {
+                sampled.push_back(item);
+            }
+        }
+    }
+    return sampled;
+}
+
 CapturingConsole::CapturingConsole(std::optional<std::size_t> capacity)
     : sink_(capacity ? nvm::StringSink(*capacity) : nvm::StringSink()), console_(sink_) {}
 

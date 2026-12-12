@@ -98,6 +98,9 @@ private:
     const PresenceResolver& resolver_;
     std::map<const PatternSyntax*, ArmPresence> arm_facts_;
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
+    // What each name bound in an open scope means, innermost last: a lookup
+    // does not depend on how many scopes are open.
+    std::map<std::string, std::vector<std::optional<std::size_t>>, std::less<>> bindings_;
     std::vector<std::string> names_;
     // The declared type of each binding of the body, by its number, or null.
     std::vector<const TypeSyntax*> declared_types_;
@@ -125,13 +128,29 @@ private:
     std::map<std::string, std::vector<std::size_t>, std::less<>> by_member_;
 
     std::optional<std::size_t> lookup(std::string_view name) const {
-        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
-            if (const auto found = scope->find(name); found != scope->end()) return found->second;
-        }
-        return std::nullopt;
+        const auto found = bindings_.find(name);
+        return found == bindings_.end() ? std::nullopt : found->second.back();
     }
 
-    void hide(std::string_view name) { scopes_.back().insert_or_assign(std::string(name), std::nullopt); }
+    // Binds `name` in the innermost scope, in place of what that scope bound
+    // it to before.
+    void bind(const std::string& name, std::optional<std::size_t> index) {
+        const bool added = scopes_.back().insert_or_assign(name, index).second;
+        auto& meanings = bindings_[name];
+        if (added) meanings.push_back(index);
+        else meanings.back() = index;
+    }
+
+    void pop_scope() {
+        for (const auto& [name, index] : scopes_.back()) {
+            const auto found = bindings_.find(name);
+            found->second.pop_back();
+            if (found->second.empty()) bindings_.erase(found);
+        }
+        scopes_.pop_back();
+    }
+
+    void hide(std::string_view name) { bind(std::string(name), std::nullopt); }
 
     void declare(const std::string& name, Flow& flow, const TypeSyntax* type = nullptr) {
         if (borrowed_.contains(name)) {
@@ -142,7 +161,7 @@ private:
         names_.push_back(name);
         declared_types_.resize(names_.size(), nullptr);
         declared_types_[index] = type;
-        scopes_.back().insert_or_assign(name, index);
+        bind(name, index);
         if (flow.present.size() <= index) flow.present.resize(index + 1, false);
         flow.present[index] = false;
     }
@@ -152,7 +171,7 @@ private:
     }
 
     bool declared(std::string_view name) const {
-        return std::ranges::any_of(scopes_, [&](const auto& scope) { return scope.contains(name); });
+        return bindings_.contains(name);
     }
 
     std::size_t intern(std::size_t parent, std::string text, bool binding_root) {
@@ -432,7 +451,7 @@ private:
                 begin_arm(arm, facts);
                 if (arm.guard) facts = test(*arm.guard, facts).when_true;
                 if (arm.value) read(*arm.value, facts);
-                scopes_.pop_back();
+                pop_scope();
             }
         }
     }
@@ -486,7 +505,7 @@ private:
     void check_body(std::span<const Statement> statements, Flow& flow) {
         scopes_.emplace_back();
         for (const auto& stmt : statements) check_statement(stmt, flow);
-        scopes_.pop_back();
+        pop_scope();
     }
 
     static Flow fork(const Flow& input, Present present) {
@@ -513,8 +532,8 @@ private:
         auto no = fork(flow, condition.when_false);
         check_body(stmt.body, yes);
         check_body(stmt.alternative, no);
-        scopes_.pop_back();
-        if (!stmt.initializer.empty()) scopes_.pop_back();
+        pop_scope();
+        if (!stmt.initializer.empty()) pop_scope();
         if (stmt.negated_narrowing && !yes.reachable)
             for (const auto& binding : stmt.bindings) declare(binding.text, flow);
         const bool reachable = flow.reachable;
@@ -554,7 +573,7 @@ private:
             declare(stmt.declaration->name, iteration);
         }
         check_body(stmt.body, iteration);
-        if (stmt.kind == StmtKind::ForEach) scopes_.pop_back();
+        if (stmt.kind == StmtKind::ForEach) pop_scope();
         auto next = fork(flow, iteration.present);
         next.reachable = iteration.reachable;
         if (iteration.continues) {
@@ -584,7 +603,7 @@ private:
         flow.reachable = after.reachable;
         flow.breaks = outer_breaks;
         flow.continues = outer_continues;
-        scopes_.pop_back();
+        pop_scope();
     }
 
     // A match or select statement is taken to complete without running any
@@ -599,7 +618,7 @@ private:
             begin_arm(arm, selected.present);
             if (arm.guard) selected.present = test(*arm.guard, selected.present).when_true;
             for (const auto& child : arm.body) check_statement(child, selected);
-            scopes_.pop_back();
+            pop_scope();
             merge(flow, selected);
         }
         flow.reachable &= before.reachable;
@@ -614,7 +633,7 @@ private:
             scopes_.emplace_back();
             if (arm.binding) hide(arm.binding->text);
             check_body(arm.body, selected);
-            scopes_.pop_back();
+            pop_scope();
             merge(flow, selected);
         }
         flow.reachable &= before.reachable;
@@ -688,7 +707,7 @@ private:
             scopes_.emplace_back();
             for (const auto& binding : stmt.bindings) hide(binding.text);
             check_body(stmt.body, flow);
-            scopes_.pop_back();
+            pop_scope();
             break;
         case StmtKind::Return:
             flow.reachable = false;

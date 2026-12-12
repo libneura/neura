@@ -1,19 +1,19 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let.promote _ = import:Std.Collections.SortedMap;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableMap;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import * from Std.Collections.SortedMap;
 
 /// @brief Sorted maps implemented as AVL trees. The comparator defines key identity and order and
 /// takes the probe key first during lookup. Iteration follows the in-order successor without
 /// a stack. Updating a value for an existing key preserves iterator validity. Iterators and
 /// member callbacks detect structural changes and trap with `collection modified during iteration`.
-/// @see [Std.Collections.TreeMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-TreeMap)
-#Since("0.1.0")
+/// @see [Std.Collections.TreeMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-TreeMap)
+.Since("0.1.0")
 export let TreeMap = module (
     /// @brief A private token type that restricts construction to module factories.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief An AVL node holding an entry, parent and child links, and subtree height.
     let Node = class<K, V> (
@@ -22,31 +22,31 @@ export let TreeMap = module (
         /// @brief The value currently associated with the key.
         export let value: V;
         /// @brief The subtree of smaller keys, or `nil`.
-        export let left: Node<K, V> = nil;
+        export let left: Node<K, V>? = nil;
         /// @brief The subtree of greater keys, or `nil`.
-        export let right: Node<K, V> = nil;
+        export let right: Node<K, V>? = nil;
         /// @brief The parent node, or `nil` for the root.
-        export let parent: Node<K, V> = nil;
+        export let parent: Node<K, V>? = nil;
         /// @brief A leaf has height 1.
         export let height: int = 1;
 
         /// @brief Creates a leaf holding the supplied entry and parent link.
-        export let init = func(item_key: K, item_value: V, above: Node<K, V>) {
+        export let init = func(item_key: K, item_value: V, above: Node<K, V>? = nil) {
             key = item_key;
             value = item_value;
             parent = above;
         };
 
         /// @brief Names the node and its association.
-        export let.override to_string = func -> string =>
-            "Node(" .. key.to_string() .. ": " .. value.to_string() .. ")";
+        export override let to_string = func -> string =>
+            "Node(" + key.to_string() + ": " + value.to_string() + ")";
     );
 
     /// @brief A mutable AVL tree map that identifies keys by comparator equality.
-    #NotThreadSafe
+    .NotThreadSafe
     export let TreeMap = class<K, V> implements MutableMap<K, V>, SortedMap<K, V> (
         /// @brief The root node, or `nil` when the tree is empty.
-        let root: Node<K, V> = nil;
+        let root: Node<K, V>? = nil;
         /// @brief The number of entries stored in the tree.
         let count: int = 0;
         /// @brief The key comparator that defines identity and navigation order.
@@ -79,16 +79,16 @@ export let TreeMap = module (
         export let contains_key = func(key: K) -> bool => find_node(key) != nil;
 
         /// @brief Returns the associated value as `Some`, or `None` when the key is absent.
-        #NoDiscard
-        export let get = func(key: K) -> optional.Optional<V> {
+        .NoDiscard
+        export let get = func(key: K) -> V? {
             last node = find_node(key);
-            return if (node == nil) -> optional.Optional<V>.None else -> optional.Optional<V>.Some(node.value);
+            return if (node == nil) optional.Optional<V>.None else optional.Optional<V>.Some(node.value);
         };
 
         /// @brief Returns the associated value, or `fallback` when the key is absent.
         export let get_or = func(key: K, fallback: V) -> V {
             last node = find_node(key);
-            return if (node == nil) -> fallback else -> node.value;
+            return if (node == nil) fallback else node.value;
         };
 
         /// @brief Returns the associated value. Traps with `no such element` when the key is absent.
@@ -109,7 +109,7 @@ export let TreeMap = module (
         };
 
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-        export let put = func(key: K, value: V) -> optional.Optional<V> {
+        export let put = func(key: K, value: V) -> V? {
             last existing = insert(key, value);
             if (existing == nil) {
                 return optional.Optional<V>.None;
@@ -130,7 +130,7 @@ export let TreeMap = module (
         };
 
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-        export let remove = func(key: K) -> optional.Optional<V> {
+        export let remove = func(key: K) -> V? {
             last node = find_node(key);
             if (node == nil) {
                 return optional.Optional<V>.None;
@@ -141,8 +141,8 @@ export let TreeMap = module (
         };
 
         /// @brief Copies the keys to a new built-in list in ascending key order.
-        export let keys = func -> K[list] {
-            last result: K[list] = new;
+        export let keys = func -> List<K> {
+            last result: List<K> = new;
             let node = leftmost(root);
             while (node != nil) {
                 result.append(node.key);
@@ -152,8 +152,8 @@ export let TreeMap = module (
         };
 
         /// @brief Copies the values to a new built-in list in ascending key order.
-        export let values = func -> V[list] {
-            last result: V[list] = new;
+        export let values = func -> List<V> {
+            last result: List<V> = new;
             let node = leftmost(root);
             while (node != nil) {
                 result.append(node.value);
@@ -163,11 +163,11 @@ export let TreeMap = module (
         };
 
         /// @brief Copies the `[key, value]` tuples to a new built-in list in ascending key order.
-        export let entries = func -> [K, V][list] {
-            last result: [K, V][list] = new;
+        export let entries = func -> List<(K, V)> {
+            last result: List<(K, V)> = new;
             let node = leftmost(root);
             while (node != nil) {
-                last item: [K, V] = [node.key, node.value];
+                last item: (K, V) = (node.key, node.value);
                 result.append(item);
                 node = successor(node);
             }
@@ -175,12 +175,12 @@ export let TreeMap = module (
         };
 
         /// @brief Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
-        export let iterator = func -> iterators.Iterator<[K, V]> =>
-            new TreeMapIterator<K, V>(leftmost(root), changes);
+        export let iterator = func -> iterators.Iterator<(K, V)> =>
+            new TreeMapIterator<K, V>(changes, leftmost(root));
 
         /// @brief Returns a fail-fast iterator over keys in ascending order.
         export let key_iterator = func -> iterators.Iterator<K> =>
-            new TreeKeyIterator<K, V>(leftmost(root), changes);
+            new TreeKeyIterator<K, V>(changes, leftmost(root));
 
         /// @brief Sets each entry of `other` in its ascending order.
         export let put_all = func(other: TreeMap<K, V>) {
@@ -188,7 +188,7 @@ export let TreeMap = module (
             last total = items.length;
             let i = 0;
             while (i < total) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 set(key, value);
                 i += 1;
             }
@@ -213,7 +213,7 @@ export let TreeMap = module (
         /// @return The number of removed entries.
         export let remove_if = func(drop: func(K, V) -> bool) -> int {
             last expected = changes.value;
-            last chosen: K[list] = new;
+            last chosen: List<K> = new;
             let node = leftmost(root);
             while (node != nil) {
                 last removing = drop(node.key, node.value);
@@ -228,7 +228,11 @@ export let TreeMap = module (
             last total = chosen.length;
             let i = 0;
             while (i < total) {
-                unlink(find_node(chosen[i]));
+                last selected = find_node(chosen[i]);
+                if (selected == nil) {
+                    trap_with_message("invalid state: tree key vanished");
+                }
+                unlink(selected);
                 i += 1;
             }
             return total;
@@ -270,7 +274,7 @@ export let TreeMap = module (
         /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
-        export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V> {
+        export let compute = func(key: K, f: func(K, V?) -> V?) -> V? {
             last node = find_node(key);
             let current = optional.Optional<V>.None;
             if (node != nil) {
@@ -302,7 +306,7 @@ export let TreeMap = module (
         export let contains_value = func(value: V) -> bool {
             let node = leftmost(root);
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     return true;
                 }
                 node = successor(node);
@@ -311,56 +315,60 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the entry with the least key. Traps with `no such element` when empty.
-        export let first = func -> [K, V] {
-            if (root == nil) {
+        export let first = func -> (K, V) {
+            last start = root;
+            if (start == nil) {
                 trap_with_message("no such element");
             }
-            last node = leftmost(root);
-            last item: [K, V] = [node.key, node.value];
+            last node = leftmost_present<K, V>(start);
+            last item: (K, V) = (node.key, node.value);
             return item;
         };
 
         /// @brief Returns the entry with the greatest key. Traps with `no such element` when empty.
-        export let last = func -> [K, V] {
-            if (root == nil) {
+        export let last = func -> (K, V) {
+            last start = root;
+            if (start == nil) {
                 trap_with_message("no such element");
             }
-            last node = rightmost(root);
-            last item: [K, V] = [node.key, node.value];
+            last node = rightmost_present(start);
+            last item: (K, V) = (node.key, node.value);
             return item;
         };
 
         /// @brief Removes and returns the entry with the least key. Traps with "no
         /// such element" when empty.
-        export let remove_first = func -> [K, V] {
-            if (root == nil) {
+        export let remove_first = func -> (K, V) {
+            last start = root;
+            if (start == nil) {
                 trap_with_message("no such element");
             }
-            last node = leftmost(root);
-            last item: [K, V] = [node.key, node.value];
+            last node = leftmost_present<K, V>(start);
+            last item: (K, V) = (node.key, node.value);
             unlink(node);
             return item;
         };
 
         /// @brief Removes and returns the entry with the greatest key. Traps with "no
         /// such element" when empty.
-        export let remove_last = func -> [K, V] {
-            if (root == nil) {
+        export let remove_last = func -> (K, V) {
+            last start = root;
+            if (start == nil) {
                 trap_with_message("no such element");
             }
-            last node = rightmost(root);
-            last item: [K, V] = [node.key, node.value];
+            last node = rightmost_present(start);
+            last item: (K, V) = (node.key, node.value);
             unlink(node);
             return item;
         };
 
         /// @brief Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        export let range = func(from: K, to: K) -> [K, V][list] {
-            last result: [K, V][list] = new;
+        export let range = func(from: K, to: K) -> List<(K, V)> {
+            last result: List<(K, V)> = new;
             let node = ceiling_node(from, true);
             while (node != nil && compare(to, node.key) == ordering.Ordering.Greater) {
-                last item: [K, V] = [node.key, node.value];
+                last item: (K, V) = (node.key, node.value);
                 result.append(item);
                 node = successor(node);
             }
@@ -368,8 +376,8 @@ export let TreeMap = module (
         };
 
         /// @brief Copies the keys from `from` inclusive to `to` exclusive in ascending order.
-        export let key_range = func(from: K, to: K) -> K[list] {
-            last result: K[list] = new;
+        export let key_range = func(from: K, to: K) -> List<K> {
+            last result: List<K> = new;
             let node = ceiling_node(from, true);
             while (node != nil && compare(to, node.key) == ordering.Ordering.Greater) {
                 result.append(node.key);
@@ -379,11 +387,11 @@ export let TreeMap = module (
         };
 
         /// @brief Copies entries into a new list in descending key order.
-        export let descending = func -> [K, V][list] {
-            last result: [K, V][list] = new;
+        export let descending = func -> List<(K, V)> {
+            last result: List<(K, V)> = new;
             let node = rightmost(root);
             while (node != nil) {
-                last item: [K, V] = [node.key, node.value];
+                last item: (K, V) = (node.key, node.value);
                 result.append(item);
                 node = predecessor(node);
             }
@@ -391,8 +399,8 @@ export let TreeMap = module (
         };
 
         /// @brief Copies the keys into a new list in descending order.
-        export let descending_keys = func -> K[list] {
-            last result: K[list] = new;
+        export let descending_keys = func -> List<K> {
+            last result: List<K> = new;
             let node = rightmost(root);
             while (node != nil) {
                 result.append(node.key);
@@ -402,48 +410,48 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the greatest key at most `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        export let floor = func(key: K) -> optional.Optional<K> => key_of(floor_node(key, true));
+        .NoDiscard
+        export let floor = func(key: K) -> K? => key_of(floor_node(key, true));
 
         /// @brief Returns the least key at least `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        export let ceiling = func(key: K) -> optional.Optional<K> => key_of(ceiling_node(key, true));
+        .NoDiscard
+        export let ceiling = func(key: K) -> K? => key_of(ceiling_node(key, true));
 
         /// @brief Returns the greatest key strictly below `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        export let lower = func(key: K) -> optional.Optional<K> => key_of(floor_node(key, false));
+        .NoDiscard
+        export let lower = func(key: K) -> K? => key_of(floor_node(key, false));
 
         /// @brief Returns the least key strictly above `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        export let higher = func(key: K) -> optional.Optional<K> => key_of(ceiling_node(key, false));
+        .NoDiscard
+        export let higher = func(key: K) -> K? => key_of(ceiling_node(key, false));
 
         /// @brief Returns the entry with the greatest key at most `key`, or `None` when absent.
-        #NoDiscard
-        export let floor_entry = func(key: K) -> optional.Optional<[K, V]> => entry_of(floor_node(key, true));
+        .NoDiscard
+        export let floor_entry = func(key: K) -> (K, V)? => entry_of(floor_node(key, true));
 
         /// @brief Returns the entry with the least key at least `key`, or `None` when absent.
-        #NoDiscard
-        export let ceiling_entry = func(key: K) -> optional.Optional<[K, V]> =>
+        .NoDiscard
+        export let ceiling_entry = func(key: K) -> (K, V)? =>
             entry_of(ceiling_node(key, true));
 
         /// @brief Returns the entry with the greatest key strictly below `key`, or `None` when absent.
-        #NoDiscard
-        export let lower_entry = func(key: K) -> optional.Optional<[K, V]> => entry_of(floor_node(key, false));
+        .NoDiscard
+        export let lower_entry = func(key: K) -> (K, V)? => entry_of(floor_node(key, false));
 
         /// @brief Returns the entry with the least key strictly above `key`, or `None` when absent.
-        #NoDiscard
-        export let higher_entry = func(key: K) -> optional.Optional<[K, V]> =>
+        .NoDiscard
+        export let higher_entry = func(key: K) -> (K, V)? =>
             entry_of(ceiling_node(key, false));
 
         /// @brief Traps with "invalid state: tree ..." on a broken invariant: AVL
         /// balance, stored heights, ascending key order, reciprocal parent
         /// links, a nil parent at the root, and the count.
         export let validate = func {
-            if (root != nil && root.parent != nil) {
+            if (let start = root; start != nil && start.parent != nil) {
                 trap_with_message("invalid state: tree root parent");
             }
             let visited = 0;
-            let previous: Node<K, V> = nil;
+            let previous: Node<K, V>? = nil;
             let node = leftmost(root);
             while (node != nil) {
                 visited += 1;
@@ -458,18 +466,18 @@ export let TreeMap = module (
                 if (left_height > right_height + 1 || right_height > left_height + 1) {
                     trap_with_message("invalid state: tree balance");
                 }
-                if (node.left != nil && node.left.parent != node) {
+                if (let child = node.left; child != nil && child.parent !== node) {
                     trap_with_message("invalid state: tree parent link");
                 }
-                if (node.right != nil && node.right.parent != node) {
+                if (let child = node.right; child != nil && child.parent !== node) {
                     trap_with_message("invalid state: tree parent link");
                 }
                 last above = node.parent;
                 if (above == nil) {
-                    if (node != root) {
+                    if (node !== root) {
                         trap_with_message("invalid state: tree parent link");
                     }
-                } else if (above.left != node && above.right != node) {
+                } else if (above.left !== node && above.right !== node) {
                     trap_with_message("invalid state: tree parent link");
                 }
                 if (previous != nil && compare(previous.key, node.key) != ordering.Ordering.Less) {
@@ -485,8 +493,8 @@ export let TreeMap = module (
 
         /// @brief Another TreeMap of the same size in which, for each of its entries,
         /// this map holds an equal value for the key.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: TreeMap<K, V>) {
+        export override let equals = func(other: class) -> bool {
+            if (other !is that: TreeMap<K, V>) {
                 return false;
             }
             if (that.size() != count) {
@@ -496,9 +504,9 @@ export let TreeMap = module (
             last total = items.length;
             let i = 0;
             while (i < total) {
-                let [key, value] = items[i];
+                let (key, value) = items[i];
                 last node = find_node(key);
-                if (node == nil || not node.value.equals(value)) {
+                if (node == nil || !node.value.equals(value)) {
                     return false;
                 }
                 i += 1;
@@ -508,7 +516,7 @@ export let TreeMap = module (
 
         /// @brief The wrapping sum over entries of the key hash exclusive-or the
         /// value hash.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let total: uint64 = 0;
             let node = leftmost(root);
             while (node != nil) {
@@ -521,24 +529,24 @@ export let TreeMap = module (
 
         /// @brief Formats entries as `{k: v, k2: v2}` in ascending order. The map prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
             printing = true;
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             let node = leftmost(root);
             while (node != nil) {
-                parts.append(node.key.to_string() .. ": " .. node.value.to_string());
+                parts.append(node.key.to_string() + ": " + node.value.to_string());
                 node = successor(node);
             }
             printing = false;
             last text = parts.to_string();
-            return "{" .. text.slice(1, text.byte_length - 1) .. "}";
+            return "{" + text.slice(1, text.byte_length - 1) + "}";
         };
 
         /// @brief Finds the node whose key compares equal to `key`, or returns `nil` when absent.
-        let find_node = func(key: K) -> Node<K, V> {
+        let find_node = func(key: K) -> Node<K, V>? {
             let node = root;
             while (node != nil) {
                 last order = compare(key, node.key);
@@ -555,28 +563,30 @@ export let TreeMap = module (
 
         /// @brief Returns the node that already holds the key, unchanged, or nil
         /// after attaching a new node and rebalancing.
-        let insert = func(key: K, value: V) -> Node<K, V> {
-            if (root == nil) {
-                root = new Node<K, V>(key, value, nil);
+        let insert = func(key: K, value: V) -> Node<K, V>? {
+            let node = root;
+            if (node == nil) {
+                root = new Node<K, V>(key, value);
                 count = 1;
                 changes.value = changes.value + 1;
                 return nil;
             }
-            let node = root;
-            do {
-                last order = compare(key, node.key);
+            loop {
+                last order = compare(key, (node as Node<K, V>).key);
                 if (order == ordering.Ordering.Less) {
-                    if (node.left == nil) {
-                        node.left = new Node<K, V>(key, value, node);
+                    last next = (node as Node<K, V>).left;
+                    if (next == nil) {
+                        (node as Node<K, V>).left = new Node<K, V>(key, value, node);
                         break;
                     }
-                    node = node.left;
+                    node = next;
                 } else if (order == ordering.Ordering.Greater) {
-                    if (node.right == nil) {
-                        node.right = new Node<K, V>(key, value, node);
+                    last next = (node as Node<K, V>).right;
+                    if (next == nil) {
+                        (node as Node<K, V>).right = new Node<K, V>(key, value, node);
                         break;
                     }
-                    node = node.right;
+                    node = next;
                 } else {
                     return node;
                 }
@@ -591,8 +601,8 @@ export let TreeMap = module (
         /// of its in-order successor, which is unlinked instead.
         let unlink = func(node: Node<K, V>) {
             let target = node;
-            if (node.left != nil && node.right != nil) {
-                target = leftmost(node.right);
+            if (let right = node.right; node.left != nil && right != nil) {
+                target = leftmost_present<K, V>(right);
                 node.key = target.key;
                 node.value = target.value;
             }
@@ -604,7 +614,7 @@ export let TreeMap = module (
             if (child != nil) {
                 child.parent = above;
             }
-            replace_child(above, target, child);
+            replace_child(target, above, child);
             target.left = nil;
             target.right = nil;
             target.parent = nil;
@@ -616,23 +626,29 @@ export let TreeMap = module (
         /// @brief Walks up from `start`, recomputing heights and rotating where the
         /// children's heights differ by 2, until a subtree's height is
         /// unchanged.
-        let rebalance_from = func(start: Node<K, V>) {
+        let rebalance_from = func(start: Node<K, V>? = nil) {
             let node = start;
             while (node != nil) {
                 last previous = node.height;
-                last left_height = height_of(node.left);
-                last right_height = height_of(node.right);
+                last left = node.left;
+                last right = node.right;
+                last left_height = height_of(left);
+                last right_height = height_of(right);
                 let top = node;
                 if (left_height > right_height + 1) {
-                    last child = node.left;
-                    if (height_of(child.left) < height_of(child.right)) {
-                        rotate_left(child);
+                    if (left == nil) {
+                        trap_with_message("invalid state: tree missing left child");
+                    }
+                    if (height_of(left.left) < height_of(left.right)) {
+                        rotate_left(left);
                     }
                     top = rotate_right(node);
                 } else if (right_height > left_height + 1) {
-                    last child = node.right;
-                    if (height_of(child.right) < height_of(child.left)) {
-                        rotate_right(child);
+                    if (right == nil) {
+                        trap_with_message("invalid state: tree missing right child");
+                    }
+                    if (height_of(right.right) < height_of(right.left)) {
+                        rotate_right(right);
                     }
                     top = rotate_left(node);
                 } else {
@@ -649,6 +665,9 @@ export let TreeMap = module (
         /// top.
         let rotate_left = func(node: Node<K, V>) -> Node<K, V> {
             last lifted = node.right;
+            if (lifted == nil) {
+                trap_with_message("invalid state: tree missing right child");
+            }
             last inner = lifted.left;
             node.right = inner;
             if (inner != nil) {
@@ -656,7 +675,7 @@ export let TreeMap = module (
             }
             last above = node.parent;
             lifted.parent = above;
-            replace_child(above, node, lifted);
+            replace_child(node, above, lifted);
             lifted.left = node;
             node.parent = lifted;
             node.height = larger(height_of(node.left), height_of(inner)) + 1;
@@ -668,6 +687,9 @@ export let TreeMap = module (
         /// top.
         let rotate_right = func(node: Node<K, V>) -> Node<K, V> {
             last lifted = node.left;
+            if (lifted == nil) {
+                trap_with_message("invalid state: tree missing left child");
+            }
             last inner = lifted.right;
             node.left = inner;
             if (inner != nil) {
@@ -675,7 +697,7 @@ export let TreeMap = module (
             }
             last above = node.parent;
             lifted.parent = above;
-            replace_child(above, node, lifted);
+            replace_child(node, above, lifted);
             lifted.right = node;
             node.parent = lifted;
             node.height = larger(height_of(inner), height_of(node.right)) + 1;
@@ -685,10 +707,10 @@ export let TreeMap = module (
 
         /// @brief Points the link that held `old` at `replacement`: the parent's
         /// child link, or root when there is no parent.
-        let replace_child = func(above: Node<K, V>, old: Node<K, V>, replacement: Node<K, V>) {
+        let replace_child = func(old: Node<K, V>, above: Node<K, V>? = nil, replacement: Node<K, V>? = nil) {
             if (above == nil) {
                 root = replacement;
-            } else if (above.left == old) {
+            } else if (above.left === old) {
                 above.left = replacement;
             } else {
                 above.right = replacement;
@@ -696,8 +718,8 @@ export let TreeMap = module (
         };
 
         /// @brief The node with the greatest key at most (or below) `key`.
-        let floor_node = func(key: K, inclusive: bool) -> Node<K, V> {
-            let best: Node<K, V> = nil;
+        let floor_node = func(key: K, inclusive: bool) -> Node<K, V>? {
+            let best: Node<K, V>? = nil;
             let node = root;
             while (node != nil) {
                 last order = compare(key, node.key);
@@ -715,8 +737,8 @@ export let TreeMap = module (
         };
 
         /// @brief The node with the least key at least (or above) `key`.
-        let ceiling_node = func(key: K, inclusive: bool) -> Node<K, V> {
-            let best: Node<K, V> = nil;
+        let ceiling_node = func(key: K, inclusive: bool) -> Node<K, V>? {
+            let best: Node<K, V>? = nil;
             let node = root;
             while (node != nil) {
                 last order = compare(key, node.key);
@@ -734,50 +756,58 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the node's key as `Some`, or `None` for `nil`.
-        let key_of = func(node: Node<K, V>) -> optional.Optional<K> {
-            return if (node == nil) -> optional.Optional<K>.None else -> optional.Optional<K>.Some(node.key);
+        let key_of = func(node: Node<K, V>? = nil) -> K? {
+            return if (node == nil) optional.Optional<K>.None else optional.Optional<K>.Some(node.key);
         };
 
         /// @brief Returns the node's entry as `Some`, or `None` for `nil`.
-        let entry_of = func(node: Node<K, V>) -> optional.Optional<[K, V]> {
+        let entry_of = func(node: Node<K, V>? = nil) -> (K, V)? {
             if (node == nil) {
-                return optional.Optional<[K, V]>.None;
+                return optional.Optional<(K, V)>.None;
             }
-            last item: [K, V] = [node.key, node.value];
-            return optional.Optional<[K, V]>.Some(item);
+            last item: (K, V) = (node.key, node.value);
+            return optional.Optional<(K, V)>.Some(item);
         };
 
         /// @brief Returns the cached subtree height, or zero for `nil`.
-        let height_of = func(node: Node<K, V>) -> int {
-            return if (node == nil) -> 0 else -> node.height;
+        let height_of = func(node: Node<K, V>? = nil) -> int {
+            return if (node == nil) 0 else node.height;
         };
 
         /// @brief Returns the least-key node in the subtree, or `nil` for an empty subtree.
-        let leftmost = func(start: Node<K, V>) -> Node<K, V> => leftmost_node<K, V>(start);
+        let leftmost = func(start: Node<K, V>? = nil) -> Node<K, V>? => leftmost_node<K, V>(start);
 
         /// @brief Returns the greatest-key node in the subtree, or `nil` for an empty subtree.
-        let rightmost = func(start: Node<K, V>) -> Node<K, V> {
+        let rightmost = func(start: Node<K, V>? = nil) -> Node<K, V>? {
             if (start == nil) {
                 return nil;
             }
+            return rightmost_present(start);
+        };
+
+        /// @brief Returns the greatest-key node in a nonempty subtree.
+        let rightmost_present = func(start: Node<K, V>) -> Node<K, V> {
             let node = start;
-            while (node.right != nil) {
-                node = node.right;
+            while (true) {
+                last next = node.right;
+                if (next == nil) {
+                    return node;
+                }
+                node = next;
             }
-            return node;
         };
 
         /// @brief Returns the next node in key order, or `nil` after the greatest key.
-        let successor = func(node: Node<K, V>) -> Node<K, V> => successor_node<K, V>(node);
+        let successor = func(node: Node<K, V>) -> Node<K, V>? => successor_node<K, V>(node);
 
         /// @brief The in-order predecessor, through `left` and `parent`.
-        let predecessor = func(node: Node<K, V>) -> Node<K, V> {
-            if (node.left != nil) {
-                return rightmost(node.left);
+        let predecessor = func(node: Node<K, V>) -> Node<K, V>? {
+            if (let left = node.left; left) {
+                return rightmost_present(left);
             }
             let child = node;
             let above = node.parent;
-            while (above != nil && above.left == child) {
+            while (above != nil && above.left === child) {
                 child = above;
                 above = above.parent;
             }
@@ -786,16 +816,16 @@ export let TreeMap = module (
     );
 
     /// @brief Compares the modification count before every step.
-    let TreeMapIterator = class<K, V> implements iterators.Iterator<[K, V]> (
+    let TreeMapIterator = class<K, V> implements iterators.Iterator<(K, V)> (
         /// @brief The next node to visit, or `nil` at exhaustion.
-        let upcoming: Node<K, V>;
+        let upcoming: Node<K, V>?;
         /// @brief The live modification counter shared with the tree.
         last changes: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
 
         /// @brief Captures the starting node and current modification count.
-        export let init = func(start: Node<K, V>, counter: cell.Cell<uint64>) {
+        export let init = func(counter: cell.Cell<uint64>, start: Node<K, V>? = nil) {
             upcoming = start;
             changes = counter;
             expected = counter.value;
@@ -810,32 +840,32 @@ export let TreeMap = module (
         };
 
         /// @brief Returns the next `[key, value]` tuple in ascending order and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
-        export let next = func -> [K, V] {
-            if (not has_next()) {
+        export let next = func -> (K, V) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last node = upcoming;
             upcoming = successor_node<K, V>(node);
-            last item: [K, V] = [node.key, node.value];
+            last item: (K, V) = ((node as Node<K, V>).key, (node as Node<K, V>).value);
             return item;
         };
 
         /// @brief Names the iterator and whether entries remain.
-        export let.override to_string = func -> string =>
-            "TreeMapIterator(" .. (upcoming == nil ? "exhausted" : "pending") .. ")";
+        export override let to_string = func -> string =>
+            "TreeMapIterator(" + (if (upcoming == nil) "exhausted" else "pending") + ")";
     );
 
     /// @brief A fail-fast traversal over ascending keys without building entry tuples.
     let TreeKeyIterator = class<K, V> implements iterators.Iterator<K> (
         /// @brief The next node to visit, or `nil` at exhaustion.
-        let upcoming: Node<K, V>;
+        let upcoming: Node<K, V>?;
         /// @brief The live modification counter shared with the tree.
         last changes: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
 
         /// @brief Captures the starting node and current modification count.
-        export let init = func(start: Node<K, V>, counter: cell.Cell<uint64>) {
+        export let init = func(counter: cell.Cell<uint64>, start: Node<K, V>? = nil) {
             upcoming = start;
             changes = counter;
             expected = counter.value;
@@ -851,17 +881,17 @@ export let TreeMap = module (
 
         /// @brief Returns the next key in ascending order and advances. Traps with `collection modified during iteration` after a structural change. Traps with `no such element` at exhaustion.
         export let next = func -> K {
-            if (not has_next()) {
+            if (!has_next()) {
                 trap_with_message("no such element");
             }
             last node = upcoming;
             upcoming = successor_node<K, V>(node);
-            return node.key;
+            return (node as Node<K, V>).key;
         };
 
         /// @brief Names the iterator and whether keys remain.
-        export let.override to_string = func -> string =>
-            "TreeKeyIterator(" .. (upcoming == nil ? "exhausted" : "pending") .. ")";
+        export override let to_string = func -> string =>
+            "TreeKeyIterator(" + (if (upcoming == nil) "exhausted" else "pending") + ")";
     );
 
     /// @brief An empty map ordered by `comparator`, which must define a total order.
@@ -869,25 +899,33 @@ export let TreeMap = module (
         new TreeMap<K, V>(Seal.Token, comparator);
 
     /// @brief Walks left links to the least-key node, or returns `nil` for an empty subtree.
-    let leftmost_node = func<K, V>(start: Node<K, V>) -> Node<K, V> {
+    let leftmost_node = func<K, V>(start: Node<K, V>? = nil) -> Node<K, V>? {
         if (start == nil) {
             return nil;
         }
+        return leftmost_present<K, V>(start);
+    };
+
+    /// @brief Returns the least-key node in a nonempty subtree.
+    let leftmost_present = func<K, V>(start: Node<K, V>) -> Node<K, V> {
         let node = start;
-        while (node.left != nil) {
-            node = node.left;
+        while (true) {
+            last next = node.left;
+            if (next == nil) {
+                return node;
+            }
+            node = next;
         }
-        return node;
     };
 
     /// @brief The in-order successor, through `right` and `parent`.
-    let successor_node = func<K, V>(node: Node<K, V>) -> Node<K, V> {
-        if (node.right != nil) {
-            return leftmost_node<K, V>(node.right);
+    let successor_node = func<K, V>(node: Node<K, V>?) -> Node<K, V>? {
+        if (let right = (node as Node<K, V>).right; right) {
+            return leftmost_present<K, V>(right);
         }
         let child = node;
-        let above = node.parent;
-        while (above != nil && above.right == child) {
+        let above = (node as Node<K, V>).parent;
+        while (above != nil && above.right === child) {
             child = above;
             above = above.parent;
         }
@@ -896,6 +934,6 @@ export let TreeMap = module (
 
     /// @brief Returns the greater of the two integer arguments.
     let larger = func(a: int, b: int) -> int {
-        return if (a > b) -> a else -> b;
+        return if (a > b) a else b;
     };
 );

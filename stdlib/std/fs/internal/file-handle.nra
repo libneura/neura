@@ -2,20 +2,20 @@
 /// never leaves the library.
 export let FileHandle = module (
     /// @brief Pairs a provider file identifier with its opening path.
-    #[Final, Immutable]
-    export let FileHandle = class (
+    .[Immutable]
+    export const FileHandle = class (
         /// @brief The provider's identifier for the open file.
         export last id: int64;
         /// @brief The opening path retained for diagnostics.
         export last path: string;
 
         /// @brief Stores the provider identifier and path.
-        export let init = func(host_id: int64, path_text: string) {
+        export const init = func(host_id: int64, path_text: string) {
             id = host_id;
             path = path_text;
         };
 
         /// @brief Names the handle with its path.
-        export let.override to_string = func -> string => "FileHandle(" .. path .. ")";
+        export override const to_string = func -> string => "FileHandle(" + path + ")";
     );
 );

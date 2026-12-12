@@ -1,0 +1,30 @@
+// E0462: a function value that returns the target is
+// wrapped in an object, and a callee calls it and keeps what it returns.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+let Box = class (
+    export let body: func() -> Point;
+
+    export let init = func(given: func() -> Point) {
+        body = given;
+    };
+);
+
+const stash_box = func(box: Box) {
+    kept = box.body();
+};
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        let give = new func() -> Point => point;
+        let box = new Box(give);
+        stash_box(box);
+    });
+};

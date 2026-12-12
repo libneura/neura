@@ -1,0 +1,10 @@
+error[E0448]: the record R contains itself
+ --> $DIR/contains-generic-unused.nra:2:1
+  |
+2 | const R = record <T> (v: T, r: R<T>?);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a record is stored inline, so it would have no finite size
+  |
+  = note: it holds itself through r: R<T>?
+  = help: link through a class, a list, or an enum of your own, which boxes a payload that holds the enum; a record and 'T?' are never boxed
+
+For more information about this error, try `neura explain E0448`.

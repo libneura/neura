@@ -1,0 +1,100 @@
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.TcpStartCalls as calls;
+import Std.Concurrent.Pending as pending;
+import Std.Concurrent.Internal.Started as started;
+import * from Std.Core.Result;
+import * from Std.Net.TcpListener;
+import * from Std.Net.TcpStream;
+import * from Std.Core.Unit;
+
+/// @brief The started forms of the waiting TCP operations (Concurrency.md section 6.1): each starts the operation
+/// and returns a `Std.Concurrent.Pending` of what the blocking form returns, so a task goes on, or waits in a
+/// `select` beside channels and timers, while the host works.
+///
+/// A started read uses the stream's read timeout. A started write is one host request that writes every byte:
+/// the host goes on with it while the task does other work, and a `select` arm on it is ready once the socket has
+/// taken all the data. A stream has one started write at a time: from `start_write` until that write's `wait()`
+/// returns, every other write of the stream (`TcpStream.write` or another `start_write`) and `shutdown_write` fail
+/// at once with an Io error of kind Other and send nothing, because what the started write has sent is not known
+/// before then. So a started write that is abandoned, closed or dropped without a `wait()` ends the stream's
+/// writing side; close the stream. After `abandon` or `close` the later writes are refused with a message that
+/// says the started write was abandoned, and `shutdown_write` works again; after a drop they keep the message that
+/// it has not been waited for. A started write uses the stream's write timeout as `TcpStream.write` does: when the
+/// timeout passes first, `wait()` returns `TimedOut` with how many bytes were sent, and every later write of the
+/// stream fails at once with that error; so does a write that failed after it sent some bytes, with that error's
+/// kind and its count. After `cancel`, `wait()` returns `Cancelled` with how many bytes were sent; the
+/// peer then holds that prefix of the data, and the stream's next write continues the byte stream right after
+/// it, so close the stream unless the protocol can resume at that count. Whichever of the cancel and the timeout
+/// comes first ends the write. On a closed stream or listener the
+/// operation is not started and `wait()` returns `Closed`; closing it while an operation is pending settles
+/// that operation with `Closed` at the next scheduling point, and on POSIX hosts releases the socket at the close,
+/// so a later connect to a closed listener's port is refused. A program that imports this module is a task
+/// image; one that imports only `TcpStream` or `TcpListener` is not.
+/// @see [Std.Net.TcpPending](https://github.com/libneura/neura/wiki/Stdlib-Net-TcpPending)
+.Since("0.3.1")
+export let TcpPending = module (
+    /// @brief Starts `stream.read(max)`. A maximum below 1 traps.
+    .NoDiscard
+    export let start_read = func(stream: TcpStream, max: int) -> pending.Pending<Result<List<uint8>>> {
+        bytes.check_maximum(max);
+        last socket = stream.started_socket();
+        if (socket < 0) {
+            return pending.of<Result<List<uint8>>>(started.Seal.Library, 0, new func() -> Result<List<uint8>> => stream.read_closed());
+        }
+        last request = calls.start_read(socket, max, stream.started_timeout());
+        return pending.of<Result<List<uint8>>>(started.Seal.Library, request.handle(), new func() -> Result<List<uint8>> {
+            return match (request.wait()) {
+                started.HostOutcome.Ok(chunk) => stream.read_answered(chunk, max),
+                started.HostOutcome.Error(code) => stream.read_failed(code),
+            };
+        });
+    };
+
+    /// @brief Starts `stream.write(data)`: one host request that writes every byte within the stream's write
+    /// timeout, going on while the task does other work, so a `select` arm on it is ready once the socket has taken
+    /// all the data. Until its `wait()` returns, every other write of the stream and `shutdown_write` fail at once;
+    /// while an earlier started write has not been waited for, this one is not started and its `wait()` returns
+    /// that error. Its `abandon()` or `close()` ends the stream's writing side.
+    .NoDiscard
+    export let start_write = func(stream: TcpStream, data: List<uint8>) -> pending.Pending<Result<Unit>> {
+        last socket = stream.started_socket();
+        if (socket < 0) {
+            return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> => stream.write_closed());
+        }
+        if (stream.write_refused()) {
+            last refusal = stream.write_refusal();
+            return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> => refusal);
+        }
+        if (data.length == 0) {
+            return pending.of<Result<Unit>>(started.Seal.Library, 0, new func() -> Result<Unit> => bytes.ok());
+        }
+        last request = calls.start_write(socket, data, stream.started_write_begins());
+        last length = data.length;
+        last writing = pending.of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {
+            return match (request.wait()) {
+                started.HostOutcome.Ok(answer) => stream.started_write_collected(answer, length),
+                started.HostOutcome.Error(code) => stream.started_write_failed(code),
+            };
+        });
+        writing.when_abandoned(new func() {
+            stream.started_write_abandoned();
+        });
+        return writing;
+    };
+
+    /// @brief Starts `listener.accept()`.
+    .NoDiscard
+    export let start_accept = func(listener: TcpListener) -> pending.Pending<Result<TcpStream>> {
+        last socket = listener.started_socket();
+        if (socket < 0) {
+            return pending.of<Result<TcpStream>>(started.Seal.Library, 0, new func() -> Result<TcpStream> => listener.accept_closed());
+        }
+        last request = calls.start_accept(socket);
+        return pending.of<Result<TcpStream>>(started.Seal.Library, request.handle(), new func() -> Result<TcpStream> {
+            return match (request.wait()) {
+                started.HostOutcome.Ok(accepted) => listener.accept_answered(accepted),
+                started.HostOutcome.Error(code) => listener.accept_failed(code),
+            };
+        });
+    };
+);

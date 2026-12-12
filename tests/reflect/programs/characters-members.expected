@@ -1,0 +1,11 @@
+{"mark":"m","code":"c","hint":"h","unit":{"degrees":21}}
+{"mark":"é","code":"\n","hint":null,"note":"😀","unit":{"degrees":21}}
+ok {"mark":"m","code":"c","hint":"h","unit":{"degrees":3}}
+ok {"mark":"m","code":"c","hint":null,"unit":{"degrees":0}}
+Custom(reflect.json.missing: $.code: missing)
+Custom(reflect.json.type: $.code: null is not a char)
+Custom(reflect.json.type: $.mark: null is not a char)
+Custom(reflect.json.type: $.note: expected a string of one character)
+Custom(reflect.json.type: $.unit: expected Celsius)
+converted
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$ref":"#/$defs/Glyph","$defs":{"Glyph":{"type":"object","properties":{"mark":{"type":"string","minLength":1,"maxLength":1},"code":{"type":"string","minLength":1,"maxLength":1},"hint":{"anyOf":[{"type":"null"},{"type":"string","minLength":1,"maxLength":1}]},"note":{"anyOf":[{"type":"null"},{"type":"string","minLength":1,"maxLength":1}]},"unit":{"$ref":"#/$defs/Celsius"}},"required":["code","unit"]},"Celsius":{"type":"object","properties":{"degrees":{"type":"integer"}},"required":[]}}}

@@ -1,0 +1,12 @@
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-kept.nra:16:9
+   |
+10 |         nil => {
+   |         --- the arms from here on cover every value it matches
+...
+16 |         _ => {
+   |         ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+
+For more information about this error, try `neura explain E0491`.

@@ -1,4 +1,4 @@
-let.promote _ = import:Std.Time.Duration;
+import * from Std.Time.Duration;
 
 /// @brief Ping/pong heartbeat supervision as a state machine over monotonic time (RFC 6455 sections 5.5.2 and
 /// 5.5.3).
@@ -8,15 +8,15 @@ let.promote _ = import:Std.Time.Duration;
 /// `interval`, `poll` answers `SendPing` once and starts waiting; anything received from the peer (a pong, a
 /// ping, data, any frame) proves it alive and ends the wait; when the wait reaches `timeout`, `poll` answers
 /// `PeerDead`, and keeps answering it.
-/// @see [Std.Net.Realtime.Ws.Heartbeat](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-Heartbeat)
-#Since("0.3.0")
+/// @see [Std.Net.Realtime.Ws.Heartbeat](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-Heartbeat)
+.Since("0.3.0")
 export let Heartbeat = module (
     /// @brief What the connection should do now.
-    export let HeartbeatAction = enum (Wait, SendPing, PeerDead);
+    export const HeartbeatAction = enum (Wait, SendPing, PeerDead);
 
     /// @brief The supervision state of one connection.
-    #[Final, NotThreadSafe]
-    export let Heartbeat = class (
+    .[NotThreadSafe]
+    export const Heartbeat = class (
         /// @brief The idle time after which a ping is sent.
         export last interval: Duration;
         /// @brief How long a ping may go unanswered.
@@ -35,7 +35,7 @@ export let Heartbeat = module (
 
         /// @brief A supervisor started at monotonic time `now`. A non-positive interval or timeout traps with
         /// "invalid argument: heartbeat duration".
-        export let init = func(every: Duration, patience: Duration, now: Duration) {
+        export const init = func(every: Duration, patience: Duration, now: Duration) {
             if (every.to_nanos() <= 0 || patience.to_nanos() <= 0) {
                 trap_with_message("invalid argument: heartbeat duration");
             }
@@ -45,11 +45,11 @@ export let Heartbeat = module (
         };
 
         /// @brief Whether a ping is waiting for an answer.
-        #NoDiscard
-        export let awaiting_pong = func -> bool => waiting;
+        .NoDiscard
+        export const awaiting_pong = func -> bool => waiting;
 
         /// @brief Records that something arrived from the peer at `now`.
-        export let record_activity = func(now: Duration) {
+        export const record_activity = func(now: Duration) {
             if (dead) {
                 return;
             }
@@ -58,8 +58,8 @@ export let Heartbeat = module (
         };
 
         /// @brief The action due at `now`. `SendPing` marks the ping as sent at `now`.
-        #NoDiscard
-        export let poll = func(now: Duration) -> HeartbeatAction {
+        .NoDiscard
+        export const poll = func(now: Duration) -> HeartbeatAction {
             if (dead) {
                 return HeartbeatAction.PeerDead;
             }
@@ -80,12 +80,12 @@ export let Heartbeat = module (
         };
 
         /// @brief The monotonic time of the next action: the ping deadline, or the timeout of the outstanding ping.
-        #NoDiscard
-        export let next_deadline = func -> Duration => waiting ? ping_sent_at.plus(timeout) : last_heard.plus(interval);
+        .NoDiscard
+        export const next_deadline = func -> Duration => if (waiting) ping_sent_at.plus(timeout) else last_heard.plus(interval);
 
         /// @brief The interval, timeout and state.
-        export let.override to_string = func -> string =>
-            "Heartbeat(every " .. interval.to_string() .. ", timeout " .. timeout.to_string() .. ", "
-            .. (dead ? "dead" : (waiting ? "awaiting pong" : "idle")) .. ")";
+        export override const to_string = func -> string =>
+            "Heartbeat(every " + interval.to_string() + ", timeout " + timeout.to_string() + ", "
+            + (if (dead) "dead" else (if (waiting) "awaiting pong" else "idle")) + ")";
     );
 );

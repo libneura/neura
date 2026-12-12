@@ -1,13 +1,13 @@
 // The calls of inferred.inferred.nra with their type arguments written.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let identity = func<T>(value: T) -> T => value;
-let pair = func<A, B>(a: A, b: B) -> B => b;
-let same = func<T>(a: T, b: T) -> T => b;
-let empty = func<T>() -> T[list] => new;
-let count = func<T>(items: ...T) -> int => items.length;
-let first = func<T>(items: T[]) -> T => items[0];
+const identity = func<T>(value: T) -> T => value;
+const pair = func<A, B>(a: A, b: B) -> B => b;
+const same = func<T>(a: T, b: T) -> T => b;
+const empty = func<T>() -> List<T> => new;
+const count = func<T>(items: ...T) -> int => items.length;
+const first = func<T>(items: T[]) -> T => items[0];
 
 let Box = class<T> (
     export let value: T;
@@ -18,13 +18,13 @@ let Box = class<T> (
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let big: int64 = 5;
         console.print_line(identity<int32>(7).to_string());
         console.print_line(pair<int32, string>(1, "a"));
         console.print_line(same<int64>(1, big).to_string());
         console.print_line(same<float64>(1.0, 2.5).to_string());
-        let xs: int[list] = empty<int32>();
+        let xs: List<int> = empty<int32>();
         console.print_line(xs.length.to_string());
         console.print_line(count<int32>(1, 2, 3).to_string());
         console.print_line(first<string>(["x", "y"]));

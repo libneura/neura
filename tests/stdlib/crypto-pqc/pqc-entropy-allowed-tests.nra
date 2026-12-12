@@ -1,11 +1,11 @@
 // test-options: --gpu=off --allow-entropy --max-steps 400000000
 // host-dependent-counts: the operating system's bytes change how often the samplers reject
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
 
 // With the entropy capability, the convenience entries draw from the operating system. The values are not
 // reproducible, so the tests check round trips and lengths.
@@ -23,7 +23,7 @@ let PqcEntropyAllowedTests = module (
         last key = test.assert_ok(ml_dsa.generate_key_pair(ml_dsa.ParameterSet.MlDsa65));
         last signer = new ml_dsa.MlDsaSigner(key);
         last verifier = new ml_dsa.MlDsaVerifier(key.public_key());
-        last message: uint8[list] = new([1, 2, 3]);
+        last message: List<uint8> = new([1, 2, 3]);
         test.assert(verifier.verify(message, signer.sign(message)));
         last hashed = test.assert_ok(signer.try_sign_prehash(message, new([9]), Algorithm.Sha3_256));
         test.assert(verifier.verify_prehash(message, hashed, new([9]), Algorithm.Sha3_256));
@@ -31,7 +31,7 @@ let PqcEntropyAllowedTests = module (
 
     export let test_slh_dsa = func {
         last key = test.assert_ok(slh_dsa.generate_key_pair(slh_dsa.ParameterSet.Sha2_128f));
-        last message: uint8[list] = new([4, 5]);
+        last message: List<uint8> = new([4, 5]);
         last signature = new slh_dsa.SlhDsaSigner(key).sign(message);
         test.assert(new slh_dsa.SlhDsaVerifier(key.public_key()).verify(message, signature));
     };

@@ -1,0 +1,75 @@
+// Row 12, added after the freeze for append coverage.
+// The optional argument is the number of rounds per phase.
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+
+export let AppendCoverage = module:program.Entry (
+    const DefaultRounds = 50000;
+    const ChunkInterval = 128;
+    const Mask: int64 = 1073741823;
+
+    let append_record = func(builder: builders.StringBuilder, piece: string, number: int64) {
+        builder.append("");
+        builder.append("x");
+        builder.append("abcdefghijklmno");
+        builder.append(piece);
+        builder.append_int(number);
+        builder.append(";");
+    };
+
+    let mix_bytes = func(checksum: int64, text: string) -> int64 {
+        let value = checksum;
+        for (let i = 0; i < text.byte_length; i += 1) {
+            value = (value * 31 + (text.byte_at(i) as int64)) & Mask;
+        }
+        return value;
+    };
+
+    let growing_checksum = func(pieces: List<string>, chunks: List<string>, rounds: int) -> int64 {
+        last builder = builders.create();
+        for (let i = 0; i < rounds; i += 1) {
+            append_record(builder, pieces[i % pieces.length], i as int64);
+            if (i % ChunkInterval == 0) {
+                builder.append(chunks[(i / ChunkInterval) % chunks.length]);
+            }
+        }
+        return mix_bytes(0, builder.to_string());
+    };
+
+    let short_lived_checksum = func(pieces: List<string>, rounds: int, initial: int64) -> int64 {
+        let checksum = initial;
+        for (let i = 0; i < rounds; i += 1) {
+            last builder = builders.create();
+            last index = i % pieces.length;
+            last number = i as int64;
+            append_record(builder, pieces[index], -number - 1);
+            append_record(builder, pieces[pieces.length - 1 - index], number);
+            checksum = mix_bytes(checksum, builder.to_string());
+        }
+        return checksum;
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let rounds = DefaultRounds;
+        if (args.length > 0) {
+            rounds = result.value_or<int32>(int32s.parse(args[0]), DefaultRounds);
+        }
+        // The six middle pieces cover 15, 16 and 17 UTF-8 bytes in both forms.
+        last pieces: List<string> = new([
+            "", "b",
+            "abcdefghijklmno", "abcdefghijklmnop", "abcdefghijklmnopq",
+            "é🙂é🙂abc", "é🙂é🙂abcd", "é🙂é🙂abcde",
+            strings.repeat("0123456789abcdef", 4), strings.repeat("é🙂ab", 8)
+        ]);
+        last chunks: List<string> = new([
+            strings.repeat("0123456789abcdef", 256), strings.repeat("é🙂ab", 512)
+        ]);
+        last initial = growing_checksum(pieces, chunks, rounds);
+        console.println("{}", short_lived_checksum(pieces, rounds, initial));
+        return program.ExitCode.Ok;
+    };
+);

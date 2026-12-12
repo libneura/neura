@@ -1,19 +1,19 @@
 // A task that traps ends the run: tasks spawned earlier that already wrote
 // keep their effects, and no later effect happens.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let divide = func(value: int, by: int) -> int {
+const divide = func(value: int, by: int) -> int {
     console.print_line("dividing " + value.to_string());
     return value / by;
 };
 
-let tick = func(label: string) {
+const tick = func(label: string) {
     console.print_line(label);
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             let fine = spawn divide(8, 2);
             spawn tick("sibling");

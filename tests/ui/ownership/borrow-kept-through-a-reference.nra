@@ -1,0 +1,21 @@
+// E0462: a reference to a field of the target is kept by
+// a function value stored in a global, which can write the target later.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let later: func() -> void = func() {};
+
+const keep = func(value: &int64) {
+    later = new func() {
+        value = 42;
+    };
+};
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        keep(&point.x);
+    });
+};

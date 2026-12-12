@@ -1,14 +1,14 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) .* at conversion-overflow\.nra:8:16
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Narrow = module:program.Entry (
     let to_byte = func(value: int32) -> byte {
         return value as byte;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (to_byte(255) == 255) {
             console.print_line("255 fits in a byte");
         }

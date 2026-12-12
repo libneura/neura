@@ -1,0 +1,6 @@
+import Acme.Shapes as shapes;
+
+// Another file of the library constructs the class: the constructor is internal to the library, not to its file.
+let Points = module (
+    export let unit = func() -> shapes.Point => new shapes.Point(1);
+);

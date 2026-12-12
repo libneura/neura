@@ -1,0 +1,63 @@
+error[E0272]: the '#' tag sigil is retired; write '.'
+ --> $DIR/retired-final-rounds.nra:4:1
+  |
+4 | #Final
+  | ^ write '.' here
+  |
+help: replace '#' with '.'
+  |
+4 | .Final
+  | ~
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final-rounds.nra:4:2
+  |
+4 | #Final
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+  = note: no fix: write '.' for '#' first
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final-rounds.nra:7:2
+  |
+7 | .Final
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final-rounds.nra:8:2
+  |
+8 | .Final
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+  = note: no fix: another retired tag is written beside it, or '.Final' is written twice; fix the other first
+
+error[E0234]: the tag '.Final' is retired; declare the method 'const'
+  --> $DIR/retired-final-rounds.nra:13:7
+   |
+13 |     .[Final, Synchronized]
+   |       ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+   = note: no fix: another retired tag is written beside it, or '.Final' is written twice; fix the other first
+
+error[E0294]: the tag '.Synchronized' is retired; write the word 'synchronized'
+  --> $DIR/retired-final-rounds.nra:13:14
+   |
+13 |     .[Final, Synchronized]
+   |              ^^^^^^^^^^^^ retired tag
+   |
+   = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'synchronized' before the declaration
+   |
+13 |     .[Final, Synchronized]
+   |            --------------
+14 |     export synchronized let bump = func -> int {
+   |            +++++++++++++
+
+Some errors have detailed explanations: E0234, E0272, E0294.
+For more information about an error, try `neura explain E0234`.

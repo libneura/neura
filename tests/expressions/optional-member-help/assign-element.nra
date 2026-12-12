@@ -1,0 +1,5 @@
+// An element is not narrowed: it is read into a local first.
+const P = record (let x: int, let y: int);
+const run = func(ps: P?[]) {
+    ps[0].x = 2;
+};

@@ -1,8 +1,8 @@
 // run-options: --max-heap-cells 12000
-let console = import:Std.Io.Console;
-let int32 = import:Std.Core.Int32;
-let program = import:Std.Program;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32;
+import Std.Program as program;
+import Std.Collections.TreeMap as tree_map;
 
 // A removed node becomes unreachable at once (Stdlib.md section 9.7). The
 // map keeps 8 entries; each round adds a 2,000-element value and removes the
@@ -11,8 +11,8 @@ let tree_map = import:Std.Collections.TreeMap;
 // temporaries); if removed values stayed reachable, 300 rounds would need
 // about 600,000.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 2000) {
             values.append(seed + i);
@@ -21,11 +21,11 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let map = tree_map.create<int, int[list]>(int32.compare);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let map = tree_map.create<int, List<int>>(int32.compare);
         let i = 0;
         while (i < 7) {
-            let small: int[list] = new([i]);
+            let small: List<int> = new([i]);
             map.set(1000 + i, small);
             i = i + 1;
         }
@@ -43,7 +43,7 @@ export let Main = module:program.Entry (
                 } else if (round % 4 == 2) {
                     map.remove_first();
                 } else {
-                    map.remove_if(func(key: int, value: int[list]) -> bool {
+                    map.remove_if(func(key: int, value: List<int>) -> bool {
                         return key == previous;
                     });
                 }

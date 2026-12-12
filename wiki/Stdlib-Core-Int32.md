@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Int32`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Int32`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,90 +17,90 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Int32** · [`export const Min: int32 = -2147483648`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L17)
+- **Int32** · [`export const Min: int32 = -2147483648`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L17)
   The smallest value representable by this integer type.
-- **Int32** · [`export const Max: int32 = 2147483647`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L19)
+- **Int32** · [`export const Max: int32 = 2147483647`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L19)
   The largest value representable by this integer type.
-- **Int32** · [`export const Bits: int = 32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L21)
+- **Int32** · [`export const Bits: int = 32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L21)
   The number of bits in the integer representation.
-- **Int32** · [`export let abs = func(v: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L25)
-  Traps (reason 1) for Min, from the negation. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let sign = func(v: int32) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L29)
-  Returns minus one, zero, or one according to the sign of the value. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let min = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L38)
-  Returns the smaller of the two operands. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let max = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L42)
-  Returns the larger of the two operands. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let clamp = func(v: int32, low: int32, high: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L46)
-  Traps with "invalid argument: low exceeds high". Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let compare = func(a: int32, b: int32) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L58)
-  The natural order; usable as a comparator. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let pow = func(base: int32, exponent: int) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L70)
-  Square-and-multiply with checked multiplication (an overflow traps with reason 1). The factor is squared only while exponent bits remain, so each intermediate divides the result. A negative exponent traps; pow(0, 0) is 1. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let gcd = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L92)
-  Euclid's algorithm in the negative range, where every magnitude fits. gcd(0, 0) is 0. Traps (reason 1) when the result, 2^(Bits - 1), does not fit. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let checked_add = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L111)
-  None where the operator would trap. Each test runs before the operation, so nothing overflows. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let checked_sub = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L120)
-  Returns the difference in Some, or None when it falls outside the type's range. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let checked_mul = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L129)
-  Returns the product in Some, or None when it falls outside the type's range. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let checked_div = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L135)
-  None for a zero divisor and for Min / -1. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let checked_rem = func(a: int32, b: int32) -> Optional<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L144)
-  None for a zero divisor. Min % -1 is 0, as for the operator. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let wrapping_add = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L151)
-  The result modulo 2^Bits: the operation runs on the unsigned pattern and converts back (section 7.2). Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let wrapping_sub = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L156)
-  Subtracts modulo two raised to the type's bit width. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let wrapping_mul = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L161)
-  Multiplies modulo two raised to the type's bit width. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let wrapping_neg = func(a: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L166)
-  Min wraps to itself. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let saturating_add = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L171)
-  Clamp to Min or Max instead of overflowing. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let saturating_sub = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L180)
-  Subtracts and clamps an out-of-range result to the nearest representable bound. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let saturating_mul = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L189)
-  Multiplies and clamps an out-of-range result to the nearest representable bound. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let floor_div = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L202)
-  The quotient rounded toward negative infinity. A zero divisor and Min / -1 trap (reason 1) in the division. The remainder is recovered by multiplication, which cannot overflow because |quotient * b| <= |a|; a multiplication circuit is several times smaller than a second divider. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let floor_mod = func(a: int32, b: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L212)
-  The remainder with the divisor's sign. A zero divisor traps (reason 1). Computed from the quotient, so floor_div and floor_mod share one divider circuit. A divisor of -1 always leaves 0 (Min / -1 would trap, while Min % -1 is 0). Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let count_ones = func(v: int32) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L222)
-  Bit counts and rotations over the two's complement pattern. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let leading_zeros = func(v: int32) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L226)
-  Counts zero bits from the most significant end. Zero returns the full bit width. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let trailing_zeros = func(v: int32) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L230)
-  Counts zero bits from the least significant end. Zero returns the full bit width. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let rotate_left = func(v: int32, n: int) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L234)
-  Rotates the bits left, reducing the distance modulo the bit width. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let rotate_right = func(v: int32, n: int) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L239)
-  Rotates the bits right, reducing the distance modulo the bit width. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let to_unsigned = func(v: int32) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L244)
-  The same-width unsigned type with the same bit pattern (section 7.2). Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let to_signed = func(v: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L255)
-  The identity: every integer module has both conversions. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let hash = func(v: int32) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L260)
-  Section 5.2: the two's complement pattern as a uint32; the 64-bit types fold the high half into the low half. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let to_string = func(v: int32) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L264)
-  Decimal, with `-` for negative values (section 5.2). Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let to_string_radix = func(v: int32, radix: int) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L269)
-  Lowercase digits, with `-` for a negative value. A radix outside 2 through 36 traps. The neura.integer.format_i64 kernel writes the digits. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let format = func(v: int32, radix: int, min_width: int, pad: string) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L275)
-  to_string_radix, left-padded with copies of `pad` to `min_width` characters, sign included. A `0` pad goes after the sign. `pad` must be one scalar value. Tagged `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let parse = func(text: string) -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L281)
-  Parses a base-10 integer, returning an error for invalid text or a value outside the type's range. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let parse_radix = func(text: string, radix: int) -> Result<int32>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L292)
-  An optional `+` or `-`, then one or more digits of the radix in either case. Syntax errors are reported first (Empty, UnexpectedEnd at the end, InvalidCharacter at the offending byte); a well-formed value outside the type fails with OutOfRange at offset 0. A radix outside 2 through 36 traps. The neura.integer.parse_i64 kernel parses the text as int64, and the value is then checked against the type's range. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Int32** · [`export let zero = func() -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L312)
-  The additive identity, 0 (Std.Core.Arithmetic.Additive). Tagged `#Pure`, `#ThreadSafe`. Since 0.3.0.
-- **Int32** · [`export let add = func(left: int32, right: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L316)
-  The sum `left + right`, at the type's width; traps (reason 1) on overflow. Tagged `#Pure`, `#ThreadSafe`. Since 0.3.0.
-- **Int32** · [`export let one = func() -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L320)
-  The multiplicative identity, 1 (Std.Core.Arithmetic.Multiplicative). Tagged `#Pure`, `#ThreadSafe`. Since 0.3.0.
-- **Int32** · [`export let multiply = func(left: int32, right: int32) -> int32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/int32.nra#L324)
-  The product `left * right`, at the type's width; traps (reason 1) on overflow. Tagged `#Pure`, `#ThreadSafe`. Since 0.3.0.
+- **Int32** · [`export let abs = func(v: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L25)
+  Traps (reason 1) for Min, from the negation. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let sign = func(v: int32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L29)
+  Returns minus one, zero, or one according to the sign of the value. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let min = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L38)
+  Returns the smaller of the two operands. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let max = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L42)
+  Returns the larger of the two operands. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let clamp = func(v: int32, low: int32, high: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L46)
+  Traps with "invalid argument: low exceeds high". Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let compare = func(a: int32, b: int32) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L58)
+  The natural order; usable as a comparator. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let pow = func(base: int32, exponent: int) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L70)
+  Square-and-multiply with checked multiplication (an overflow traps with reason 1). The factor is squared only while exponent bits remain, so each intermediate divides the result. A negative exponent traps; pow(0, 0) is 1. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let gcd = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L92)
+  Euclid's algorithm in the negative range, where every magnitude fits. gcd(0, 0) is 0. Traps (reason 1) when the result, 2^(Bits - 1), does not fit. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let checked_add = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L111)
+  None where the operator would trap. Each test runs before the operation, so nothing overflows. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let checked_sub = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L120)
+  Returns the difference in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let checked_mul = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L129)
+  Returns the product in Some, or None when it falls outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let checked_div = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L135)
+  None for a zero divisor and for Min / -1. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let checked_rem = func(a: int32, b: int32) -> int32?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L144)
+  None for a zero divisor. Min % -1 is 0, as for the operator. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let wrapping_add = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L151)
+  The result modulo 2^Bits: the operation runs on the unsigned pattern and converts back (section 7.2). Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let wrapping_sub = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L156)
+  Subtracts modulo two raised to the type's bit width. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let wrapping_mul = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L161)
+  Multiplies modulo two raised to the type's bit width. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let wrapping_neg = func(a: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L166)
+  Min wraps to itself. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let saturating_add = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L171)
+  Clamp to Min or Max instead of overflowing. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let saturating_sub = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L180)
+  Subtracts and clamps an out-of-range result to the nearest representable bound. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let saturating_mul = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L189)
+  Multiplies and clamps an out-of-range result to the nearest representable bound. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let floor_div = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L202)
+  The quotient rounded toward negative infinity. A zero divisor and Min / -1 trap (reason 1) in the division. The remainder is recovered by multiplication, which cannot overflow because |quotient * b| <= |a|; a multiplication circuit is several times smaller than a second divider. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let floor_mod = func(a: int32, b: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L212)
+  The remainder with the divisor's sign. A zero divisor traps (reason 1). Computed from the quotient, so floor_div and floor_mod share one divider circuit. A divisor of -1 always leaves 0 (Min / -1 would trap, while Min % -1 is 0). Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let count_ones = func(v: int32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L222)
+  Bit counts and rotations over the two's complement pattern. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let leading_zeros = func(v: int32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L226)
+  Counts zero bits from the most significant end. Zero returns the full bit width. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let trailing_zeros = func(v: int32) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L230)
+  Counts zero bits from the least significant end. Zero returns the full bit width. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let rotate_left = func(v: int32, n: int) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L234)
+  Rotates the bits left, reducing the distance modulo the bit width. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let rotate_right = func(v: int32, n: int) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L239)
+  Rotates the bits right, reducing the distance modulo the bit width. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let to_unsigned = func(v: int32) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L244)
+  The same-width unsigned type with the same bit pattern (section 7.2). Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let to_signed = func(v: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L255)
+  The identity: every integer module has both conversions. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let hash = func(v: int32) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L260)
+  Section 5.2: the two's complement pattern as a uint32; the 64-bit types fold the high half into the low half. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let to_string = func(v: int32) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L264)
+  Decimal, with `-` for negative values (section 5.2). Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let to_string_radix = func(v: int32, radix: int) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L269)
+  Lowercase digits, with `-` for a negative value. A radix outside 2 through 36 traps. The neura.integer.format_i64 kernel writes the digits. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let format = func(v: int32, radix: int, min_width: int, pad: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L275)
+  to_string_radix, left-padded with copies of `pad` to `min_width` characters, sign included. A `0` pad goes after the sign. `pad` must be one scalar value. Tagged `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let parse = func(text: string) -> Result<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L281)
+  Parses a base-10 integer, returning an error for invalid text or a value outside the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let parse_radix = func(text: string, radix: int) -> Result<int32>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L292)
+  An optional `+` or `-`, then one or more digits of the radix in either case. Syntax errors are reported first (Empty, UnexpectedEnd at the end, InvalidCharacter at the offending byte); a well-formed value outside the type fails with OutOfRange at offset 0. A radix outside 2 through 36 traps. The neura.integer.parse_i64 kernel parses the text as int64, and the value is then checked against the type's range. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Int32** · [`export let zero = func() -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L312)
+  The additive identity, 0 (Std.Core.Arithmetic.Additive). Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
+- **Int32** · [`export let add = func(left: int32, right: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L316)
+  The sum `left + right`, at the type's width; traps (reason 1) on overflow. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
+- **Int32** · [`export let one = func() -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L320)
+  The multiplicative identity, 1 (Std.Core.Arithmetic.Multiplicative). Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
+- **Int32** · [`export let multiply = func(left: int32, right: int32) -> int32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/int32.nra#L324)
+  The product `left * right`, at the type's width; traps (reason 1) on overflow. Tagged `.Pure`, `.ThreadSafe`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -118,12 +118,12 @@ The compiler supplies these results for supported value members. Companion funct
 | `int64`, `uint64` | Same value | Low 32 bits exclusive-or high 32 bits | Decimal, as above |
 | Floats | Same bit pattern, except that every NaN equals every NaN. `0.0` and `-0.0` are **not** equal. | The bit pattern with every NaN replaced by the canonical NaN; 16-bit patterns zero-extended, the 64-bit pattern folded like `uint64` | [Section 7.5](Stdlib-Design#75-float-text-conversion) |
 | Fieldless enum | Same variant | The ordinal | The variant name |
+| Payload enum | Same variant and equal payloads in declaration order | Start with ordinal + 1, then multiply by 31 and add each payload hash with wrapping arithmetic | Variant name, then positional values in parentheses or named fields in braces, separated by commas and spaces |
 | `string` | Same bytes | Start with 0; for each byte, 31 times the hash plus the byte, wrapping | The string itself |
 | Tuple | Same element types and each pair of elements equal, in order | Start with 1; for each element, 31 times the hash plus the element's hash, wrapping | `[`, the elements' text separated by `, `, `]` |
 | Array, list | Same kind, same length, and each pair of elements equal in index order | As for a tuple | As for a tuple |
 | Class (default, G3b) | Identity | The identity number times 2,654,435,761, wrapping | The qualified class name, `#`, and the identity number, for example `Acme.Shapes.Circle#3` |
 | Function value | Not comparable | None | None |
-| Payload enum | Not provided | Not provided | Not provided |
 
 Float equality here deliberately differs from `==`: it is an equivalence relation consistent with the hash, which hash tables need, while `==` stays IEEE 754. The multiplier 31 is chosen because multiplying by 31 is a shift and a subtraction.
 
@@ -157,6 +157,7 @@ A class's hash starts from 17 and combines each field's hash in declaration orde
 
 - The module **`Comparators`** uses generic function values (G1) for `reversed<T>(c)`, `by_key<T, K>(key: (T) → K, c: (K, K) → Ordering)`, and `then<T>(first, second)`.
 - **`Comparable<T>`**, an interface with `compare_to(other: T) → Ordering`, arrives with G4. Nothing in the library requires it: sorted structures always take a comparator.
+- **`Convertible<T>`** (`Std.Core.Convertible`, 0.3.1) is an interface with `convert() → T`, which `value as T` calls ([Conversions](Types#conversions)). A class may implement it for several `T`. No library class implements it yet.
 
 ### 9.6 Hash collections
 
@@ -210,12 +211,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.

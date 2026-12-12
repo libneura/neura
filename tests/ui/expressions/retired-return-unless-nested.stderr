@@ -1,0 +1,46 @@
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+ --> $DIR/retired-return-unless-nested.nra:5:14
+  |
+5 |     return 1 unless not ready;
+  |              ^^^^^^ retired guard after the value
+  |
+help: write the guard first
+  |
+5 |     return unless (not ready) 1;
+  |            ~~~~~~~~~~~~~~~~~~~~
+
+error[E0277]: the operator 'not' is retired; write '!'
+ --> $DIR/retired-return-unless-nested.nra:5:21
+  |
+5 |     return 1 unless not ready;
+  |                     ^^^ write '!' here
+  |
+help: replace 'not' with '!'
+  |
+5 |     return 1 unless !ready;
+  |                     ~
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-return-unless-nested.nra:6:14
+  |
+6 |     return a ? 1 : 2 unless b;
+  |              ^ retired conditional operator
+  |
+help: write an 'if' expression
+  |
+6 |     return if (a) 1 else 2 unless b;
+  |            ++++ ~   ~~~~
+
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+ --> $DIR/retired-return-unless-nested.nra:6:22
+  |
+6 |     return a ? 1 : 2 unless b;
+  |                      ^^^^^^ retired guard after the value
+  |
+help: write the guard first
+  |
+6 |     return unless (b) a ? 1 : 2;
+  |            ~~~~~~~~~~~~~~~~~~~~
+
+Some errors have detailed explanations: E0277, E0278, E0280.
+For more information about an error, try `neura explain E0277`.

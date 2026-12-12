@@ -1,4 +1,4 @@
 // Case 22. A record can hold Optional of another record.
-let.promote _ = import:Std.Core.Optional;
-let Node = record (value: int, next: Node);
-let P = record (state: Optional<Node>);
+import * from Std.Core.Optional;
+const Node = record (value: int);
+const P = record (state: Node?);

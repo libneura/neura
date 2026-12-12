@@ -1,0 +1,5 @@
+// An import statement does not stand in a singleton body (E0704).
+const Registry = singleton (
+    import Std.Io.Console;
+    export let size = 0;
+);

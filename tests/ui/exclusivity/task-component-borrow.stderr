@@ -1,0 +1,11 @@
+error[E0452]: a borrow of a record's component lasts only as long as the function that makes it
+  --> $DIR/task-component-borrow.nra:10:9
+   |
+10 |         spawn hold(&G.x);
+   |         ^^^^^^^^^^^^^^^^
+   |                     --- borrow starts here
+   |
+   = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
+   = help: keep the component's value rather than a borrow of it, and assign it back to the component where it changes
+
+For more information about this error, try `neura explain E0452`.

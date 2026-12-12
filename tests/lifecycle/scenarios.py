@@ -54,7 +54,14 @@ def check(condition: bool, message: str) -> bool:
     return condition
 
 
-def run(arguments: list, env: dict | None = None, cwd: Path | None = None, timeout: int = 300) -> subprocess.CompletedProcess:
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+
+
+def run(arguments: list, env: dict | None = None, cwd: Path | None = None,
+        timeout: int = 300 * TIMEOUT_SCALE) -> subprocess.CompletedProcess:
     return subprocess.run([str(a) for a in arguments], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=timeout)
 
@@ -1120,12 +1127,12 @@ case "$NEURA_NIGHTLY_MODE" in
     failure) echo "fixture GitHub API failure" >&2; exit 22 ;;
 esac
 case "$url" in
-    'https://api.github.com/repos/Kayyo321/neura/releases?per_page=20&page=1') source="{fixture}/page1.json" ;;
-    'https://api.github.com/repos/Kayyo321/neura/releases?per_page=20&page=2') source="{fixture}/page2.json" ;;
-    'https://github.com/Kayyo321/neura/releases/latest/download/'*) source="{third}/${{url##*/}}" ;;
-    'https://github.com/Kayyo321/neura/releases/download/v9.9.9-rc.10/neura-components.txt')
+    'https://api.github.com/repos/libneura/neura/releases?per_page=20&page=1') source="{fixture}/page1.json" ;;
+    'https://api.github.com/repos/libneura/neura/releases?per_page=20&page=2') source="{fixture}/page2.json" ;;
+    'https://github.com/libneura/neura/releases/latest/download/'*) source="{third}/${{url##*/}}" ;;
+    'https://github.com/libneura/neura/releases/download/v9.9.9-rc.10/neura-components.txt')
         if [ "$NEURA_NIGHTLY_MODE" = mismatch ]; then source="{third}/neura-components.txt"; else source="{nightly}/neura-components.txt"; fi ;;
-    'https://github.com/Kayyo321/neura/releases/download/v9.9.9-rc.10/'*) source="{nightly}/${{url##*/}}" ;;
+    'https://github.com/libneura/neura/releases/download/v9.9.9-rc.10/'*) source="{nightly}/${{url##*/}}" ;;
     *) echo "unexpected fixture URL: $url" >&2; exit 22 ;;
 esac
 [ -f "$source" ] || exit 22
@@ -1147,7 +1154,7 @@ cp "$source" "$output"
 
     result = night_update("--check")
     check(result.returncode == 4 and "neura 9.9.11 is available" in result.stdout, f"the default channel stays stable: {result.stdout}{result.stderr}")
-    check((fixture / "requests").read_text() == "https://github.com/Kayyo321/neura/releases/latest/download/neura-components.txt\n",
+    check((fixture / "requests").read_text() == "https://github.com/libneura/neura/releases/latest/download/neura-components.txt\n",
           "the stable channel never asks for prereleases")
     (fixture / "requests").write_text("")
     result = night_update("--check", "--nightly")
@@ -1604,7 +1611,7 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\\n' "$url" >> '{requests}'
 case "$url" in
-    'https://github.com/Kayyo321/neura/releases/download/v{v}/'*) source='{release}'/"${{url##*/}}" ;;
+    'https://github.com/libneura/neura/releases/download/v{v}/'*) source='{release}'/"${{url##*/}}" ;;
     *) exit 22 ;;
 esac
 cp "$source" "$output"
@@ -1614,7 +1621,7 @@ cp "$source" "$output"
     check(candidate.install(tops["sdk"]).returncode == 0, "the install for case 39")
     result = update(candidate, "--components", "sdk,service", env={"PATH": f"{mock_tools}:{SYSTEM_PATH}"})
     check(result.returncode == 0 and "neurad" in candidate.links(), f"case 39: from the installed version's release: {result.stderr}")
-    check(requests.read_text().splitlines()[0] == f"https://github.com/Kayyo321/neura/releases/download/v{v}/neura-components.txt",
+    check(requests.read_text().splitlines()[0] == f"https://github.com/libneura/neura/releases/download/v{v}/neura-components.txt",
           f"case 39: the URL of the installed version: {requests.read_text()}")
     newer = kit.release(kit.work / "newer", kit.variant("newer", version="9.9.9", neurad=True), version="9.9.9")
     rebuilt = kit.release(kit.work / "rebuilt", kit.variant("rebuilt", neurad=True, change="share/neura/stdlib/std/core/version.nra"),
@@ -2060,9 +2067,12 @@ def neurad_checks(kit: Kit) -> None:
     check(home.neura("build", echo, "-o", image).returncode == 0, "the echo image builds")
     application = start_application(home.bin / "neura")
     stopped = start_application(home.bin / "neura")
-    identifier = next(a["id"] for a in ps(home.current()) if a["state"] == "running" and a["id"].endswith(".2"))
-    result = run([home.bin / "neura", "runtime", "stop", identifier], env=env)
-    check(result.returncode == 0 and "stopped" in result.stdout and stopped.wait(30) != 0, f"runtime stop reaches an application: {result.stdout}{result.stderr}")
+    applications = ps(home.current())
+    identifier = next((a["id"] for a in applications if a["state"] == "running" and a["id"].endswith(".2")), None)
+    if check(identifier is not None, f"the second application runs as <...>.2: runtime ps lists {applications}"):
+        result = run([home.bin / "neura", "runtime", "stop", identifier], env=env)
+        check(result.returncode == 0 and "stopped" in result.stdout and stopped.wait(30) != 0,
+              f"runtime stop reaches an application: {result.stdout}{result.stderr}")
     result = run([home.bin / "neura-uninstall", "uninstall", "--yes", "--terminate"], env=env)
     check(result.returncode == 0 and not home.root.exists(), f"uninstall --terminate: {result.stdout}{result.stderr}")
     check(application.wait(30) != 0, "the application was terminated")

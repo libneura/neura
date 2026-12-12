@@ -1,0 +1,4 @@
+// A comparison chain after an error that stops lowering is still E0292,
+// without a fix, with the written-out form as help.
+let wrong: string = 3;
+const after = func(x: int) -> bool => x == 1 or 2;

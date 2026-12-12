@@ -1,12 +1,12 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The Keccak-p[1600] sponge of FIPS 202 with a chosen rate, domain-separation byte and round count
 /// (24 for SHA-3, SHAKE and SP 800-185, 12 for TurboSHAKE). Internal. The round constants and rotation offsets
 /// are printed by scripts/crypto-vectors/constants.py.
-#Since("0.3.0")
+.Since("0.3.0")
 export let Keccak = module (
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let round_constants_table = func -> uint64[list] => new([
+    let round_constants_table = func -> List<uint64> => new([
         1, 32898, 9223372036854808714, 9223372039002292224,
         32907, 2147483649, 9223372039002292353, 9223372036854808585,
         138, 136, 2147516425, 2147483658,
@@ -17,19 +17,19 @@ export let Keccak = module (
 
     /// @brief The rotation offset of lane x + 5y.
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let rho_table = func -> int[list] => new([0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]);
+    let rho_table = func -> List<int> => new([0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]);
 
     /// @brief The lane that lane x + 5y moves to: y + 5((2x + 3y) mod 5).
     /// @brief A new list of the table (a function, so that tasks can use it: arrays are not transferable).
-    let pi_table = func -> int[list] => new([0, 10, 20, 5, 15, 16, 1, 11, 21, 6, 7, 17, 2, 12, 22, 23, 8, 18, 3, 13, 14, 24, 9, 19, 4]);
+    let pi_table = func -> List<int> => new([0, 10, 20, 5, 15, 16, 1, 11, 21, 6, 7, 17, 2, 12, 22, 23, 8, 18, 3, 13, 14, 24, 9, 19, 4]);
 
     /// @brief Keccak-p[1600] on lanes or a 200-byte little-endian state, with reusable scratch.
     export let Permutation = class (
-        let moved: uint64[list] = new;
-        let columns: uint64[list] = new;
-        let rho: int[list] = rho_table();
-        let pi: int[list] = pi_table();
-        let round_constants: uint64[list] = round_constants_table();
+        let moved: List<uint64> = new;
+        let columns: List<uint64> = new;
+        let rho: List<int> = rho_table();
+        let pi: List<int> = pi_table();
+        let round_constants: List<uint64> = round_constants_table();
 
         export let init = func {
             for (let i in 0 .. 25) {
@@ -41,7 +41,7 @@ export let Keccak = module (
         };
 
         /// @brief Applies rounds first_round through 23 to the caller's 25 lanes.
-        export let apply = func(lanes: uint64[list], first_round: int) {
+        export let apply = func(lanes: List<uint64>, first_round: int) {
             let a = lanes;
             let b = moved;
             let c = columns;
@@ -72,11 +72,11 @@ export let Keccak = module (
         };
 
         /// @brief Applies all 24 rounds in place to a serialized state.
-        export let apply_bytes = func(state: uint8[list]) {
+        export let apply_bytes = func(state: List<uint8>) {
             if (state.length != 200) {
                 trap_with_message("invalid argument: Keccak permutation state must be 200 bytes");
             }
-            let lanes: uint64[list] = new;
+            let lanes: List<uint64> = new;
             for (let i in 0 .. 25) {
                 lanes.append(words.load64_le(state, 8 * i));
             }
@@ -89,15 +89,15 @@ export let Keccak = module (
             }
         };
 
-        export let.override to_string = func -> string => "Keccak.Permutation(<redacted>)";
+        export override let to_string = func -> string => "Keccak.Permutation(<redacted>)";
     );
 
     /// @brief A sponge: absorb, then squeeze. The first squeeze pads with the domain byte and 0x80.
     export let Sponge = class (
-        let lanes: uint64[list] = new;
+        let lanes: List<uint64> = new;
         let permutation: Permutation = new;
-        let pending: uint8[list] = new;
-        let output: uint8[list] = new;
+        let pending: List<uint8> = new;
+        let output: List<uint8> = new;
         let output_at: int = 0;
         let squeezing: bool = false;
         last rate: int;
@@ -122,7 +122,7 @@ export let Keccak = module (
         export let is_squeezing = func -> bool => squeezing;
 
         /// @brief Absorbs the bytes. Traps with "invalid state: digest finished" once squeezing has started.
-        export let absorb = func(bytes: uint8[list]) {
+        export let absorb = func(bytes: List<uint8>) {
             if (squeezing) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -149,11 +149,11 @@ export let Keccak = module (
         };
 
         /// @brief The next `count` bytes of output.
-        export let squeeze = func(count: int) -> uint8[list] {
+        export let squeeze = func(count: int) -> List<uint8> {
             if (count < 0) {
                 trap_with_message("invalid argument: negative length");
             }
-            if (not squeezing) {
+            if (!squeezing) {
                 squeezing = true;
                 let block = pending;
                 pending = new;
@@ -165,7 +165,7 @@ export let Keccak = module (
                 absorb_block(block, 0);
                 fill_output();
             }
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             while (out.length < count) {
                 if (output_at == rate) {
                     permute();
@@ -185,7 +185,7 @@ export let Keccak = module (
             output_at = 0;
         };
 
-        let absorb_block = func(block: uint8[list], offset: int) {
+        let absorb_block = func(block: List<uint8>, offset: int) {
             for (let i = 0; i < rate / 8; i++) {
                 lanes[i] = lanes[i] ^ words.load64_le(block, offset + 8 * i);
             }
@@ -194,6 +194,6 @@ export let Keccak = module (
 
         let permute = func => permutation.apply(lanes, first_round);
 
-        export let.override to_string = func -> string => "Keccak.Sponge(<redacted>)";
+        export override let to_string = func -> string => "Keccak.Sponge(<redacted>)";
     );
 );

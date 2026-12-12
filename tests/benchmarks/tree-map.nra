@@ -2,18 +2,18 @@
 // scaling: 2.4
 // Inserts n pseudo-random int32 keys into a TreeMap, looks each up, and
 // deletes half.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Collections.TreeMap as tree_map;
 
 export let TreeMapBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let map = tree_map.create<int32, int32>(int32s.compare);
         let seed: uint64 = 7;
-        let keys: int32[list] = new;
+        let keys: List<int32> = new;
         for (let i = 0; i < n; i = i + 1) {
             seed = (seed * 1103515245 + 12345) & 2147483647;
             let key = (seed % 100000000) as int32;

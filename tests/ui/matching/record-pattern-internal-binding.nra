@@ -1,0 +1,7 @@
+// A positional pattern outside the library binds an .Internal component
+// only by reading it, which is E0911, as 'v.secret' is.
+import Lib.Pub as pub;
+
+const read = func(v: pub.Vault) -> int => match (v) {
+    pub.Vault(id, secret) => id + secret,
+};

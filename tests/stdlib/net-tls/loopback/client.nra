@@ -1,0 +1,140 @@
+import Std.Net.Tls.Acme as acme;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Tls.Handshake as handshake;
+import Std.Net.Http as http;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as tcp_server;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last outcome = dispatch(args);
+        match (outcome) {
+            result.Result.Ok(text) => {
+                console.print_line(text);
+            },
+            result.Result.Err(failure) => {
+                match (failure) {
+                    errors.Error.Io { kind, message, path } => {
+                        console.print_line(kind.to_string());
+                    },
+                    errors.Error.Custom(detail) => {
+                        console.print_line(detail.code());
+                    },
+                    _ => {
+                        console.print_line(errors.message(failure));
+                    },
+                }
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+
+    let dispatch = func(args: string[]) -> result.Result<string> {
+        if (args[0] == "server") {
+            return serve(args[1], args[2], args[3]);
+        }
+        if (args[0] == "https") {
+            return request(args[1], args[2], duration.of_seconds(2));
+        }
+        if (args[0] == "https-deadline") {
+            return request(args[1], args[2], duration.of_millis(400));
+        }
+        return exchange(args[1], args[2], args[3]);
+    };
+
+    let request = func(address: string, ca: string, timeout: duration.Duration) -> result.Result<string> {
+        last req = new http.ClientRequest("GET", "https://" + address + "/directory?name=test");
+        req.set_deadline(timeout);
+        last response = new acme.HttpsTransport(ca).fetch(req)?;
+        return result.Result<string>.Ok(response.status.to_string() + ":" + response.body_text());
+    };
+
+    let serve = func(certificate: string, key: string, client_ca: string) -> result.Result<string> {
+        last builder = config.builder();
+        builder.set_certificate(certificate, key);
+        builder.set_client_ca_file(client_ca);
+        builder.set_versions(config.TlsVersion.Tls13, config.TlsVersion.Tls13);
+        builder.set_handshake_timeout(duration.of_seconds(5));
+        last settings = builder.build_server()?;
+        last listener = tcp_server.bind(socket_addr.parse("127.0.0.1:0")?)?;
+        console.print_line(listener.address().to_string());
+        last accepted = listener.accept();
+        let _ = listener.close();
+        last socket = accepted?;
+        socket.set_read_timeout(duration.of_seconds(2));
+        match (handshake.tls13(settings, socket)) {
+            result.Result.Ok(tls) => {
+                last reply = func -> result.Result<string> {
+                    last ping: List<uint8> = new;
+                    while (ping.length < 4) {
+                        match (tls.receive()?) {
+                            optional.Optional.Some(chunk) => {
+                                for (let b in chunk) {
+                                    ping.append(b);
+                                }
+                            },
+                            optional.Optional.None => {
+                                break;
+                            },
+                        }
+                    }
+                    last text = strings.from_bytes(ping)?;
+                    if (text != "ping") {
+                        return result.Result<string>.Err(errors.custom("test.tls.payload", "expected ping"));
+                    }
+                    tls.send(strings.to_bytes("pong"))?;
+                    return result.Result<string>.Ok(text);
+                };
+                last outcome = reply();
+                let _ = tls.close();
+                return outcome;
+            },
+            result.Result.Err(problem) => {
+                let _ = socket.close();
+                return result.Result<string>.Err(problem);
+            },
+        }
+    };
+
+    let exchange = func(address: string, ca: string, name: string) -> result.Result<string> {
+        last builder = config.builder();
+        builder.set_ca_file(ca);
+        builder.set_server_name(name);
+        builder.set_handshake_timeout(duration.of_millis(500));
+        last settings = builder.build_client()?;
+        last socket = tcp.connect(socket_addr.parse(address)?, duration.of_seconds(2))?;
+        socket.set_read_timeout(duration.of_seconds(2));
+        last opened = handshake.tls13(settings, socket);
+        match (opened) {
+            result.Result.Err(problem) => {
+                let _ = socket.close();
+                return result.Result<string>.Err(problem);
+            },
+            result.Result.Ok(tls) => {
+                last response = func -> result.Result<string> {
+                    tls.send(strings.to_bytes("ping"))?;
+                    last data = tls.receive()?;
+                    match (data) {
+                        optional.Optional.Some(bytes) => {
+                            return strings.from_bytes(bytes);
+                        },
+                        optional.Optional.None => {
+                            return result.Result<string>.Ok("end");
+                        },
+                    }
+                };
+                last outcome = response();
+                let _ = tls.close();
+                return outcome;
+            },
+        }
+    };
+);

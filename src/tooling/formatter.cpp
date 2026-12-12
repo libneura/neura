@@ -1,6 +1,8 @@
 #include "formatter.hpp"
 
+#include "lexer/island.hpp"
 #include "lexer/lexer.hpp"
+#include "lexer/modifier_words.hpp"
 #include "parser/html_template.hpp"
 #include "parser/syntax.hpp"
 #include "util/line_endings.hpp"
@@ -80,11 +82,14 @@ std::vector<Item> with_trivia(std::string_view source, const std::vector<Token>&
 }
 
 struct Hints {
+    std::set<std::size_t> tag_sigils;
     std::set<std::size_t> bodies;
-    // The word `unless` of a return guard (docs/design/Expressions030.md),
-    // which stays on the line of a '}' before it.
-    std::set<std::size_t> guards;
     std::set<std::size_t> inline_braces;
+    // Braced propositions can be followed by a motive delimiter or a proof.
+    std::set<std::size_t> proposition_closes;
+    // The '}' that closes a braced pattern: a pattern is not a block, and a
+    // guard, `P { x } if x > 0 => x`, follows it on the same line.
+    std::set<std::size_t> pattern_closes;
     std::set<std::size_t> angles;
     std::set<std::size_t> prefix;
     std::set<std::size_t> postfix;
@@ -100,6 +105,9 @@ struct Hints {
     // and the ')' of a multiline record that needs a trailing ',' before it.
     std::set<std::size_t> record_bodies;
     std::set<std::size_t> trailing_commas;
+    // The ',' before the ')' of a class header written on one line, which
+    // the formatter drops: the only token it removes.
+    std::set<std::size_t> dropped_commas;
     // The opening delimiters whose items are separated by ',' one per line
     // when the delimiter is laid out over several lines: an enum's or a
     // record's components, the arms of a match or a select, and the
@@ -108,6 +116,9 @@ struct Hints {
     std::set<std::size_t> comma_lists;
     // The '}' that ends a do-while body, which `while` follows on its line.
     std::set<std::size_t> do_closes;
+    // The '}' that ends the names of an import statement, which `from`
+    // follows on its line (Modules.md, Imports).
+    std::set<std::size_t> import_closes;
     // The ':' before a declaration's base, written without spaces, as in
     // `class:Base (` and `interface<T>:Iterable<T> (`.
     std::set<std::size_t> base_colons;
@@ -128,8 +139,16 @@ struct Hints {
     // The '(' of a `using` statement, spaced like the one after `scope`;
     // `using` is a contextual word, so its calls keep no space.
     std::set<std::size_t> control_parens;
-    // The '(' that begins the value of a `yield`, which keeps its space.
+    // The '(' of a keyword operand or clause group, which keeps its space.
     std::set<std::size_t> keyword_operands;
+    // The first token of an `if` expression's first arm, after the
+    // condition's ')': spaced like an operand after a keyword.
+    std::set<std::size_t> if_arms;
+    // The `else` of an arm of a returned `if` expression, `return if (c) a
+    // else b;`, that begins a line at the column of its `return`: it stays
+    // at the statement's indent, where the retired `else -> b;` stood. One
+    // written further in is a wrapped line, as any other.
+    std::set<std::size_t> return_elses;
     // The first token of a `defer` statement's call, which never begins a
     // wrapped line: `defer` and its call are joined when split.
     std::set<std::size_t> deferred_calls;
@@ -137,8 +156,11 @@ struct Hints {
 
 class SyntaxHints {
 public:
-    SyntaxHints(const std::vector<Token>& tokens, std::string_view source)
-        : tokens_(tokens), source_(source) {}
+    SyntaxHints(const std::vector<Token>& tokens, std::string_view source,
+                const std::vector<std::size_t>& tag_sigils)
+        : tokens_(tokens), source_(source) {
+        hints_.tag_sigils.insert(tag_sigils.begin(), tag_sigils.end());
+    }
 
     Hints collect(const ParsedFile& file) {
         for (const auto& item : file.statements) statement(item);
@@ -188,8 +210,38 @@ private:
     void type(const TypeSyntax& value) {
         if (value.anonymous) declaration(*value.anonymous);
         else angle_span(value.span);
+        // An anonymous record type, `record (x: int)`, is spaced as a
+        // record's components are.
+        if (value.record_fields) {
+            const auto index = index_at(value.span.offset) + 1;
+            if (index < tokens_.size() && tokens_[index].text == "(") {
+                const auto open = tokens_[index].span.offset;
+                hints_.record_bodies.insert(open);
+                hints_.comma_lists.insert(open);
+                const auto end = value.span.offset + value.span.length;
+                if (source_.substr(open, end > open ? end - open : 0).find_first_of("\r\n") != std::string_view::npos) {
+                    hints_.bodies.insert(open);
+                    // One field per line, each with a trailing ','.
+                    const auto close = index_at(end - 1);
+                    if (close < tokens_.size() && close > 0 && tokens_[close].text == ")" &&
+                        tokens_[close - 1].text != ",")
+                        hints_.trailing_commas.insert(tokens_[close].span.offset);
+                }
+            }
+        }
         if (value.reference) hints_.prefix.insert(value.span.offset);
         for (const auto& argument : value.arguments) type(argument);
+        // An optional suffix joins the type before it, and so does a
+        // collection suffix after one: `C?`, `C??`, `C?[]`. Other collection
+        // suffixes keep their spacing (`class []`). A list written
+        // `List<T>` begins before its element, so it joins nothing:
+        // `List<C?>` keeps the space before `List`.
+        for (std::size_t i = 0; i < value.suffixes.size() && i < value.suffix_spans.size(); ++i) {
+            const bool after = i == 0 || value.suffix_spans[i].offset > value.suffix_spans[i - 1].offset;
+            if (value.suffixes[i] == TypeSuffix::Optional ||
+                (i > 0 && after && value.suffixes[i - 1] == TypeSuffix::Optional))
+                hints_.postfix.insert(value.suffix_spans[i].offset);
+        }
     }
 
     void types(const std::vector<TypeSyntax>& values) {
@@ -207,10 +259,12 @@ private:
         case Declaration::Kind::Class:
         case Declaration::Kind::Module:
         case Declaration::Kind::Interface:
-            if (!value.record) return !value.members.empty() || !value.hooks.empty() || !value.startup_blocks.empty();
+            if (!value.record) return !value.members.empty() || !value.startup_blocks.empty();
             return false;
         case Declaration::Kind::Enum:
             return false;
+        case Declaration::Kind::Law:
+            return value.law && (!value.law->items.empty() || value.law->attachment);
         default:
             break;
         }
@@ -235,19 +289,34 @@ private:
 
     void expression(const Expr& value) {
         if (value.kind == Expr::Kind::Copy && !value.operands.empty()) copy(value);
+        if (value.kind == Expr::Kind::RecordValue) copy(value);
         // An `html` factory's parameter list, and those of its `or html`
         // signatures, hold types such as `Optional<string>` (Html030.md).
         if (value.html_factory) {
             for (const auto& parameter : value.html_factory->parameters) type(parameter.type);
             for (const auto& overload : value.html_factory->overloads) expression(overload);
         }
-        // A braced range, `{0 .. n}`, is an expression, not a block.
+        // A braced range, `{0 .. n}`, is an expression, not a block; so is
+        // one in parentheses, `({0 .. n})`.
         if (value.kind == Expr::Kind::Collection || value.kind == Expr::Kind::Range) {
-            const auto first = index_at(value.span.offset);
-            if (first < tokens_.size() && tokens_[first].span.offset == value.span.offset && tokens_[first].text == "{") {
-                hints_.inline_braces.insert(value.span.offset);
-                hints_.tight_braces.insert(value.span.offset);
+            auto first = index_at(value.span.offset);
+            const auto end = value.span.offset + value.span.length;
+            while (value.grouped && first < tokens_.size() && tokens_[first].text == "(" &&
+                   tokens_[first].span.offset < end)
+                ++first;
+            if (first < tokens_.size() && tokens_[first].span.offset < end && tokens_[first].text == "{" &&
+                (tokens_[first].span.offset == value.span.offset || value.grouped)) {
+                hints_.inline_braces.insert(tokens_[first].span.offset);
+                hints_.tight_braces.insert(tokens_[first].span.offset);
             }
+        }
+        // `if (c) a else b`: the first arm follows the condition's ')',
+        // also when the arm is in parentheses.
+        if (spelled_if(value)) {
+            const auto& test = value.operands[0];
+            auto close = index_at(test.span.offset + test.span.length);
+            while (close < tokens_.size() && tokens_[close].text != ")") ++close;
+            if (close + 1 < tokens_.size()) hints_.if_arms.insert(tokens_[close + 1].span.offset);
         }
         if (value.type) type(*value.type);
         types(value.type_arguments);
@@ -256,12 +325,18 @@ private:
             const auto end = value.open ? value.open->offset : value.span.offset + value.span.length;
             if (end > start) angle_span({{}, 1, 1, start, end - start});
         }
+        // The '&' that marks a place bound as a reference: `increment(&count)`.
+        if (value.reference_mark) hints_.prefix.insert(value.reference_mark->offset);
         // The operator of a unary expression, whose span may begin at a
         // '(' around it, as in `(-scale) as int`. `not` is a word and keeps
         // the space after it, and the negation a `return ... unless` implies
         // has no token (docs/design/Expressions030.md).
-        if ((value.kind == Expr::Kind::Unary && !value.spelled_not && !value.implicit) ||
-            value.kind == Expr::Kind::PrefixUpdate) {
+        // `!is` is one operator, written against nothing but its two
+        // tokens: `x !is T` (Expressions.md, Type tests).
+        if (value.kind == Expr::Kind::Unary && value.is_not && !value.spelled_not && value.operator_span)
+            hints_.glued.insert(value.operator_span->offset + 1);
+        else if ((value.kind == Expr::Kind::Unary && !value.spelled_not && !value.implicit) ||
+                 value.kind == Expr::Kind::PrefixUpdate) {
             bool found = false;
             in_span(value.span, [&](const Token& token) {
                 if (!found && token.text == value.text) {
@@ -315,12 +390,14 @@ private:
         for (const auto& operand : value.operands) expression(operand);
     }
 
-    // `new with(source) { a: x }` stays on one line when it is written on one
+    // `with(source) { a: x }` stays on one line when it is written on one
     // line; written over several, it has one replacement per line and a
     // trailing comma (docs/design/Records030.md, Formatter).
+    // An anonymous record value, `record { a: x }`, is laid out the same way.
     void copy(const Expr& value) {
-        const auto& source = value.operands.front();
-        const auto after_source = source.span.offset + source.span.length;
+        const auto after_source = value.kind == Expr::Kind::RecordValue
+                                      ? value.span.offset
+                                      : value.operands.front().span.offset + value.operands.front().span.length;
         const Token* open = nullptr;
         const Token* last = nullptr;
         const Token* close = nullptr;
@@ -347,19 +424,42 @@ private:
         std::size_t result = value.span.offset;
         for (const auto& tag : value.tags) result = std::min(result, tag.span.offset);
         // A tag's span starts at its name: the declaration starts at the
-        // '#' before it, or at the '#[' of its group.
+        // sigil before it, or at the sigil of its group.
         auto index = index_at(result);
-        if (index > 0 && index <= tokens_.size() && tokens_[index - 1].text == "[" && index > 1 &&
-            tokens_[index - 2].text == "#")
+        if (index > 1 && tokens_[index - 1].text == "[" &&
+            hints_.tag_sigils.contains(tokens_[index - 2].span.offset))
             index -= 2;
-        else if (index > 0 && index <= tokens_.size() && tokens_[index - 1].text == "#")
+        else if (index > 0 && hints_.tag_sigils.contains(tokens_[index - 1].span.offset))
             index -= 1;
         if (index < tokens_.size()) result = std::min(result, tokens_[index].span.offset);
         if (value.documentation) result = std::min(result, value.documentation->span.offset);
         return result;
     }
 
+    // `import { A, B as C } from M;`: its names are a list, kept on one
+    // line when written so, and otherwise one per line with a trailing ','.
+    void import_items(const Declaration& value) {
+        const Token* open = nullptr;
+        const Token* close = nullptr;
+        const Token* last = nullptr;
+        in_span(value.span, [&](const Token& token) {
+            if (close) return;
+            if (!open && token.text == "{") open = &token;
+            else if (open && token.text == "}") close = &token;
+            else if (open) last = &token;
+        });
+        if (!open || !close) return;
+        hints_.comma_lists.insert(open->span.offset);
+        hints_.import_closes.insert(close->span.offset);
+        const auto text = source_.substr(open->span.offset, close->span.offset - open->span.offset);
+        if (text.find_first_of("\r\n") == std::string_view::npos)
+            hints_.inline_braces.insert(open->span.offset);
+        else if (last && last->text != ",")
+            hints_.trailing_commas.insert(close->span.offset);
+    }
+
     void declaration(const Declaration& value, bool inline_tags = false) {
+        if (value.import_form == Declaration::ImportForm::Items) import_items(value);
         if (value.named_payload) {
             bool found = false;
             in_span(value.span, [&](const Token& token) {
@@ -371,12 +471,14 @@ private:
         }
         if (value.type) type(*value.type);
         if (value.base) type(*value.base);
-        if (value.cast_target) type(*value.cast_target);
         types(value.interfaces);
         if (value.initializer) expression(*value.initializer);
         // `derive G<T> { ... }`: its mappings hold no '<' or '>', so every
         // angle in the declaration belongs to the generator's type arguments.
-        if (value.derive) angle_span(value.span);
+        if (value.derive) {
+            angle_span(value.span);
+            types(value.derive->arguments);
+        }
         for (const auto& generic : value.generics) types(generic.bounds);
         for (const auto& parameter : value.parameters) {
             type(parameter.type);
@@ -389,21 +491,40 @@ private:
                                value.kind == Declaration::Kind::Interface || value.kind == Declaration::Kind::Enum;
         bool head = false;
         bool found_body = false;
+        // A '(' inside the head's angle brackets, as in
+        // `implements Iterator<(K, V)>`, is a tuple type, not the body.
+        int angle_depth = 0;
         const Token* previous_token = nullptr;
         const bool single_line = source_.substr(value.span.offset, value.span.length).find_first_of("\r\n") ==
                                  std::string_view::npos;
-        in_span(value.span, [&](const Token& token) {
+        const bool header_single_line =
+            !value.header_open || source_.substr(value.header_open->offset,
+                                                 value.header_close->offset - value.header_open->offset)
+                                          .find_first_of("\r\n") == std::string_view::npos;
+        if (!value.law) in_span(value.span, [&](const Token& token) {
             if (!head && (token.text == "class" || token.text == "module" || token.text == "interface" ||
                           token.text == "enum" || token.text == "singleton" || token.text == "func" ||
                           (value.record && token.span.offset == value.record->keyword.offset) ||
                           (value.generator && token.text == "iterator"))) head = true;
-            else if (head && !found_body) {
+            else if (head && !found_body && value.header_open && token.span.offset >= value.header_open->offset &&
+                     token.span.offset < value.header_close->offset) {
+                // A class header is spaced as a record's components are.
+                if (token.span.offset == value.header_open->offset) {
+                    hints_.record_bodies.insert(token.span.offset);
+                    if (!header_single_line) {
+                        hints_.comma_lists.insert(token.span.offset);
+                        hints_.bodies.insert(token.span.offset);
+                    }
+                }
+            } else if (head && !found_body) {
                 if (token.text == "<" || token.text == ">") hints_.angles.insert(token.span.offset);
+                if (token.text == "<") ++angle_depth;
+                if (token.text == ">" && angle_depth > 0) --angle_depth;
                 // `class:Base (`, `module:Base (` and `interface<T>:Base<T> (`.
                 if (container && token.text == ":" && previous_token &&
                     (previous_token->kind == TokenKind::Keyword || previous_token->text == ">"))
                     hints_.base_colons.insert(token.span.offset);
-                if (token.text == "(") {
+                if (token.text == "(" && angle_depth == 0) {
                     found_body = true;
                     if (container) hints_.container_opens.insert(token.span.offset);
                     // An enum or a record written on one line stays on one line.
@@ -434,14 +555,22 @@ private:
             if (last && last->text != "," && last->text != "(") hints_.trailing_commas.insert(close);
         }
 
-        // Class hook clauses: each on its own line at the members' depth,
-        // with one blank line before the first member.
-        for (const auto& hook : value.hooks) {
-            hints_.before.insert(hook.span.offset);
-            if (hook.expression) expression(*hook.expression);
-            for (const auto& item : hook.body) statement(item);
+        // A class header written over several lines has one component per
+        // line and a trailing comma, as a record has; one written on one line
+        // has no trailing comma.
+        if (value.header_open) {
+            const auto close = value.header_close->offset;
+            const Token* last = nullptr;
+            for (const auto& token : tokens_) {
+                if (token.span.offset >= close) break;
+                last = &token;
+            }
+            if (!header_single_line && last && last->text != "," && last->text != "(")
+                hints_.trailing_commas.insert(close);
+            if (header_single_line && last && last->text == "," && last->kind == TokenKind::Symbol)
+                hints_.dropped_commas.insert(last->span.offset);
         }
-        if (!value.hooks.empty() && !value.members.empty()) hints_.blank_before.insert(first_offset(value.members.front()));
+
         for (std::size_t i = 0; i < value.members.size(); ++i) {
             const auto& member = value.members[i];
             if (member.generated) continue;
@@ -458,8 +587,11 @@ private:
                     source_.substr(previous.span.offset, previous.span.length).find_first_of("\r\n") != std::string_view::npos;
                 if (multiline) hints_.blank_before.insert(first_offset(member));
             }
-            declaration(member, value.kind == Declaration::Kind::Enum || value.record != nullptr);
+            const bool component = value.header_open && member.span.offset > value.header_open->offset &&
+                                   member.span.offset < value.header_close->offset;
+            declaration(member, value.kind == Declaration::Kind::Enum || value.record != nullptr || component);
         }
+        if (value.law) law(*value.law, value.kind, value.span);
         for (const auto& body : value.body) statement(body);
         for (const auto& block : value.startup_blocks) statement(block);
         for (const auto& overload : value.overloads) declaration(overload);
@@ -469,17 +601,88 @@ private:
             if (accessor.expression) expression(*accessor.expression);
             for (const auto& body : accessor.body) statement(body);
         }
-        // Standalone declaration tags stay on their own lines. Parameter
-        // and enum-variant tags are deliberately left inline.
+        // Standalone declaration tags stay on their own lines. Tags in
+        // parameter lists, enum variants, records and if headers stay inline.
         if (!inline_tags) {
             const auto start = first_offset(value);
-            for (const auto& token : tokens_) {
-                if (token.span.offset < start) continue;
-                if (token.span.offset >= value.span.offset) break;
-                if (token.text == "#") hints_.before.insert(token.span.offset);
-            }
+            for (auto sigil = hints_.tag_sigils.lower_bound(start);
+                 sigil != hints_.tag_sigils.end() && *sigil < value.span.offset; ++sigil)
+                hints_.before.insert(*sigil);
             if (!value.tags.empty()) hints_.before.insert(value.span.offset);
         }
+    }
+
+    void proposition(const PropositionSyntax& value) {
+        if (value.kind == PropositionSyntax::Kind::Equality) {
+            hints_.inline_braces.insert(value.span.offset);
+            const auto [open, close] = delimited(value.span.offset, "{", "}");
+            if (close) hints_.proposition_closes.insert(close->span.offset);
+            if (value.type && value.expressions.size() == 2) {
+                const auto& right = value.expressions.back().span;
+                const auto index = index_at(right.offset + right.length);
+                if (index < tokens_.size() && tokens_[index].text == ":")
+                    hints_.spaced_colons.insert(tokens_[index].span.offset);
+            }
+        }
+        if (value.kind == PropositionSyntax::Kind::All || value.kind == PropositionSyntax::Kind::Either) {
+            const auto index = index_at(value.span.offset) + 1;
+            if (index < tokens_.size() && tokens_[index].text == "(")
+                hints_.keyword_operands.insert(tokens_[index].span.offset);
+        }
+        if (value.type) type(*value.type);
+        for (const auto& parameter : value.parameters) type(parameter.type);
+        for (const auto& child : value.propositions) proposition(child);
+        for (const auto& term : value.expressions) expression(term);
+    }
+
+    void proof(const ProofSyntax& value) {
+        if (value.kind == ProofSyntax::Kind::Reflexivity) {
+            hints_.inline_braces.insert(value.span.offset);
+            hints_.tight_braces.insert(value.span.offset);
+        }
+        if (value.kind == ProofSyntax::Kind::Match && value.expression) {
+            const auto& target = value.expression->span;
+            const auto [open, close] = delimited(target.offset + target.length, "{", "}");
+            if (open) hints_.comma_lists.insert(open->span.offset);
+        }
+        if (value.type) type(*value.type);
+        if (value.expression) expression(*value.expression);
+        if (value.proposition) proposition(*value.proposition);
+        for (const auto& child : value.children) proof(child);
+        for (const auto& arm : value.arms) {
+            pattern(arm.pattern);
+            for (const auto& child : arm.body) proof(child);
+        }
+    }
+
+    void law(const LawSyntax& value, Declaration::Kind kind, const Span& declaration) {
+        if (kind == Declaration::Kind::Law) {
+            hints_.container_opens.insert(value.open.offset);
+            hints_.bodies.insert(value.open.offset);
+            auto head = value.keyword;
+            head.length = value.open.offset - head.offset;
+            angle_span(head);
+        }
+        if (value.attachment) {
+            const auto start = value.attachment->offset;
+            hints_.accessors.insert(start);
+            hints_.accessor_ends.insert_or_assign(declaration.offset + declaration.length, start);
+        }
+        for (const auto& item : value.items) {
+            auto index = index_at(item.keyword.offset + item.keyword.length);
+            if (item.nullable && index < tokens_.size() && tokens_[index].text == "?") {
+                hints_.postfix.insert(tokens_[index].span.offset);
+                ++index;
+            }
+            if ((item.kind == LawItemSyntax::Kind::For || item.kind == LawItemSyntax::Kind::Exists) &&
+                index < tokens_.size() && tokens_[index].text == "(")
+                hints_.keyword_operands.insert(tokens_[index].span.offset);
+            if (item.type) type(*item.type);
+            for (const auto& parameter : item.parameters) type(parameter.type);
+            for (const auto& term : item.expressions) expression(term);
+            if (item.proposition) proposition(*item.proposition);
+        }
+        if (value.proof) proof(*value.proof);
     }
 
     void pattern(const PatternSyntax& value) {
@@ -488,6 +691,8 @@ private:
             in_span(value.span, [&](const Token& token) {
                 if (!found && token.text == "{") {
                     hints_.inline_braces.insert(token.span.offset);
+                    const auto close = delimited(token.span.offset, "{", "}").second;
+                    if (close) hints_.pattern_closes.insert(close->span.offset);
                     found = true;
                 }
             });
@@ -495,7 +700,29 @@ private:
         for (const auto& element : value.elements) pattern(element);
     }
 
-    void statement(const Statement& value) {
+    // Whether `value` is a conditional written `if (c) a else b`.
+    bool spelled_if(const Expr& value) const {
+        if (value.kind != Expr::Kind::Conditional || value.operands.size() != 3) return false;
+        auto first = index_at(value.span.offset);
+        while (value.grouped && first < tokens_.size() && tokens_[first].text == "(") ++first;
+        return first < tokens_.size() && tokens_[first].text == "if";
+    }
+
+    void statement(const Statement& value, bool inline_tags = false) {
+        if (value.kind == Statement::Kind::Return && !value.expressions.empty()) {
+            const auto keyword = index_at(value.span.offset);
+            for (const Expr* arm = &value.expressions.front(); keyword < tokens_.size() &&
+                                                               tokens_[keyword].text == "return" && spelled_if(*arm) &&
+                                                               !arm->grouped; arm = &arm->operands[2]) {
+                const auto from = arm->operands[1].span.offset + arm->operands[1].span.length;
+                for (auto i = index_at(from); i > 0 && i < tokens_.size() && tokens_[i].span.offset <
+                                                                                 arm->operands[2].span.offset; ++i) {
+                    if (tokens_[i].text == "else" && tokens_[i].span.line != tokens_[i - 1].span.line &&
+                        tokens_[i].span.column == tokens_[keyword].span.column)
+                        hints_.return_elses.insert(tokens_[i].span.offset);
+                }
+            }
+        }
         if (value.kind == Statement::Kind::Yield && !value.expressions.empty())
             hints_.keyword_operands.insert(value.expressions.front().span.offset);
         if (value.kind == Statement::Kind::Defer && !value.expressions.empty())
@@ -517,17 +744,37 @@ private:
             const auto index = index_at(value.keyword.offset + value.keyword.length);
             if (index < tokens_.size() && tokens_[index].text == "(") hints_.scope_parens.insert(tokens_[index].span.offset);
         }
-        if (value.kind == Statement::Kind::Do) {
+        // A `do` block's '}' keeps its `while`; a `loop` (its keyword set)
+        // has none.
+        if (value.kind == Statement::Kind::Do && value.keyword.length == 0) {
             const auto [open, close] = delimited(value.span.offset, "{", "}");
             if (close) hints_.do_closes.insert(close->span.offset);
         }
-        if (value.kind == Statement::Kind::If && value.keyword.length != 0) hints_.guards.insert(value.keyword.offset);
-        if (value.declaration) declaration(*value.declaration);
+        if (value.kind == Statement::Kind::If && value.keyword.length != 0) {
+            // `return unless (c) v;`: the guard's '(' is spaced as an `if`'s
+            // is, and so is a value after its ')', as in `unless (c) (v)`.
+            // The retired `return v unless g;` keeps its layout.
+            const auto word = index_at(value.keyword.offset);
+            const auto index = word + 1;
+            if (word > 0 && tokens_[word - 1].text == "return" && index < tokens_.size() && tokens_[index].text == "(") {
+                hints_.control_parens.insert(tokens_[index].span.offset);
+                const auto [open, close] = delimited(tokens_[index].span.offset, "(", ")");
+                const auto after = close ? index_at(close->span.offset + 1) : tokens_.size();
+                if (after < tokens_.size() && tokens_[after].text != ";") hints_.if_arms.insert(tokens_[after].span.offset);
+            }
+        }
+        if (value.declaration) declaration(*value.declaration, inline_tags);
         if (value.binding_type) type(*value.binding_type);
+        // A multiple declaration's group shares one written type, copied to
+        // each of its names: visited once.
+        for (std::size_t i = 0; i < value.binding_types.size(); ++i)
+            if (value.binding_types[i] && (i == 0 || !value.binding_types[i - 1] ||
+                                           value.binding_types[i - 1]->span.offset != value.binding_types[i]->span.offset))
+                type(*value.binding_types[i]);
         for (const auto& item : value.expressions) expression(item);
         for (const auto& item : value.body) statement(item);
         for (const auto& item : value.alternative) statement(item);
-        for (const auto& item : value.initializer) statement(item);
+        for (const auto& item : value.initializer) statement(item, value.kind == Statement::Kind::If);
         for (const auto& item : value.step) statement(item);
         for (const auto& arm : value.arms) {
             if (arm.named) {
@@ -535,6 +782,8 @@ private:
                 in_span(arm.span, [&](const Token& token) {
                     if (!found && token.text == "{") {
                         hints_.inline_braces.insert(token.span.offset);
+                        const auto close = delimited(token.span.offset, "{", "}").second;
+                        if (close) hints_.pattern_closes.insert(close->span.offset);
                         found = true;
                     }
                 });
@@ -593,7 +842,9 @@ std::size_t skip_neura(std::string_view text, std::size_t at, char close, Ranges
     int depth = 0;
     while (at < text.size()) {
         const char c = text[at];
-        if (c == '"' || c == '\'') {
+        if (const auto end = island::skip_neura_word(text, at); end != at) {
+            at = end;
+        } else if (c == '"' || c == '\'') {
             const auto start = at++;
             int braces = 0; // holes of an interpolated string
             while (at < text.size() && (text[at] != c || braces > 0)) {
@@ -975,13 +1226,16 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
                 if (blank_before.contains(item.offset)) out.line(2);
                 else out.line(item.lines_before > 1 ? 2 : 1);
                 comment_continues = inside;
-                // A comment above an `or` alternative is indented with it.
                 std::size_t following = i + 1;
                 while (following < items.size() && items[following].comment) ++following;
+                // Comments among standalone tags share the declaration's depth.
+                if (following < items.size() && hints.before.contains(items[following].offset))
+                    comment_continues = false;
+                // A comment above an `or` alternative is indented with it.
                 const bool before_alternative = inside && following < items.size() && items[following].text == "or" &&
                                                 items[following].kind == TokenKind::Keyword;
                 if (before_alternative && out.at_line_start()) out.text(text, statement_indent + 1, false);
-                else emit(text, inside, false);
+                else emit(text, comment_continues, false);
             }
             out.line();
             previous = &item;
@@ -1001,7 +1255,9 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         else if (hints.before.contains(item.offset)) { out.line(); structural = true; }
         // Tokens that never begin a wrapped line: they join the line before.
         const bool joins = text == "{" || text == ";" || text == "," || text == ")" || text == "]" || text == "}" ||
-                           (before == "}" && (text == "else" || text == "or" || text == "while")) ||
+                           (before == "}" && (text == "else" || text == "or" || text == "while") &&
+                            !(item.lines_before > 0 && hints.return_elses.contains(item.offset))) ||
+                           (before == "}" && previous && hints.import_closes.contains(previous->offset)) ||
                            hints.deferred_calls.contains(item.offset);
         bool continuation = false;
         // A wrapped line that begins after `=` or `=>`, or with `or`, holds a
@@ -1016,6 +1272,11 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
                               !delimiters.back().multiline && delimiters.back().broken && !in_tags();
         if (own_line) {
             out.line();
+        } else if (item.lines_before > 0 && hints.return_elses.contains(item.offset)) {
+            // `return if (c) a` then `else b` on a line of its own, at the
+            // statement's indent, as the retired `return if (c) -> a;` and
+            // `else -> b;` were written.
+            out.line();
         } else if (item.lines_before > 0 && before == "," && !delimiters.empty() && delimiters.back().multiline &&
                    delimiters.back().packed) {
             out.line();
@@ -1027,18 +1288,20 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
                    (!joins || ((text == "}" || text == ")") && !delimiters.empty() && delimiters.back().multiline))) {
             // A blank line before a block's closing delimiter is kept.
             out.line(2);
-        } else if (previous && previous->comment && inside) {
+        } else if (previous && previous->comment && inside && !structural) {
             continuation = true;
         }
         // Whether the next item starts a new source line after this opening
         // delimiter, so that its closing delimiter may keep a line of its own.
         const bool breaks_after = i + 1 < items.size() && (items[i + 1].lines_before > 0 || items[i + 1].comment);
 
+        const bool tag_sigil = hints.tag_sigils.contains(item.offset);
+        const bool after_tag_sigil = previous && hints.tag_sigils.contains(previous->offset);
         bool space = previous && !previous->comment;
-        if (text == ")" || text == "]" || text == "," || text == ";" || text == "." || text == "?." ||
+        if (text == ")" || text == "]" || text == "," || text == ";" || (text == "." && !tag_sigil) || text == "?." ||
             (text == ":" && !hints.spaced_colons.contains(item.offset)))
             space = false;
-        if (before == "(" || before == "[" || before == "." || before == "?." || before == "#") space = false;
+        if (before == "(" || before == "[" || before == "." || before == "?." || after_tag_sigil) space = false;
         if (previous && before == "{" && hints.tight_braces.contains(previous->offset)) space = false;
         // A variadic parameter's type follows its `...` directly: `items: ...T`.
         if (before == "...") space = false;
@@ -1064,7 +1327,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
              keyword_of(*previous, "typeof")) &&
             // `not` is an operator word: `not (a)`, `not [x]` (Expressions030.md).
             before != "not";
-        if ((text == "(" || text == "[") && after_operand) space = false;
+        if ((text == "(" || text == "[") && after_operand && !hints.if_arms.contains(item.offset)) space = false;
         if (!space && previous && !previous->comment && previous->kind == TokenKind::Symbol &&
             item.kind == TokenKind::Symbol && would_merge(before, text))
             space = true;
@@ -1086,7 +1349,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             if (control || body || hints.record_bodies.contains(item.offset) || hints.container_opens.contains(item.offset) ||
                 before == "module" ||
                 before == "class" || before == "interface" || before == "enum" || before == "singleton" ||
-                hints.keyword_operands.contains(item.offset) || before == "not" || before == ".." || before == "..=" ||
+                hints.keyword_operands.contains(item.offset) || hints.if_arms.contains(item.offset) || before == "not" || before == ".." || before == "..=" ||
                 before == "!==")
                 space = true;
             emit(text, continuation, space, anchor);
@@ -1104,7 +1367,7 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
             if (multiline) out.line();
         } else if (text == "[") {
             emit(text, continuation, space, anchor);
-            delimiters.push_back({text, false, false, false, out.line_indent(), before == "#", breaks_after});
+            delimiters.push_back({text, false, false, false, out.line_indent(), after_tag_sigil, breaks_after});
         } else if (text == ")" || text == "]" || text == "}") {
             bool multiline = false;
             bool tight = false;
@@ -1129,10 +1392,11 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
                 emit(text, continuation, text == "}" && before != "{" && !tight);
             }
             const bool do_close = text == "}" && hints.do_closes.contains(item.offset);
-            if (text == "}" && next != ";" && next != "," && next != ")" && next != "]" && next != "." &&
+            const bool next_is_member = next == "." && !hints.tag_sigils.contains(items[i + 1].offset);
+            if (text == "}" && !hints.proposition_closes.contains(item.offset) && !hints.pattern_closes.contains(item.offset) && next != ";" && next != "," && next != ")" && next != "]" && !next_is_member &&
                 next != "(" && next != "}" && next != "else" && !(next == "while" && do_close) && next != "or" && next != "callback" &&
-                next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":" &&
-                !(i + 1 < items.size() && hints.guards.contains(items[i + 1].offset))) out.line();
+                !hints.import_closes.contains(item.offset) &&
+                next != "=>" && next != "+" && next != "-" && next != "*" && next != "/" && next != "==" && next != "?" && next != ":") out.line();
         } else {
             // Retain the lexical distinction between a binary operator and
             // a unary operator, and between adjacent operator tokens.
@@ -1208,21 +1472,91 @@ void write(const fs::path& file, const std::string& original, const std::string&
 #endif
 }
 
+// A declaration's modifier's place in the canonical order
+// (lexer/modifier_words.hpp). The parser accepts the modifiers in any order;
+// the formatter writes them in that one.
+std::optional<std::size_t> modifier_rank(const Token& token) {
+    if (token.kind != TokenKind::Keyword && token.kind != TokenKind::Identifier) return std::nullopt;
+    if (!neura::modifier_word(token.text)) return std::nullopt;
+    return neura::modifier_rank(token.text);
+}
+
+bool introducer(const Token& token) {
+    return (token.kind == TokenKind::Keyword || token.kind == TokenKind::Identifier) &&
+           (token.text == "let" || token.text == "const" || token.text == "last");
+}
+
+// The source with each run of two or more modifiers before 'let', 'const' or
+// 'last' written in the canonical order, when a run was not. A run is
+// reordered only when its words are separated by spaces alone, so that no
+// comment or line break moves.
+std::optional<std::string> canonical_modifiers(std::string_view source, const std::vector<Token>& tokens) {
+    std::string result;
+    std::size_t copied = 0;
+    for (std::size_t first = 0; first < tokens.size();) {
+        if (!modifier_rank(tokens[first])) {
+            ++first;
+            continue;
+        }
+        auto end = first;
+        while (end < tokens.size() && modifier_rank(tokens[end])) ++end;
+        const auto next = end;
+        if (end - first < 2 || end == tokens.size() || !introducer(tokens[end])) {
+            first = next;
+            continue;
+        }
+        bool spaces = true;
+        for (auto i = first; i + 1 < end && spaces; ++i) {
+            const auto gap_begin = tokens[i].span.offset + tokens[i].span.length;
+            const auto gap = source.substr(gap_begin, tokens[i + 1].span.offset - gap_begin);
+            spaces = !gap.empty() && gap.find_first_not_of(" \t") == std::string_view::npos;
+        }
+        std::vector<const Token*> words;
+        for (auto i = first; i < end; ++i) words.push_back(&tokens[i]);
+        std::ranges::stable_sort(words, {}, [](const Token* token) { return *modifier_rank(*token); });
+        bool ordered = true;
+        for (auto i = first; i < end; ++i) ordered = ordered && words[i - first] == &tokens[i];
+        if (spaces && !ordered) {
+            result += source.substr(copied, tokens[first].span.offset - copied);
+            for (std::size_t i = 0; i < words.size(); ++i) {
+                if (i != 0) result += ' ';
+                result += words[i]->text;
+            }
+            copied = tokens[end - 1].span.offset + tokens[end - 1].span.length;
+        }
+        first = next;
+    }
+    if (copied == 0) return std::nullopt;
+    result += source.substr(copied);
+    return result;
+}
+
 } // namespace
 
 std::string format_source(std::string_view source, const std::string& file, FormatOptions options) {
     if (options.tab_size == 0 || options.tab_size > 16) throw std::invalid_argument("format tab size must be between 1 and 16");
+    // The modifiers are put in order first; the checks below then compare
+    // the formatted text with the reordered source.
+    const auto reordered = canonical_modifiers(source, lex(source, file));
+    if (reordered) source = *reordered;
     const auto tokens = lex(source, file);
-    const auto syntax = parse(tokens);
-    const auto hints = SyntaxHints(tokens, source).collect(syntax);
-    auto formatted = render(source, tokens, hints, options);
+    std::vector<std::size_t> tag_sigils;
+    const auto syntax = parse(tokens, &tag_sigils);
+    const auto hints = SyntaxHints(tokens, source, tag_sigils).collect(syntax);
+    // The trailing ',' of a class header on one line is dropped.
+    std::vector<Token> kept;
+    kept.reserve(tokens.size());
+    for (const auto& token : tokens)
+        if (!hints.dropped_commas.contains(token.span.offset)) kept.push_back(token);
+    auto formatted = render(source, kept, hints, options);
     const auto result = lex(formatted, file);
     // The only token the formatter adds is the trailing ',' of a multiline
-    // record, directly before its ')'.
-    if (tokens.size() + hints.trailing_commas.size() != result.size())
+    // record or class header, directly before its ')', and the only one it
+    // removes is that of a class header on one line.
+    if (kept.size() + hints.trailing_commas.size() != result.size())
         throw std::runtime_error("formatter refused a change to source tokenization");
-    for (std::size_t i = 0, j = 0; i < tokens.size(); ++i, ++j) {
-        const auto& before = tokens[i];
+    for (std::size_t i = 0, j = 0; i < kept.size(); ++i, ++j) {
+        const auto& before = kept[i];
         if (hints.trailing_commas.contains(before.span.offset) && j + 1 < result.size() && result[j].text == "," &&
             result[j].kind == TokenKind::Symbol)
             ++j;
@@ -1285,10 +1619,8 @@ int run_formatter(const std::vector<std::string>& arguments) {
     } else {
         for (const auto& file : files) sources.push_back({file, read(file), {}});
     }
-    // Validate the whole batch before changing the first file. The source is
-    // formatted as the compiler reads it, with CR LF normalized to LF, and
-    // written with LF; a file that differs only in its line endings is
-    // already formatted (W08).
+    // Validate the whole batch before changing the first file. Formatting
+    // normalizes CR LF (W08).
     for (auto& source : sources)
         source.formatted = format_source(util::normalize_crlf(source.original), source.file.string(), options);
     bool changed = false;

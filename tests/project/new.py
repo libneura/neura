@@ -8,7 +8,9 @@ directory holding a file is refused with nothing written, and that examples/apps
 named `stock`.
 
 On Windows the fullstack server runs only where this build has neura-server-host.exe, and the desktop targets
-are built only where it has the native launcher; otherwise those cases say that they are not run.
+are built only where it has the native launcher; otherwise those cases say that they are not run. Under the
+sanitizers (NEURA_TEST_SANITIZERS=1) the desktop targets are not built either: a sanitized native child is larger
+than W-1, the 64 MiB limit of one bundle file, which a desktop target cannot raise.
 
 usage: new.py <neura> <source directory> <scratch directory>
 """
@@ -34,6 +36,7 @@ EXE = '.exe' if WINDOWS else ''
 SERVER_HOST = not WINDOWS or (NEURA.parent / f'neura-server-host{EXE}').exists()
 # A desktop target's child is a native executable, which needs this system's native launcher.
 NATIVE = any((NEURA.parent / 'lib/neura/launchers').glob(f'*/neura-launcher{EXE}'))
+SANITIZED = os.environ.get('NEURA_TEST_SANITIZERS') == '1'
 failures = []
 
 
@@ -97,6 +100,10 @@ def main():
                 print(f'note: no native launcher in {NEURA.parent / "lib/neura/launchers"}; '
                       f'{template}: build --target desktop is not run')
                 continue
+            if target == 'desktop' and SANITIZED:
+                print('note: under the sanitizers a desktop child exceeds W-1 (64 MiB), which only the unsanitized '
+                      f'jobs check; {template}: build --target desktop is not run')
+                continue
             result = run('build', '--target', target, cwd=project, env=env)
             check(result.returncode == 0, f'{template}: build --target {target}')
             if result.returncode != 0:
@@ -114,15 +121,46 @@ def main():
         print(result.stdout + result.stderr)
     page = fullstack / 'ui/main.nra'
     original = read(page)
-    write(page, original.replace('let parts = import:Contracts.Parts;',
-                                 'let parts = import:Contracts.Parts;\nlet server = import:Server.Main;'))
+    write(page, original.replace('import Contracts.Parts as parts;',
+                                 'import Contracts.Parts as parts;\nimport Server.Main as server;'))
     for args, what in ((['check', 'ui/main.nra'], 'neura check'), (['build', '--target', 'web'], 'neura build')):
         result = run(*args, cwd=fullstack, env=env)
         output = result.stdout + result.stderr
-        check(result.returncode == 1 and 'ui/main.nra:6:14: error[E1030]' in output and "package 'server'" in output,
+        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
               f'{what}: the ui package importing Server.Main is E1030 at the import (case 31)')
         if '[E1030]' not in output:
             print(output)
+    # Every import statement form names a module the check reads, with a comment between its words and with a
+    # path over two lines.
+    for form in ('import * from Server.Main;', 'import * // every export\n    from Server.Main;',
+                 'import { main, // }\n    } from Server.Main;', 'import extensions from Server.Main;',
+                 'import Server\n    .Main as server;', 'import Server // the package\n    .Main;'):
+        write(page, original.replace('import Contracts.Parts as parts;', 'import Contracts.Parts as parts;\n' + form))
+        result = run('check', 'ui/main.nra', cwd=fullstack)
+        output = result.stdout + result.stderr
+        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
+              f'neura check: {form!r} in the ui package is E1030 at the import')
+        if '[E1030]' not in output:
+            print(output)
+    # A byte literal that holds a quote opens no string: the import after it on its line is still read.
+    write(page, original.replace('import Contracts.Parts as parts;',
+                                 'import Contracts.Parts as parts;\nlet quote = b\'"\'; import Server.Main as server;'))
+    result = run('check', 'ui/main.nra', cwd=fullstack)
+    output = result.stdout + result.stderr
+    check(result.returncode == 1 and 'ui/main.nra:6:19: error[E1030]' in output and "package 'server'" in output,
+          "neura check: an import after b'\"' on its line is E1030 at the import")
+    if '[E1030]' not in output:
+        print(output)
+    # A quote in a template's text begins no literal: the import after it on its line is still read.
+    write(page, original.replace('import Contracts.Parts as parts;',
+                                 'import Contracts.Parts as parts;\n'
+                                 'let note = html() { <p>don\'t</p> }; import Server.Main as server;'))
+    result = run('check', 'ui/main.nra', cwd=fullstack)
+    output = result.stdout + result.stderr
+    check(result.returncode == 1 and 'ui/main.nra:6:37: error[E1030]' in output and "package 'server'" in output,
+          "neura check: an import after don't in a template on its line is E1030 at the import")
+    if '[E1030]' not in output:
+        print(output)
     write(page, original)
 
     # The fullstack server answers from the shared contract.

@@ -1,0 +1,25 @@
+error[E0587]: the class Character is retired; Std.Core.Character exports no 'Character'
+ --> $DIR/retired-character-imports.nra:3:10
+  |
+3 | import { Character, of } from Std.Core.Character;
+  |          ^^^^^^^^^ write char where the name is used
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+help: remove it from the list
+  |
+3 | import { Character, of } from Std.Core.Character;
+  |          -----------
+
+error[E0587]: the class Character is retired; write 'char'
+ --> $DIR/retired-character-imports.nra:6:12
+  |
+6 | let first: Character = of(65);
+  |            ^^^^^^^^^ write char
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+help: write char
+  |
+6 | let first: char = of(65);
+  |            ~~~~
+
+For more information about this error, try `neura explain E0587`.

@@ -1,0 +1,11 @@
+error[E0452]: reference to a local stored in a boxed payload (held in a value of type 'Chain')
+  --> $DIR/reference-in-boxed-payload.nra:13:21
+   |
+12 |         let local: int = 41;
+   |         -------------------- borrow starts here
+13 |         let boxed = Chain.Wrap(Chain.Borrow(&local));
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this payload holds its own enum, so it is kept on the heap
+   |
+   = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

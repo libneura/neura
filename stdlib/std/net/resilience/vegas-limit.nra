@@ -1,7 +1,7 @@
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let durations = import:Std.Time.Duration;
-let float64s = import:Std.Core.Float64;
-let maths = import:Std.Math.Math;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import Std.Time.Duration as durations;
+import Std.Core.Float64 as float64s;
+import Std.Math.Math as maths;
 
 /// @brief A delay-based concurrency limit after TCP Vegas (L. Brakmo and L. Peterson, "TCP Vegas: End to End
 /// Congestion Avoidance on a Global Internet", IEEE JSAC 13(8), 1995) as adapted by `VegasLimit` in Netflix's
@@ -22,12 +22,12 @@ let maths = import:Std.Math.Math;
 ///
 /// Netflix's version also re-probes `rtt_noload` after a random number of samples; this one re-probes only when
 /// `reset_rtt_noload` is called, so its behavior is deterministic.
-/// @see [Std.Net.Resilience.VegasLimit](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-VegasLimit)
-#Since("0.3.0")
+/// @see [Std.Net.Resilience.VegasLimit](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-VegasLimit)
+.Since("0.3.0")
 export let VegasLimit = module (
     /// @brief A TCP Vegas style adaptive limit.
-    #[Final, NotThreadSafe]
-    export let VegasLimit = class implements limits.AdaptiveLimit (
+    .[NotThreadSafe]
+    export const VegasLimit = class implements limits.AdaptiveLimit (
         /// @brief The smallest limit.
         last min_limit: int;
         /// @brief The largest limit.
@@ -45,17 +45,17 @@ export let VegasLimit = module (
 
         /// @brief A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial
         /// <= max, 0 < smoothing <= 1, and alpha and beta are both 0 (the defaults) or 0 < alpha <= beta.
-        export let init = func(initial: int, minimum: int, maximum: int, weight: float64, alpha: int, beta: int) {
+        export const init = func(initial: int, minimum: int, maximum: int, weight: float64, alpha: int, beta: int) {
             if (minimum < 1 || minimum > maximum) {
                 trap_with_message("invalid argument: min_limit");
             }
             if (initial < minimum || initial > maximum) {
                 trap_with_message("invalid argument: initial_limit");
             }
-            if (not (weight > 0.0 && weight <= 1.0)) {
+            if (!(weight > 0.0 && weight <= 1.0)) {
                 trap_with_message("invalid argument: smoothing");
             }
-            if (not ((alpha == 0 && beta == 0) || (alpha > 0 && alpha <= beta))) {
+            if (!((alpha == 0 && beta == 0) || (alpha > 0 && alpha <= beta))) {
                 trap_with_message("invalid argument: alpha");
             }
             min_limit = minimum;
@@ -67,17 +67,17 @@ export let VegasLimit = module (
         };
 
         /// @brief The integer part of the estimate.
-        export let limit = func -> int => estimate as int;
+        export const limit = func -> int => estimate as int;
 
         /// @brief The estimate with its fraction.
-        export let estimated = func -> float64 => estimate;
+        export const estimated = func -> float64 => estimate;
 
         /// @brief The no-load RTT, zero before the first sample.
-        export let rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
+        export const rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
 
         /// @brief Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument:
         /// rtt".
-        export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
+        export const on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
             last sample = rtt.to_nanos();
             if (sample <= 0) {
                 trap_with_message("invalid argument: rtt");
@@ -96,8 +96,8 @@ export let VegasLimit = module (
                 if ((in_flight as float64) * 2.0 < estimate) {
                     return;
                 }
-                last alpha = (fixed_alpha == 0 ? 3 * log(current) : fixed_alpha) as float64;
-                last beta = (fixed_beta == 0 ? 6 * log(current) : fixed_beta) as float64;
+                last alpha = (if (fixed_alpha == 0) 3 * log(current) else fixed_alpha) as float64;
+                last beta = (if (fixed_beta == 0) 6 * log(current) else fixed_beta) as float64;
                 if (queue <= step) {
                     next = estimate + beta;
                 } else if (queue < alpha) {
@@ -113,34 +113,34 @@ export let VegasLimit = module (
         };
 
         /// @brief Forgets the no-load RTT; the next sample sets it again.
-        export let reset_rtt_noload = func {
+        export const reset_rtt_noload = func {
             rtt_noload = 0;
         };
 
         /// @brief Text such as "VegasLimit(limit 20)".
-        export let.override to_string = func -> string => "VegasLimit(limit " .. limit().to_string() .. ")";
+        export override const to_string = func -> string => "VegasLimit(limit " + limit().to_string() + ")";
 
         /// @brief max(1, floor(log10(x))).
-        let log = func(x: int) -> int {
+        const log = func(x: int) -> int {
             if (x < 10) {
                 return 1;
             }
             last value = maths.log10(x as float64) as int;
-            return value < 1 ? 1 : value;
+            return if (value < 1) 1 else value;
         };
     );
 
     /// @brief Netflix's defaults: initial 20, min 1, max 1000, smoothing 1, alpha `3 * log(L)`, beta `6 * log(L)`.
-    #NoDiscard
+    .NoDiscard
     export let create = func -> VegasLimit => new VegasLimit(20, 1, 1000, 1.0, 0, 0);
 
     /// @brief A limit with the default alpha and beta.
-    #NoDiscard
+    .NoDiscard
     export let of = func(initial: int, min_limit: int, max_limit: int, smoothing: float64) -> VegasLimit =>
         new VegasLimit(initial, min_limit, max_limit, smoothing, 0, 0);
 
     /// @brief A limit with fixed queue thresholds, as in classic TCP Vegas.
-    #NoDiscard
+    .NoDiscard
     export let with_thresholds = func(initial: int, min_limit: int, max_limit: int, smoothing: float64, alpha: int,
         beta: int) -> VegasLimit => new VegasLimit(initial, min_limit, max_limit, smoothing, alpha, beta);
 );

@@ -22,6 +22,8 @@ import threading
 import time
 from pathlib import Path
 
+import curl_request
+
 FAILURES = []
 LINUX = sys.platform.startswith("linux")
 # Windows (docs/design/Windows030.md, W10 and W34): the host runs in a
@@ -245,9 +247,20 @@ def request(port, method, path, body=None, headers=None, timeout=30):
 
 
 def raw(port, data, timeout=10):
-    """Sends bytes and reads until the peer closes or the timeout."""
+    """Sends bytes and reads until the peer closes or the timeout.
+
+    The bytes go out from a second thread while this one reads, as an HTTP client does: a server that answers
+    before the request ends (413 for a body over S-6) and closes after its bounded lingering close would otherwise
+    reset a connection whose client is still sending, and the send fails (EPIPE or ECONNRESET) before the answer
+    is read, sooner on a slower host."""
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as sock:
-        sock.sendall(data)
+        def send():
+            try:
+                sock.sendall(data)
+            except OSError:
+                pass  # The server stopped reading; its answer is read below.
+        sender = threading.Thread(target=send, daemon=True)
+        sender.start()
         chunks = []
         try:
             while True:
@@ -257,6 +270,7 @@ def raw(port, data, timeout=10):
                 chunks.append(chunk)
         except (socket.timeout, ConnectionResetError):
             pass
+        sender.join(timeout)
     return b"".join(chunks)
 
 
@@ -453,6 +467,337 @@ def test_limits(args, image):
         host.stop()
 
 
+def test_worker_environment(args, image):
+    # With --allow-env a worker sees the host's variables; without it, only
+    # the runtime's, so nothing else is there to read. (The variables of
+    # pool passwords are left out in both cases: server-sql-postgres.)
+    env = dict(os.environ, AUDIT_SECRET_PASSWORD="hunter2", AUDIT_PLAIN="plain")
+    host = Host(args, image, "--allow-env", env=env)
+    try:
+        status, _, body = request(host.port, "GET", "/env?AUDIT_PLAIN")
+        check(status == 200 and body == b"found plain", f"an allowed variable: {status} {body!r}")
+    finally:
+        host.stop()
+    if LINUX:
+        # Without --allow-env no program can read the environment, and only
+        # the runtime's variables are in the worker's /proc/self/environ.
+        host = Host(args, image, "--ready-workers", "1", env=env)
+        try:
+            check(request(host.port, "GET", "/hello")[0] == 200, "host without --allow-env")
+            # The worker that answered is leaving and the next ready one is
+            # being started, so one look may find only a process that exits
+            # before it is read: look again until one is read.
+            deadline = time.time() + 10
+            workers = []
+            read = 0
+            while time.time() < deadline and read == 0:
+                workers = host.children(running=True)
+                for pid in workers:
+                    try:
+                        text = Path(f"/proc/{pid}/environ").read_bytes()
+                    except (FileNotFoundError, ProcessLookupError, PermissionError):
+                        continue  # Exited meanwhile, or leaving and no longer readable.
+                    read += 1
+                    check(b"hunter2" not in text and b"AUDIT_PLAIN" not in text,
+                          f"a worker's environment: {text[:200]!r}")
+                if read == 0:
+                    time.sleep(0.1)
+            check(workers, "no ready worker to inspect")
+            check(read > 0, "no worker's environment was read")
+        finally:
+            host.stop()
+
+
+def slow_body(port, size, pause, pieces):
+    """Sends a POST head and then a piece of its body every `pause`
+    seconds; returns the status the host answers, or None."""
+    sock = socket.create_connection(("127.0.0.1", port), timeout=60)
+    try:
+        sock.sendall(f"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: {size}\r\n\r\n".encode())
+        for _ in range(pieces):
+            time.sleep(pause)
+            try:
+                sock.sendall(b"y")
+            except OSError:
+                break
+        reply = read_until_close(sock)
+        return int(reply.split(b" ", 2)[1]) if reply.startswith(b"HTTP/1.1 ") else None
+    finally:
+        sock.close()
+
+
+def test_slow_bodies(args, image):
+    if PROTOCOL == "h2c":
+        return  # The HTTP/2 body pace has its own tests (server-http-connection).
+    # S-15: a body that stops is answered 408 at the idle timeout, and one
+    # that trickles below the minimum rate at the time its bytes earn.
+    host = Host(args, image, "--body-idle-timeout", "1", "--min-body-rate", "100", "--request-timeout", "30")
+    try:
+        status = slow_body(host.port, 10, 0, 1)
+        check(status == 408, f"an idle body: {status}")
+        status = slow_body(host.port, 1000, 0.5, 20)
+        check(status == 408, f"a body below the minimum rate: {status}")
+        status, _, _ = request(host.port, "POST", "/echo", body=b"y" * 100000)
+        check(status == 201, f"an ordinary body: {status}")
+    finally:
+        host.stop()
+    # Heads whose bodies never start take no worker: with 8 of them (S-1)
+    # and with 72 (S-1 plus S-3), a request from the same address is
+    # answered while every one of them is still waiting for its body.
+    host = Host(args, image, "--request-timeout", "30")
+    try:
+        for count in (8, 72):
+            held = []
+            for _ in range(count):
+                sock = socket.create_connection(("127.0.0.1", host.port), timeout=30)
+                sock.sendall(b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n")
+                held.append(sock)
+            time.sleep(0.5)
+            status, _, _ = request(host.port, "GET", "/hello")
+            check(status == 200, f"behind {count} heads without bodies: {status}")
+            for sock in held:
+                sock.setblocking(False)
+                try:
+                    early = sock.recv(64)
+                except BlockingIOError:
+                    early = None
+                check(early is None, f"a held head was answered before the victim was: {early!r}")
+                sock.close()
+    finally:
+        host.stop()
+    # S-16: slow clients from one address hold at most half of S-1, so a
+    # client from another address is still served at once. (The defaults:
+    # S-15 would end each slow body anyway; here they send just fast enough.)
+    host = Host(args, image, "--max-workers", "4", "--ready-workers", "0", "--max-queue", "64",
+                "--body-idle-timeout", "5", "--min-body-rate", "0")
+    try:
+        holders = [threading.Thread(target=slow_body, args=(host.port, 30, 0.2, 30)) for _ in range(8)]
+        for thread in holders:
+            thread.start()
+        time.sleep(1.0)
+        sock = socket.create_connection(("127.0.0.1", host.port), timeout=10, source_address=("127.0.0.2", 0))
+        try:
+            sock.sendall(b"GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            reply = read_until_close(sock)
+        finally:
+            sock.close()
+        check(reply.startswith(b"HTTP/1.1 200"), f"another client behind slow bodies: {reply[:40]!r}")
+        for thread in holders:
+            thread.join()
+    finally:
+        host.stop()
+
+
+def test_out_of_descriptors(args, image):
+    # A host out of descriptors closes new connections, logs that once a
+    # period instead of once an accept, and serves again when they free.
+    import resource  # noqa: PLC0415 - POSIX only
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+
+    h2c = ["--h2c"] if PROTOCOL == "h2c" else []
+    command = [args.host, "--listen", "127.0.0.1:0", *h2c, "--no-startup-check", "--max-connections", "1000", str(image)]
+    err = Path(tempfile.mkstemp(prefix="host-", suffix=".err", dir=args.work)[1])
+    with open(err, "w") as stderr:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr, text=True, preexec_fn=limit)
+    try:
+        port = None
+        while port is None:
+            line = process.stdout.readline()
+            check(line, "the host did not start")
+            if "listening on" in line:
+                port = int(line.strip().rsplit(":", 1)[1])
+        while not process.stdout.readline().strip().endswith("ready"):
+            pass
+
+        # Serve one request and wait until its connection thread has ended,
+        # so that serving and closing a connection have run once while
+        # descriptors are free. A host built with UndefinedBehaviorSanitizer
+        # checks an object's dynamic type the first time it meets the type,
+        # and the check opens a pipe: out of descriptors, the pipe fails and
+        # the sanitizer reports a valid object as an error and stops the host.
+        # The thread count is read from /proc, which only Linux has, and only
+        # Linux has a sanitizer build of the host.
+        def threads():
+            try:
+                status = Path(f"/proc/{process.pid}/status").read_text()
+            except OSError:
+                return None
+            return int(status.split("Threads:", 1)[1].split()[0])
+
+        idle = threads()
+        status, _, _ = request(port, "GET", "/hello")
+        check(status == 200, f"before the descriptors ran out: {status}")
+        deadline = time.monotonic() + 10
+        while idle is not None and threads() > idle and time.monotonic() < deadline:
+            time.sleep(0.05)
+        held = []
+        for _ in range(120):
+            try:
+                held.append(socket.create_connection(("127.0.0.1", port), timeout=2))
+            except OSError:
+                break
+        time.sleep(3)
+        text = err.read_text()
+        check("RLIMIT_NOFILE" in text, f"no descriptor-limit warning: {text[:400]}")
+        accept_lines = text.count("accept failed")
+        check(1 <= accept_lines <= 3, f"accept failures logged {accept_lines} times in 3 s")
+        for sock in held:
+            sock.close()
+        time.sleep(1)
+        status, _, _ = request(port, "GET", "/hello")
+        check(status == 200, f"after descriptors were freed: {status}")
+    finally:
+        process.terminate()
+        process.wait(timeout=30)
+
+
+def test_hostile_worker(args, image):
+    if PROTOCOL == "h2c":
+        return  # The same host code; the HTTP/1.1 bytes show smuggling plainly.
+    # A worker that breaks the protocol (the test hook answers /hostile?mode
+    # with bad frames): the client gets 500 or 504 or a closed connection,
+    # never bytes of the worker's choosing as a response, and the host keeps
+    # serving.
+    env = dict(os.environ, NEURA_SERVER_TEST_HOSTILE_WORKER="1")
+    host = Host(args, image, "--request-timeout", "3", "--max-workers", "2", env=env)
+    try:
+        modes = ["oversize", "bad-length", "unknown-kind", "wrong-direction", "head-garbage", "two-heads",
+                 "chunk-first", "done-first", "over-length", "short", "split-header", "framing-header", "die",
+                 "silent", "calls"]
+        for mode in modes:
+            sock = socket.create_connection(("127.0.0.1", host.port), timeout=15)
+            try:
+                sock.sendall(f"GET /hostile?{mode} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+                reply = read_until_close(sock)
+            finally:
+                sock.close()
+            check(reply.count(b"HTTP/1.1 ") <= 1, f"{mode}: a second response in the reply: {reply[:200]!r}")
+            check(b"set-cookie" not in reply.lower(), f"{mode}: a header split in the reply: {reply[:200]!r}")
+            if reply:
+                status = int(reply.split(b" ", 2)[1])
+                head, _, body = reply.partition(b"\r\n\r\n")
+                if status == 200:
+                    # Only a head whose framing the host wrote, and a body
+                    # that matches it or is cut short by the close.
+                    length = [line for line in head.split(b"\r\n") if line.lower().startswith(b"content-length:")]
+                    check(len(length) == 1 and b"transfer-encoding" not in head.lower(),
+                          f"{mode}: response framing {head!r}")
+                    check(len(body) <= int(length[0].split(b":")[1]), f"{mode}: more body than declared: {reply!r}")
+                else:
+                    check(status in (500, 504), f"{mode}: status {status}")
+            status, _, _ = request(host.port, "GET", "/hello")
+            check(status == 200, f"after {mode}: {status}")
+    finally:
+        host.stop()
+
+
+def read_response(sock):
+    """One HTTP/1.1 response with a Content-Length: (status, body)."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(65536)
+        if not chunk:
+            return 0, data
+        data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = [int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length:")]
+    while length and len(body) < length[0]:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        body += chunk
+    return status_of(head), body
+
+
+def test_worker_answers(args, image):
+    if PROTOCOL == "h2c":
+        return  # The same host code; one HTTP/1.1 connection shows the order plainly.
+    # A worker's response frames carry no request identifier: a worker
+    # channel serves one request, and it is closed when that request ends.
+    # A worker that sends a whole response and then another: the client gets
+    # the first, and the next request on the same connection gets its own
+    # answer from a new worker, never the second.
+    env = dict(os.environ, NEURA_SERVER_TEST_HOSTILE_WORKER="1")
+    host = Host(args, image, "--request-timeout", "3", "--max-workers", "2", env=env)
+    try:
+        for _ in range(5):
+            with socket.create_connection(("127.0.0.1", host.port), timeout=15) as sock:
+                sock.sendall(b"GET /hostile?two-responses HTTP/1.1\r\nHost: x\r\n\r\n")
+                status, body = read_response(sock)
+                check((status, body) == (200, b"first"), f"two responses: the first answer was {status} {body!r}")
+                sock.sendall(b"GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                status, body = read_response(sock)
+                check(status == 200 and b"second" not in body, f"two responses: the next answer was {status} {body!r}")
+                check(read_until_close(sock) == b"", "two responses: more bytes after the next answer")
+    finally:
+        host.stop()
+    # Workers that send a whole response while idle, before any Assign: a
+    # ready worker found readable is discarded; one the host started for the
+    # request answers that request only. Each answer names its worker, and no
+    # two requests get one worker's answer.
+    env = dict(os.environ, NEURA_SERVER_TEST_HOSTILE_WORKER="idle")
+    host = Host(args, image, "--ready-workers", "2", "--max-workers", "4", env=env)
+    try:
+        answers = []
+        for _ in range(8):
+            status, _, body = request(host.port, "GET", "/hello")
+            check(status in (200, 500), f"idle answers: status {status}")
+            if status == 200:
+                check(body.startswith(b"idle "), f"idle answers: {body!r}")
+                answers.append(body)
+        check(answers, "idle answers: no request got a worker's early answer")
+        check(len(answers) == len(set(answers)), f"idle answers: one worker answered twice: {answers}")
+    finally:
+        host.stop()
+
+
+def test_confinement(args, image):
+    # The host is not dumpable: its user's other processes cannot read its
+    # memory or environment. Workers and the zygote have no_new_privs; with
+    # an SQL pool (or a TLS key) loaded they are not dumpable either.
+    def no_new_privs(pid):
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("NoNewPrivs:"):
+                return line.split()[1] == "1"
+        return False
+
+    def readable(path):
+        try:
+            Path(path).read_bytes()
+            return True
+        except PermissionError:
+            return False
+
+    for secrets in ([], ["--config", "sql.main.url=sqlite::memory:"]):
+        host = Host(args, image, "--ready-workers", "1", *secrets, expect_ready=not secrets)
+        if not host.ready:  # A build without SQL.
+            host.stop()
+            continue
+        try:
+            check(not readable(f"/proc/{host.process.pid}/environ"), "the host's environment is readable")
+            processes = []
+            deadline = time.time() + 10
+            while time.time() < deadline and len(processes) < 2:
+                processes = host.children(running=True) + host.children(zygote=True, running=True)
+                time.sleep(0.1)
+            check(processes, "no worker or zygote to inspect")
+            inspected = 0
+            for pid in processes:
+                try:
+                    privileges = no_new_privs(pid)
+                    worker_environment = readable(f"/proc/{pid}/environ")
+                except FileNotFoundError:
+                    continue  # Exited meanwhile.
+                inspected += 1
+                check(privileges, f"process {pid} lacks no_new_privs")
+                check(worker_environment != bool(secrets), f"process {pid}: dumpable {worker_environment} with {secrets}")
+            check(inspected > 0, "every process exited before it was inspected")
+        finally:
+            host.stop()
+
+
 def read_until_close(sock):
     chunks = []
     try:
@@ -565,6 +910,21 @@ def test_streamed_request_body(args, image):
         host.stop()
 
 
+def test_http_body_adapters(args, image):
+    host = Host(args, image, "--config", "http_body_adapters=yes")
+    try:
+        content = b"host body read, write, and close"
+        with socket.create_connection(("127.0.0.1", host.port), timeout=5) as sock:
+            sock.sendall(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: "
+                         + str(len(content)).encode("ascii") + b"\r\n\r\n" + content)
+            response = http.client.HTTPResponse(sock)
+            response.begin()
+            check(response.status == 200 and response.chunked and response.read() == content,
+                  "HostBody and HostSink streamed the complete request")
+    finally:
+        host.stop()
+
+
 def test_deadline_from_head(args, image):
     # S-8 counts from the end of the head: a slow body plus the handler's
     # one-second nap pass a two-second deadline.
@@ -590,21 +950,32 @@ def test_keep_alive_latency(args, image):
     if os.environ.get("NEURA_TEST_SANITIZERS") == "1":
         print("skipped: the latency limit does not hold in a sanitized build", flush=True)
         return
+    # That stall is in every response of a connection, so in every round; a
+    # busy runner slows one round and not the next, so the best of three
+    # rounds on one connection counts. Every round is printed, pass or fail:
+    # values in a narrow band near 40 ms are the stall, scattered ones are not.
     host = Host(args, image)
     try:
         connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
-        times = []
-        for n in range(40):
-            started = time.perf_counter()
-            connection.request("GET", f"/info?n={n}")
-            response = connection.getresponse()
-            response.read()
-            times.append(time.perf_counter() - started)
-            time.sleep(0.01)
+        medians = []
+        for attempt in range(3):
+            times = []
+            for n in range(40):
+                started = time.perf_counter()
+                connection.request("GET", f"/info?n={attempt * 40 + n}")
+                response = connection.getresponse()
+                response.read()
+                times.append(time.perf_counter() - started)
+                time.sleep(0.01)
+            times.sort()
+            medians.append(times[len(times) // 2])
+            print(f"keep-alive latency: least {times[0] * 1000:.1f} ms, median {medians[-1] * 1000:.1f} ms, "
+                  f"most {times[-1] * 1000:.1f} ms", flush=True)
+            if medians[-1] < 0.03:
+                break
         connection.close()
-        times.sort()
-        median = times[len(times) // 2]
-        check(median < 0.03, f"keep-alive median latency {median * 1000:.1f} ms")
+        check(min(medians) < 0.03,
+              "keep-alive median latency " + ", ".join(f"{median * 1000:.1f}" for median in medians) + " ms")
     finally:
         host.stop()
 
@@ -634,6 +1005,11 @@ def test_admin(args, image):
         check("test_requests_total 4" in text and "test_depth -5" in text, f"application metrics: {text[-300:]}")
         check('neura_http_responses_total{class="2xx"}' in text and "neura_ready 1" in text, f"host metrics: {text[:400]}")
         check("# TYPE test_requests_total counter" in text and "# TYPE test_depth gauge" in text, "metric types")
+        # A counter saturates at the largest int64 instead of wrapping.
+        for _ in range(3):
+            status, _, _ = request(host.port, "GET", "/metric-max")
+            check(status == 200, f"/metric-max: {status}")
+        check(metric(admin, "test_big_total") == 9223372036854775807, f"saturated counter: {metric(admin, 'test_big_total')}")
     finally:
         host.stop()
 
@@ -721,8 +1097,18 @@ def test_zygote_restart(args, image):
         time.sleep(0.2)
         status, _, body = request(host.port, "GET", "/hello")
         check(status == 200 and body == b"hello from http\n", f"after the zygote died: {status} {body!r}")
-        replaced = host.children(zygote=True)
-        check(len(replaced) == 1 and replaced != zygotes, f"a new zygote: {zygotes} then {replaced}")
+        # The new zygote is a child of the connection thread that started
+        # it. When that thread ends, the zygote moves to another host
+        # thread, and a reading of the thread lists that straddles the move
+        # sees it in neither, so the reading is repeated for a while.
+        deadline = time.monotonic() + 5
+        while True:
+            replaced = host.children(zygote=True)
+            if (len(replaced) == 1 and replaced != zygotes) or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        check(len(replaced) == 1 and replaced != zygotes,
+              f"a new zygote: {zygotes} then {replaced}; host log:\n{host.stderr()}")
     finally:
         host.stop()
     check("the worker zygote ended; starting a new one" in host.stderr(), "the zygote restart is logged")
@@ -733,8 +1119,11 @@ def test_process_bound(args, image):
     # exited or not, never outnumber S-1 plus S-2 (B-S4). The zygote is
     # Linux's.
     for start in ("zygote", "exec") if LINUX else ("exec",):
+        # Twelve clients from one address: both slots are open to that address,
+        # and a request may wait for its slot longer than a loaded machine
+        # needs to serve the eleven before it, so that every request is served.
         host = Host(args, image, "--worker-start", start, "--max-workers", "2", "--ready-workers", "1",
-                    "--max-queue", "256")
+                    "--max-queue", "256", "--max-client-workers", "2", "--request-timeout", "300")
         peak = [0]
         stop = threading.Event()
 
@@ -744,7 +1133,7 @@ def test_process_bound(args, image):
                 time.sleep(0.002)
 
         def load(statuses):
-            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
+            connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=330)
             for _ in range(25):
                 connection.request("GET", "/info")
                 response = connection.getresponse()
@@ -790,16 +1179,31 @@ def test_step_limit(args, image):
 
 
 def test_drain_completes_responses(args, image):
-    host = Host(args, image, "--drain-timeout", "10")
+    host = Host(args, image, "--drain-timeout", "10", "--admin-listen", "127.0.0.1:0")
     try:
         results = {}
 
         def nap():
             results["nap"] = request(host.port, "GET", "/nap")
 
+        # The drain is asked for once a worker has the request: before that
+        # the request is not in flight, and a loaded machine can take longer
+        # to start the client than any fixed wait. The startup check's worker
+        # holds its slot until it is reaped, so the count is zero first.
+        admin = host.ports["admin"]
+
+        def running(wanted, alive=lambda: True):
+            deadline = time.time() + 30
+            while time.time() < deadline and alive():
+                if wanted(metric(admin, "neura_workers_running")):
+                    return True
+                time.sleep(0.02)
+            return False
+
+        check(running(lambda count: count == 0), "no worker holds a slot before the request")
         thread = threading.Thread(target=nap)
         thread.start()
-        time.sleep(0.4)
+        check(running(lambda count: (count or 0) >= 1, thread.is_alive), "a worker has the request when the drain starts")
         host.process.send_signal(TERMINATE)
         thread.join()
         code = host.process.wait(15)
@@ -816,6 +1220,33 @@ def test_startup_check(args, image):
     check(code == 1 and not host.ports, f"refused startup: status {code}, ports {host.ports}")
     check("startup check failed" in host.stderr(), "startup failure is reported")
     host.stop()
+
+
+def test_host_memory_failure(args, image):
+    # A host-memory failure in the host's own main thread ends the process with
+    # the documented status and one line, not a crash or an uncaught exception
+    # (docs/runtime/NVM.md, "Host memory"): 71 for a failed allocation, 70 for
+    # a size refusal. The preload fails the main thread's allocation of the
+    # --config value below, which read_options copies inside main's try block.
+    if not args.fault_preload:
+        print("--", "test_host_memory_failure skipped: needs --fault-preload (a sanitizer build or not Linux has none)", flush=True)
+        return
+    for fault, status, line in (
+            ("bad_alloc", 71, "neura: fatal: out of host memory"),
+            ("length_error", 70, "neura: fatal: internal error: host_fault_preload"),
+            ("bad_array_new_length", 70, "neura: fatal: internal error: std::bad_array_new_length")):
+        env = dict(os.environ, LD_PRELOAD=args.fault_preload, NEURA_HOST_FAULT=fault, NEURA_HOST_FAULT_SIZE="5001")
+        host = Host(args, image, "--config", "k=" + "a" * 4998, env=env, expect_ready=False)
+        try:
+            try:
+                code = host.process.wait(15)
+            except subprocess.TimeoutExpired:
+                code = None
+            lines = host.stderr().splitlines()
+            check(code == status, f"{fault}: status {code}, want {status}; stderr {lines[-3:]}")
+            check(bool(lines) and lines[-1] == line, f"{fault}: last stderr line {lines[-1:]}, want {line!r}")
+        finally:
+            host.stop()
 
 
 def test_windows_commands(args, image):
@@ -877,8 +1308,7 @@ def test_tls(args, image):
     if not args.tls:
         result = subprocess.run([args.host, "--tls-listen", "127.0.0.1:0", "--cert", "c.pem", "--key", "k.pem",
                                  str(image)], capture_output=True, text=True, timeout=60)
-        expected = "TLS listeners are unavailable on Windows in Neura 0.3.0" if os.name == "nt" else "no TLS adapter"
-        check(result.returncode == 1 and expected in result.stderr, f"no TLS build: {result.stderr}")
+        check(result.returncode == 1 and "no TLS adapter" in result.stderr, f"no TLS build: {result.stderr}")
         return
     directory = Path(args.work) / "tls"
     directory.mkdir(exist_ok=True)
@@ -906,23 +1336,21 @@ def test_tls(args, image):
         if args.curl:
             for url, expected in ((f"https://127.0.0.1:{host.ports['https']}/hello", "hello from https"),
                                   (f"http://127.0.0.1:{host.port}/hello", "hello from http")):
-                result = subprocess.run([args.curl, "-sS", "--cacert", str(certificate), url], capture_output=True,
-                                        text=True, timeout=30)
-                check(result.returncode == 0 and result.stdout.strip() == expected,
-                      f"curl {url}: {result.returncode} {result.stdout!r} {result.stderr}")
-            result = subprocess.run([args.curl, "-sS", "--cacert", str(certificate), "-X", "POST", "--data-binary",
-                                     "curl body", f"https://127.0.0.1:{host.ports['https']}/echo"],
-                                    capture_output=True, text=True, timeout=30)
-            check(result.returncode == 0 and result.stdout == "curl body", f"curl POST: {result.stdout!r}")
+                code, _, text, err = curl_version(args, url, cafile=certificate)
+                check(code == 0 and text == expected + "\n", f"curl {url}: {code} {text!r} stderr={err!r}")
+            code, _, text, err = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/echo", cafile=certificate,
+                                         method="POST", body=b"curl body")
+            check(code == 0 and text == "curl body", f"curl POST: {code} {text!r} stderr={err!r}")
             # curl --http2 offers h2 and http/1.1 by ALPN. A build with
             # HTTP/2 selects h2 (decision 9 as amended), one without it
-            # http/1.1.
+            # http/1.1. A curl without HTTP/2 (--curl-no-http2) cannot ask.
             expected = "2" if args.http2_client else "1.1"
-            result = subprocess.run([args.curl, "-sS", "--http2", "--cacert", str(certificate), "-o", os.devnull,
-                                     "-w", "%{http_version}", f"https://127.0.0.1:{host.ports['https']}/hello"],
-                                    capture_output=True, text=True, timeout=30)
-            check(result.returncode == 0 and result.stdout == expected,
-                  f"curl --http2 negotiates {expected}: {result.stdout!r} {result.stderr}")
+            if args.curl_no_http2:
+                print("SKIP: curl --http2 negotiates: this curl has no HTTP/2 (docs/ContinuousIntegration.md)", flush=True)
+            else:
+                code, version, _, err = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/hello", "http2",
+                                                cafile=certificate)
+                check(code == 0 and version == expected, f"curl --http2 negotiates {expected}: {code} {version!r} stderr={err!r}")
         # A plain HTTP request on the TLS port fails the handshake and leaves the host serving.
         raw(host.ports["https"], b"GET / HTTP/1.1\r\nHost: t\r\n\r\n", timeout=3)
         status, _, _ = request(host.port, "GET", "/hello")
@@ -945,13 +1373,14 @@ def tls_material(args, name="tls", subject="localhost"):
     return certificate, key
 
 
-def curl_version(args, url, *options, cafile=None):
-    command = [args.curl, "-sS", "-o", "-", "-w", "\n%{http_version}", *options]
-    if cafile:
-        command += ["--cacert", str(cafile)]
-    result = subprocess.run(command + [url], capture_output=True, text=True, timeout=30)
-    body, _, version = result.stdout.rpartition("\n")
-    return result.returncode, version, body
+def curl_version(args, url, *options, cafile=None, method=None, body=None):
+    """The exit status, the negotiated HTTP version, the body and curl's standard error of one curl request.
+    `options` are curl long options without their dashes (curl_request.py). Every check message carries the
+    standard error: a failure on a runner is read from its log."""
+    result = curl_request.run(args.curl, args.work, url, *options, method=method, body=body, cacert=cafile,
+                              write_out="\n%{http_version}")
+    text, _, version = result.stdout.decode().rpartition("\n")
+    return result.returncode, version, text, result.stderr.decode(errors="replace").strip()
 
 
 def test_http2_curl(args, image):
@@ -960,49 +1389,52 @@ def test_http2_curl(args, image):
     if not args.http2_client:
         result = subprocess.run([args.host, "--listen", "127.0.0.1:0", "--h2c", str(image)], capture_output=True,
                                 text=True, timeout=60)
-        expected = "HTTP/2 is unavailable on Windows in Neura 0.3.0" if os.name == "nt" else "no HTTP/2"
-        check(result.returncode == 1 and expected in result.stderr, f"--h2c without HTTP/2: {result.stderr}")
+        check(result.returncode == 1 and "no HTTP/2" in result.stderr, f"--h2c without HTTP/2: {result.stderr}")
         return
     if not args.curl:
         print("skipped: no curl")
+        return
+    if args.curl_no_http2:
+        print("SKIP: test_http2_curl: this curl has no HTTP/2, and every check here is curl's HTTP/2 or "
+              "--http1.1 beside it (docs/ContinuousIntegration.md)", flush=True)
         return
     if args.tls:
         certificate, key = tls_material(args, "h2-tls")
         host = Host(args, image, "--tls-listen", "127.0.0.1:0", "--cert", str(certificate), "--key", str(key))
         try:
             url = f"https://127.0.0.1:{host.ports['https']}"
-            code, version, body = curl_version(args, url + "/hello", "--http2", cafile=certificate)
-            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 by ALPN: {code} {version} {body!r}")
-            code, version, _ = curl_version(args, url + "/hello", "--http1.1", cafile=certificate)
-            check(code == 0 and version == "1.1", f"http/1.1 by ALPN beside h2: {code} {version}")
-            code, version, body = curl_version(args, url + "/echo", "--http2", "-X", "POST", "--data-binary",
-                                               "h2 body", cafile=certificate)
-            check(code == 0 and version == "2" and body == "h2 body", f"h2 POST: {code} {version} {body!r}")
-            code, version, body = curl_version(args, url + "/stream?3", "--http2", cafile=certificate)
-            check(code == 0 and version == "2" and body == "a" * 3000, f"h2 streamed response: {code} {len(body)}")
+            code, version, body, err = curl_version(args, url + "/hello", "http2", cafile=certificate)
+            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 by ALPN: {code} {version} {body!r} stderr={err!r}")
+            code, version, _, err = curl_version(args, url + "/hello", "http1.1", cafile=certificate)
+            check(code == 0 and version == "1.1", f"http/1.1 by ALPN beside h2: {code} {version} stderr={err!r}")
+            code, version, body, err = curl_version(args, url + "/echo", "http2", method="POST", body=b"h2 body",
+                                               cafile=certificate)
+            check(code == 0 and version == "2" and body == "h2 body", f"h2 POST: {code} {version} {body!r} stderr={err!r}")
+            code, version, body, err = curl_version(args, url + "/stream?3", "http2", cafile=certificate)
+            check(code == 0 and version == "2" and body == "a" * 3000, f"h2 streamed response: {code} {len(body)} stderr={err!r}")
             # The plain listener is not h2c without --h2c.
-            code, _, _ = curl_version(args, f"http://127.0.0.1:{host.port}/hello", "--http2-prior-knowledge")
-            check(code != 0, f"h2c refused without --h2c: {code}")
+            code, _, _, err = curl_version(args, f"http://127.0.0.1:{host.port}/hello", "http2-prior-knowledge")
+            check(code != 0, f"h2c refused without --h2c: {code} stderr={err!r}")
         finally:
             host.stop()
         host = Host(args, image, "--tls-listen", "127.0.0.1:0", "--cert", str(certificate), "--key", str(key),
                     "--no-http2")
         try:
-            code, version, _ = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/hello", "--http2",
+            code, version, _, err = curl_version(args, f"https://127.0.0.1:{host.ports['https']}/hello", "http2",
                                             cafile=certificate)
-            check(code == 0 and version == "1.1", f"--no-http2 negotiates 1.1: {code} {version}")
+            check(code == 0 and version == "1.1", f"--no-http2 negotiates 1.1: {code} {version} stderr={err!r}")
         finally:
             host.stop()
     host = Host(args, image, "--h2c")
     try:
         url = f"http://127.0.0.1:{host.port}/hello"
-        code, version, body = curl_version(args, url, "--http2-prior-knowledge")
-        check(code == 0 and version == "2" and body == "hello from http\n", f"h2c: {code} {version} {body!r}")
-        code, version, body = curl_version(args, url, "--http1.1")
-        check(code == 0 and version == "1.1" and body == "hello from http\n", f"1.1 beside h2c: {code} {version}")
+        code, version, body, err = curl_version(args, url, "http2-prior-knowledge")
+        check(code == 0 and version == "2" and body == "hello from http\n", f"h2c: {code} {version} {body!r} stderr={err!r}")
+        code, version, body, err = curl_version(args, url, "http1.1")
+        check(code == 0 and version == "1.1" and body == "hello from http\n", f"1.1 beside h2c: {code} {version} stderr={err!r}")
         # No Upgrade: h2c (RFC 9113 deprecates it): served as HTTP/1.1.
-        code, version, _ = curl_version(args, url, "--http2")
-        check(code == 0 and version == "1.1", f"Upgrade: h2c is not taken: {code} {version}")
+        code, version, _, err = curl_version(args, url, "http2")
+        check(code == 0 and version == "1.1", f"Upgrade: h2c is not taken: {code} {version} stderr={err!r}")
     finally:
         host.stop()
 
@@ -1136,9 +1568,11 @@ def test_http2_reload(args, image):
                 break
             time.sleep(0.2)
         check("ALPN protocol: h2" in after and "CN=second" in after, "h2 with the reloaded certificate")
-        if args.curl:
-            code, version, body = curl_version(args, f"https://127.0.0.1:{port}/hello", "--http2", cafile=fresh)
-            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 after SIGHUP: {code} {version}")
+        if args.curl and args.curl_no_http2:
+            print("SKIP: test_http2_reload: curl --http2 after the reload: this curl has no HTTP/2", flush=True)
+        elif args.curl:
+            code, version, body, err = curl_version(args, f"https://127.0.0.1:{port}/hello", "http2", cafile=fresh)
+            check(code == 0 and version == "2" and body == "hello from https\n", f"h2 after SIGHUP: {code} {version} stderr={err!r}")
     finally:
         host.stop()
 
@@ -1152,7 +1586,10 @@ def main():
     parser.add_argument("--work", required=True)
     parser.add_argument("--openssl")
     parser.add_argument("--curl")
+    parser.add_argument("--curl-no-http2", action="store_true",
+                        help="the curl has no HTTP/2 (a Windows runner): skip the checks that need it")
     parser.add_argument("--tls", action="store_true")
+    parser.add_argument("--fault-preload", help="tests/server/host_fault_preload.cpp built as a shared object (Linux)")
     parser.add_argument("--only")
     parser.add_argument("--http2-client", help="tests/server/http2_test_client.cpp, in builds with HTTP/2")
     parser.add_argument("--protocol", choices=["http/1.1", "h2c"], default="http/1.1")
@@ -1169,17 +1606,20 @@ def main():
     if build.returncode != 0:
         print(build.stdout + build.stderr)
         return 1
-    tests = [test_basic, test_limits, test_step_limit, test_streaming, test_streamed_request_body,
+    tests = [test_basic, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
-             test_process_bound, test_drain_completes_responses, test_startup_check, test_record_replay, test_without_host, test_tls,
-             test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands]
+             test_process_bound, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
+             test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
+             test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
+             test_confinement]
     # These read /proc or need the worker zygote, which exists on Linux only
     # (docs/runtime/ServerHost.md, "Worker start").
     # test_refused_assignment's hook refuses with shutdown(SHUT_RD), which
     # makes the host's send of the Assign fail on Linux only: on macOS the
     # send succeeds and the request waits for its deadline (504). The retry
     # it checks is the host's own code, the same on every system.
-    linux_only = {"test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment"}
+    linux_only = {"test_dead_ready_worker", "test_zygote_restart", "test_process_bound", "test_refused_assignment",
+                  "test_slow_bodies", "test_out_of_descriptors", "test_confinement"}
     # Windows finds the workers in a process snapshot instead of /proc.
     windows_too = {"test_dead_ready_worker", "test_process_bound"}
     for test in tests:

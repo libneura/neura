@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Domain names (RFC 1035 sections 2.3.4, 3.1 and 5.1): a sequence of labels of 1 to 63 bytes whose wire
 /// form, length bytes and the final root byte included, is at most 255 bytes.
@@ -11,8 +11,8 @@ let strings = import:Std.Text.Strings;
 /// form with a trailing dot: a `.`, `\` or a byte outside 33-126 inside a label is escaped as `\.`, `\\` or
 /// `\DDD` (three decimal digits), and `parse` accepts the same escapes. The wire codec with compression is
 /// `Std.Net.Dns.Wire`.
-/// @see [Std.Net.Dns.Name](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Name)
-#Since("0.3.0")
+/// @see [Std.Net.Dns.Name](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Name)
+.Since("0.3.0")
 export let Name = module (
     /// @brief The longest label in bytes (RFC 1035 section 2.3.4).
     export const MaxLabelLength: int = 63;
@@ -20,19 +20,18 @@ export let Name = module (
     export const MaxNameLength: int = 255;
 
     /// @brief An absolute domain name.
-    #Final
-    export let DnsName = class (
+    export const DnsName = class (
         /// @brief The labels from the leftmost; empty for the root.
-        last parts: uint8[list][list];
+        last parts: List<List<uint8>>;
 
         /// @brief A name of `labels` (leftmost first; empty for the root). An empty label, a label above 63
         /// bytes or a name above 255 wire bytes traps with "invalid argument: dns name"; use `from_labels` to
         /// get an error instead.
-        export let init = func(labels: uint8[list][list]) {
+        export const init = func(labels: List<List<uint8>>) {
             if (problem_of(labels) != "") {
                 trap_with_message("invalid argument: dns name");
             }
-            last copy: uint8[list][list] = new;
+            last copy: List<List<uint8>> = new;
             for (let label in labels) {
                 copy.append(copy_bytes(label));
             }
@@ -40,21 +39,21 @@ export let Name = module (
         };
 
         /// @brief The number of labels; 0 for the root.
-        #NoDiscard
-        export let label_count = func -> int => parts.length;
+        .NoDiscard
+        export const label_count = func -> int => parts.length;
 
         /// @brief The bytes of label `index` (a copy). An index out of range traps.
-        #NoDiscard
-        export let label = func(index: int) -> uint8[list] => copy_bytes(parts[index]);
+        .NoDiscard
+        export const label = func(index: int) -> List<uint8> => copy_bytes(parts[index]);
 
         /// @brief Label `index` as escaped text.
-        #NoDiscard
-        export let label_text = func(index: int) -> string => escape_label(parts[index]);
+        .NoDiscard
+        export const label_text = func(index: int) -> string => escape_label(parts[index]);
 
         /// @brief The labels (copies).
-        #NoDiscard
-        export let labels = func -> uint8[list][list] {
-            last copy: uint8[list][list] = new;
+        .NoDiscard
+        export const labels = func -> List<List<uint8>> {
+            last copy: List<List<uint8>> = new;
             for (let part in parts) {
                 copy.append(copy_bytes(part));
             }
@@ -62,12 +61,12 @@ export let Name = module (
         };
 
         /// @brief Whether this is the root name.
-        #NoDiscard
-        export let is_root = func -> bool => parts.length == 0;
+        .NoDiscard
+        export const is_root = func -> bool => parts.length == 0;
 
         /// @brief The length of the uncompressed wire form.
-        #NoDiscard
-        export let wire_length = func -> int {
+        .NoDiscard
+        export const wire_length = func -> int {
             let total = 1;
             for (let part in parts) {
                 total = total + 1 + part.length;
@@ -77,12 +76,12 @@ export let Name = module (
 
         /// @brief The name without its leftmost `count` labels; the root when `count` is the label count. A
         /// count out of range traps with "invalid argument: count".
-        #NoDiscard
-        export let suffix = func(count: int) -> DnsName {
+        .NoDiscard
+        export const suffix = func(count: int) -> DnsName {
             if (count < 0 || count > parts.length) {
                 trap_with_message("invalid argument: count");
             }
-            last rest: uint8[list][list] = new;
+            last rest: List<List<uint8>> = new;
             for (let i = count; i < parts.length; i++) {
                 rest.append(parts[i]);
             }
@@ -91,9 +90,9 @@ export let Name = module (
 
         /// @brief This name followed by `origin` (this name's labels, then the origin's). Err when the result is
         /// longer than 255 bytes.
-        #NoDiscard
-        export let concat = func(origin: DnsName) -> Result<DnsName> {
-            last joined: uint8[list][list] = new;
+        .NoDiscard
+        export const concat = func(origin: DnsName) -> Result<DnsName> {
+            last joined: List<List<uint8>> = new;
             for (let part in parts) {
                 joined.append(part);
             }
@@ -105,23 +104,23 @@ export let Name = module (
 
         /// @brief Whether this name is `other` or lies below it, label by label and ignoring ASCII case:
         /// `a.corp.example.` is within `corp.example.`, `notcorp.example.` is not.
-        #NoDiscard
-        export let is_within = func(other: DnsName) -> bool {
+        .NoDiscard
+        export const is_within = func(other: DnsName) -> bool {
             last count = other.label_count();
             if (count > parts.length) {
                 return false;
             }
             last skip = parts.length - count;
             for (let i = 0; i < count; i++) {
-                return false unless same_label(parts[skip + i], other.label(i));
+                return unless (same_label(parts[skip + i], other.label(i))) false;
             }
             return true;
         };
 
         /// @brief The name with ASCII letters lowered.
-        #NoDiscard
-        export let to_lower = func -> DnsName {
-            last lowered: uint8[list][list] = new;
+        .NoDiscard
+        export const to_lower = func -> DnsName {
+            last lowered: List<List<uint8>> = new;
             for (let part in parts) {
                 lowered.append(lower_bytes(part));
             }
@@ -129,25 +128,25 @@ export let Name = module (
         };
 
         /// @brief The lowered text form: a key for maps that ignores case.
-        #NoDiscard
-        export let key = func -> string => strings.to_ascii_lower(to_string());
+        .NoDiscard
+        export const key = func -> string => strings.to_ascii_lower(to_string());
 
         /// @brief Equal when the labels match ignoring ASCII case.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: DnsName) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: DnsName) {
                 return false;
             }
             if (that.label_count() != parts.length) {
                 return false;
             }
             for (let i = 0; i < parts.length; i++) {
-                return false unless same_label(parts[i], that.label(i));
+                return unless (same_label(parts[i], that.label(i))) false;
             }
             return true;
         };
 
         /// @brief The hash of the lowered labels.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 31;
             for (let part in parts) {
                 hash = hashing.combine(hash, part.length as uint32);
@@ -159,26 +158,26 @@ export let Name = module (
         };
 
         /// @brief The master-file text with a trailing dot ("www.example.com."); "." for the root.
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             if (parts.length == 0) {
                 return ".";
             }
             let text = "";
             for (let part in parts) {
-                text ..= escape_label(part) .. ".";
+                text += escape_label(part) + ".";
             }
             return text;
         };
     );
 
     /// @brief The root name.
-    #NoDiscard
+    .NoDiscard
     export let root = func -> DnsName => new DnsName(new);
 
     /// @brief A name of `labels`; Err (Parse, OutOfRange) for an empty label, a label above 63 bytes or a name above
     /// 255 wire bytes.
-    #NoDiscard
-    export let from_labels = func(labels: uint8[list][list]) -> Result<DnsName> {
+    .NoDiscard
+    export let from_labels = func(labels: List<List<uint8>>) -> Result<DnsName> {
         last problem = problem_of(labels);
         if (problem != "") {
             return Result<DnsName>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.OutOfRange, offset: 0,
@@ -190,13 +189,13 @@ export let Name = module (
     /// @brief Parses master-file text: labels separated by dots, an optional trailing dot, `\.`, `\\` and `\DDD`
     /// escapes. "" and "." are the root. Err (Parse) for an empty label, a bad escape, a label above 63 bytes or a
     /// name above 255 wire bytes.
-    #NoDiscard
+    .NoDiscard
     export let parse = func(text: string) -> Result<DnsName> {
-        last labels: uint8[list][list] = new;
+        last labels: List<List<uint8>> = new;
         if (text == "" || text == ".") {
             return Result<DnsName>.Ok(root());
         }
-        let current: uint8[list] = new;
+        let current: List<uint8> = new;
         let i = 0;
         last n = text.byte_length;
         while (i < n) {
@@ -251,8 +250,8 @@ export let Name = module (
     };
 
     /// @brief Whether two labels are equal ignoring ASCII case.
-    #NoDiscard
-    export let same_label = func(a: uint8[list], b: uint8[list]) -> bool {
+    .NoDiscard
+    export let same_label = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -265,7 +264,7 @@ export let Name = module (
     };
 
     /// @brief The reason labels do not form a valid name, or "".
-    let problem_of = func(labels: uint8[list][list]) -> string {
+    let problem_of = func(labels: List<List<uint8>>) -> string {
         let total = 1;
         for (let label in labels) {
             if (label.length == 0) {
@@ -276,8 +275,8 @@ export let Name = module (
             }
             total = total + 1 + label.length;
         }
-        return if (total > MaxNameLength) -> "name longer than 255 bytes"
-            else -> "";
+        return if (total > MaxNameLength) "name longer than 255 bytes"
+            else "";
     };
 
     /// @brief A parse error.
@@ -285,11 +284,11 @@ export let Name = module (
         Result<DnsName>.Err(errors.Error.Parse { kind: kind, offset: at, message: text });
 
     /// @brief An ASCII letter lowered.
-    let lower_byte = func(b: uint8) -> uint8 => (b >= 65 && b <= 90) ? b + 32 : b;
+    let lower_byte = func(b: uint8) -> uint8 => if (b >= 65 && b <= 90) b + 32 else b;
 
     /// @brief A copy with ASCII letters lowered.
-    let lower_bytes = func(bytes: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    let lower_bytes = func(bytes: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(lower_byte(b));
         }
@@ -297,8 +296,8 @@ export let Name = module (
     };
 
     /// @brief A copy of a byte list.
-    let copy_bytes = func(bytes: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy_bytes = func(bytes: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(b);
         }
@@ -306,8 +305,8 @@ export let Name = module (
     };
 
     /// @brief The master-file text of one label.
-    let escape_label = func(label: uint8[list]) -> string {
-        last kept: uint8[list] = new;
+    let escape_label = func(label: List<uint8>) -> string {
+        last kept: List<uint8> = new;
         for (let b in label) {
             if (b == 46 || b == 92) {
                 kept.append(92);

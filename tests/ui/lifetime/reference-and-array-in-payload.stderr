@@ -1,0 +1,11 @@
+error[E0452]: primitive borrow returned without a long-lived owner (held in a value of type 'Mixed')
+ --> $DIR/reference-and-array-in-payload.nra:7:5
+  |
+6 |     let local: int = 1;
+  |     ------------------- borrow starts here
+7 |     return Mixed.Both([1, 2], &local);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

@@ -1,0 +1,15 @@
+// status: 134
+// stderr: invalid argument: header value
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Program as program;
+
+// A path with CR LF would end the request line and start a smuggled request.
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last protocols: List<string> = new;
+        last request = new handshake.ClientRequest("example.com", "/p HTTP/1.1\r\nX-Injected: 1\r\n\r\nGET /smuggled",
+            "dGhlIHNhbXBsZSBub25jZQ==", protocols, "");
+        let _ = request.to_text();
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,8 +1,8 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let HelloWorld = module:program.Entry ( // HelloWorld inherits Std.Program.Entry (main)
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("Hello, World!");
         return program.ExitCode.Ok; // Enum ExitCode
     };

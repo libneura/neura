@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Optional`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Optional`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,34 +17,34 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Optional** · [`export let Optional = enum<T> (None, Some(T))`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L12)
+- **Optional** · [`export const Optional = enum<T> (None, Some(T))`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L11)
   Represents an absent value (None) or a present payload (Some). Since 0.1.0.
-- **Optional** · [`export let is_some = func<T>(o: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L15)
+- **Optional** · [`export let is_some = func<T>(o: T?) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L14)
   Reports whether the optional contains a payload.
-- **Optional** · [`export let is_none = func<T>(o: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L21)
+- **Optional** · [`export let is_none = func<T>(o: T?) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L20)
   Reports whether the optional is None.
-- **Optional** · [`export let value_or = func<T>(o: Optional<T>, fallback: T) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L27)
+- **Optional** · [`export let value_or = func<T>(o: T?, fallback: T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L26)
   Returns the payload or the already-evaluated fallback.
-- **Optional** · [`export let expect = func<T>(o: Optional<T>, detail: string) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L33)
+- **Optional** · [`export let expect = func<T>(o: T?, detail: string) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L32)
   The value, or a trap with "no such element: " and the detail.
-- **Optional** · [`export let to_result = func<T>(o: Optional<T>, failure: Error) -> Result<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L46)
-  Wraps a present payload in Ok or uses the supplied error for None. Tagged `#NoDiscard`.
-- **Optional** · [`export let map = func<T, U>(o: Optional<T>, f: func(T) -> U) -> Optional<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L53)
-  Applies the function only to a present payload and wraps its output in Some. Tagged `#NoDiscard`.
-- **Optional** · [`export let and_then = func<T, U>(o: Optional<T>, f: func(T) -> Optional<U>) -> Optional<U>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L60)
-  Applies the function only to a present payload and returns its optional result. Tagged `#NoDiscard`.
-- **Optional** · [`export let filter = func<T>(o: Optional<T>, keep: func(T) -> bool) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L67)
-  Keeps the present payload only when it passes the predicate. Tagged `#NoDiscard`.
-- **Optional** · [`export let value_or_else = func<T>(o: Optional<T>, make: func() -> T) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L79)
+- **Optional** · [`export let to_result = func<T>(o: T?, failure: Error) -> Result<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L45)
+  Wraps a present payload in Ok or uses the supplied error for None. Tagged `.NoDiscard`.
+- **Optional** · [`export let map = func<T, U>(o: T?, f: func(T) -> U) -> U?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L52)
+  Applies the function only to a present payload and wraps its output in Some. Tagged `.NoDiscard`.
+- **Optional** · [`export let and_then = func<T, U>(o: T?, f: func(T) -> U?) -> U?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L59)
+  Applies the function only to a present payload and returns its optional result. Tagged `.NoDiscard`.
+- **Optional** · [`export let filter = func<T>(o: T?, keep: func(T) -> bool) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L66)
+  Keeps the present payload only when it passes the predicate. Tagged `.NoDiscard`.
+- **Optional** · [`export let value_or_else = func<T>(o: T?, make: func() -> T) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L78)
   Calls `make` only for None.
-- **Optional** · [`export let or_else = func<T>(o: Optional<T>, other: func() -> Optional<T>) -> Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L86)
-  Calls the fallback only for None and returns its optional result. Tagged `#NoDiscard`.
-- **Optional** · [`export let equals = func<T>(a: Optional<T>, b: Optional<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L92)
+- **Optional** · [`export let or_else = func<T>(o: T?, other: func() -> T?) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L85)
+  Calls the fallback only for None and returns its optional result. Tagged `.NoDiscard`.
+- **Optional** · [`export let equals = func<T>(a: T?, b: T?) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L91)
   Both None, or both Some with equal values.
-- **Optional** · [`export let hash = func<T>(o: Optional<T>) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L107)
-  0 for None, otherwise Hash.combine(1, the value's hash).
-- **Optional** · [`export let to_string = func<T>(o: Optional<T>) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/optional.nra#L113)
-  Formats None or the text of a present payload wrapped in Some.
+- **Optional** · [`export let hash = func<T>(o: T?) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L106)
+  0 for None, otherwise the value's hash_code(), as every optional hashes.
+- **Optional** · [`export let to_string = func<T>(o: T?) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/optional.nra#L114)
+  Formats an optional as every optional prints: nil when absent, the payload's text when present, and Some(nil) when present with an absent optional payload.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -59,15 +59,16 @@ The loop form depends on the source value.
 | --- | --- | --- |
 | For-each over the built-in list from `ArrayList.items()`, or from any collection's `to_list()` | Yes | The built-in loop compares the list's structural version before each advance and traps with reason 5 on a change. `items()` is live; `to_list()` is a copy. |
 | An index loop over `size()` and `get(index)` | Yes | For lists and deques. No modification check. |
-| The collection's iterator object: `iterator()` returns a class with `has_next() → bool` and `next() → T` | Yes, as one concrete iterator class per collection | `has_next` has no effect and can be repeated. `next` returns the next element and advances, and traps with `no such element` at the end. An iterator is used once. |
+| The collection's iterator object: `iterator()` returns a class with `has_next() → bool` and `next() → T` | Yes, as one concrete iterator class per collection | For a collection's iterator, `has_next` has no effect and can be repeated. For every iterator, a generator's included, `has_next` consumes nothing and repeating it repeats no work ([design](https://github.com/libneura/neura/blob/main/docs/design/Lifetime030.md), implemented, proposed). `next` returns the next element and advances, and traps with `no such element` at the end. An iterator is used once. |
 | For-each directly over the collection | Yes | Lowers to the iterator protocol when the source implements `Iterable<T>`. Every public collection, `Sequence`, and `IntRange` implement it; `tests/stdlib/for-each` loops over each one. |
 
 - **Iteration does not allocate per element.** `has_next` and `next` stay two calls. A single `next` returning `Optional<T>` would read well with `match`, but it would allocate an enum value for every element.
-- **Map iteration yields tuples.** A map's iterator returns `[K, V]`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
+- **Map iteration yields tuples.** A map's iterator returns `(K, V)`. The tuple is an immutable snapshot of the entry, which is an immutable snapshot of one association.
 - **No removal through iterators.** Collections remove in bulk with `remove_if` and `retain_if`.
 - **Fail-fast iterator objects.** A wrapper over a single built-in list uses that list's `uint64` structural version. Other mutable collections use a `uint64` modification count and increment it after each structural change. An iterator records its version when created. `has_next` and `next` compare first and trap on a difference. Replacing an element by index or replacing the value for an existing key is not structural.
 - The iteration order of every collection is specified in section 9.
 - `Iterator<T>` and `Iterable<T>` are the interfaces for this protocol. Concrete iterator classes and collections implement these member signatures.
+- A [generator](CoreLanguage#generators) is a function that returns a `Sequence<T>` over a generated `Iterator<T>`: its first `has_next` with nothing buffered runs the body to its next `yield`, and further calls run nothing until `next` takes the buffered value.
 
 ### 5.7 Conformance summary
 
@@ -77,11 +78,11 @@ These are the intended source-module contracts. Compiler support for the operati
 | --- | --- | --- | --- | --- |
 | Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
 | Array, list | Built in, structural (G3a) | No | Built-in for-each | |
-| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Module functions; payload enums have no built-in equality | No | No | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -104,7 +105,7 @@ Requires G2. The module `Optional` exports the enum and these functions; the las
 | `filter<T>(o, keep: (T) → bool) → Optional<T>` | | G1 |
 | `value_or_else<T>(o, make: () → T) → T` | Calls `make` only for `None`. | G1 |
 | `or_else<T>(o, other: () → Optional<T>) → Optional<T>` | `o` when it is `Some`, otherwise the result of `other`. | G1 |
-| `equals<T>(a, b) → bool`, `hash<T>(o) → uint32`, `to_string<T>(o) → string` | Both `None`, or both `Some` with equal values. Hash 0 for `None`, otherwise `Hash.combine(1, value hash)`. Text `None` or `Some(` value `)`. | G3a |
+| `equals<T>(a, b) → bool`, `hash<T>(o) → uint32`, `to_string<T>(o) → string` | Both `None`, or both `Some` with equal values. Hash 0 for `None`, otherwise the value's `hash_code()`, as every optional hashes. Text `None` or `Some(` value `)`. | G3a |
 
 The mapping functions are conveniences. A `match` is useful when the cases require different control flow or the caller wants to avoid a callback.
 
@@ -131,7 +132,7 @@ There is no accessor for the error alone: `match` reads it.
 
 Define `Optional<T>` and `Result<T>` directly as generic payload enums. A concrete public name such as `File.Result` can be a type overlay of `Result<File>`. Reuse the same `Ok` and `Err` variants and payload types through the overlay.
 
-Use `nil` for an internal absent reference when it cannot be confused with a real value, such as a missing parent link or an unused iterator reference. Do not replace `Optional<T>` with a nil convention on a generic return, or on an API where a present nil reference must be distinguishable from absence. JSON `Null` remains its own payload enum variant.
+Use a `C?` for an internal absent reference when it cannot be confused with a real value, such as a missing parent link or an unused iterator reference. Do not make `nil` the convention for absence on a generic return, or on an API where a present absent reference must be distinguishable from absence; return an `Optional<T>`, whose layers compose. JSON `Null` remains its own payload enum variant.
 
 ### 7.1 Integer modules
 
@@ -157,6 +158,7 @@ Use `nil` for an internal absent reference when it cannot be confused with a rea
 | `to_string(v) → string` | Decimal. Built by concatenating one-character literals, most significant digit first; negative values are handled in the negative range so `Min` needs no negation. |
 | `to_string_radix(v, radix: int) → string` | Lowercase digits. The kernel `neura.integer.format_i64` or `format_u64` writes them (P2a). |
 | `format(v, radix: int, min_width: int, pad: string) → string` | As `to_string_radix`, then left-padded with copies of `pad` to `min_width` digits and sign. When `pad` is `0`, padding goes after the sign. |
+| `zero() → X`, `add(left, right) → X`, `one() → X`, `multiply(left, right) → X` | The operators at the type's width; `add` and `multiply` trap on overflow (reason 1). They implement `Additive<X>` and `Multiplicative<X>` of [section 6.6](Stdlib-Design#66-arithmetic), with `compare` and `parse` for `Ordered<X>` and `Parseable<X>`. |
 | `parse(text) → Result<X>`, `parse_radix(text, radix: int) → Result<X>` | **T1.** Grammar below. The kernel `neura.integer.parse_i64` or `parse_u64` parses the text as a 64-bit value, which a narrower type then checks against its range (P2a). |
 
 **Parsing grammar.** An optional `+` or `-`, then one or more digits of the radix, letters in either case. No whitespace, separators, or radix prefix. An empty input fails with kind `Empty`; a sign with no digits with `UnexpectedEnd`; any other byte with `InvalidCharacter` at its offset; a value outside the type with `OutOfRange` at offset 0. A `-` on an unsigned type is accepted only for zero. The parser accumulates in the negative range for signed types, so `Min` parses without overflow.
@@ -174,7 +176,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](Stdlib-Design#52-equality-hashing-and-text) and [5.3](Stdlib-Design#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |
@@ -183,7 +185,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `split(s, separator)` | A built-in list of strings: every piece between occurrences, left to right without overlap. Empty pieces are kept, so `a,,b,` gives four pieces and the empty string gives one. An empty separator traps. |
 | `split_limit(s, separator, limit)` | At most `limit` pieces; the last holds the remainder. `limit` below 1 traps. |
 | `lines(s)` | Splits at LF; a CR immediately before an LF is removed; a final empty piece after a trailing LF is dropped. |
-| `join(parts: string[list], separator) → string` | |
+| `join(parts: List<string>, separator) → string` | Joins the parts in order. When the accumulated bytes exceed 2,147,483,647, it traps with `joined text exceeds the maximum text length`. |
 | `repeat(s, count) → string` | A negative count traps. |
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | Remove space, tab, LF, vertical tab, form feed, and CR. |
 | `strip_prefix(s, prefix)`, `strip_suffix(s, suffix)` `→ Optional<string>` | The remainder when the affix is present. |
@@ -192,9 +194,9 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `pad_start(s, width, pad: string)`, `pad_end(...)` | Pads to `width` scalar values with copies of `pad`, which must be one scalar value. |
 | `reverse(s) → string` | Reverses the order of scalar values. |
 | `to_bytes(s)` | A built-in list of `uint8`, a copy. |
-| `from_bytes(bytes: uint8[list]) → Result<string>` | `Encoding` error with the offset of the first invalid byte. |
-| `from_bytes_lossy(bytes: uint8[list]) → string` | Each maximal invalid sequence becomes one U+FFFD. |
-| `from_scalars(scalars: uint32[list]) → string` | Traps for a value that is not a Unicode scalar value. |
+| `from_bytes(bytes: List<uint8>) → Result<string>` | `Encoding` error with the offset of the first invalid byte. |
+| `from_bytes_lossy(bytes: List<uint8>) → string` | Each maximal invalid sequence becomes one U+FFFD. |
+| `from_scalars(scalars: List<uint32>) → string` | Traps for a value that is not a Unicode scalar value. |
 
 Functions that return several strings return a built-in list, not an `ArrayList`: the built-in for-each works on it, and `Std.Text` then needs nothing from `Std.Collections`.
 
@@ -217,13 +219,13 @@ A class holding a compiled regular expression. Needs T1 only: its types are all 
 | Member | Behavior |
 | --- | --- |
 | `is_match(input) → bool`, `matches_fully(input) → bool` | |
-| `find(input) → RegexMatch`, `find_from(input, offset) → RegexMatch` | The first match at or after the offset, or `nil` when none exists. A successful match is always a real object, including an empty match. |
+| `find(input) → RegexMatch?`, `find_from(input, offset) → RegexMatch?` | The first match at or after the offset, or `nil` when none exists. A successful match is always a real object, including an empty match. |
 | `find_all(input)` | A built-in list of `RegexMatch`: successive non-overlapping matches. After an empty match the search resumes one scalar value later. |
 | `replace_all(input, replacement) → string`, `replace_first(...)` | `$0` through `$99` and `${name}` insert groups; `$$` is a dollar sign. A reference to a group that does not exist traps; a group that did not participate inserts nothing. |
 | `split(input)` | A built-in list of strings, with the rules of `Strings.split`. |
 | `group_count: int`, `pattern: string` | Get-only fields ([accessors](Types#accessors)), set at compilation. |
 
-`RegexMatch` is an immutable class: the get-only fields `start` and `end` (byte offsets), `text()`, `group(index) → Optional<string>`, `group_start(index) → int` (-1 when the group did not participate), and `named_group(name) → Optional<string>`. Group 0 is the whole match.
+`RegexMatch` is an immutable class: the get-only fields `start` and `end` (byte offsets), `text()`, `group(index) → Optional<string>`, `group_start(index) → int` (-1 when the group did not participate), and `named_group(name) → Optional<string>`. Group 0 is the whole match. Its capture positions are kept in a list, so it is not marked `.Immutable` and tasks cannot share it.
 
 ### 9.1 Contracts
 
@@ -238,7 +240,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -262,7 +264,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -272,8 +274,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -284,7 +286,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -298,14 +300,14 @@ A sequence is two native function values, and each operation is a closure over t
 - **Why closures fit.** An adapter's state is exactly what a closure captures. `map` captures the upstream pair and the mapping function and needs no state of its own. Operations that do keep state (`take`'s remaining count, `filter`'s buffered element, `enumerate`'s index) hold it in a captured `Cell`, because captured locals are copies ([section 5.6](Stdlib-Design#56-callbacks)).
 - **Single use.** Every operation marks the sequence consumed; a second operation on the same sequence traps with `invalid state: sequence already used`.
 - **Evaluation.** Pull-based and sequential. Nothing runs until a terminal operation, and each element passes through the whole pipeline before the next is requested.
-- **Sources.** Module functions `from_list<T>(items: T[list])`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
+- **Sources.** Module functions `from_list<T>(items: List<T>)`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
 
 | Intermediate | Behavior |
 | --- | --- |
-| `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → U[list])` | |
+| `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → List<U>)` | |
 | `take(n)`, `skip(n)`, `take_while(test)`, `skip_while(test)` | A negative `n` traps. `take` stops pulling after `n` elements. |
-| `enumerate() → Sequence<[int, T]>` | Each element with its position from 0. |
-| `zip<U>(other: Sequence<U>) → Sequence<[T, U]>` | Ends with the shorter input. |
+| `enumerate() → Sequence<(int, T)>` | Each element with its position from 0. |
+| `zip<U>(other: Sequence<U>) → Sequence<(T, U)>` | Ends with the shorter input. |
 | `chain(other: Sequence<T>)`, `peek(action)` | |
 | `chunked(n)`, `windowed(n)` | Sequences of built-in lists, each list new. `n` below 1 traps. |
 | `sorted(c)`, `reversed()` | Buffer the whole input when first pulled. `sorted` is stable. |
@@ -314,18 +316,18 @@ A sequence is two native function values, and each operation is a closure over t
 | Terminal | Behavior |
 | --- | --- |
 | `to_list()`, `to_array_list()` | A built-in list; an `ArrayList<T>`. |
-| `partition(test) → [ArrayList<T>, ArrayList<T>]` | Matching elements first. |
+| `partition(test) → (ArrayList<T>, ArrayList<T>)` | Matching elements first. |
 | `fold<A>(initial: A, f: (A, T) → A) → A` | Left to right. |
 | `count() → int`, `for_each(action)` | `count` traps (reason 1) beyond the `int` range. |
 | `any(test)`, `all(test)`, `none(test)` `→ bool` | Stop at the first deciding element. |
 | `reduce(f) → Optional<T>`, `first()`, `last()`, `find(test)`, `min(c)`, `max(c)` | G2. `min` and `max` return the first of several equal extremes. |
-| `to_set()`, `to_map<K, V>(key, value)`, `group_by<K>(key)` | G3, for the default key operations. A duplicate key in `to_map` traps. `group_by` returns a `HashMap<K, ArrayList<T>>` in first-seen key order. |
+| `to_set()`, `to_map<K, V>(key, value)`, `group_by<K>(key)` | G3, for the default key operations. A duplicate key in `to_map` traps. `group_by` returns a `Map<K, ArrayList<T>>` in first-seen key order. |
 
 The module also has functions for sequences of one element type, which a member of a generic class cannot express: `join(s: Sequence<string>, separator: string) → string`, `sum_int32`, `sum_int64` (checked; overflow traps), and `sum_float64` (left-to-right addition).
 
 ### 10.2 `BigInteger`
 
-An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `float64` uses N1.
+An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so the class is not marked `.Immutable`, and a task cannot be given one or read the constants `Zero`, `One`, and `Ten`. Parsing uses T1 and conversion to `float64` uses N1.
 
 - **Layout.** `sign` (`int`: -1, 0, or 1) and `magnitude`, a built-in `uint32` list of limbs, least significant first, with no zero limb at the top. Zero has sign 0 and an empty magnitude. The form is unique, so equality compares the fields. No method changes the list after construction.
 - **Limits.** At most 2^26 limbs; a larger result traps with `invalid argument: magnitude too large`.
@@ -336,12 +338,12 @@ An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `flo
 | `add`, `subtract` | Limb-wise with carry or borrow held in `uint64`; signs handled by comparing magnitudes. |
 | `multiply` | Schoolbook with `uint64` partial products, which fit by the limb row of [section 7.2](Stdlib-Design#72-arithmetic-without-wrapping-intrinsics). When both operands have at least 48 limbs, Karatsuba: split at half of the larger length and recurse. |
 | `divide`, `remainder` | Knuth's Algorithm D in base 2^32. The quotient truncates toward zero and the remainder takes the dividend's sign, matching the integer operators. A single-limb divisor uses the short division loop. A zero divisor traps (reason 1), from the division it performs. |
-| `divide_and_remainder(other) → [BigInteger, BigInteger]` | Both results from one division, as a tuple. |
+| `divide_and_remainder(other) → (BigInteger, BigInteger)` | Both results from one division, as a tuple. |
 | `floor_mod(m)` | Non-negative result for a positive modulus. |
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |
 | `mod_pow(exponent, modulus)` | Left-to-right binary exponentiation, reducing after each step. A negative exponent or a non-positive modulus traps. |
-| `mod_inverse(modulus) → BigInteger` | Extended Euclid. Returns `nil` when no inverse exists. |
+| `mod_inverse(modulus) → BigInteger?` | Extended Euclid. Returns `nil` when no inverse exists. |
 | `negate`, `abs`, `sign`, `is_zero`, `is_even` | |
 | `shift_left(n)`, `shift_right(n)` | `shift_right` rounds toward negative infinity. A negative `n` traps. Limb shifts use counts from 1 through 31, so the built-in shifts never trap. |
 | `bit_length() → int`, `test_bit(n) → bool` | Of the magnitude. |
@@ -371,8 +373,8 @@ Console output is unbuffered in the library. Each completed format is sent in pr
 
 | Shape | Type | Contract |
 | --- | --- | --- |
-| `ByteSource` | `(int) → Result<uint8[list]>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
-| `ByteSink` | `(uint8[list]) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
+| `ByteSource` | `(int) → Result<List<uint8>>` | Called with a maximum count of at least 1. Returns a new list of 1 through that many bytes, or an empty list at the end of the stream. |
+| `ByteSink` | `(List<uint8>) → Result<Unit>` | Writes every byte, repeating partial host writes. Does not keep the list. |
 | `TextSink` | `(string) → Result<Unit>` | Writes the string. |
 
 The three names are this page's shorthand. A type overlay cannot name a function type, so library source spells each type out. Reading the method `read` of a `File` as a value binds the file and gives a `ByteSource`; a closure over anything else gives one too. Closing is not part of a stream: the code that opened a resource closes it.
@@ -380,7 +382,7 @@ The three names are this page's shorthand. A type overlay cannot name a function
 | Class | Behavior | Needs |
 | --- | --- | --- |
 | `ByteBuffer` | An in-memory accumulator over a built-in `uint8` list. `write` (a `ByteSink` when bound), `to_list()`, the read-only field `size`, `clear()`, and `reader()`, a `ByteSource` over a copy. Equality, hashing, and text use the current ordered bytes. A reader's position is independent of its buffer, and mutating a buffer used as a hash key invalidates that key's stored hash. | None |
-| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<uint8[list]>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
+| `BufferedReader` | Built from a `ByteSource`. Holds up to 8,192 bytes (configurable, at least 16). `read` is a `ByteSource`; `read_exact(count) → Result<List<uint8>>` fails with kind `UnexpectedEnd`; `read_all()`. | None |
 | `BufferedWriter` | Built from a `ByteSink`. Collects up to 8,192 bytes and passes them on when full and on `flush() → Result<Unit>`; the read-only field `buffered` is the number of bytes waiting. It does not close anything. | None |
 | `Utf8Reader` | Built from a `ByteSource`. `read_scalar() → Result<Optional<uint32>>`, `read_line() → Result<Optional<string>>`, `read_to_end() → Result<string>`. Invalid UTF-8 fails with kind `InvalidData`. | T1 |
 | `Utf8Writer` | Built from a `ByteSink`. `write` is a `TextSink`; `write_line(s)` adds one LF. | T1 |
@@ -391,12 +393,12 @@ The three names are this page's shorthand. A type overlay cannot name a function
 
 Needs P2 for every host operation and T1 for `Path`.
 
-**`Path`** is an immutable class holding normalized text.
+**`Path`** is an `.Immutable` class holding normalized text.
 
 - The separator is `/` on every host. `\` is an ordinary character in `Path`. The Windows file-system host also accepts `\` as a separator.
 - **Normalization at construction.** Repeated separators collapse, `.` components are removed, and a trailing separator is removed except for a root. An empty result is `.`. `..` components are kept because removing them can change where a path with links leads. A relative path starting with a drive designator followed by more components keeps a leading `./`, as in `./C:/x`. For example, `Path.of("C:").join("x")` remains relative.
 - The read-only field `is_absolute` is true for paths rooted at `/` or at an ASCII letter followed by `:/`, such as `C:/`, on every host. Roots compare by their UTF-8 bytes, so `C:/`, `c:/`, `D:/` and `/` are distinct. A leading `//` collapses like other repeated separators. `Path` has no UNC root representation.
-- Module function `of(text)`. Members include `join(other: string) → Path`, `parent() → Path`, `file_name()`, `stem()`, `extension()`, `components()`, `resolve_lexically() → Path`, `starts_with(other: Path) → bool`, and `relative_to(base: Path) → Path`. An absolute argument to `join` replaces the path. `parent` returns `nil` when the path has no parent. `relative_to` returns `nil` when it cannot express the path relative to the base. `file_name`, `stem`, and `extension` return `Optional<string>`. The extension is the text after the last `.` of the file name when that dot is not the first character. `components` returns a built-in list of strings. Equality, hash, ordering, and text use the normalized path.
+- Module function `of(text)`. Members include `join(other: string) → Path`, `parent() → Path?`, `file_name()`, `stem()`, `extension()`, `components()`, `resolve_lexically() → Path`, `starts_with(other: Path) → bool`, and `relative_to(base: Path) → Path?`. An absolute argument to `join` replaces the path. `parent` returns `nil` when the path has no parent. `relative_to` returns `nil` when it cannot express the path relative to the base. `file_name`, `stem`, and `extension` return `Optional<string>`. The extension is the text after the last `.` of the file name when that dot is not the first character. `components` returns a built-in list of strings. Equality, hash, ordering, and text use the normalized path.
 
 **`File`** is a class wrapping a host file ID. The module functions `open(path, mode: OpenMode) → Result<File>` and `with_open<T>(path, mode, body)`, the scoped helper of [section 5.5](Stdlib-Design#55-resources). `OpenMode` is a fieldless enum: `Read` (must exist), `Write` (create or truncate), `Append`, `ReadWrite` (must exist), `CreateNew` (fails with `AlreadyExists`). Members: `read` (a `ByteSource` when bound), `write` (a `ByteSink` when bound), `seek(offset: int64, origin: SeekOrigin) → Result<int64>` (`SeekOrigin`: `Start`, `Current`, `End`), `size() → Result<int64>`, and `close() → Result<Unit>` ([section 5.5](Stdlib-Design#55-resources)). A `File` is unbuffered.
 
@@ -404,14 +406,14 @@ Needs P2 for every host operation and T1 for `Path`.
 
 | Member | Behavior |
 | --- | --- |
-| `read_bytes(path) → Result<uint8[list]>`, `read_text(path) → Result<string>` | `read_text` fails with `InvalidData` for invalid UTF-8. Both close the file on every path, including a failed read. |
+| `read_bytes(path) → Result<List<uint8>>`, `read_text(path) → Result<string>` | `read_text` fails with `InvalidData` for invalid UTF-8. Both close the file on every path, including a failed read. |
 | `write_bytes(path, bytes)`, `write_text(path, text)`, `append_text(path, text)` `→ Result<Unit>` | Create the file if needed; the `write_` forms truncate. A failed write is reported after the file is closed. |
 | `exists(path) → Result<bool>` | `Ok(false)` for `NotFound`; other failures are errors. |
 | `metadata(path) → Result<FileMetadata>` | `FileMetadata` is a class with the read-only fields `kind` (`FileKind`: `File`, `Directory`, `Other`), `size: int64`, and `modified: Instant`. |
 | `list(path)` | A `Result` of a built-in list of `Path`: the directory's entries joined to `path`, sorted by name bytes. |
 | `create_directory(path)`, `create_directories(path)` | The second creates missing parents and succeeds when the directory exists. |
 | `remove_file(path)`, `remove_directory(path)` | `remove_directory` requires an empty directory. |
-| `remove_tree(path)` | Removes depth first, in sorted order, without descending into an entry of kind `Other`. Stops at the first error. |
+| `remove_tree(path)` | Removes depth first, in sorted order, without descending into a link or an entry of kind `Other`. Stops at the first error, reported as `remove tree failed` with the path given. On Linux, macOS and other POSIX systems the host removes the tree in one service through directory descriptors, so a directory replaced by a link while it runs is removed as a link and not followed ([NVM](NVM), `neura.fs.remove_tree`); on Windows the library removes it entry by entry through paths, which can follow a directory replaced by a link between its steps. |
 | `rename(from, to)`, `copy_file(from, to)` | `copy_file` streams through a 65,536-byte buffer, replaces an existing target, and closes both files on every path. |
 
 "On every path" is written out in each function as explicit `match` arms that close before returning the error. There is nothing to defer to.
@@ -431,9 +433,10 @@ This module replaces `SysIo.Entry` ([section 4.6](Stdlib-Design#46-retired-built
 Everything here needs T1 except the `Json` value type itself.
 
 - **`Utf8`:** `encode(s)` (a built-in `uint8` list); `decode(bytes) → Result<string>`; `decode_lossy(bytes) → string`; `validate(bytes) → int` (the offset of the first invalid byte, or -1). `validate` works on bytes alone. The kernel `neura.encoding.utf8_validate` computes it (P2a).
-- **`Hex`:** `encode(bytes) → string` (lowercase); `decode(text) → Result<uint8[list]>` (either case; an odd length or a non-hex character fails with an `Encoding` error). The kernels `neura.encoding.hex_encode` and `hex_decode` compute it (P2a).
+- **`Hex`:** `encode(bytes) → string` (lowercase); `decode(text) → Result<List<uint8>>` (either case; an odd length or a non-hex character fails with an `Encoding` error). The kernels `neura.encoding.hex_encode` and `hex_decode` compute it (P2a).
 - **`Base64`:** the standard and URL-safe alphabets of RFC 4648. `encode`, `encode_url`, and their `_unpadded` forms; `decode` and `decode_url`. Decoding is strict: padded forms require correct padding, unpadded forms reject padding, whitespace is rejected, and unused trailing bits must be zero. The kernels `neura.encoding.base64_encode` and `base64_decode` compute every form (P2a).
 - **`Csv`** (RFC 4180): `parse(text)` returns a `Result` of a built-in list of built-in lists of strings, and `write(rows) → string`. Fields are separated by commas and records by LF or CRLF. A quoted field may contain commas, line breaks, and doubled quotes. A quote inside an unquoted field, or text after a closing quote, fails with a `Parse` error. A final line break does not add an empty record. The writer quotes a field only when it contains a comma, a quote, a CR, or an LF, and ends each record with LF.
+- **Internal `Deflate`** (`Std.Encoding.Internal.Deflate`, 0.3.1): DEFLATE (RFC 1951), raw and in the zlib (RFC 1950) and gzip (RFC 1952) formats, for the library's own use; programs cannot import it (`E0702`). `Std.Net.Realtime.Ws.PermessageDeflate`, `Std.Net.Rpc.Framing` and `Std.Crypto.Token.Jwe` (`zip`) use it. Every decompressor takes the largest output it may produce and fails with the Custom error `encoding.deflate.output_limit` as soon as more would be needed; malformed data fails with an `Encoding` error at the input offset being read. Decoding applies the checks of zlib's reference decoder `puff.c`. A zlib stream with a preset dictionary is refused, and its header's window size is enforced. Only one gzip member is read, and data after it is refused. `Inflater` and `Deflater` take a window of 8 to 15 bits and keep it between calls for context takeover. The compressor uses hash chains and picks stored, fixed or dynamic Huffman per block. Its output depends only on its input: the zlib header is `78 9C`, and the gzip header has MTIME 0 and OS 255. The test `backend-encoding-deflate-internal` checks it against Python's `zlib` in both directions.
 
 **`Json`** (RFC 8259).
 
@@ -446,9 +449,9 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
-- **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
+- **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `TreeMap<string, JsonValue>` ordered by `Strings.compare` when callers need repeated lookups; for a repeated name the last value wins.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.
 - **Aliasing.** The payloads of `Array` and `Object` are built-in lists: they are mutable, and the same list can be reached from more than one value. A `JsonValue` is therefore not a frozen tree. Changing a list changes every value that holds it, and a list can be made to contain a value that holds the same list. `write`, `equals`, and `hash` do not detect such a cycle and end with the frame-limit fault. The parser always produces a tree with no sharing.
 

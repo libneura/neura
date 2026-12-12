@@ -1,8 +1,8 @@
-let chunked = import:Std.Net.Http.Chunked;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.Chunked as chunked;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Std.Net.Http.Chunked.ChunkedDecoder over arbitrary splits: a split may fall
 // inside a size line, an extension, a CRLF, the data or the trailer section.
@@ -13,26 +13,26 @@ let ChunkedSplitTests = module (
 
     const SampleData: string = "Wikipedia in\r\n\r\nchunks.";
 
-    let slice = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let slice = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }
         return out;
     };
 
-    let append_all = func(into: uint8[list], bytes: uint8[list]) {
+    let append_all = func(into: List<uint8>, bytes: List<uint8>) {
         for (let b in bytes) {
             into.append(b);
         }
     };
 
     // Feeds bytes[start, end) and appends the decoded data.
-    let feed = func(decoder: chunked.ChunkedDecoder, bytes: uint8[list], start: int, end: int, data: uint8[list]) {
-        append_all(data, test.assert_ok<uint8[list]>(decoder.feed(slice(bytes, start, end))));
+    let feed = func(decoder: chunked.ChunkedDecoder, bytes: List<uint8>, start: int, end: int, data: List<uint8>) {
+        append_all(data, test.assert_ok<List<uint8>>(decoder.feed(slice(bytes, start, end))));
     };
 
-    let check_done = func(decoder: chunked.ChunkedDecoder, data: uint8[list]) {
+    let check_done = func(decoder: chunked.ChunkedDecoder, data: List<uint8>) {
         test.assert(decoder.is_done());
         test.assert_equal_string(SampleData, strings.from_bytes_lossy(data));
         test.assert_equal_string("never", test.assert_some<string>(decoder.trailers().get("Expires")));
@@ -43,7 +43,7 @@ let ChunkedSplitTests = module (
         last bytes = strings.to_bytes(Sample);
         for (let split = 0; split <= bytes.length; split++) {
             last decoder = new chunked.ChunkedDecoder();
-            last data: uint8[list] = new;
+            last data: List<uint8> = new;
             feed(decoder, bytes, 0, split, data);
             feed(decoder, bytes, split, bytes.length, data);
             check_done(decoder, data);
@@ -53,7 +53,7 @@ let ChunkedSplitTests = module (
     export let test_one_byte_at_a_time = func {
         last bytes = strings.to_bytes(Sample);
         last decoder = new chunked.ChunkedDecoder();
-        last data: uint8[list] = new;
+        last data: List<uint8> = new;
         for (let i = 0; i < bytes.length; i++) {
             feed(decoder, bytes, i, i + 1, data);
         }
@@ -66,7 +66,7 @@ let ChunkedSplitTests = module (
         for (let a = 0; a <= bytes.length; a += 3) {
             for (let b = a; b <= bytes.length; b += 5) {
                 last decoder = new chunked.ChunkedDecoder();
-                last data: uint8[list] = new;
+                last data: List<uint8> = new;
                 feed(decoder, bytes, 0, a, data);
                 feed(decoder, bytes, a, b, data);
                 feed(decoder, bytes, b, bytes.length, data);
@@ -86,7 +86,7 @@ let ChunkedSplitTests = module (
             let status = 0;
             match (decoder.feed(slice(broken, 0, split))) {
                 Result.Ok(_) => {
-                    status = wire.rejection_status(test.assert_err<uint8[list]>(decoder.feed(slice(broken, split, broken.length))));
+                    status = wire.rejection_status(test.assert_err<List<uint8>>(decoder.feed(slice(broken, split, broken.length))));
                 },
                 Result.Err(e) => {
                     status = wire.rejection_status(e);
@@ -99,7 +99,7 @@ let ChunkedSplitTests = module (
             let status = 0;
             match (decoder.feed(slice(tight, 0, split))) {
                 Result.Ok(_) => {
-                    status = wire.rejection_status(test.assert_err<uint8[list]>(decoder.feed(slice(tight, split, tight.length))));
+                    status = wire.rejection_status(test.assert_err<List<uint8>>(decoder.feed(slice(tight, split, tight.length))));
                 },
                 Result.Err(e) => {
                     status = wire.rejection_status(e);

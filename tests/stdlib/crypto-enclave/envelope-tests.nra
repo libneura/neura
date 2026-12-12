@@ -1,19 +1,19 @@
 // test-options: --gpu=off --max-steps 200000000 --deny-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let policy = import:Std.Crypto.Core.CryptoPolicy;
-let envelope = import:Std.Crypto.Enclave.Envelope;
-let hex = import:Std.Encoding.Hex;
-let memory = import:Std.Crypto.Enclave.MemoryKeyStore;
-let test = import:Std.Test;
-let vectors = import:EnvelopeVectors;
-let versioned = import:Std.Crypto.Enclave.VersionedKeyStore;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Core.CryptoPolicy as policy;
+import Std.Crypto.Enclave.Envelope as envelope;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Enclave.MemoryKeyStore as memory;
+import Std.Test as test;
+import EnvelopeVectors as vectors;
+import Std.Crypto.Enclave.VersionedKeyStore as versioned;
 
 let EnvelopeTests = module (
-    #NotThreadSafe
+    .NotThreadSafe
     let CountingStore = class implements versioned.VersionedKeyStore<memory.MemoryKeyHandle> (
         export last inner: memory.MemoryKeyStore = new;
         export let wraps: int = 0;
@@ -30,28 +30,28 @@ let EnvelopeTests = module (
 
         export let delete_key = func(key: memory.MemoryKeyHandle) -> Result<Unit> => inner.delete_key(key);
 
-        export let sign = func(key: memory.MemoryKeyHandle, message: uint8[list]) -> Result<uint8[list]> =>
+        export let sign = func(key: memory.MemoryKeyHandle, message: List<uint8>) -> Result<List<uint8>> =>
             inner.sign(key, message);
 
-        export let wrap_key = func(key: memory.MemoryKeyHandle, data_key: uint8[list], associated_data: uint8[list])
-                -> Result<uint8[list]> {
+        export let wrap_key = func(key: memory.MemoryKeyHandle, data_key: List<uint8>, associated_data: List<uint8>)
+                -> Result<List<uint8>> {
             wraps++;
             if (invalid_wrap) {
-                return Result<uint8[list]>.Ok(new);
+                return Result<List<uint8>>.Ok(new);
             }
             return inner.wrap_key(key, data_key, associated_data);
         };
 
-        export let unwrap_key = func(key: memory.MemoryKeyHandle, wrapped: uint8[list], associated_data: uint8[list])
-                -> Result<uint8[list]> {
+        export let unwrap_key = func(key: memory.MemoryKeyHandle, wrapped: List<uint8>, associated_data: List<uint8>)
+                -> Result<List<uint8>> {
             unwraps++;
             return inner.unwrap_key(key, wrapped, associated_data);
         };
 
-        export let.override to_string = func -> string => "CountingStore(<redacted>)";
+        export override let to_string = func -> string => "CountingStore(<redacted>)";
     );
 
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code = func(cause: Error) -> string => match (cause) {
         Error.Custom(detail) => detail.code(),
@@ -110,17 +110,17 @@ let EnvelopeTests = module (
         let _ = test.assert_ok(provider.import_key(Algorithm.Aes512Siv, label, bytes(keys[1])));
         last crypt = new envelope.Envelope<memory.MemoryKeyHandle>(provider, label, 1, 1);
         last aad = bytes(rows[5]);
-        last sealed = bytes(rows[6]);
+        last sealed_bytes = bytes(rows[6]);
         last rejected = vectors.reject;
         for (let i = 0; i < rejected.length; i += 3) {
             test.assert_equal_string(rejected[i + 1], code(test.assert_err(crypt.open(bytes(rejected[i + 2]), aad))));
         }
-        test.assert_equal_string("crypto.authentication", code(test.assert_err(crypt.open(sealed, new))));
+        test.assert_equal_string("crypto.authentication", code(test.assert_err(crypt.open(sealed_bytes, new))));
         test.assert_equal_string("crypto.envelope", code(test.assert_err(crypt.open(new, aad))));
         last other = new memory.MemoryKeyStore();
         let _ = test.assert_ok(other.import_key(Algorithm.Aes512Siv, label, bytes(keys[1])));
         last wrong = new envelope.Envelope<memory.MemoryKeyHandle>(other, label, 1, 1);
-        test.assert_equal_string("crypto.authentication", code(test.assert_err(wrong.open(sealed, aad))));
+        test.assert_equal_string("crypto.authentication", code(test.assert_err(wrong.open(sealed_bytes, aad))));
     };
 
     export let test_prepare_failure_has_no_cache_and_clear_requires_entropy = func {

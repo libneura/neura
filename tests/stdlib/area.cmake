@@ -10,6 +10,18 @@
 #                          `// host-dependent-counts: <reason>` header line:
 #                          its two optimized runs must give the same results,
 #                          and their step and heap counts are not compared.
+#                          A file whose steps are fixed but whose peak heap
+#                          cells depend on the order of live host completions
+#                          has a `// host-dependent-heap: <reason>` header
+#                          line instead: its two optimized runs must give the
+#                          same results and steps, and only their peak heap
+#                          cells are not compared.
+#   Windows single run     On Windows the files that WINDOWS_SINGLE_OPTIMIZED_RUN
+#                          names below run optimized once (and unoptimized once):
+#                          the heaviest PQC signing files, which run for hours on
+#                          the interpreter. Linux and macOS run both optimized
+#                          runs of the same files, so the repeat check of the
+#                          determinism contract is still made on these sources.
 #   <area>/support/        Modules the test files import; passed with -I.
 #   <area>/traps/*.nra     Programs that must stop with a diagnostic. Header
 #                          lines give `// status: N`, `// stderr: <regex>`,
@@ -64,6 +76,10 @@ string(REPLACE "," ";" SKIP_FILES "${SKIP_FILES}")
 foreach(skipped IN LISTS SKIP_FILES)
     list(REMOVE_ITEM test_files "${area_dir}/${skipped}.nra")
 endforeach()
+set(WINDOWS_SINGLE_OPTIMIZED_RUN
+    crypto-pqc/slh-dsa-sign-fast-tests crypto-pqc/slh-dsa-sign-sha2-small-tests
+    crypto-pqc/slh-dsa-sign-shake-128s-tests crypto-pqc/slh-dsa-sign-shake-192s-tests
+    crypto-pqc/slh-dsa-sign-shake-256s-tests)
 foreach(file IN LISTS test_files)
     get_filename_component(name "${file}" NAME_WE)
     file(STRINGS "${file}" test_options_line REGEX "^// test-options: ")
@@ -75,11 +91,26 @@ foreach(file IN LISTS test_files)
     if(NOT first_status STREQUAL "0")
         message(FATAL_ERROR "${AREA}/${name}: tests failed (status ${first_status})\n${first_stdout}${first_stderr}")
     endif()
-    neura(second "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
+    # list(FIND), not IN_LIST: this script sets no policies, and IN_LIST needs CMP0057.
+    list(FIND WINDOWS_SINGLE_OPTIMIZED_RUN "${AREA}/${name}" single_run)
+    if(CMAKE_HOST_WIN32 AND NOT single_run EQUAL -1)
+        message(STATUS "${AREA}/${name}: one optimized run on Windows (WINDOWS_SINGLE_OPTIMIZED_RUN)")
+        set(second_status "${first_status}")
+        set(second_stdout "${first_stdout}")
+    else()
+        neura(second "${TEST_DIR}" test --stats ${test_options} ${support} "${file}")
+    endif()
     file(STRINGS "${file}" host_dependent REGEX "^// host-dependent-counts: [^ ]")
+    file(STRINGS "${file}" host_dependent_heap REGEX "^// host-dependent-heap: [^ ]")
+    if(host_dependent AND host_dependent_heap)
+        message(FATAL_ERROR "${AREA}/${name}: use one of host-dependent-counts and host-dependent-heap, not both")
+    endif()
     if(host_dependent)
         string(REGEX REPLACE " \\(steps [0-9]+, peak heap cells [0-9]+(, peak stack cells [0-9]+)?\\)" "" first_compared "${first_stdout}")
         string(REGEX REPLACE " \\(steps [0-9]+, peak heap cells [0-9]+(, peak stack cells [0-9]+)?\\)" "" second_compared "${second_stdout}")
+    elseif(host_dependent_heap)
+        string(REGEX REPLACE " \\(steps ([0-9]+), peak heap cells [0-9]+" " (steps \\1" first_compared "${first_stdout}")
+        string(REGEX REPLACE " \\(steps ([0-9]+), peak heap cells [0-9]+" " (steps \\1" second_compared "${second_stdout}")
     else()
         set(first_compared "${first_stdout}")
         set(second_compared "${second_stdout}")

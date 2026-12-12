@@ -1,13 +1,13 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: number text
-let console = import:Std.Io.Console;
-let json = import:Std.Encoding.Json;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Encoding.Json as json;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(json.write(json.JsonValue.Number("1.5e3")));
-        let items: json.JsonValue[list] = new([json.number_of_int64(1), json.JsonValue.Number("01")]);
+        let items: List<json.JsonValue> = new([json.number_of_int64(1), json.JsonValue.Number("01")]);
         console.print_line(json.write(json.JsonValue.Array(items)));
         console.print_line("after");
         return program.ExitCode.Ok;

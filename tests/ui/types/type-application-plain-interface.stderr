@@ -1,0 +1,7 @@
+error[E0417]: 'Source' is an interface and takes no type arguments
+ --> $DIR/type-application-plain-interface.nra:5:19
+  |
+5 | const IntSource = Source<int>;
+  |                   ^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

@@ -1,0 +1,6 @@
+// A borrowed record is changed through its 'let' components, not replaced.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const f = func(a: &P, b: P) { a = b; };

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.IntMap`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.IntMap`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,67 +17,67 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **IntMap** · [`export let IntMap = class<V> implements MutableMap<int, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L22)
-  A mutable hash table that visits entries in insertion order. Tagged `#NotThreadSafe`.
-- **IntMap.IntMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L33)
+- **IntMap** · [`export let IntMap = class<V> implements MutableMap<int, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L22)
+  A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
+- **IntMap.IntMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L33)
   Initializes a map over the empty table supplied by the module factory.
-- **IntMap.IntMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L38)
+- **IntMap.IntMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L38)
   Returns the number of entries.
-- **IntMap.IntMap** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L41)
+- **IntMap.IntMap** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L41)
   Returns true when there are no entries.
-- **IntMap.IntMap** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L44)
+- **IntMap.IntMap** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L44)
   Removes all entries, resets the table to its original size, and invalidates iterators.
-- **IntMap.IntMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L51)
+- **IntMap.IntMap** · [`export let contains_key = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L51)
   Reports whether an entry exists for `key`.
-- **IntMap.IntMap** · [`export let get = func(key: int) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L55)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
-- **IntMap.IntMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L64)
+- **IntMap.IntMap** · [`export let get = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L55)
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
+- **IntMap.IntMap** · [`export let get_or = func(key: int, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L64)
   Returns the associated value, or `fallback` when the key is absent.
-- **IntMap.IntMap** · [`export let require = func(key: int) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L70)
+- **IntMap.IntMap** · [`export let require = func(key: int) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L70)
   Returns the associated value. Traps with `no such element` when the key is absent.
-- **IntMap.IntMap** · [`export let set = func(key: int, value: V)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L79)
+- **IntMap.IntMap** · [`export let set = func(key: int, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L79)
   Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
-- **IntMap.IntMap** · [`export let put = func(key: int, value: V) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L90)
+- **IntMap.IntMap** · [`export let put = func(key: int, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L90)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **IntMap.IntMap** · [`export let delete = func(key: int) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L104)
+- **IntMap.IntMap** · [`export let delete = func(key: int) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L104)
   Removes the entry for `key`. Returns true if an entry was present.
-- **IntMap.IntMap** · [`export let remove = func(key: int) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L114)
+- **IntMap.IntMap** · [`export let remove = func(key: int) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L114)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **IntMap.IntMap** · [`export let keys = func -> int[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L125)
+- **IntMap.IntMap** · [`export let keys = func -> List<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L125)
   Copies the keys to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L140)
+- **IntMap.IntMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L140)
   Copies the values to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let entries = func -> [int, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
+- **IntMap.IntMap** · [`export let entries = func -> List<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L155)
   Copies the `[key, value]` tuples to a new built-in list in insertion order.
-- **IntMap.IntMap** · [`export let iterator = func -> Iterator<[int, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L171)
+- **IntMap.IntMap** · [`export let iterator = func -> Iterator<(int, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L171)
   Returns a fail-fast iterator over `[key, value]` tuples in insertion order.
-- **IntMap.IntMap** · [`export let put_all = func(other: IntMap<V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L175)
+- **IntMap.IntMap** · [`export let put_all = func(other: IntMap<V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L175)
   Sets each entry of `other` in its iteration order.
-- **IntMap.IntMap** · [`export let for_each = func(action: func(int, V) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L188)
+- **IntMap.IntMap** · [`export let for_each = func(action: func(int, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L188)
   Calls `action` with the key and value of each entry in insertion order. The action leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let remove_if = func(drop: func(int, V) -> bool) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L205)
+- **IntMap.IntMap** · [`export let remove_if = func(drop: func(int, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L205)
   Calls `drop` once per entry in insertion order, then removes the matches and compacts at most once. The predicate leaves the map structure unchanged. The number of removed entries.
-- **IntMap.IntMap** · [`export let get_or_put = func(key: int, make: func() -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L237)
+- **IntMap.IntMap** · [`export let get_or_put = func(key: int, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L237)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L254)
+- **IntMap.IntMap** · [`export let merge = func(key: int, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L254)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **IntMap.IntMap** · [`export let compute = func(key: int, f: func(int, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L274)
+- **IntMap.IntMap** · [`export let compute = func(key: int, f: func(int, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L274)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **IntMap.IntMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L304)
+- **IntMap.IntMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L304)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **IntMap.IntMap** · [`export let trim = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L318)
+- **IntMap.IntMap** · [`export let trim = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L318)
   Compacts to the smallest table that holds the live entries and invalidates iterators.
-- **IntMap.IntMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L324)
+- **IntMap.IntMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L324)
   Traps with "invalid state: ..." on a broken table invariant or when a live key's hash differs from its cached hash.
-- **IntMap.IntMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L341)
+- **IntMap.IntMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L341)
   Another IntMap with the same size in which, for each of its entries, this map holds an equal value for the key.
-- **IntMap.IntMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L364)
+- **IntMap.IntMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L364)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **IntMap.IntMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L381)
+- **IntMap.IntMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L381)
   Formats entries as `{k: v, k2: v2}` in iteration order. The map prints "(this collection)" where its own text reaches it again.
-- **IntMap** · [`export let create = func<V> -> IntMap<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L515)
+- **IntMap** · [`export let create = func<V> -> IntMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L515)
   Creates an empty map with the default table size.
-- **IntMap** · [`export let with_capacity = func<V>(capacity: int) -> IntMap<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/int-map.nra#L519)
+- **IntMap** · [`export let with_capacity = func<V>(capacity: int) -> IntMap<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L519)
   Creates an empty map sized for `capacity` entries. Traps with `invalid argument: capacity` outside 0 through 2^29.
 <!-- END SOURCE API -->
 
@@ -98,7 +98,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -122,7 +122,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -132,8 +132,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -144,7 +144,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -200,12 +200,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.
@@ -216,7 +216,7 @@ When compaction happens:
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.

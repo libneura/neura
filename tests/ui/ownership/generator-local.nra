@@ -1,0 +1,19 @@
+// E0477: an owner that lives across a yield would be kept in the generator's state.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const points = iterator() -> int64 {
+    let owner = make();
+    yield 1;
+    yield take(owner);
+};

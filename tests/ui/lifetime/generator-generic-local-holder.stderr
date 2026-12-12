@@ -1,0 +1,9 @@
+error[E0477]: 'kept' would live in a generator's state across a 'yield', but its type 'S' holds storage that belongs to the frame
+ --> $DIR/generator-generic-local-holder.nra:6:5
+  |
+6 |     let kept = make();
+  |     ^^^^^^^^^^^^^^^^^^ a generic generator with this type argument keeps it across a 'yield'
+  |
+  = help: use a list, which the generator's state can hold, or a type argument without arrays or borrows
+
+For more information about this error, try `neura explain E0477`.

@@ -1,11 +1,11 @@
-let filesystem = import:Std.Fs.Fs;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let paths = import:Std.Fs.Path;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let v4 = import:Std.Net.Core.Ipv4Addr;
+import Std.Fs.Fs as filesystem;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Fs.Path as paths;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Text.Strings as strings;
+import Std.Net.Core.Ipv4Addr as v4;
 
 /// @brief The stub-resolver configuration file `resolv.conf`: name servers, the search list and options.
 ///
@@ -30,8 +30,8 @@ let v4 = import:Std.Net.Core.Ipv4Addr;
 /// return before the line feed is ignored. Windows has no `resolv.conf`: it keeps its name servers in the
 /// network adapter settings, which this module does not read, so a Windows program builds its configuration
 /// with `parse` or the constructor and names its servers itself.
-/// @see [Std.Net.Dns.ResolvConf](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-ResolvConf)
-#Since("0.3.0")
+/// @see [Std.Net.Dns.ResolvConf](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-ResolvConf)
+.Since("0.3.0")
 export let ResolvConf = module (
     /// @brief The usual location of the file on Linux and macOS. On Windows this constant names
     /// `/etc/resolv.conf` on the current drive, which normally does not exist, so reading it fails with NotFound.
@@ -55,12 +55,11 @@ export let ResolvConf = module (
 
     /// @brief A parsed configuration. Fields are public for reading; build one with `parse`, `defaults`, or
     /// the constructor.
-    #Final
-    export let ResolvConf = class (
+    export const ResolvConf = class (
         /// @brief The configured name servers (at most 3), in file order.
-        last servers: ips.IpAddr[list];
+        last servers: List<ips.IpAddr>;
         /// @brief The search list.
-        last search_list: string[list];
+        last search_list: List<string>;
         /// @brief The `ndots` threshold.
         export last ndots: int;
         /// @brief The per-try timeout in seconds.
@@ -72,22 +71,22 @@ export let ResolvConf = module (
         /// @brief Whether EDNS(0) is used.
         export last edns0: bool;
         /// @brief Options the parser did not know.
-        last unknown: string[list];
+        last unknown: List<string>;
         /// @brief Lines or values the parser skipped, each "line N: reason".
-        last skipped: string[list];
+        last skipped: List<string>;
 
         /// @brief A configuration with every value given. Values above the caps are capped and negative values
         /// trap with "invalid argument: resolver option".
-        export let init = func(nameservers: ips.IpAddr[list], search: string[list], dots: int, timeout: int,
-            tries: int, round_robin: bool, use_edns0: bool, unknown_options: string[list], problems: string[list]) {
+        export const init = func(nameservers: List<ips.IpAddr>, search: List<string>, dots: int, timeout: int,
+            tries: int, round_robin: bool, use_edns0: bool, unknown_options: List<string>, problems: List<string>) {
             if (dots < 0 || timeout < 0 || tries < 0) {
                 trap_with_message("invalid argument: resolver option");
             }
             servers = nameservers;
             search_list = search;
-            ndots = dots > MaxNdots ? MaxNdots : dots;
-            timeout_seconds = timeout > MaxTimeoutSeconds ? MaxTimeoutSeconds : timeout;
-            attempts = tries > MaxAttempts ? MaxAttempts : tries;
+            ndots = if (dots > MaxNdots) MaxNdots else dots;
+            timeout_seconds = if (timeout > MaxTimeoutSeconds) MaxTimeoutSeconds else timeout;
+            attempts = if (tries > MaxAttempts) MaxAttempts else tries;
             rotate = round_robin;
             edns0 = use_edns0;
             unknown = unknown_options;
@@ -95,24 +94,24 @@ export let ResolvConf = module (
         };
 
         /// @brief The configured name servers, in file order; empty when the file names none.
-        #NoDiscard
-        export let nameservers = func -> ips.IpAddr[list] => servers;
+        .NoDiscard
+        export const nameservers = func -> List<ips.IpAddr> => servers;
 
         /// @brief The servers to query: the configured ones, or 127.0.0.1 when there are none.
-        #NoDiscard
-        export let effective_nameservers = func -> ips.IpAddr[list] {
+        .NoDiscard
+        export const effective_nameservers = func -> List<ips.IpAddr> {
             if (servers.length > 0) {
                 return servers;
             }
-            last local: ips.IpAddr[list] = new;
+            last local: List<ips.IpAddr> = new;
             local.append(ips.IpAddr.V4(v4.localhost()));
             return local;
         };
 
         /// @brief The effective name servers as socket addresses on `port` (usually `DnsPort`).
-        #NoDiscard
-        export let nameserver_addresses = func(port: int) -> SocketAddr[list] {
-            last out: SocketAddr[list] = new;
+        .NoDiscard
+        export const nameserver_addresses = func(port: int) -> List<SocketAddr> {
+            last out: List<SocketAddr> = new;
             for (let ip in effective_nameservers()) {
                 out.append(new SocketAddr(ip, port));
             }
@@ -120,25 +119,25 @@ export let ResolvConf = module (
         };
 
         /// @brief The search list (a `domain` line gives a one-entry list).
-        #NoDiscard
-        export let search = func -> string[list] => search_list;
+        .NoDiscard
+        export const search = func -> List<string> => search_list;
 
         /// @brief The first search domain, or "" when the list is empty.
-        #NoDiscard
-        export let domain = func -> string => search_list.length > 0 ? search_list[0] : "";
+        .NoDiscard
+        export const domain = func -> string => if (search_list.length > 0) search_list[0] else "";
 
         /// @brief Options the parser did not know, as written.
-        #NoDiscard
-        export let unknown_options = func -> string[list] => unknown;
+        .NoDiscard
+        export const unknown_options = func -> List<string> => unknown;
 
         /// @brief The skipped lines and values, each "line N: reason".
-        #NoDiscard
-        export let problems = func -> string[list] => skipped;
+        .NoDiscard
+        export const problems = func -> List<string> => skipped;
 
         /// @brief Equal when the servers, search list and options are equal (unknown options and problems are
         /// not compared).
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: ResolvConf) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: ResolvConf) {
                 return false;
             }
             if (ndots != that.ndots || timeout_seconds != that.timeout_seconds || attempts != that.attempts
@@ -147,7 +146,7 @@ export let ResolvConf = module (
                 return false;
             }
             for (let i = 0; i < servers.length; i++) {
-                return false unless ips.equals(servers[i], that.servers[i]);
+                return unless (ips.equals(servers[i], that.servers[i])) false;
             }
             for (let i = 0; i < search_list.length; i++) {
                 if (search_list[i] != that.search_list[i]) {
@@ -158,7 +157,7 @@ export let ResolvConf = module (
         };
 
         /// @brief Combines the compared fields.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, (ndots * 10000 + timeout_seconds * 100 + attempts) as uint32);
             hash = hashing.combine(hash, hashing.of_bool(rotate));
             hash = hashing.combine(hash, hashing.of_bool(edns0));
@@ -173,45 +172,45 @@ export let ResolvConf = module (
 
         /// @brief Text such as "ResolvConf(nameservers [10.0.0.1], search [corp.example], ndots 1, timeout 5,
         /// attempts 2)", with " rotate" and " edns0" when set.
-        export let.override to_string = func -> string {
-            last names: string[list] = new;
+        export override const to_string = func -> string {
+            last names: List<string> = new;
             for (let ip in servers) {
                 names.append(ips.to_string(ip));
             }
-            let text = "ResolvConf(nameservers [" .. strings.join(names, ", ") .. "], search ["
-                .. strings.join(search_list, ", ") .. "], ndots " .. ndots.to_string() .. ", timeout "
-                .. timeout_seconds.to_string() .. ", attempts " .. attempts.to_string();
+            let text = "ResolvConf(nameservers [" + strings.join(names, ", ") + "], search ["
+                + strings.join(search_list, ", ") + "], ndots " + ndots.to_string() + ", timeout "
+                + timeout_seconds.to_string() + ", attempts " + attempts.to_string();
             if (rotate) {
-                text ..= ", rotate";
+                text += ", rotate";
             }
             if (edns0) {
-                text ..= ", edns0";
+                text += ", edns0";
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
     /// @brief The configuration of an empty file: no servers, empty search list, default options.
-    #NoDiscard
+    .NoDiscard
     export let defaults = func -> ResolvConf =>
         new ResolvConf(new, new, DefaultNdots, DefaultTimeoutSeconds, DefaultAttempts, false, false, new, new);
 
     /// @brief Parses resolv.conf text; never fails. Skipped lines and values are listed in `problems`.
-    #NoDiscard
+    .NoDiscard
     export let parse = func(text: string) -> ResolvConf {
-        last servers: ips.IpAddr[list] = new;
-        let search: string[list] = new;
+        last servers: List<ips.IpAddr> = new;
+        let search: List<string> = new;
         let ndots = DefaultNdots;
         let timeout = DefaultTimeoutSeconds;
         let attempts = DefaultAttempts;
         let rotate = false;
         let edns0 = false;
-        last unknown: string[list] = new;
-        last problems: string[list] = new;
+        last unknown: List<string> = new;
+        last problems: List<string> = new;
         last lines = strings.lines(text);
         for (let i = 0; i < lines.length; i++) {
             last line = lines[i];
-            last where = "line " .. (i + 1).to_string() .. ": ";
+            last where = "line " + (i + 1).to_string() + ": ";
             if (line.byte_length > 0 && (line.byte_at(0) == 59 || line.byte_at(0) == 35)) {
                 continue;
             }
@@ -220,21 +219,21 @@ export let ResolvConf = module (
                 continue;
             }
             if (line.byte_at(0) == 32 || line.byte_at(0) == 9) {
-                problems.append(where .. "the keyword must start the line");
+                problems.append(where + "the keyword must start the line");
                 continue;
             }
             last keyword = fields[0];
             if (keyword == "nameserver") {
                 if (fields.length < 2) {
-                    problems.append(where .. "nameserver without an address");
+                    problems.append(where + "nameserver without an address");
                 } else {
                     match (ips.parse(fields[1])) {
                         Result.Err(_) => {
-                            problems.append(where .. "invalid nameserver address " .. fields[1]);
+                            problems.append(where + "invalid nameserver address " + fields[1]);
                         },
                         Result.Ok(ip) => {
                             if (servers.length >= MaxNameservers) {
-                                problems.append(where .. "more than 3 nameservers; " .. fields[1] .. " ignored");
+                                problems.append(where + "more than 3 nameservers; " + fields[1] + " ignored");
                             } else {
                                 servers.append(ip);
                             }
@@ -242,13 +241,13 @@ export let ResolvConf = module (
                     }
                 }
             } else if (keyword == "search" || keyword == "domain") {
-                last list: string[list] = new;
-                last count = keyword == "domain" && fields.length > 2 ? 2 : fields.length;
+                last list: List<string> = new;
+                last count = if (keyword == "domain" && fields.length > 2) 2 else fields.length;
                 for (let k = 1; k < count; k++) {
                     list.append(fields[k]);
                 }
                 if (list.length == 0) {
-                    problems.append(where .. keyword .. " without a domain");
+                    problems.append(where + keyword + " without a domain");
                 } else {
                     search = list;
                 }
@@ -262,21 +261,21 @@ export let ResolvConf = module (
                     } else if (strings.starts_with(option, "ndots:")) {
                         last value = number_of(option.slice(6, option.byte_length), MaxNdots);
                         if (value < 0) {
-                            problems.append(where .. "invalid option " .. option);
+                            problems.append(where + "invalid option " + option);
                         } else {
                             ndots = value;
                         }
                     } else if (strings.starts_with(option, "timeout:")) {
                         last value = number_of(option.slice(8, option.byte_length), MaxTimeoutSeconds);
                         if (value < 0) {
-                            problems.append(where .. "invalid option " .. option);
+                            problems.append(where + "invalid option " + option);
                         } else {
                             timeout = value;
                         }
                     } else if (strings.starts_with(option, "attempts:")) {
                         last value = number_of(option.slice(9, option.byte_length), MaxAttempts);
                         if (value < 0) {
-                            problems.append(where .. "invalid option " .. option);
+                            problems.append(where + "invalid option " + option);
                         } else {
                             attempts = value;
                         }
@@ -291,7 +290,7 @@ export let ResolvConf = module (
 
     /// @brief Reads and parses the file at `path` (usually `DefaultPath`). Fails only when the file cannot be
     /// read as UTF-8 text.
-    #NoDiscard
+    .NoDiscard
     export let read = func(path: string) -> Result<ResolvConf> {
         last text = filesystem.read_text(new paths.Path(path))?;
         return Result<ResolvConf>.Ok(parse(text));
@@ -312,12 +311,12 @@ export let ResolvConf = module (
                 value = value * 10 + ((b - 48) as int);
             }
         }
-        return value > cap ? cap : value;
+        return if (value > cap) cap else value;
     };
 
     /// @brief The fields of a line separated by spaces, tabs and carriage returns.
-    let fields_of = func(line: string) -> string[list] {
-        last fields: string[list] = new;
+    let fields_of = func(line: string) -> List<string> {
+        last fields: List<string> = new;
         let start = -1;
         for (let i = 0; i <= line.byte_length; i++) {
             last blank = i == line.byte_length || line.byte_at(i) == 32 || line.byte_at(i) == 9

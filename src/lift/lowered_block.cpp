@@ -259,6 +259,8 @@ private:
             }
             return push(instruction);
         }
+        case Expression::Kind::Select:
+            return refuse("a select");
         case Expression::Kind::Binary: {
             const auto a = emit(*e.operands[0]);
             if (!a) return std::nullopt;

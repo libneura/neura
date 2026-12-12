@@ -1,4 +1,4 @@
-// Edge case 11: a subject of a type parameter's type.
+// Edge case 11: a subject of a type parameter's type: '_' covers it.
 let Named = interface (
     let name = func -> string;
 );
@@ -11,6 +11,6 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let classify = func<T>(value: T) -> int => match.is (value) {
+const classify = func<T>(value: T) -> int => match (value) {
     _ => 1,
 };

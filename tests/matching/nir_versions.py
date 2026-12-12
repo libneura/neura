@@ -4,11 +4,12 @@
 A program that uses no feature of the milestone writes the version it wrote
 before. A program that uses `any` passes the verifier before and after
 optimization and executes as value words. A program whose postfix `?` returns from
-inside a scoped value is written as NeuraIR 1.12 (nir_any_minor), and the same file marked 1.10 is
+inside a scoped value is written as NeuraIR 1.12 (nir_any_minor), and such a file marked 1.10 is
 rejected by the reader.
 
 Usage: nir_versions.py <neura> <directory of programs>
 """
+import re
 import pathlib
 import subprocess
 import sys
@@ -18,6 +19,48 @@ NEURA = pathlib.Path(sys.argv[1]).resolve()
 PROGRAMS = pathlib.Path(sys.argv[2]).resolve()
 EXPRESSIONS_MINOR = 15
 ANY_MINOR = 12
+# A class, interface or any type is never absent from NeuraIR 1.21 on, so a
+# file that names one is written as 1.24, the newest minor (1.16 to 1.23 were
+# never released, docs/NirFormat.md, Released versions), and a file of 1.15,
+# the last minor 0.3.0 released, naming it is read with those types as
+# optionals, or refused by name where that cannot be done.
+RELEASED_MINOR = 15
+WRITTEN_NON_NULL_MINOR = 24
+NON_NULL_REFUSAL = 'NeuraIR before 1.21'
+# What a reader of 1.15 says of a construct of 1.16 to 1.20 in such a file.
+LATER_REFUSAL = re.compile(r'requires? NeuraIR format 1\.(1[6-9]|20)\b')
+
+SCOPED = '''import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+
+let failure = errors.custom("E1", "bad input");
+
+const parse = func(text: string) -> Result<int> {
+    if (text == "bad") {
+        return Result<int>.Err(failure);
+    }
+    return Result<int>.Ok(1);
+};
+
+const work = func(n: int) -> int => n + 1;
+
+const scoped = func() -> Result<int> {
+    scope {
+        let task = spawn work(1);
+        let value = parse("bad")?;
+        return Result<int>.Ok(value);
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let result = scoped();
+        return program.ExitCode.Ok;
+    };
+);
+'''
 
 
 def run(*arguments):
@@ -39,15 +82,35 @@ def main():
         for name, minimum, maximum in (('guards', 0, ANY_MINOR - 1), ('match-is', 0, ANY_MINOR - 1),
                                        ('optional-access', 0, ANY_MINOR - 1),
                                        ('propagation', ANY_MINOR, ANY_MINOR)):
-            data = emit(PROGRAMS / (name + '.nra'), scratch / (name + '.nir'))
+            module = scratch / (name + '.nir')
+            data = emit(PROGRAMS / (name + '.nra'), module)
             minor = data[6] | (data[7] << 8)
-            # A program that links a string chain (concat text, NeuraIR 1.15) is 1.15 whatever else it
-            # uses: the standard library's error messages are chains since the 0.3.0 modernization.
-            if 'concat_text' in run('emit-ir', str(scratch / (name + '.nir'))).stdout:
+            listing = run('emit-ir', '--no-optimize', str(module))
+            if listing.returncode != 0:
+                failures.append(f'{name}: reading the emitted NeuraIR failed\n{listing.stderr}')
+                continue
+            # The standard library links string chains, a NeuraIR 1.15 feature.
+            if 'concat_text' in listing.stdout:
                 minimum = maximum = EXPRESSIONS_MINOR
-            if not minimum <= minor <= maximum:
+            if minor == WRITTEN_NON_NULL_MINOR:
+                downgraded = bytearray(data)
+                downgraded[6:8] = RELEASED_MINOR.to_bytes(2, 'little')
+                older = scratch / (name + '.older.nir')
+                older.write_bytes(downgraded)
+                result = run('emit-ir', '--no-optimize', str(older))
+                if result.returncode == 0:
+                    if result.stdout == listing.stdout:
+                        failures.append(f'{name}: a 1.15 copy was read with its class types never absent')
+                elif NON_NULL_REFUSAL not in result.stderr and not LATER_REFUSAL.search(result.stderr):
+                    failures.append(f'{name}: expected a 1.15 copy read as optionals or refused by name, '
+                                    f'got status {result.returncode}\n{result.stderr}')
+            elif not minimum <= minor <= maximum:
                 failures.append(f'{name}: NeuraIR 1.{minor}, expected 1.{minimum} to 1.{maximum}')
-        data = bytearray((scratch / 'propagation.nir').read_bytes())
+        # The scoped return of propagation.nra, without its string joins: the
+        # reader would refuse their `concat text` (NeuraIR 1.15) first.
+        scoped = scratch / 'scoped.nra'
+        scoped.write_text(SCOPED, encoding='utf-8')
+        data = bytearray(emit(scoped, scratch / 'scoped.nir'))
         data[6], data[7] = 10, 0
         (scratch / 'older.nir').write_bytes(data)
         result = run('build', str(scratch / 'older.nir'), '-o', str(scratch / 'older.nvr'))
@@ -68,7 +131,7 @@ def main():
                     continue
                 data = image.read_bytes()
                 if int.from_bytes(data[6:8], 'little') != 7:
-                    failures.append(f'any fixture {flags}: hook-free image uses a different minor from NVR 1.7')
+                    failures.append(f'any fixture {flags}: the image uses a different minor from NVR 1.7')
                 images.append(data)
                 for mode in ([], ['--tier=0']):
                     executed = run('run', *mode, str(image))
@@ -76,14 +139,12 @@ def main():
                         failures.append(f'any fixture {flags} {mode}: {executed.stdout} {executed.stderr}')
             if len(images) != 2 or images[0] != images[1]:
                 failures.append(f'any fixture {flags}: source and NIR images differ')
-        # The optional nil policy belongs to the root reference word. The
-        # same inline limit therefore allows 16 or 12 carriers, respectively.
-        for hooked, width, words in ((False, 16, 64), (False, 17, 68), (True, 12, 60), (True, 13, 65)):
+        # An `any` is four words, so the inline limit of 64 words allows 16.
+        for width, words in ((16, 64), (17, 68)):
             source = scratch / 'width.nra'
-            clause = 'let Item = class (| set: value;);' if hooked else ''
-            source.write_text('let program = import:Std.Program; ' + clause +
-                              ' let take = func(x: [' + ', '.join(['any'] * width) + ']) {};'
-                              ' let App = module:program.Entry (export let.override main = func(args: string[])'
+            source.write_text('import Std.Program as program;' +
+                              ' const take = func(x: (' + ', '.join(['any'] * width) + ')) {};'
+                              ' let App = module:program.Entry (export override let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')
             result = run('build', str(source), '-o', str(scratch / 'width.nvr'))
             if words <= 64:

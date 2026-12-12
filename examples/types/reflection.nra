@@ -1,15 +1,15 @@
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Reflection = module (
     /// A record and a class that reflection describes without any written code.
-    export let Point = record (x: int32, y: int32);
+    export const Point = record (x: int32, y: int32);
 
     export let Account = class (
         export let owner: string = "";
-        #Sensitive
+        .Sensitive
         export let pin: string = "0000";
         export let init = func {};
     );
@@ -28,14 +28,14 @@ let Reflection = module (
     export let describe = func(p: Point) -> string {
         let text = "";
         for (let field in types.of_value(p).fields) {
-            text ..= field.name .. ": " .. field.type_name() .. "; ";
+            text += field.name + ": " + field.type_name() + "; ";
         }
         return text;
     };
 
     /// A point written as JSON and read back.
     export let round_trip = func(p: Point) -> bool =>
-        bridge.decode_as<Point>(bridge.encode(variants.of(p))) === p;
+        bridge.decode_as<Point>(bridge.encode(variants.of(p))) == p;
 
     /// An account as JSON: the #Sensitive pin is redacted.
     export let account_json = func(account: Account) -> string => bridge.encode(variants.of(account));

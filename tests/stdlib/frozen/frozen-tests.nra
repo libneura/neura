@@ -1,15 +1,10 @@
-let frozen = import:Std.Collections.Frozen;
-let model_random = import:ModelRandom;
-let test = import:Std.Test;
+import Std.Collections.Frozen as frozen;
+import ModelRandom as model_random;
+import Std.Test as test;
 
-#Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
-
-    export let init = func(name: string, count: int32) => set;
-
-    export let.override equals = func(other: class) -> bool {
+.Immutable
+let Stock = class (export name: string, export count: int32) (
+    export override let equals = func(other: class) -> bool {
         if (!(other is Stock)) {
             return false;
         }
@@ -17,13 +12,13 @@ let Stock = class (
         return name == that.name && count == that.count;
     };
 
-    export let.override hash_code = func -> uint32 => name.hash_code() ^ (count as uint32);
+    export override let hash_code = func -> uint32 => name.hash_code() ^ (count as uint32);
 
-    export let.override to_string = func -> string => name + ":" + count.to_string();
+    export override let to_string = func -> string => name + ":" + count.to_string();
 );
 
 let FrozenTests = module (
-    let same = func(expected: int64[list], actual: frozen.FrozenList<int64>) {
+    let same = func(expected: List<int64>, actual: frozen.FrozenList<int64>) {
         test.assert_equal_int32(expected.length, actual.length());
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal_int64(expected[i], actual.get(i));
@@ -34,7 +29,7 @@ let FrozenTests = module (
     // Case 16: an empty array, a list, and of().
     export let test_constructors = func() -> void {
         test.assert(frozen.copy_of<int64>([]).is_empty());
-        let source: int64[list] = new([3, 1, 4]);
+        let source: List<int64> = new([3, 1, 4]);
         let copied = frozen.copy_of_list<int64>(source);
         source.append(5);
         source[0] = 9;
@@ -70,7 +65,7 @@ let FrozenTests = module (
         test.assert_equal_string("[1, 3]", shorter.to_string());
         test.assert_equal_string("[1, 2, 3, 1, 2, 3, 4]", joined.to_string());
         test.assert_equal_string("[3, 1, 2]", part.to_string());
-        test.assert(!(longer == base));
+        test.assert(!(longer === base));
     };
 
     export let test_reads = func() -> void {
@@ -100,7 +95,7 @@ let FrozenTests = module (
         let c = frozen.of<Stock>(new Stock("bolt", 3));
         test.assert(a.equals(b));
         test.assert(!a.equals(c));
-        test.assert(!(a == b));
+        test.assert(!(a === b));
         test.assert(a.hash_code() == b.hash_code());
         test.assert(a.contains(new Stock("nut", 4)));
         test.assert_equal_string("[bolt:3, nut:4]", a.to_string());
@@ -118,10 +113,10 @@ let FrozenTests = module (
     // every earlier version keeps its contents.
     export let test_model = func() -> void {
         let random = model_random.seeded(20261117);
-        let model: int64[list] = new;
+        let model: List<int64> = new;
         let current = frozen.empty<int64>();
-        let versions: frozen.FrozenList<int64>[list] = new;
-        let snapshots: string[list] = new;
+        let versions: List<frozen.FrozenList<int64>> = new;
+        let snapshots: List<string> = new;
         for (let step = 0; step < 300; step++) {
             last choice = random.below(5);
             last value = random.below(1000) as int64;
@@ -139,7 +134,7 @@ let FrozenTests = module (
             } else if (choice == 3) {
                 last start = random.below(model.length + 1);
                 last end = start + random.below(model.length - start + 1);
-                last part: int64[list] = new;
+                last part: List<int64> = new;
                 for (let i = start; i < end; i++) {
                     part.append(model[i]);
                 }

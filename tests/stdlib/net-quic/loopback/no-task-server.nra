@@ -1,0 +1,85 @@
+// A QUIC server in an image without tasks (quic-loopback.py): it prints its
+// port, accepts one connection and one stream, and counts the bytes it reads
+// until the stream finishes, the connection ends or the expected count arrives.
+// With a fourth argument `ack` it then writes 1,000 bytes back, finishes the
+// stream and reports whether the client acknowledged every byte within ten
+// seconds, which a client acknowledges only while its connection is serviced.
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Tls.TlsConfig as tls;
+
+const server_config = func(certificate: string, key: string) -> config.QuicConfig {
+    let builder = tls.builder();
+    builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+    builder.set_alpn(new(["spike"]));
+    builder.set_certificate(certificate, key);
+    let settings = result.expect<tls.TlsConfig>(builder.build_server(), "tls");
+    return result.expect<config.QuicConfig>(config.create(settings, connections.StackStreamLimit,
+        connections.StackStreamLimit, 0, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false,
+        durations.of_seconds(10)), "config");
+};
+
+const count = func(stream: streams.QuicStream, expected: int) -> string {
+    let total = 0;
+    while (total < expected) {
+        match (stream.read(65536)) {
+            result.Result.Ok(optional.Optional.Some(data)) => {
+                total = total + data.length;
+            },
+            result.Result.Ok(optional.Optional.None) => {
+                return total.to_string() + " bytes, then FIN";
+            },
+            result.Result.Err(failure) => {
+                return total.to_string() + " bytes, then " + errors.message(failure);
+            },
+        }
+    }
+    return total.to_string() + " bytes";
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let expected = result.expect<int>(int.parse(args[2]), "count");
+        let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
+        let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any, server_config(args[0], args[1])),
+            "bind");
+        console.print_line("PORT " + endpoint.address().port.to_string());
+        let connection = result.expect<connections.QuicConnection>(endpoint.accept(), "accept");
+        let stream = result.expect<streams.QuicStream>(connection.accept(), "accept stream");
+        console.print_line("server read " + count(stream, expected));
+        if (args.length > 3 && args[3] == "ack") {
+            let reply: List<uint8> = new;
+            while (reply.length < 1000) {
+                reply.append(7 as uint8);
+            }
+            match (stream.write(reply)) {
+                result.Result.Ok(_) => {
+                    match (stream.finish(durations.of_seconds(10))) {
+                        result.Result.Ok(acknowledged) => {
+                            console.print_line("server acknowledged " + acknowledged.to_string());
+                        },
+                        result.Result.Err(failure) => {
+                            console.print_line("server finish failed: " + errors.message(failure));
+                        },
+                    }
+                },
+                result.Result.Err(failure) => {
+                    console.print_line("server write failed: " + errors.message(failure));
+                },
+            }
+        }
+        let _ = endpoint.close();
+        return program.ExitCode.Ok;
+    };
+);

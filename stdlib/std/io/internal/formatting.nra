@@ -1,17 +1,16 @@
-let errors = import:Std.Core.Error;
-let floating = import:Std.Core.Float64;
-let.promote _ = import:Std.Core.Result;
-let string_builder = import:Std.Core.StringBuilder;
-let strings = import:Std.Text.Strings;
-let unsigned = import:Std.Core.UInt64;
-let.promote _ = import:Std.Core.Variadic;
+import Std.Core.Error as errors;
+import Std.Core.Float64 as floating;
+import * from Std.Core.Result;
+import Std.Core.StringBuilder as string_builder;
+import Std.Text.Strings as strings;
+import Std.Core.UInt64 as unsigned;
+import * from Std.Core.Variadic;
 
 /// @brief Formatting stays in the program. Console sends only the completed UTF-8 string to its existing write
 /// services.
 export let Formatting = module (
     /// @brief Holds the resolved formatting options for one replacement field.
-    #Final
-    let Spec = class (
+    const Spec = class (
         /// @brief The single Unicode scalar used to fill unused width.
         export let fill: string = " ";
         /// @brief The ASCII alignment marker, or zero for the presentation's default.
@@ -30,13 +29,12 @@ export let Formatting = module (
         export let presentation: uint8 = 0;
 
         /// @brief Names the specification with its width and precision.
-        export let.override to_string = func -> string =>
-            "Spec(width " .. width.to_string() .. ", precision " .. precision.to_string() .. ")";
+        export override const to_string = func -> string =>
+            "Spec(width " + width.to_string() + ", precision " + precision.to_string() + ")";
     );
 
     /// @brief Parses a UTF-8 pattern and tracks argument indexing and the first error.
-    #Final
-    let Cursor = class (
+    const Cursor = class (
         /// @brief The UTF-8 format pattern.
         last pattern: string;
         /// @brief The current UTF-8 byte offset in the pattern.
@@ -53,12 +51,12 @@ export let Formatting = module (
         let issue_kind: errors.ParseErrorKind = errors.ParseErrorKind.Syntax;
 
         /// @brief Starts parsing at the beginning of the pattern with the given argument pack.
-        export let init = func(source: string) {
+        export const init = func(source: string) {
             pattern = source;
         };
 
         /// @brief Renders the pattern or returns its first parse or formatting error.
-        export let render = func(values: Argument[]) -> Result<string> {
+        export const render = func(values: Argument[]) -> Result<string> {
             last output = string_builder.create();
             let literal_start = 0;
             while (position < pattern.byte_length) {
@@ -93,7 +91,7 @@ export let Formatting = module (
         };
 
         /// @brief Parses one replacement field and renders its selected argument.
-        let replacement = func(values: Argument[]) -> string {
+        const replacement = func(values: Argument[]) -> string {
             if (position == pattern.byte_length) {
                 fail(errors.ParseErrorKind.UnexpectedEnd, "unclosed replacement field");
                 return "";
@@ -124,7 +122,7 @@ export let Formatting = module (
         };
 
         /// @brief Reads an argument index and rejects mixing automatic and manual indexing.
-        let read_index = func(count: int) -> int {
+        const read_index = func(count: int) -> int {
             last start = position;
             let mode = 1;
             let index = next_auto;
@@ -154,7 +152,7 @@ export let Formatting = module (
         };
 
         /// @brief Parses fill, alignment, sign, width, precision, and presentation options.
-        let read_spec = func(spec: Spec, values: Argument[]) {
+        const read_spec = func(spec: Spec, values: Argument[]) {
             // A single Unicode scalar followed by an alignment character is
             // the fill. Otherwise an alignment character can appear alone.
             let b = peek();
@@ -205,7 +203,7 @@ export let Formatting = module (
             }
             b = peek();
             if (issue == "" && b != 125 && position < pattern.byte_length) {
-                if (not is_presentation(b)) {
+                if (!is_presentation(b)) {
                     fail(errors.ParseErrorKind.Syntax, "unsupported format presentation");
                     return;
                 }
@@ -215,7 +213,7 @@ export let Formatting = module (
         };
 
         /// @brief Reads a nested field as a nonnegative integer width or precision.
-        let read_dynamic = func(values: Argument[]) -> int {
+        const read_dynamic = func(values: Argument[]) -> int {
             position += 1;
             last start = position;
             last index = read_index(values.length);
@@ -248,7 +246,7 @@ export let Formatting = module (
         };
 
         /// @brief Scans a nonnegative decimal integer, recording an error on overflow.
-        let read_number = func -> int {
+        const read_number = func -> int {
             let number = 0;
             while (is_digit(peek())) {
                 last digit = (peek() - 48) as int;
@@ -263,22 +261,22 @@ export let Formatting = module (
         };
 
         /// @brief Returns the next byte or zero at the end of the pattern.
-        let peek = func -> uint8 {
-            return if (position >= pattern.byte_length) -> 0 else -> pattern.byte_at(position);
+        const peek = func -> uint8 {
+            return if (position >= pattern.byte_length) 0 else pattern.byte_at(position);
         };
 
         /// @brief Records an error at the current pattern offset.
-        let fail = func(kind: errors.ParseErrorKind, message: string) => fail_at(kind, position, message);
+        const fail = func(kind: errors.ParseErrorKind, message: string) => fail_at(kind, position, message);
 
         /// @brief Records an error at the supplied offset if this is the first failure.
-        let fail_at = func(kind: errors.ParseErrorKind, offset: int, message: string) {
+        const fail_at = func(kind: errors.ParseErrorKind, offset: int, message: string) {
             issue_kind = kind;
             issue_offset = offset;
             issue = message;
         };
 
         /// @brief Dispatches to the renderer for the packed argument type.
-        let render_value = func(value: Argument, spec: Spec) -> string => match (value) {
+        const render_value = func(value: Argument, spec: Spec) -> string => match (value) {
             Argument.Text(text) => render_text(text, spec),
             Argument.Signed(n) => render_signed(n, spec),
             Argument.Unsigned(n) => render_integer(n, false, spec),
@@ -291,7 +289,7 @@ export let Formatting = module (
         };
 
         /// @brief Applies text precision, quoting, and padding.
-        let render_text = func(text: string, spec: Spec) -> string {
+        const render_text = func(text: string, spec: Spec) -> string {
             if (spec.sign != 0 || spec.alternate || spec.zero ||
                 (spec.presentation != 0 && spec.presentation != 115 && spec.presentation != 63)) {
                 return invalid_spec();
@@ -307,7 +305,7 @@ export let Formatting = module (
         };
 
         /// @brief Formats a Boolean as text or in a supported integer presentation.
-        let render_bool = func(flag: bool, spec: Spec) -> string {
+        const render_bool = func(flag: bool, spec: Spec) -> string {
             if (is_integer_presentation(spec.presentation)) {
                 let number: uint64 = 0;
                 if (flag) {
@@ -318,11 +316,11 @@ export let Formatting = module (
             if (spec.presentation != 0 && spec.presentation != 115) {
                 return invalid_spec();
             }
-            return if (flag) -> render_text("true", spec) else -> render_text("false", spec);
+            return if (flag) render_text("true", spec) else render_text("false", spec);
         };
 
         /// @brief Separates the signed integer's magnitude and sign without overflowing at the minimum value.
-        let render_signed = func(n: int64, spec: Spec) -> string {
+        const render_signed = func(n: int64, spec: Spec) -> string {
             if (n >= 0) {
                 return render_integer(n as uint64, false, spec);
             }
@@ -330,7 +328,7 @@ export let Formatting = module (
         };
 
         /// @brief Formats a magnitude in the selected radix or as a Unicode scalar.
-        let render_integer = func(magnitude: uint64, negative: bool, spec: Spec) -> string {
+        const render_integer = func(magnitude: uint64, negative: bool, spec: Spec) -> string {
             last presentation = spec.presentation;
             if (spec.precision >= 0) {
                 return invalid_spec();
@@ -347,7 +345,7 @@ export let Formatting = module (
                 output.append_scalar(magnitude as uint32);
                 return pad(output.to_string(), "", false, spec);
             }
-            if (presentation != 0 && not is_integer_presentation(presentation)) {
+            if (presentation != 0 && !is_integer_presentation(presentation)) {
                 return invalid_spec();
             }
             let radix = 10;
@@ -377,11 +375,11 @@ export let Formatting = module (
         };
 
         /// @brief Selects the floating-point presentation and applies sign, case, and padding.
-        let render_float = func(n: float64, original: string, spec: Spec) -> string {
+        const render_float = func(n: float64, original: string, spec: Spec) -> string {
             last presentation = spec.presentation;
             last hexadecimal = presentation == 97 || presentation == 65;
             if (presentation != 0 && presentation != 102 && presentation != 70 && presentation != 101 &&
-                presentation != 69 && presentation != 103 && presentation != 71 && not hexadecimal) {
+                presentation != 69 && presentation != 103 && presentation != 71 && !hexadecimal) {
                 return invalid_spec();
             }
             let digits = spec.precision;
@@ -392,9 +390,9 @@ export let Formatting = module (
             let body = original;
             last negative = body.byte_at(0) == 45;
             last special = body == "Infinity" || body == "-Infinity" || body == "NaN";
-            if (hexadecimal && not special) {
+            if (hexadecimal && !special) {
                 body = hex_float(n, digits, spec.alternate);
-            } else if (not special) {
+            } else if (!special) {
                 if (digits < 0) {
                     digits = 6;
                 }
@@ -409,11 +407,11 @@ export let Formatting = module (
                     body = finish_float(body, spec.alternate);
                 }
             }
-            if (negative && (not hexadecimal || special)) {
+            if (negative && (!hexadecimal || special)) {
                 body = body.slice(1, body.byte_length);
             }
             if (special && presentation != 0) {
-                body = body == "NaN" ? "nan" : "inf";
+                body = if (body == "NaN") "nan" else "inf";
             }
             if (presentation == 70 || presentation == 69 || presentation == 71 || presentation == 65) {
                 body = strings.to_ascii_upper(body);
@@ -425,19 +423,19 @@ export let Formatting = module (
         };
 
         /// @brief Records an invalid argument-presentation combination.
-        let invalid_spec = func -> string {
+        const invalid_spec = func -> string {
             fail(errors.ParseErrorKind.Syntax, "format specification is invalid for the argument type");
             return "";
         };
 
         /// @brief Names the cursor and its position in the pattern.
-        export let.override to_string = func -> string =>
-            "Cursor(" .. position.to_string() .. "/" .. pattern.byte_length.to_string() .. ")";
+        export override const to_string = func -> string =>
+            "Cursor(" + position.to_string() + "/" + pattern.byte_length.to_string() + ")";
     );
 
     /// @brief Formats a prebuilt argument array and reports pattern failures with byte offsets.
     export let try_vformat = func(pattern: string, args: Argument[]) -> Result<string> {
-        if (not strings.contains(pattern, "{") && not strings.contains(pattern, "}")) {
+        if (!strings.contains(pattern, "{") && !strings.contains(pattern, "}")) {
             return Result<string>.Ok(pattern);
         }
         last cursor: Cursor = new(pattern);
@@ -445,11 +443,11 @@ export let Formatting = module (
     };
 
     /// @brief Recognizes an ASCII decimal digit.
-    #Inline
+    .Inline
     let is_digit = func(b: uint8) -> bool => b >= 48 && b <= 57;
 
     /// @brief Recognizes the left, right, and center alignment markers.
-    #Inline
+    .Inline
     let is_align = func(b: uint8) -> bool => b == 60 || b == 62 || b == 94;
 
     /// @brief Recognizes radix-based integer presentation markers.
@@ -463,8 +461,8 @@ export let Formatting = module (
     };
 
     /// @brief Returns an object's text representation, or `nil` for a nil reference.
-    let object_text = func(value: class) -> string {
-        return if (value == nil) -> "nil" else -> value.to_string();
+    let object_text = func(value: class?) -> string {
+        return if (value == nil) "nil" else (value as class).to_string();
     };
 
     /// @brief Returns the UTF-8 boundary after at most count scalars.
@@ -501,7 +499,7 @@ export let Formatting = module (
             } else if (b == 13) {
                 escape = "\\r";
             } else if (b < 32 || b == 127) {
-                escape = "\\u{" .. unsigned.to_string_radix(b as uint64, 16) .. "}";
+                escape = "\\u{" + unsigned.to_string_radix(b as uint64, 16) + "}";
             }
             if (escape != "") {
                 output.append(text.slice(start, end));
@@ -523,13 +521,13 @@ export let Formatting = module (
         if (sign == 43) {
             return "+";
         }
-        return if (sign == 32) -> " " else -> "";
+        return if (sign == 32) " " else "";
     };
 
     /// @brief Pads by scalar width, inserting implicit numeric zeros after the sign and radix prefix.
     let pad = func(body: string, prefix: string, numeric: bool, spec: Spec) -> string {
         if (spec.width == 0) {
-            return prefix == "" ? body : prefix + body;
+            return if (prefix == "") body else prefix + body;
         }
         last missing = spec.width - prefix.byte_length - strings.scalar_count(body);
         if (missing <= 0) {
@@ -590,9 +588,9 @@ export let Formatting = module (
         } else if (precision > places) {
             digits += strings.repeat("0", precision - places);
         }
-        last point = alternate || digits != "" ? "." : "";
-        last sign = exponent >= 0 ? "+" : "";
-        return leading.to_string() .. point .. digits .. "p" .. sign .. exponent.to_string();
+        last point = if (alternate || digits != "") "." else "";
+        last sign = if (exponent >= 0) "+" else "";
+        return leading.to_string() + point + digits + "p" + sign + exponent.to_string();
     };
 
     /// @brief Pick fixed or scientific form using the rounded exponent. Rearranging the already-rounded
@@ -607,7 +605,7 @@ export let Formatting = module (
         last exponent = parse_exponent(scientific, marker + 1);
         let mantissa = scientific.slice(0, marker);
         if (exponent < -4 || exponent >= digits) {
-            if (not alternate) {
+            if (!alternate) {
                 mantissa = trim_fraction(mantissa);
             }
             return mantissa + scientific.slice(marker, scientific.byte_length);
@@ -624,13 +622,13 @@ export let Formatting = module (
         last point = exponent + 1;
         let fixed = "";
         if (point <= 0) {
-            fixed = "0." .. strings.repeat("0", -point) .. significant;
+            fixed = "0." + strings.repeat("0", -point) + significant;
         } else if (point < digits) {
-            fixed = significant.slice(0, point) .. "." .. significant.slice(point, digits);
+            fixed = significant.slice(0, point) + "." + significant.slice(point, digits);
         } else {
             fixed = significant;
         }
-        if (not alternate) {
+        if (!alternate) {
             fixed = trim_fraction(fixed);
         }
         return sign + fixed;
@@ -648,7 +646,7 @@ export let Formatting = module (
             value = value * 10 + (text.byte_at(i) - 48) as int;
             i += 1;
         }
-        return if (negative) -> -value else -> value;
+        return if (negative) -value else value;
     };
 
     /// @brief Removes trailing fractional zeros and a trailing decimal point.
@@ -671,10 +669,10 @@ export let Formatting = module (
     let finish_float = func(body: string, alternate: bool) -> string {
         last marker = strings.index_of(body, "e");
         if (marker < 0) {
-            return if (alternate && not strings.contains(body, ".")) -> body .. "." else -> body;
+            return if (alternate && !strings.contains(body, ".")) body + "." else body;
         }
         let mantissa = body.slice(0, marker);
-        if (alternate && not strings.contains(mantissa, ".")) {
+        if (alternate && !strings.contains(mantissa, ".")) {
             mantissa += ".";
         }
         let exponent = parse_exponent(body, marker + 1);
@@ -685,8 +683,8 @@ export let Formatting = module (
         }
         let digits = exponent.to_string();
         if (exponent < 10) {
-            digits = "0" .. digits;
+            digits = "0" + digits;
         }
-        return mantissa .. "e" .. sign .. digits;
+        return mantissa + "e" + sign + digits;
     };
 );

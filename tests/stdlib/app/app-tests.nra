@@ -1,17 +1,17 @@
-let app = import:Std.App;
-let error = import:Std.Core.Error;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Core.Error as error;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 // Std.App outside the server host: the request and response values, the handler adapter, and a context with
 // no assigned request. tests/server/server_host_test.py covers the host.
 let AppTests = module (
     /// @brief A request with the given target and one header field.
     let request_of = func(target: string) -> app.Request {
-        last headers: [string, string][list] = new;
-        headers.append(["content-type", "text/plain"]);
+        last headers: List<(string, string)> = new;
+        headers.append(("content-type", "text/plain"));
         return new app.Request("POST", target, headers, strings.to_bytes("héllo"), "127.0.0.1", "https", "r-1");
     };
 
@@ -76,8 +76,8 @@ let AppTests = module (
     };
 
     export let test_streamed_response_keeps_its_producer = func() -> void {
-        last fields: [string, string][list] = new;
-        fields.append(["Content-Type", "text/event-stream"]);
+        last fields: List<(string, string)> = new;
+        fields.append(("Content-Type", "text/event-stream"));
         last streamed = app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> =>
             writer.write_text("data: one\n\n"));
         test.assert(streamed.is_streamed());
@@ -100,7 +100,7 @@ let AppTests = module (
             -> Result<app.Response> => Result<app.Response>.Ok(app.text(200, request.path)));
         last response = test.assert_ok<app.Response>(handler.handle(request_of("/up"), new app.BodyReader()));
         test.assert_equal<int>(3, response.body.length);
-        test.assert_err<uint8[list]>(new app.BodyReader().read(10));
+        test.assert_err<List<uint8>>(new app.BodyReader().read(10));
         test.assert_err<Unit>(context.serve_streamed(handler));
         test.assert_err<Unit>(context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
             Result<app.Response>.Ok(app.empty(204)))));

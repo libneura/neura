@@ -1,0 +1,9 @@
+// The class Character of 0.3.0 is retired (E0587): the fix writes `char` for
+// its name, `v as char` for `new Character(v)` and `(c as uint32)` for
+// `c.code_point`.
+import Std.Core.Character as character;
+
+let letter: char = 65 as char;
+let code: uint32 = (letter as uint32);
+let next = ((code + 1) as char).to_string();
+const each = func(items: char[]) -> uint32 => (items[0] as uint32) + 1;

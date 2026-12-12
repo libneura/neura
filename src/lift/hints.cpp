@@ -150,6 +150,9 @@ std::vector<std::uint8_t> encode_form(const LiftedForm& form) {
             out.u32(node->type);
             out.u32(numbering.id(node->operands.at(0).get()));
             break;
+        case Expression::Kind::Select:
+            // The converter records no select; the section has no node for one.
+            throw std::logic_error("a lift hint cannot record a select");
         case Expression::Kind::Binary:
             out.u8(BinaryNode);
             out.u32(node->type);

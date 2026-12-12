@@ -1,0 +1,49 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+// Every optional field without an initializer is absent before any field
+// initializer or constructor runs: a one-word `C?`, a `V?` and a `C??`
+// (whose absence is None, not Some(nil)), a `T?` at `T = C?`, a base's field
+// read from a derived constructor, and a field read by a written field
+// initializer's own call of a static helper.
+let Layers = module:program.Entry (
+    let Box = class (
+        export let size: int = 2;
+    );
+
+    let Base = class (
+        export let box: Box?;
+        export let count: int?;
+        export let nested: Box??;
+    );
+
+    let Derived = class:Base (
+        export let seen: string = "";
+        export let init = func() {
+            super.init();
+            seen = (if (box == nil) "box absent" else "box present") + ", "
+                + (if (count == nil) "count absent" else "count present") + ", "
+                + (if (nested == nil) "nested absent" else "nested present");
+        };
+    );
+
+    let Cell = class<T> (
+        export let held: T?;
+    );
+
+    let describe = func<T>(cell: Cell<T>) -> string => if (cell.held == nil) "absent" else "present";
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let derived = new Derived();
+        console.print_line(derived.seen);
+        let outer = new Cell<Box?>();
+        let inner = new Cell<int?>();
+        console.print_line(describe(outer) + " " + describe(inner) + " " + describe(new Cell<Box>()));
+        derived.nested = Optional<Box?>.Some(nil);
+        console.print_line(if (derived.nested == nil) "None" else "Some");
+        outer.held = Optional<Box?>.Some(new Box());
+        console.print_line(describe(outer));
+        return program.ExitCode.Ok;
+    };
+);

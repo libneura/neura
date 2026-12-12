@@ -1,0 +1,43 @@
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix-next-line.nra:5:5
+  |
+5 |     [list] = new;
+  |     ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix-next-line.nra:8:5
+  |
+8 |     [list]
+  |     ^^^^^^... a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix-next-line.nra:12:5
+   |
+12 |     [list] = new;
+   |     ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+11 | let noted: List<int // the counts
+   |            +++++
+12 |     > = new;
+   |     ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix-next-line.nra:16:1
+   |
+16 | [list] = new;
+   | ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+14 | let short: List<int
+   |            +++++
+16 | > = new;
+   | ~
+
+For more information about this error, try `neura explain E0297`.

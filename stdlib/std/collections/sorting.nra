@@ -1,12 +1,12 @@
-let ordering = import:Std.Core.Ordering;
-let sort_kernels = import:Std.Internal.Kernels.Sort;
+import Std.Core.Ordering as ordering;
+import Std.Internal.Kernels.Sort as sort_kernels;
 
 /// @brief Stable sorting and binary search over built-in lists (Stdlib.md section
 /// 9.11). A comparator must define a total order. It must not change the
 /// list structurally: the list's version is compared after every call and a
 /// change traps with "collection modified during iteration".
-/// @see [Std.Collections.Sorting](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Sorting)
-#Since("0.1.0")
+/// @see [Std.Collections.Sorting](https://github.com/libneura/neura/wiki/Stdlib-Collections-Sorting)
+.Since("0.1.0")
 export let Sorting = module (
     /// @brief Runs of this length are sorted by binary insertion before merging.
     const BlockSize: int = 16;
@@ -14,7 +14,7 @@ export let Sorting = module (
     /// @brief Sorts items[start, end) in place with binary insertion. Each element
     /// goes after the last element of the sorted prefix that is not Greater
     /// than it, which keeps equal elements in their original order.
-    let insertion_sort = func<T>(items: T[list], start: int, end: int, c: func(T, T) -> ordering.Ordering,
+    let insertion_sort = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering,
         version: uint64) {
         let i = start + 1;
         while (i < end) {
@@ -46,8 +46,8 @@ export let Sorting = module (
     /// @brief Merges every adjacent pair of runs of `width` elements from
     /// source[source_start, source_start + count) into the same positions of
     /// destination, which starts at destination_start.
-    let merge_pass = func<T>(source: T[list], source_start: int, destination: T[list], destination_start: int,
-        count: int, width: int, c: func(T, T) -> ordering.Ordering, items: T[list],
+    let merge_pass = func<T>(source: List<T>, source_start: int, destination: List<T>, destination_start: int,
+        count: int, width: int, c: func(T, T) -> ordering.Ordering, items: List<T>,
         version: uint64) {
         let left = 0;
         while (left < count) {
@@ -60,7 +60,7 @@ export let Sorting = module (
                 right_end = count;
             }
             let copy_only = middle == right_end;
-            if (not copy_only) {
+            if (!copy_only) {
                 // A pair that is already in order is copied without merging.
                 last order = c(source[source_start + middle - 1], source[source_start + middle]);
                 if (items.version != version) {
@@ -113,12 +113,12 @@ export let Sorting = module (
     /// @brief Merges the sorted blocks of items[start, end) bottom-up. The buffer
     /// lives only in this helper's frame, so it is unreachable once the
     /// helper returns (section 5.5).
-    let merge_blocks = func<T>(items: T[list], start: int, end: int, c: func(T, T) -> ordering.Ordering,
+    let merge_blocks = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering,
         version: uint64) {
         let count = end - start;
         // The buffer holds references the list already holds, so it keeps
         // nothing extra alive and needs no "empty" element.
-        let buffer: T[list] = new;
+        let buffer: List<T> = new;
         let i = start;
         while (i < end) {
             buffer.append(items[i]);
@@ -132,7 +132,7 @@ export let Sorting = module (
             } else {
                 merge_pass<T>(items, start, buffer, 0, count, width, c, items, version);
             }
-            in_buffer = not in_buffer;
+            in_buffer = !in_buffer;
             if (width > count / 2) {
                 width = count;
             } else {
@@ -151,7 +151,7 @@ export let Sorting = module (
 
     /// @brief Sorts items[start, end) stably. Traps with "invalid argument: range"
     /// unless 0 <= start <= end <= items.length.
-    export let sort_range = func<T>(items: T[list], start: int, end: int, c: func(T, T) -> ordering.Ordering) {
+    export let sort_range = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering) {
         if (start < 0 || start > end || end > items.length) {
             trap_with_message("invalid argument: range");
         }
@@ -172,7 +172,7 @@ export let Sorting = module (
 
     /// @brief Sorts the whole list stably with at most about n log2 n comparator
     /// calls.
-    export let sort = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) {
+    export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) {
         sort_range<T>(items, 0, items.length, c);
     };
 
@@ -181,15 +181,15 @@ export let Sorting = module (
     /// its bits unchanged). The built-in kernels neura.sort.i64, u64, and f64 sort the list for about one step
     /// per eight element comparisons; an int32 or uint32 list is widened into a new list for the kernel and
     /// written back by index. Element writes leave the list's version unchanged, as in `sort`.
-    #Since("0.2.0")
-    export let sort_ascending = func(items: int64[list]) {
+    .Since("0.2.0")
+    export let sort_ascending = func(items: List<int64>) {
         sort_kernels.i64(items);
-    } or func(items: uint64[list]) {
+    } or func(items: List<uint64>) {
         sort_kernels.u64(items);
-    } or func(items: float64[list]) {
+    } or func(items: List<float64>) {
         sort_kernels.f64(items);
-    } or func(items: int32[list]) {
-        last wide: int64[list] = new;
+    } or func(items: List<int32>) {
+        last wide: List<int64> = new;
         for (let item in items) {
             wide.append(item as int64);
         }
@@ -197,8 +197,8 @@ export let Sorting = module (
         for (let i = 0; i < wide.length; i++) {
             items[i] = wide[i] as int32;
         }
-    } or func(items: uint32[list]) {
-        last wide: uint64[list] = new;
+    } or func(items: List<uint32>) {
+        last wide: List<uint64> = new;
         for (let item in items) {
             wide.append(item as uint64);
         }
@@ -211,7 +211,7 @@ export let Sorting = module (
     /// @brief `items` must be sorted by `c`. Returns the lowest index whose element is
     /// not Less than `value` when that element compares Equal, and otherwise
     /// -(insertion point) - 1.
-    export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> ordering.Ordering) -> int {
+    export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int {
         last version = items.version;
         let low = 0;
         let high = items.length;

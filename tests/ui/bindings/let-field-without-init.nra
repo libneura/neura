@@ -1,0 +1,3 @@
+let Holder = class (
+    export let name: string;
+);

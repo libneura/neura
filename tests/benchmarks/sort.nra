@@ -1,16 +1,16 @@
 // sizes: 1000 2000
 // scaling: 2.4
 // Sorts n pseudo-random int32 values with Sorting.sort and Int32.compare.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Collections.Sorting as sorting;
 
 export let SortBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let items: int32[list] = new;
+        let items: List<int32> = new;
         let seed: uint64 = 12345;
         for (let i = 0; i < n; i = i + 1) {
             seed = (seed * 1103515245 + 12345) & 2147483647;

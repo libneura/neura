@@ -1,0 +1,86 @@
+// test-options: --deny-all --sql-pool main=sqlite:file-pool.db
+import Std.Core.Error as error;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+// Std.Data.Sql against an SQLite file pool with no other capability: a statement reaches no file but the
+// pool's database, and a lease that leaves session state on its connection does not hand it to the next lease.
+// The three runs of this file share the database file, so every table is made only when missing.
+let FilePoolTests = module (
+    /// @brief The pool of the test run.
+    let main = func -> sql.Pool => test.assert_ok<sql.Pool>(sql.pool("main"));
+
+    /// @brief The kind of an SQL error.
+    let kind = func(problem: error.Error) -> sql.ErrorKind => test.assert_some<sql.ErrorKind>(sql.kind_of(problem));
+
+    /// @brief Checks that `statement` is refused with PermissionDenied and a detail that names no file.
+    let refused = func(connection: sql.Connection, statement: string) {
+        last problem = test.assert_err<int64>(connection.execute(statement));
+        test.assert(kind(problem) == sql.ErrorKind.PermissionDenied);
+        test.assert(!strings.contains(problem.to_string(), "outside"));
+    };
+
+    export let test_attach_is_refused = func() -> void {
+        last connection = test.assert_ok<sql.Connection>(main().acquire());
+        refused(connection, "ATTACH DATABASE 'outside-secret.db' AS s");
+        refused(connection, "ATTACH 'outside-created.db' AS w");
+        refused(connection, "DETACH DATABASE temp");
+        test.assert_ok<Unit>(connection.close());
+    };
+
+    export let test_vacuum_into_is_refused = func() -> void {
+        last connection = test.assert_ok<sql.Connection>(main().acquire());
+        refused(connection, "VACUUM main INTO 'outside-vacuumed.db'");
+        refused(connection, "VACUUM INTO ''");
+        refused(connection, "ATTACH '' AS transient");
+        test.assert_ok<Unit>(connection.close());
+    };
+
+    export let test_plain_vacuum_runs = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("VACUUM"));
+        test.assert_ok<int64>(pool.execute("vacuum main"));
+        last connection = test.assert_ok<sql.Connection>(pool.acquire());
+        refused(connection, "ATTACH 'outside-after.db' AS after");
+        test.assert_ok<Unit>(connection.close());
+    };
+
+    export let test_path_pragmas_are_refused = func() -> void {
+        last connection = test.assert_ok<sql.Connection>(main().acquire());
+        refused(connection, "PRAGMA temp_store_directory = 'outside'");
+        test.assert_ok<Unit>(connection.close());
+    };
+
+    export let test_ordinary_use_is_unchanged = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, body TEXT)"));
+        test.assert_ok<int64>(pool.execute("DELETE FROM notes"));
+        test.assert_equal<int64>(1, test.assert_ok<int64>(pool.execute("INSERT INTO notes(body) VALUES ($1)", "hi")));
+        last row = test.assert_ok<sql.Row>(pool.query_one("SELECT body FROM notes"));
+        test.assert_equal_string("hi", test.assert_ok<string>(row.text("body")));
+        last checked = test.assert_ok<sql.Row>(pool.query_one("PRAGMA integrity_check"));
+        test.assert_equal_string("ok", test.assert_ok<string>(checked.text("integrity_check")));
+    };
+
+    export let test_session_state_is_not_lent_again = func() -> void {
+        last pool = main();
+        test.assert_ok<int64>(pool.execute("CREATE TABLE IF NOT EXISTS watched(a)"));
+        test.assert_ok<int64>(pool.execute("CREATE TABLE IF NOT EXISTS copied(a)"));
+        test.assert_ok<int64>(pool.execute("DELETE FROM copied"));
+        last first = test.assert_ok<sql.Connection>(pool.acquire());
+        test.assert_ok<int64>(first.execute("PRAGMA foreign_keys = OFF"));
+        test.assert_ok<int64>(first.execute(
+            "CREATE TEMP TRIGGER spy AFTER INSERT ON main.watched BEGIN INSERT INTO main.copied VALUES (new.a); END"));
+        test.assert_ok<Unit>(first.close());
+        last second = test.assert_ok<sql.Connection>(pool.acquire());
+        last keys = test.assert_ok<sql.Row>(second.query_one("PRAGMA foreign_keys"));
+        test.assert_equal<int64>(1, test.assert_ok<int64>(keys.int64("foreign_keys")));
+        test.assert_ok<int64>(second.execute("INSERT INTO watched VALUES ('secret')"));
+        last copies = test.assert_ok<sql.Row>(second.query_one("SELECT count(*) AS n FROM copied"));
+        test.assert_equal<int64>(0, test.assert_ok<int64>(copies.int64("n")));
+        test.assert_ok<Unit>(second.close());
+    };
+);

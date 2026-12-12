@@ -7,16 +7,23 @@
 #include <fstream>
 #include <future>
 #include <iostream>
-#include <netinet/in.h>
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#include <random>
 #include <stdexcept>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
+
+#ifdef _WIN32
+#include "platform/socket.hpp"
+#include "platform/windows.hpp"
+#else
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -31,6 +38,37 @@ constexpr string_view closing_head = "HEAD /parts/7 HTTP/1.1\r\nHost: localhost\
 constexpr string_view closing_get = "GET /parts/7 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
 constexpr string_view continued = "HTTP/1.1 100 Continue\r\n\r\n";
 
+// The calls that differ on Winsock, as in http_connection_tests.cpp: a SOCKET, closesocket, DWORD
+// timeouts, char option values, and wide file names.
+#ifdef _WIN32
+using native_socket = neura::platform::native_socket;
+constexpr native_socket no_socket = neura::platform::invalid_socket;
+void close_socket(native_socket socket) { ::closesocket(socket); }
+int set_timeout(native_socket socket, int name, std::chrono::milliseconds timeout) {
+    const DWORD value = static_cast<DWORD>(timeout.count());
+    return ::setsockopt(socket, SOL_SOCKET, name, reinterpret_cast<const char*>(&value), sizeof value);
+}
+int set_int_option(native_socket socket, int level, int name, int value) {
+    return ::setsockopt(socket, level, name, reinterpret_cast<const char*>(&value), sizeof value);
+}
+std::FILE* open_for_writing(const fs::path& path) { return ::_wfopen(path.c_str(), L"w"); }
+constexpr int shut_writes = SD_SEND;
+#else
+using native_socket = int;
+constexpr native_socket no_socket = -1;
+void close_socket(native_socket socket) { ::close(socket); }
+int set_timeout(native_socket socket, int name, std::chrono::milliseconds timeout) {
+    const timeval value{static_cast<time_t>(timeout.count() / 1000),
+                        static_cast<suseconds_t>((timeout.count() % 1000) * 1000)};
+    return ::setsockopt(socket, SOL_SOCKET, name, &value, sizeof value);
+}
+int set_int_option(native_socket socket, int level, int name, int value) {
+    return ::setsockopt(socket, level, name, &value, sizeof value);
+}
+std::FILE* open_for_writing(const fs::path& path) { return std::fopen(path.c_str(), "w"); }
+constexpr int shut_writes = SHUT_WR;
+#endif
+
 void check(bool condition, string_view message) {
     if (condition) return;
     if (const auto error = ERR_peek_last_error()) {
@@ -44,9 +82,20 @@ void check(bool condition, string_view message) {
 class Scratch {
 public:
     Scratch() {
+#ifdef _WIN32
+        // No mkdtemp: a random name, created only if it did not exist.
+        std::random_device random;
+        for (int attempt = 0; attempt < 16 && dir.empty(); ++attempt) {
+            const auto candidate = fs::temp_directory_path() / ("neura-http-tls-" + std::to_string(random()));
+            std::error_code error;
+            if (fs::create_directory(candidate, error)) dir = candidate;
+        }
+        check(!dir.empty(), "could not create private certificate directory");
+#else
         auto name = (fs::temp_directory_path() / "neura-http-tls-XXXXXX").string();
         check(::mkdtemp(name.data()) != nullptr, "could not create private certificate directory");
         dir = name;
+#endif
     }
     ~Scratch() {
         std::error_code ignored;
@@ -73,17 +122,18 @@ KeyPair make_key_pair(const fs::path& directory, string_view name, long serial) 
           X509_gmtime_adj(X509_getm_notBefore(cert.get()), -60) &&
           X509_gmtime_adj(X509_getm_notAfter(cert.get()), 3600) &&
           X509_set_pubkey(cert.get(), key.get()) == 1, "could not create test certificate");
-    auto* subject = X509_get_subject_name(cert.get());
+    const std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> subject(X509_NAME_new(), X509_NAME_free);
     constexpr unsigned char host[] = "localhost";
-    check(subject && X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_ASC, host, -1, -1, 0) == 1 &&
-          X509_set_issuer_name(cert.get(), subject) == 1, "could not set test certificate names");
+    check(subject && X509_NAME_add_entry_by_txt(subject.get(), "CN", MBSTRING_ASC, host, -1, -1, 0) == 1 &&
+          X509_set_subject_name(cert.get(), subject.get()) == 1 && X509_set_issuer_name(cert.get(), subject.get()) == 1,
+          "could not set test certificate names");
     Extension san(X509V3_EXT_conf_nid(nullptr, nullptr, NID_subject_alt_name, "DNS:localhost"), X509_EXTENSION_free);
     check(san && X509_add_ext(cert.get(), san.get(), -1) == 1 && X509_sign(cert.get(), key.get(), EVP_sha256()) > 0,
           "could not sign test certificate");
 
     const KeyPair paths{directory / (string(name) + "-cert.pem"), directory / (string(name) + "-key.pem")};
-    const File cert_file(std::fopen(paths.certificate.c_str(), "w"), close_file);
-    const File key_file(std::fopen(paths.key.c_str(), "w"), close_file);
+    const File cert_file(open_for_writing(paths.certificate), close_file);
+    const File key_file(open_for_writing(paths.key), close_file);
     check(cert_file && key_file && PEM_write_X509(cert_file.get(), cert.get()) == 1 &&
           PEM_write_PrivateKey(key_file.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr) == 1,
           "could not write test credentials");
@@ -92,19 +142,22 @@ KeyPair make_key_pair(const fs::path& directory, string_view name, long serial) 
 
 struct Socket {
     Socket() = default;
-    explicit Socket(int fd) : descriptor(fd) { check(fd >= 0, "could not open TCP socket"); }
+    explicit Socket(native_socket fd) : descriptor(fd) { check(fd != no_socket, "could not open TCP socket"); }
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
     Socket(Socket&& other) noexcept : descriptor(other.release()) {}
-    ~Socket() { if (descriptor >= 0) ::close(descriptor); }
-    int release() { return std::exchange(descriptor, -1); }
-    int descriptor = -1;
+    ~Socket() { if (descriptor != no_socket) close_socket(descriptor); }
+    native_socket release() { return std::exchange(descriptor, no_socket); }
+    native_socket descriptor = no_socket;
 };
 
 class Loopback {
 public:
     Loopback(TlsContextHandle server_tls, BufferedResponder responder, ConnectionLimits limits = {},
              std::chrono::milliseconds handshake_timeout = 2s) {
+#ifdef _WIN32
+        check(!neura::platform::ensure_sockets(), "could not start Winsock");
+#endif
         const Socket listener(::socket(AF_INET, SOCK_STREAM, 0));
         sockaddr_in address{};
         address.sin_family = AF_INET;
@@ -115,16 +168,12 @@ public:
         check(::getsockname(listener.descriptor, reinterpret_cast<sockaddr*>(&address), &address_size) == 0,
               "could not get ephemeral port");
         client_.descriptor = ::socket(AF_INET, SOCK_STREAM, 0);
-        const timeval timeout{3, 0};
-        check(client_.descriptor >= 0 &&
-              ::setsockopt(client_.descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) == 0 &&
-              ::setsockopt(client_.descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout) == 0 &&
+        check(client_.descriptor != no_socket && set_timeout(client_.descriptor, SO_RCVTIMEO, 3s) == 0 &&
+              set_timeout(client_.descriptor, SO_SNDTIMEO, 3s) == 0 &&
               ::connect(client_.descriptor, reinterpret_cast<const sockaddr*>(&address), address_size) == 0,
               "could not open loopback client");
         Socket accepted(::accept(listener.descriptor, nullptr, nullptr));
-        const int send_buffer = 4096;
-        check(::setsockopt(accepted.descriptor, SOL_SOCKET, SO_SNDBUF, &send_buffer, sizeof send_buffer) == 0,
-              "could not set server send buffer");
+        check(set_int_option(accepted.descriptor, SOL_SOCKET, SO_SNDBUF, 4096) == 0, "could not set server send buffer");
         std::packaged_task task([socket = std::move(accepted), tls = std::move(server_tls), responder = std::move(responder),
                                  limits, handshake_timeout]() mutable {
             return serve_tls_connection(socket.release(), std::move(tls), responder, limits, handshake_timeout);
@@ -133,7 +182,7 @@ public:
         server_ = std::jthread(std::move(task));
     }
 
-    int client() const { return client_.descriptor; }
+    native_socket client() const { return client_.descriptor; }
     TlsConnectionEnd end() { return result_.get(); }
 
 private:
@@ -144,20 +193,28 @@ private:
 
 class Client {
 public:
-    Client(int socket, const fs::path& certificate, int version)
+    // `ciphers`, when set, is the client's only TLS 1.2 cipher list.
+    Client(native_socket socket, const fs::path& certificate, int version, const char* ciphers = nullptr)
         : context_(SSL_CTX_new(TLS_client_method()), SSL_CTX_free), ssl_(nullptr, SSL_free) {
+        if (context_ && ciphers) {
+            SSL_CTX_set_security_level(context_.get(), 0);
+            check(SSL_CTX_set_cipher_list(context_.get(), ciphers) == 1, "could not set client ciphers");
+        }
         check(context_ && SSL_CTX_set_min_proto_version(context_.get(), version) == 1 &&
               SSL_CTX_set_max_proto_version(context_.get(), version) == 1 &&
-              SSL_CTX_load_verify_locations(context_.get(), certificate.c_str(), nullptr) == 1,
+              SSL_CTX_load_verify_locations(context_.get(), certificate.string().c_str(), nullptr) == 1,
               "could not set client trust or TLS version");
         SSL_CTX_set_verify(context_.get(), SSL_VERIFY_PEER, nullptr);
         if (version == TLS1_1_VERSION) SSL_CTX_set_security_level(context_.get(), 0);
         ssl_.reset(SSL_new(context_.get()));
         constexpr unsigned char protocols[] = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
-        check(ssl_ && SSL_set_fd(ssl_.get(), socket) == 1 && SSL_set1_host(ssl_.get(), "localhost") == 1 &&
+        // OpenSSL takes a Winsock SOCKET as an int (its documented cast on Windows).
+        check(ssl_ && SSL_set_fd(ssl_.get(), static_cast<int>(socket)) == 1 && SSL_set1_dnsname(ssl_.get(), "localhost") == 1 &&
               SSL_set_tlsext_host_name(ssl_.get(), "localhost") == 1 &&
               SSL_set_alpn_protos(ssl_.get(), protocols, sizeof protocols) == 0, "could not configure TLS client");
     }
+
+    SSL* ssl() const { return ssl_.get(); }
 
     bool connect() {
         ERR_clear_error();
@@ -325,7 +382,7 @@ void deadlines_and_truncation(TlsContextHandle context, const KeyPair& pair) {
     Client raw_eof(dropped.client(), pair.certificate, TLS1_2_VERSION);
     check(raw_eof.connect(), "raw EOF test handshake failed");
     raw_eof.send("GET /pa");
-    check(::shutdown(dropped.client(), SHUT_WR) == 0 && dropped.end().http == ConnectionEnd::StreamFailure,
+    check(::shutdown(dropped.client(), shut_writes) == 0 && dropped.end().http == ConnectionEnd::StreamFailure,
           "unexpected TCP EOF was mistaken for an authenticated TLS close");
 }
 
@@ -348,6 +405,60 @@ private:
     mutable std::mutex mutex_;
     TlsContextHandle context_;
 };
+
+#ifdef NEURA_SERVER_HTTP2_ENABLED
+// HTTP/2 over TLS: a header block left open ends the connection at the head
+// timeout, as on h2c.
+void http2_open_block(const KeyPair& pair) {
+    ConnectionLimits limits;
+    limits.head_timeout = 300ms;
+    Loopback server(load_tls_context(pair.certificate, pair.key, true), unexpected, limits);
+    Client client(server.client(), pair.certificate, TLS1_3_VERSION);
+    check(client.connect(), "HTTP/2 TLS handshake failed");
+    const unsigned char* protocol = nullptr;
+    unsigned size = 0;
+    SSL_get0_alpn_selected(client.ssl(), &protocol, &size);
+    check(string_view(reinterpret_cast<const char*>(protocol), size) == "h2", "the server did not select h2");
+    const auto frame = [](char type, char flags, char stream, string_view payload) {
+        string bytes{'\0', '\0', static_cast<char>(payload.size()), type, flags, '\0', '\0', '\0', stream};
+        return bytes + string(payload);
+    };
+    client.send(string("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n") + frame(4, 0, 0, {}) +
+                frame(1, 1, 1, string_view("\x82\x86\x84", 3)));
+    std::array<char, 4096> buffer;
+    for (;;) {
+        std::size_t count = 0;
+        if (SSL_read_ex(client.ssl(), buffer.data(), buffer.size(), &count) != 1) break;
+    }
+    const auto end = server.end();
+    check(end.handshake == TlsHandshake::Complete && end.http == ConnectionEnd::HeadTimeout,
+          "an open HTTP/2 header block over TLS did not end at the head timeout");
+}
+#endif
+
+// TLS 1.2 offers only ECDHE with AEAD ciphers, and refuses renegotiation.
+void tls12_policy(TlsContextHandle context, const KeyPair& pair) {
+    for (const char* ciphers : {"AES128-GCM-SHA256", "AES256-SHA", "ECDHE-ECDSA-AES128-SHA", "ECDHE-ECDSA-AES256-SHA384"}) {
+        Loopback server(context, unexpected);
+        Client client(server.client(), pair.certificate, TLS1_2_VERSION, ciphers);
+        check(!client.connect(), string("the server accepted TLS 1.2 cipher ") + ciphers);
+        (void)server.end();
+    }
+    {
+        Loopback server(context, echo_target);
+        Client client(server.client(), pair.certificate, TLS1_2_VERSION);
+        check(client.connect(), "a default TLS 1.2 client was refused");
+        const string cipher = SSL_get_cipher_name(client.ssl());
+        check(cipher.starts_with("ECDHE-") && (cipher.find("GCM") != string::npos || cipher.find("CHACHA20") != string::npos),
+              "TLS 1.2 negotiated " + cipher);
+        // A renegotiation the client asks for is refused (a no_renegotiation
+        // alert ends the client's handshake).
+        check(SSL_renegotiate(client.ssl()) == 1, "the client could not ask to renegotiate");
+        ERR_clear_error();
+        check(SSL_do_handshake(client.ssl()) != 1, "the server renegotiated TLS 1.2");
+        (void)server.end();
+    }
+}
 
 void context_snapshots(TlsContextHandle first, const KeyPair& first_pair, const KeyPair& second_pair) {
     PublishedContext current(std::move(first));
@@ -387,6 +498,10 @@ int main() {
         protocol_and_http(context, first);
         expect_and_large_write(context, first);
         deadlines_and_truncation(context, first);
+        tls12_policy(context, first);
+#ifdef NEURA_SERVER_HTTP2_ENABLED
+        http2_open_block(first);
+#endif
         context_snapshots(std::move(context), first, second);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

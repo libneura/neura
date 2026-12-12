@@ -6,7 +6,10 @@
 #include "decompiler/assembly.hpp"
 #include "decompiler/decompile.hpp"
 #include "fixtures.hpp"
+#include "nvr/names.hpp"
 
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <functional>
 #include <stdexcept>
@@ -136,8 +139,232 @@ NEURA_TEST(format, message_trap_requires_version_1_2_and_text) {
     expect_invalid(image, "a message trap requires one text argument");
 }
 
+NEURA_TEST(format, malformed_non_nil_receiver_hints_are_dropped_as_a_section) {
+    const auto path = environment.source_dir / "tests" / "expressions" / "nil-elision" / "positive.nra";
+    const auto hinted = build_program({path});
+    auto checked = hinted;
+    std::vector<std::array<std::uint32_t, 3>> sites;
+    for (std::uint32_t fi = 0; fi < checked.functions.size(); ++fi) {
+        auto& blocks = checked.functions[fi].blocks;
+        for (std::uint32_t bi = 0; bi < blocks.size(); ++bi) {
+            auto& exits = blocks[bi].exits;
+            for (std::uint32_t ei = 0; ei < exits.size(); ++ei) {
+                if (!exits[ei].receiver_non_nil) continue;
+                sites.push_back({fi, bi, ei});
+                exits[ei].receiver_non_nil = false;
+            }
+        }
+    }
+    check(!sites.empty(), "the positive fixture has a non-nil receiver hint");
+    const auto [function, block, exit] = sites.front();
+    const auto drop = [&](Bytes payload) {
+        auto image = checked;
+        image.other_sections.push_back({{'N', 'I', 'L', 'P'}, std::move(payload)});
+        const auto loaded = nvr::load(nvr::encode(image));
+        check(loaded == checked, "malformed hints leave the original checked image intact");
+    };
+    drop(Out().u32(0).bytes);
+    drop(Out().u32(0xfffffffeU).bytes);
+    drop(Out().u32(1).u32(function).u32(block).u32(exit).u8(1).bytes);
+    drop(Out().u32(2).u32(function).u32(block).u32(exit).u32(function).u32(block).u32(exit).bytes);
+    drop(Out().u32(2).u32(function).u32(block).u32(exit)
+              .u32(static_cast<std::uint32_t>(checked.functions.size())).u32(0).u32(0).bytes);
+    const auto result = run_captured(checked);
+    check(result.result.completed && result.output == "17 0 17\n", "the checked image runs as expected");
+
+    auto legacy = hello_sections();
+    legacy.insert(legacy.end() - 1, {"NILP", 0, {0x01, 0x02}});
+    const auto opaque = assemble(legacy);
+    check(nvr::encode(nvr::load(opaque)) == opaque, "a pre-1.2 optional NILP tag stays opaque");
+}
+
+// The NAME section is provenance that the loader keeps raw (NVR.md, Names).
+// Its decoder sizes its tables by the indices the records name, so a record
+// must name an entity of the image: otherwise a 22-byte record could make a
+// tool or a task image's start ask for 2^20 + 1 vectors and 2^20 + 1 names.
+NEURA_TEST(format, names_outside_the_image_make_the_section_unreadable) {
+    const auto path = environment.source_dir / "tests" / "expressions" / "nil-elision" / "positive.nra";
+    const auto image = build_program({path});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "the compiled image has a readable NAME section");
+    const auto with = [&](Bytes payload) {
+        auto copy = image;
+        std::erase_if(copy.other_sections, [](const nvr::RawSection& s) { return s.tag == nvr::names_tag; });
+        copy.other_sections.push_back({nvr::names_tag, std::move(payload)});
+        return copy;
+    };
+    const auto record = [](std::uint64_t kind, std::uint64_t index, std::uint64_t sub) {
+        return Out().u32(1).u8(kind).u32(index).u32(sub).text("x").bytes;
+    };
+    const auto sizes = [](const nvr::Names& n) {
+        std::size_t inner = 0;
+        for (const auto& list : n.fields) inner = std::max(inner, list.size());
+        for (const auto& list : n.slots) inner = std::max(inner, list.size());
+        return std::to_string(n.functions.size()) + " functions, " + std::to_string(n.layouts.size()) +
+               " layouts, " + std::to_string(n.fields.size()) + " field lists, " + std::to_string(n.globals.size()) +
+               " globals, " + std::to_string(n.slots.size()) + " slot lists, longest inner list " +
+               std::to_string(inner);
+    };
+    std::string decoded_anyway;
+    const auto unreadable = [&](Bytes payload, const std::string& what) {
+        const auto decoded = nvr::decode_names(with(std::move(payload)));
+        if (decoded) decoded_anyway += "\n  " + what + ": decoded, with " + sizes(*decoded);
+    };
+
+    const auto functions = image.functions.size();
+    const auto layouts = image.layouts.size();
+    const auto globals = image.globals.size();
+    std::size_t layout = layouts;
+    for (std::size_t i = 0; i < layouts; ++i) {
+        if (!image.layouts[i].fields.empty()) layout = i;
+    }
+    std::size_t function = functions;
+    for (std::size_t i = 0; i < functions; ++i) {
+        if (!image.functions[i].frame_types.empty()) function = i;
+    }
+    check(functions > 0 && layout < layouts && globals > 0 && function < functions,
+          "the fixture has functions, a layout with fields, globals and a frame with slots");
+    const auto fields = image.layouts[layout].fields.size();
+    const auto slots = image.functions[function].frame_types.size();
+
+    // The compiler's own names, and one record of each kind at the last
+    // entity it may name, are read.
+    const auto again = nvr::decode_names(with(nvr::encode_names(*names).data));
+    check(again && nvr::encode_names(*again).data == nvr::encode_names(*names).data, "the compiler's names round-trip");
+    for (const auto& [kind, index, sub] : std::vector<std::array<std::uint64_t, 3>>{
+             {0, functions - 1, 0}, {1, layouts - 1, 0}, {2, layout, fields - 1}, {3, globals - 1, 0},
+             {4, function, slots - 1}}) {
+        check(nvr::decode_names(with(record(kind, index, sub))).has_value(),
+              "kind " + std::to_string(kind) + " at the last entity is read");
+    }
+
+    // One past each count, a nonzero sub where the table says zero, and the
+    // record that asked for the most memory before the decoder was bounded.
+    unreadable(record(0, functions, 0), "a function past the image");
+    unreadable(record(1, layouts, 0), "a layout past the image");
+    unreadable(record(2, layouts, 0), "a field of a layout past the image");
+    unreadable(record(2, layout, fields), "a field past its layout");
+    unreadable(record(3, globals, 0), "a global past the image");
+    unreadable(record(4, functions, 0), "a slot of a function past the image");
+    unreadable(record(4, function, slots), "a slot past its frame");
+    unreadable(record(0, 0, 1), "a function name with a nonzero sub");
+    unreadable(record(1, 0, 1), "a layout name with a nonzero sub");
+    unreadable(record(3, 0, 1), "a global name with a nonzero sub");
+    unreadable(record(2, 1U << 20, 1U << 20), "a field at 2^20 of layout 2^20");
+    unreadable(record(4, 1U << 20, 1U << 20), "a slot at 2^20 of function 2^20");
+    unreadable(record(0, 1U << 20, 0), "a function at 2^20");
+    if (!decoded_anyway.empty()) fail("records outside the image were read:" + decoded_anyway);
+
+    // Provenance only: the image loads and runs whatever its NAME section holds.
+    const auto loaded = nvr::load(nvr::encode(with(record(2, 1U << 20, 1U << 20))));
+    check(run_captured(loaded).output == run_captured(image).output, "an unreadable NAME section changes no run");
+}
+
+// A value descriptor names a slot, a constant or graph lanes (kinds 0 to 2);
+// the decoder rejects any other kind before a ValueKind is formed from it
+// (docs/design/MemorySafety031.md, gap 14). Offset 57 of the fixture's FUNC
+// record is the kind byte of block 0's host argument.
+NEURA_TEST(format, a_value_descriptor_of_an_unknown_kind_is_rejected) {
+    for (const std::uint8_t kind : {std::uint8_t{3}, std::uint8_t{0xff}}) {
+        auto sections = hello_sections();
+        for (auto& section : sections) {
+            if (section.tag != "FUNC") continue;
+            check_equal(static_cast<unsigned>(section.data.at(57)), 1U, "offset 57 holds a constant's kind");
+            section.data[57] = kind;
+        }
+        expect_rejected(assemble(sections), Kind::Malformed, "invalid value descriptor kind " + std::to_string(kind));
+    }
+}
+
+// Gap 14: the FUNC record's result type and result word checks. The production
+// writer refuses an out-of-range or void result type, so those cases patch the
+// bytes of a valid image (the loader has no checksum). An aggregate result is
+// one the writer encodes, so the model carries it.
+NEURA_TEST(format, function_result_types_are_checked_when_the_image_is_read) {
+    // tests/backend/tier/multi-result.nvra: function 2 returns result 6 with
+    // result words [7, 0]; type 4 is void.
+    const auto image = multi_result_image(environment);
+    const auto bytes = nvr::encode(image);
+    const Bytes record = Out().u32(6).u32(2).u32(7).u32(0).bytes;
+    const auto found = std::search(bytes.begin(), bytes.end(), record.begin(), record.end());
+    check(found != bytes.end(), "the result type and words of function 2 are in the encoded bytes");
+    check(std::search(found + 1, bytes.end(), record.begin(), record.end()) == bytes.end(),
+          "and appear exactly once");
+    const auto at = static_cast<std::size_t>(found - bytes.begin());
+    const auto patched = [&](std::size_t offset, std::uint32_t value) {
+        auto other = bytes;
+        for (int i = 0; i < 4; ++i) other[at + offset + i] = static_cast<std::uint8_t>(value >> (8 * i));
+        return other;
+    };
+    check(nvr::load(bytes) == image, "the unpatched image loads");
+
+    expect_rejected(patched(0, 0xffffU), Kind::Invalid, "function result type 65535 is out of range");
+    expect_rejected(patched(0, 4), Kind::Invalid, "a function with several result words has a void first word");
+    expect_rejected(patched(8, 999), Kind::Invalid, "result word type 999 is out of range");
+    expect_rejected(patched(12, 4), Kind::Invalid, "a result word cannot be void");
+
+    // An aggregate as the result type, and as a result word, which the writer
+    // encodes: aggregates.nvra declares aggregate types 10, 11, 12 and 19.
+    const auto large = aggregate_image(environment);
+    std::size_t aggregate = large.types.size();
+    for (std::size_t t = 0; t < large.types.size(); ++t) {
+        if (large.types[t].kind == nvr::TypeKind::Aggregate) {
+            aggregate = t;
+            break;
+        }
+    }
+    check(aggregate < large.types.size(), "the fixture has an aggregate type");
+    std::size_t chosen = large.functions.size();
+    for (std::size_t f = 0; f < large.functions.size(); ++f) {
+        if (large.types[large.functions[f].result_type].kind != nvr::TypeKind::Void &&
+            large.functions[f].more_results.empty()) {
+            chosen = f;
+            break;
+        }
+    }
+    check(chosen < large.functions.size(), "the fixture has a function with one nonvoid result");
+    auto as_result = large;
+    as_result.functions[chosen].result_type = static_cast<std::uint32_t>(aggregate);
+    expect_rejected(nvr::encode(as_result), Kind::Invalid, "an aggregate is not a result type");
+    auto as_word = large;
+    as_word.functions[chosen].more_results = {static_cast<std::uint32_t>(aggregate)};
+    for (auto& block : as_word.functions[chosen].blocks) {
+        for (auto& exit : block.exits) {
+            if (exit.kind == nvr::ExitKind::Return) exit.arguments.push_back(exit.arguments.front());
+        }
+    }
+    expect_rejected(nvr::encode(as_word), Kind::Invalid, "an aggregate is not a result type");
+}
+
+NEURA_TEST(format, assembly_rejects_non_nil_receiver_for_non_object_values) {
+    const auto path = environment.source_dir / "tests" / "expressions" / "nil-elision" / "positive.nra";
+    const auto good = build_program({path});
+    const auto assemble_roundtrip = [&](const nvr::Image& image) {
+        return decompiler::assemble(decompiler::disassemble(image));
+    };
+    check(nvr::encode(assemble_roundtrip(good)) == nvr::encode(good), "object receiver hints round-trip");
+    auto bad = good;
+    for (auto& function : bad.functions) {
+        for (auto& block : function.blocks) {
+            for (auto& exit : block.exits) {
+                if (!exit.receiver_non_nil) continue;
+                exit.arguments.front().type = good.functions[good.entry].result_type;
+                try {
+                    assemble_roundtrip(bad);
+                } catch (const decompiler::AssemblyError& error) {
+                    check(std::string_view(error.what()).find("non-nil-receiver requires an object receiver") !=
+                              std::string_view::npos, "assembler identifies the invalid receiver");
+                    return;
+                }
+                fail("assembler accepted a non-object receiver hint");
+            }
+        }
+    }
+    fail("the fixture emitted no receiver hints");
+}
+
 NEURA_TEST(format, kernel_exits_and_table) {
-    // Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 uint8, 6 uint8[list], 7 uint32, 8 uint64.
+    // Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 uint8, 6 List<uint8>, 7 uint32, 8 uint64.
     // The entry allocates an empty byte list, calls neura.digest.crc32 on it, and returns 0.
     nvr::Image image;
     image.types = {{nvr::TypeKind::Void}, {nvr::TypeKind::Bool}, {nvr::TypeKind::Signed, 32},
@@ -325,7 +552,7 @@ NEURA_TEST(format, scheduler_exits_and_transferable_layouts) {
     changed([](auto& i) {
                 i.functions[0].blocks[0].exits[0].scheduler = static_cast<nvr::SchedulerOp>(nvr::scheduler_op_count);
             },
-            Kind::Malformed, "invalid scheduler operation 26");
+            Kind::Malformed, "invalid scheduler operation 31");
     changed([](auto& i) { i.native_library = nvr::NativeLibrary{"target", {1}, {}}; }, Kind::Malformed,
             "concurrent images cannot contain CALB, NATV, or neura.ffi.* imports");
     changed([](auto& i) { i.imports[0].name = "neura.ffi.fake"; }, Kind::Malformed, "concurrent images cannot");
@@ -400,6 +627,26 @@ NEURA_TEST(format, static_object_constants_require_version_1_7_and_a_fieldless_l
     check(nvr::load(bytes).constants.back() == image.constants.back(), "the descriptor round trips");
     image.layouts[layout].fields = {1};
     expect_invalid(image, "a static object constant requires a fieldless layout");
+}
+
+NEURA_TEST(format, layouts_may_name_themselves_and_each_other) {
+    // The payload box of a recursive enum (docs/Backend.md, "Recursive
+    // enums") is a layout with a field of its own object type, or of a box
+    // layout that names it back. The loader takes both.
+    auto image = hello_model();
+    const auto first = static_cast<std::uint32_t>(image.types.size());
+    for (std::uint32_t layout = 0; layout < 3; ++layout) image.types.push_back({nvr::TypeKind::Object, 0, layout});
+    // Layout 0 boxes Tree = enum (Leaf(int), Node(Tree, Tree)): the tag (type
+    // 5, uint32), an int32 and two boxes of itself. Layouts 1 and 2 box A =
+    // enum (Stop, X(B)) and B = enum (Y(A), Z(int)), each naming the other.
+    image.layouts = {{nvr::absent, {5, 2, first, first}},
+                     {nvr::absent, {5, first + 2}},
+                     {nvr::absent, {5, first + 1, 2}}};
+    const auto bytes = nvr::encode(image);
+    const auto loaded = nvr::load(bytes);
+    check(loaded.layouts == image.layouts && loaded.types == image.types,
+          "layouts that name themselves and each other load as written");
+    check(nvr::encode(loaded) == bytes, "and encode to the same bytes");
 }
 
 NEURA_TEST(format, nil_and_interface_layouts_require_version_1_2) {
@@ -773,6 +1020,139 @@ NEURA_TEST(format, aggregate_elements_are_validated) {
     // (Kernel signatures are checked against a table, in kernel_tests.cpp.)
 }
 
+// Class hooks were removed in 0.3.1, and NVR 1.16 holds none of their
+// operations or reference state forms. tests/backend/released/hooks030.nvr,
+// an NVR 1.9 image built from source with class hooks, holds every form.
+// Each forged image keeps one exit of one form and turns every other hook
+// exit into a plain continue; declared 1.9 it loads, declared 1.16 the
+// loader refuses that exit. The writer refuses to write such an image as
+// 1.16 and keeps a 1.15 one at 1.15.
+NEURA_TEST(format, class_hook_forms_are_refused_from_version_1_16) {
+    std::ifstream stream(environment.source_dir / "tests" / "backend" / "released" / "hooks030.nvr", std::ios::binary);
+    const Bytes released{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const auto image = nvr::load(released);
+    check_equal(image.minor_version, std::uint16_t{9}, "the released image declares 1.9");
+    check(nvr::uses_class_hooks(image), "the released image uses class hooks");
+    using nvr::StateOp;
+    const auto form = [](const nvr::Exit& exit) -> std::string {
+        if (exit.kind != nvr::ExitKind::State) return {};
+        if (exit.operation == StateOp::HookEnter) return "hook-enter";
+        if (exit.operation == StateOp::HookLeave) return "hook-leave";
+        if (!nvr::extended_reference_state(exit)) return {};
+        switch (exit.operation) {
+        case StateOp::ReadField: return "read-field";
+        case StateOp::ReadGlobal: return "read-global";
+        case StateOp::ClassCast: return "class-cast";
+        case StateOp::WriteField: return "write-field";
+        case StateOp::WriteGlobal: return "write-global";
+        default: return "write-component";
+        }
+    };
+    const std::vector<std::pair<std::string, std::string>> forms{
+        {"hook-enter", "hook-enter"},
+        {"hook-leave", "hook-leave"},
+        {"read-field", "a read with a typed fallback"},
+        {"read-global", "a read with a typed fallback"},
+        {"class-cast", "a cast that checks a nil's policy"},
+        {"write-field", "a write of a whole destination"},
+        {"write-global", "a write of a whole destination"},
+        {"write-component", "a write of a whole destination"},
+    };
+    const auto keeping = [&](const std::string& kept) {
+        auto copy = image;
+        bool found = false;
+        for (auto& function : copy.functions)
+            for (auto& block : function.blocks)
+                for (auto& exit : block.exits) {
+                    const auto name = form(exit);
+                    if (name.empty()) continue;
+                    if (name == kept && !found) {
+                        found = true;
+                        continue;
+                    }
+                    nvr::Exit plain;
+                    plain.kind = nvr::ExitKind::Continue;
+                    plain.assignments = exit.assignments;
+                    plain.resume = exit.resume;
+                    exit = plain;
+                }
+        check(kept.empty() || found, "the released image has a " + kept);
+        return copy;
+    };
+    const auto without = keeping("");
+    check(!nvr::uses_class_hooks(without), "every hook exit is a continue");
+    // The newest minor is the first readable one without class hooks.
+    auto plain_bytes = nvr::encode(without);
+    plain_bytes[6] = static_cast<std::uint8_t>(nvr::minor_version);
+    check_equal(nvr::load(plain_bytes).minor_version, nvr::minor_version,
+                "the image without hook exits loads as the newest minor");
+    for (const auto& [name, message] : forms) {
+        const auto forged = keeping(name);
+        auto bytes = nvr::encode(forged);
+        check_equal(static_cast<int>(bytes[6]), 9, name + ": written as declared");
+        check_equal(nvr::load(bytes).minor_version, std::uint16_t{9}, name + ": loads as 1.9");
+        bytes[6] = static_cast<std::uint8_t>(nvr::minor_version);
+        expect_rejected(bytes, Kind::Invalid, "class hooks were removed in NVR 1.16: " + message);
+        // A hooked image declared after 1.9 would be written as the newest
+        // minor, which has no class hooks: 1.8 and 1.9 are the only versions
+        // that hold them.
+        for (const auto declared : {std::uint16_t{10}, nvr::optional_minor_version, nvr::no_hooks_minor_version}) {
+            auto newer = forged;
+            newer.minor_version = declared;
+            try {
+                nvr::encode(newer);
+                check(false, name + ": written when declared 1." + std::to_string(declared));
+            } catch (const std::invalid_argument& error) {
+                check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
+                      error.what());
+            }
+        }
+    }
+}
+
+// The assembly text is lossless: an image keeps the version it declares,
+// raised only to the lowest one its features need, and a version 0.3.0 did
+// not release is written as the newest one (docs/runtime/NVR.md, Released
+// versions). A hook-free image that needs 1.15 and a 1.9 image with class
+// hooks each round-trip through disassemble and assemble byte for byte.
+NEURA_TEST(format, assembly_keeps_the_declared_version) {
+    const auto round_trip = [](const Bytes& bytes) {
+        return nvr::encode(decompiler::assemble(decompiler::disassemble(nvr::load(bytes))));
+    };
+    auto image = logic_model();
+    image.functions[0].blocks[1].exits[0].reason = 7;
+    const auto needs_15 = nvr::encode(image);
+    check_equal(static_cast<int>(needs_15[6]), static_cast<int>(nvr::minor_version),
+                "a hook-free image that needs 1.15 is written as the newest minor");
+    check(round_trip(needs_15) == needs_15, "it round-trips byte for byte");
+    check(decompiler::disassemble(nvr::load(needs_15)).find("nvr 1." + std::to_string(nvr::minor_version) + " ") !=
+              std::string::npos,
+          "its listing declares the newest minor");
+    for (const auto declared : {std::uint16_t{10}, std::uint16_t{14}, nvr::no_hooks_minor_version}) {
+        auto lower = image;
+        lower.minor_version = declared;
+        check(nvr::encode(lower) == needs_15, "a declared 1." + std::to_string(declared) + " is written as the newest minor");
+    }
+    std::ifstream stream(environment.source_dir / "tests" / "backend" / "released" / "hooks030.nvr", std::ios::binary);
+    const Bytes released{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    check(round_trip(released) == released, "the 1.9 hook image round-trips byte for byte");
+    auto hooked = decompiler::disassemble(nvr::load(released));
+    const auto header = hooked.find("nvr 1.9 ");
+    check(header != std::string::npos, "the listing declares 1.9");
+    if (header == std::string::npos) return;
+    for (const auto* declared : {"nvr 1.10 ", "nvr 1.16 "}) {
+        auto listing = hooked;
+        listing.replace(header, 8, declared);
+        try {
+            nvr::encode(decompiler::assemble(listing));
+            check(false, std::string("a listing that declares ") + declared + "with class hooks is written");
+        } catch (const std::exception& error) {
+            check(std::string(error.what()).find("exist only in images before NVR 1.16") != std::string::npos,
+                  error.what());
+        }
+    }
+}
+
 NEURA_TEST(format, storage_regions_need_version_1_7) {
     // tests/backend/tier/region-storage.nvra: enter-region (27), release-region (28), region-object
     // (29), region-collection (30), region-repeat (31) and move-to-region (32).
@@ -785,7 +1165,11 @@ NEURA_TEST(format, storage_regions_need_version_1_7) {
     check_equal(static_cast<unsigned>(nvr::StateOp::HookEnter), 33U, "the hook-enter number");
     check_equal(static_cast<unsigned>(nvr::StateOp::HookLeave), 34U, "the hook-leave number");
     check_equal(static_cast<unsigned>(nvr::StateOp::ConcatText), 35U, "the concat-text number");
-    check_equal(static_cast<unsigned>(nvr::state_op_count), 36U, "the operation count");
+    check_equal(static_cast<unsigned>(nvr::StateOp::AppendRun), 36U, "the append-run number");
+    check_equal(static_cast<unsigned>(nvr::StateOp::RetainCellStorage), 37U, "the retain-cell-storage number");
+    check_equal(static_cast<unsigned>(nvr::StateOp::RetainObjectStorage), 38U, "the retain-object-storage number");
+    check_equal(static_cast<unsigned>(nvr::StateOp::RegisterSoftCell), 39U, "the register-soft-cell number");
+    check_equal(static_cast<unsigned>(nvr::state_op_count), 40U, "the operation count");
     const auto image = region_image(environment);
     check_equal(image.minor_version, std::uint16_t{7}, "the assembly text declares 1.7");
     check(nvr::uses_regions(image), "the image uses regions");
@@ -900,6 +1284,85 @@ NEURA_TEST(format, a_region_token_is_not_a_task_or_channel_operand) {
                    "a region token cannot be a task or channel operand");
     // A uint64 that is no token is not refused for being one (the callee takes no argument).
     expect_invalid(spawn_with({nvr::ValueKind::Constant, 5, 1}, {}), "expects 0 argument(s)");
+}
+
+// NVR 1.13: eviction writes nil to field 0 of a registered soft cell, so the loader refuses a
+// register-soft-cell whose operand's layout is not an object reference and two bools. Before, an
+// image whose cell held a scalar, text or list loaded and ran.
+NEURA_TEST(format, soft_cells_hold_an_object_reference) {
+    // Type 2 is the target, type 1 the cell; function 0 allocates a cell and registers it.
+    const auto image = decompiler::assemble(R"(nvr 1.13 profile 1
+entry 0
+
+type 0 bool
+type 1 object 0
+type 2 object 1
+type 3 text
+type 4 array 3
+type 5 signed 32
+type 6 list 5
+layout 0 parent - fields [ 2 0 0 ] interfaces [ ]
+layout 1 parent - fields [ ] interfaces [ ]
+layout 2 parent 0 fields [ 2 0 0 ] interfaces [ ]
+constant 0 type 5 bytes 00000000
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 5 frame [ 4 1 1 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state allocate-object immediate 0 arguments [ ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state register-soft-cell immediate 0 arguments [ slot:1:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:5:0 ] assign [ ]
+)");
+    // The listing declares 1.13, which is written as the newest minor.
+    check(nvr::load(nvr::encode(image)) == [&] {
+        auto written = image;
+        written.minor_version = nvr::minor_version;
+        return written;
+    }(), "a cell of an object reference and two bools loads");
+    const auto run = run_captured(image);
+    check(run.result.completed && run.result.status == 0, "and runs");
+    const auto mutated = [&](const std::function<void(nvr::Image&)>& change, std::string_view fragment,
+                             std::source_location where = std::source_location::current()) {
+        auto copy = image;
+        change(copy);
+        expect_invalid(copy, fragment, where);
+    };
+    constexpr std::string_view refused = "a soft cell is an object of three fields: an object reference and two bools";
+    for (const std::uint32_t target : {0U, 3U, 4U, 5U, 6U}) {
+        mutated([&](nvr::Image& m) {
+            m.layouts[0].fields[0] = target;
+            m.layouts[2].fields[0] = target;
+        }, refused);
+    }
+    mutated([&](nvr::Image& m) {
+        m.layouts[0].fields[1] = 5;
+        m.layouts[2].fields[1] = 5;
+    }, refused);
+    // The bools before the reference: field 0 is a bool and the reference is field 1.
+    mutated([&](nvr::Image& m) {
+        m.layouts[0].fields = {0, 2, 0};
+        m.layouts[2].fields = {0, 2, 0};
+    }, refused);
+    // An optional of two words, its tag and an int32, in place of the reference.
+    mutated([&](nvr::Image& m) {
+        m.types.push_back({nvr::TypeKind::Unsigned, 32});
+        const auto tag = static_cast<std::uint32_t>(m.types.size() - 1);
+        m.layouts[0].fields = {tag, 5, 0, 0};
+        m.layouts[2].fields = {tag, 5, 0, 0};
+    }, refused);
+    mutated([&](nvr::Image& m) {
+        m.layouts[0].fields.push_back(0);
+        m.layouts[2].fields.push_back(0);
+    }, refused);
+    // A layout derived from the cell's adds fields, so it is no cell either.
+    mutated([&](nvr::Image& m) {
+        m.layouts[2].fields.push_back(0);
+        m.types[1].reference = 2;
+        m.functions[0].blocks[0].exits[0].immediate = 2;
+    }, refused);
 }
 
 NEURA_TEST(format, region_images_round_trip_through_the_assembler) {
@@ -1047,7 +1510,7 @@ NEURA_TEST(format, aggregate_elements_round_trip_through_the_assembly_text) {
     // The decompiled source shows the element types and the components.
     const auto source = decompiler::decompile(image).text;
     check(source.find("(int64, float64)[]") != std::string::npos, "the array's element type is listed: " + source);
-    check(source.find("(int64, float64, int64)[list]") != std::string::npos, "the list's element type is listed");
+    check(source.find("List<(int64, float64, int64)>") != std::string::npos, "the list's element type is listed");
     check(source.find("[uint64 0].c2") != std::string::npos || source.find("].c2") != std::string::npos,
           "the component read is listed: " + source);
     check(source.find("].c1 = ") != std::string::npos, "the component write is listed");
@@ -1137,7 +1600,7 @@ NEURA_TEST(format, header_errors) {
     Header newer_minor;
     newer_minor.minor = nvr::minor_version + 1;
     expect_rejected(assemble(sections, newer_minor), Kind::Unsupported,
-                    "format version 1." + std::to_string(nvr::minor_version + 1) + " is not supported" + "; this loader accepts 1.0 through 1." + std::to_string(nvr::minor_version));
+                    "format version 1." + std::to_string(nvr::minor_version + 1) + " is not supported" + "; this loader accepts 1.0 through 1." + std::to_string(nvr::released_minor_version) + " and 1." + std::to_string(nvr::minor_version));
     Header newer_major;
     newer_major.major = 2;
     expect_rejected(assemble(sections, newer_major), Kind::Unsupported, "format version 2.0");
@@ -1376,7 +1839,19 @@ NEURA_TEST(format, exit_validation) {
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].assignments.push_back({1, {ValueKind::Constant, 1, 0}}); },
                  "a trap exit has no assignments");
     mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 0; }, "trap reason 0 is not defined");
-    mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 6; }, "trap reason 6 is not defined");
+    // Reasons 7 and 8 (NVR 1.15) raise the minor version the writer emits
+    // to 1.15 (the compiler declares 1.16, the version without class hooks),
+    // so the first reason past them is undefined in every version, and 7 is
+    // undefined in an image that declares 1.14.
+    mutate_logic([](nvr::Image& i) { i.functions[0].blocks[1].exits[0].reason = 9; }, "trap reason 9 is not defined");
+    {
+        auto image = logic_model();
+        image.functions[0].blocks[1].exits[0].reason = 7;
+        auto bytes = nvr::encode(image);
+        check_equal(bytes[6], static_cast<std::uint8_t>(nvr::minor_version), "reason 7 is written as the newest minor");
+        bytes[6] = nvr::released_minor_version;
+        expect_rejected(bytes, Kind::Malformed, "uses NVR 1.15 features but declares 1.9");
+    }
     mutate_logic([](nvr::Image& i) {
         auto& exit = i.functions[0].blocks[1].exits[1];
         exit.assignments = {{1, {ValueKind::Constant, 1, 0}}, {1, {ValueKind::Slot, 1, 1}}};
@@ -1477,14 +1952,14 @@ NEURA_TEST(format, structural_types_are_equal) {
 // docs/runtime/NVR.md, Text concatenation (1.9): the writer selects 1.9 only
 // for concat-text, and the loader checks its arguments and result.
 NEURA_TEST(format, concat_text_needs_version_1_9) {
-    const auto path = fs::temp_directory_path() / "neura-format-tests" / "concat.nra";
+    const auto path = scratch_path("neura-format-tests") / "concat.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let program = import:Std.Program;
+    std::ofstream(path) << R"(import Std.Program as program;
 
-let join = func(a: string, b: string, c: string) -> string => a .. b .. c;
+const join = func(a: string, b: string, c: string) -> string => a + b + c;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (join("a", "b", "c") != "abc") { return program.ExitCode.Failure; }
         return program.ExitCode.Ok;
     };
@@ -1535,6 +2010,143 @@ export let Main = module : program.Entry (
                     Kind::Invalid, "argument 1 has the wrong type");
     expect_rejected(mutated([](nvr::Exit& e, nvr::Function&) { e.result_slot = nvr::absent; }), Kind::Invalid,
                     "result slot must have type text");
+}
+
+NEURA_TEST(format, append_run_needs_version_1_10_and_keeps_loop_accounting) {
+    const auto path = scratch_path("neura-format-tests") / "append-run.nra";
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << R"(import Std.Io.ByteBuffer as buffers;
+import Std.Core.StringBuilder as builders;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last bytes = lists.filled<uint8>(513, 97);
+        last buffer = buffers.create();
+        buffer.write(bytes);
+        last builder = builders.create();
+        last joined = strings.join(new(["first", "second", "third"]), ":");
+        builder.append(joined);
+        if (bytes.version != 513 || buffer.size != 513 || builder.to_string() != "first:second:third") {
+            return program.ExitCode.Failure;
+        }
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    auto image = build_program({path});
+    // The library's optional unwraps trap with reasons 7 and 8, which NVR
+    // 1.15 adds. Read as program failures they need nothing newer, and what
+    // remains needs only what a list run needs.
+    for (auto& function : image.functions)
+        for (auto& block : function.blocks)
+            for (auto& exit : block.exits)
+                if (exit.kind == nvr::ExitKind::Trap &&
+                    exit.reason >= static_cast<std::uint32_t>(nvr::TrapReason::NilReference)) {
+                    exit.reason = static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure);
+                }
+    check_equal(image.minor_version, nvr::minor_version,
+                "the built image, which needs what its list runs need, is the newest minor");
+    image.minor_version = 0;
+    check_equal(nvr::required_minor_version(image), std::uint16_t{10}, "a list run declares 1.10");
+    const auto binary = nvr::encode(image);
+    check_equal(binary[6], static_cast<std::uint8_t>(nvr::minor_version), "the writer emits the newest minor");
+    check(nvr::encode(nvr::load(binary)) == binary, "a list run round trips through the loader");
+    check(nvr::encode(decompiler::assemble(decompiler::disassemble(image))) == binary,
+          "assembly round trips every list run byte");
+    auto old_header = binary;
+    old_header[6] = 9;
+    expect_rejected(old_header, Kind::Malformed, "uses NVR 1.10 features but declares 1.9");
+
+    auto fallback = image;
+    std::array<bool, 5> seen{};
+    std::optional<nvr::Image> invalid;
+    for (std::size_t f = 0; f < fallback.functions.size(); ++f) {
+        for (std::size_t b = 0; b < fallback.functions[f].blocks.size(); ++b) {
+            for (auto& exit : fallback.functions[f].blocks[b].exits) {
+                if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::AppendRun) continue;
+                if (!invalid) {
+                    invalid = image;
+                    invalid->functions[f].blocks[b].exits.front().immediate = 99;
+                }
+                seen.at(exit.immediate) = true;
+                exit.arguments.erase(exit.arguments.begin() + 1, exit.arguments.begin() + 3);
+                if (exit.immediate != static_cast<std::uint32_t>(nvr::AppendRunKind::Repeat)) exit.arguments.pop_back();
+                exit.operation = nvr::StateOp::AppendElement;
+                exit.result_slot = nvr::absent;
+                exit.immediate = 0;
+            }
+        }
+    }
+    if (!invalid) return;
+    expect_invalid(*invalid, "unknown append-run kind");
+    // A run's index and end must be its loop's (MemorySafety031.md, gap 33):
+    // each edit below would let a batch append iterations the loop never
+    // makes. Every compiled form above loads.
+    for (std::size_t f = 0; f < image.functions.size(); ++f) {
+        for (std::size_t b = 0; b < image.functions[f].blocks.size(); ++b) {
+            const auto& exits = image.functions[f].blocks[b].exits;
+            for (std::size_t e = 0; e < exits.size(); ++e) {
+                if (exits[e].kind != nvr::ExitKind::State || exits[e].operation != nvr::StateOp::AppendRun) continue;
+                const auto edited = [&](auto edit) {
+                    auto copy = image;
+                    edit(copy.functions[f], copy.functions[f].blocks[b].exits[e]);
+                    return copy;
+                };
+                // A constant of the bound's type: the image's first int32 constant.
+                const auto constant_of = [&](nvr::Function&, const nvr::Value& v) {
+                    std::uint32_t found = 0;
+                    while (found < image.constants.size() && image.constants[found].type != v.type) ++found;
+                    return nvr::Value{nvr::ValueKind::Constant, v.type, found};
+                };
+                expect_invalid(edited([&](nvr::Function& fn, nvr::Exit& x) { x.arguments[2] = constant_of(fn, x.arguments[2]); }),
+                               "append-run end is not its loop's bound");
+                expect_invalid(edited([](nvr::Function&, nvr::Exit& x) { x.arguments[2] = x.arguments[1]; }),
+                               "append-run end is not its loop's bound");
+                expect_invalid(edited([&](nvr::Function& fn, nvr::Exit& x) { x.arguments[1] = constant_of(fn, x.arguments[1]); }),
+                               "append-run index is not the slot that receives its result");
+                expect_invalid(edited([](nvr::Function&, nvr::Exit& x) { x.result_slot = x.arguments[2].index; }),
+                               "append-run index is not the slot that receives its result");
+                // Another text kind than the loop's shape: other steps per iteration.
+                if (exits[e].immediate >= 2) {
+                    expect_invalid(edited([](nvr::Function&, nvr::Exit& x) { x.immediate = x.immediate == 4 ? 2 : x.immediate + 1; }),
+                                   "append-run kind does not match its loop");
+                }
+                // The latch also writes the end.
+                expect_invalid(edited([](nvr::Function& fn, nvr::Exit& x) {
+                                   auto& latch = fn.blocks[x.resume].exits.front();
+                                   latch.assignments.push_back({x.arguments[2].index, x.arguments[1]});
+                               }),
+                               "append-run end is not its loop's bound");
+            }
+        }
+    }
+    check(std::ranges::all_of(seen, [](bool present) { return present; }), "all five list-run forms are emitted");
+    fallback.minor_version = nvr::required_minor_version(fallback);
+    const auto elementwise = nvr::load(nvr::encode(fallback));
+
+    for (std::uint8_t tier = 0; tier <= 2; ++tier) {
+        nvm::RunLimits limits;
+        limits.tier = tier;
+        limits.profile = true;
+        const auto ample_budget = limits.max_steps;
+        for (const auto budget : {std::uint64_t{100}, std::uint64_t{800}, ample_budget}) {
+            limits.max_steps = budget;
+            const auto expected = run_captured(elementwise, limits);
+            const auto actual = run_captured(image, limits);
+            check(actual.result.completed == expected.result.completed, "list-run completion matches the loop");
+            check_equal(actual.result.status, expected.result.status, "status and version checks match");
+            check(actual.result.trap.kind == expected.result.trap.kind &&
+                  actual.result.trap.detail == expected.result.trap.detail &&
+                  actual.result.trap.block == expected.result.trap.block, "list-run failure matches the loop");
+            check_equal(actual.result.steps, expected.result.steps, "logical steps match");
+            check_equal(actual.result.peak_heap_cells, expected.result.peak_heap_cells, "peak heap matches");
+            check(actual.result.function_steps == expected.result.function_steps, "profiled steps match per function");
+            if (budget == ample_budget) check(actual.result.completed && actual.result.status == 0, "contents and version match");
+        }
+    }
 }
 
 } // namespace neura::testing

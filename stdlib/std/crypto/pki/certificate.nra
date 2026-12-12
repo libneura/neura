@@ -1,24 +1,24 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.BitString;
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let.promote _ = import:Std.Crypto.Pki.Name;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let der = import:Std.Crypto.Pki.Der;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hex = import:Std.Encoding.Hex;
-let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let instant = import:Std.Time.Instant;
-let names = import:Std.Crypto.Pki.Name;
-let oids = import:Std.Crypto.Pki.Oids;
-let pem = import:Std.Crypto.Pki.Pem;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let sha2 = import:Std.Crypto.Hash.Sha2;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.BitString;
+import * from Std.Crypto.Pki.Extensions;
+import * from Std.Crypto.Pki.GeneralName;
+import * from Std.Crypto.Pki.Name;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.Name as names;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Hash.Sha2 as sha2;
 
 /// @brief X.509 v1, v2 and v3 certificates (RFC 5280, section 4) as typed values (Stdlib.md section 21.10).
 ///
@@ -27,90 +27,91 @@ let sha2 = import:Std.Crypto.Hash.Sha2;
 /// (section 4.1.1.2), each extension at most once (section 4.2), and every extension this module knows parsed
 /// into its typed field. Unknown extensions stay in `extensions` with their criticality; path validation refuses
 /// an unknown critical one. Profile rules about criticality and names are checked by path validation, not here.
-/// @see [Std.Crypto.Pki.Certificate](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Certificate)
-#Since("0.3.0")
+/// @see [Std.Crypto.Pki.Certificate](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Certificate)
+.Since("0.3.0")
 export let Certificate = module (
     /// @brief The parts of a certificate while it is read. Internal to the parser.
-    #[Internal, Since("0.3.0")]
+    .[Internal, Since("0.3.0")]
     export let CertificateParts = class (
-        export let der_bytes: uint8[list] = new;
-        export let tbs_bytes: uint8[list] = new;
+        export let der_bytes: List<uint8> = new;
+        export let tbs_bytes: List<uint8> = new;
         export let version: int = 1;
-        export let serial: uint8[list] = new;
-        export let tbs_signature_algorithm: Optional<AlgorithmIdentifier> = Optional<AlgorithmIdentifier>.None;
-        export let issuer: Optional<Name> = Optional<Name>.None;
+        export let serial: List<uint8> = new;
+        export let tbs_signature_algorithm: AlgorithmIdentifier? = Optional<AlgorithmIdentifier>.None;
+        export let issuer: Name? = Optional<Name>.None;
         export let not_before: instant.Instant = instant.Epoch;
         export let not_after: instant.Instant = instant.Epoch;
-        export let subject: Optional<Name> = Optional<Name>.None;
-        export let public_key: Optional<SubjectPublicKeyInfo> = Optional<SubjectPublicKeyInfo>.None;
-        export let issuer_unique_id: Optional<BitString> = Optional<BitString>.None;
-        export let subject_unique_id: Optional<BitString> = Optional<BitString>.None;
-        export let extensions: Extension[list] = new;
-        export let signature_algorithm: Optional<AlgorithmIdentifier> = Optional<AlgorithmIdentifier>.None;
-        export let signature: uint8[list] = new;
-        export let basic_constraints: Optional<BasicConstraints> = Optional<BasicConstraints>.None;
-        export let key_usage: Optional<KeyUsage> = Optional<KeyUsage>.None;
-        export let extended_key_usage: Optional<ExtendedKeyUsage> = Optional<ExtendedKeyUsage>.None;
-        export let subject_alt_names: Optional<GeneralName[list]> = Optional<GeneralName[list]>.None;
-        export let issuer_alt_names: Optional<GeneralName[list]> = Optional<GeneralName[list]>.None;
-        export let name_constraints: Optional<NameConstraints> = Optional<NameConstraints>.None;
-        export let authority_key_identifier: Optional<AuthorityKeyIdentifier> = Optional<AuthorityKeyIdentifier>.None;
-        export let subject_key_identifier: Optional<uint8[list]> = Optional<uint8[list]>.None;
-        export let policies: Optional<PolicyInformation[list]> = Optional<PolicyInformation[list]>.None;
-        export let policy_mappings: Optional<PolicyMapping[list]> = Optional<PolicyMapping[list]>.None;
-        export let policy_constraints: Optional<PolicyConstraints> = Optional<PolicyConstraints>.None;
-        export let inhibit_any_policy: Optional<int> = Optional<int>.None;
-        export let crl_distribution_points: Optional<DistributionPoint[list]> = Optional<DistributionPoint[list]>.None;
-        export let authority_info_access: Optional<AccessDescription[list]> = Optional<AccessDescription[list]>.None;
-        export let sct_list: Optional<uint8[list]> = Optional<uint8[list]>.None;
+        export let subject: Name? = Optional<Name>.None;
+        export let public_key: SubjectPublicKeyInfo? = Optional<SubjectPublicKeyInfo>.None;
+        export let issuer_unique_id: BitString? = Optional<BitString>.None;
+        export let subject_unique_id: BitString? = Optional<BitString>.None;
+        export let extensions: List<Extension> = new;
+        export let signature_algorithm: AlgorithmIdentifier? = Optional<AlgorithmIdentifier>.None;
+        export let signature: List<uint8> = new;
+        export let basic_constraints: BasicConstraints? = Optional<BasicConstraints>.None;
+        export let key_usage: KeyUsage? = Optional<KeyUsage>.None;
+        export let extended_key_usage: ExtendedKeyUsage? = Optional<ExtendedKeyUsage>.None;
+        export let subject_alt_names: List<GeneralName>? = Optional<List<GeneralName>>.None;
+        export let issuer_alt_names: List<GeneralName>? = Optional<List<GeneralName>>.None;
+        export let name_constraints: NameConstraints? = Optional<NameConstraints>.None;
+        export let authority_key_identifier: AuthorityKeyIdentifier? = Optional<AuthorityKeyIdentifier>.None;
+        export let subject_key_identifier: List<uint8>? = Optional<List<uint8>>.None;
+        export let policies: List<PolicyInformation>? = Optional<List<PolicyInformation>>.None;
+        export let policy_mappings: List<PolicyMapping>? = Optional<List<PolicyMapping>>.None;
+        export let policy_constraints: PolicyConstraints? = Optional<PolicyConstraints>.None;
+        export let inhibit_any_policy: int? = Optional<int>.None;
+        export let crl_distribution_points: List<DistributionPoint>? = Optional<List<DistributionPoint>>.None;
+        export let authority_info_access: List<AccessDescription>? = Optional<List<AccessDescription>>.None;
+        export let sct_list: List<uint8>? = Optional<List<uint8>>.None;
 
-        export let.override to_string = func -> string => "CertificateParts";
+        export override let to_string = func -> string => "CertificateParts";
     );
 
     /// @brief A parsed certificate. Equal certificates have equal DER.
-    #[Final, Since("0.3.0")]
-    export let Certificate = class (
+    .[Since("0.3.0")]
+    export const Certificate = class (
         /// @brief The DER of the whole certificate.
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
         /// @brief The DER of the TBSCertificate, which the signature covers.
-        export last tbs_bytes: uint8[list];
+        export last tbs_bytes: List<uint8>;
         /// @brief 1, 2 or 3.
         export last version: int;
         /// @brief The serial number as two's-complement content bytes.
-        export last serial: uint8[list];
+        export last serial: List<uint8>;
         export last issuer: Name;
         export last not_before: instant.Instant;
         export last not_after: instant.Instant;
         export last subject: Name;
         export last public_key: SubjectPublicKeyInfo;
-        export last issuer_unique_id: Optional<BitString>;
-        export last subject_unique_id: Optional<BitString>;
+        export last issuer_unique_id: BitString?;
+        export last subject_unique_id: BitString?;
         /// @brief Every extension in order, known and unknown.
-        export last extensions: Extension[list];
+        export last extensions: List<Extension>;
         /// @brief The signature algorithm (equal to the one inside the TBSCertificate).
         export last signature_algorithm: AlgorithmIdentifier;
         /// @brief The signature bytes.
-        export last signature: uint8[list];
-        export last basic_constraints: Optional<BasicConstraints>;
-        export last key_usage: Optional<KeyUsage>;
-        export last extended_key_usage: Optional<ExtendedKeyUsage>;
-        export last subject_alt_names: Optional<GeneralName[list]>;
-        export last issuer_alt_names: Optional<GeneralName[list]>;
-        export last name_constraints: Optional<NameConstraints>;
-        export last authority_key_identifier: Optional<AuthorityKeyIdentifier>;
-        export last subject_key_identifier: Optional<uint8[list]>;
-        export last policies: Optional<PolicyInformation[list]>;
-        export last policy_mappings: Optional<PolicyMapping[list]>;
-        export last policy_constraints: Optional<PolicyConstraints>;
-        export last inhibit_any_policy: Optional<int>;
-        export last crl_distribution_points: Optional<DistributionPoint[list]>;
-        export last authority_info_access: Optional<AccessDescription[list]>;
+        export last signature: List<uint8>;
+        export last basic_constraints: BasicConstraints?;
+        export last key_usage: KeyUsage?;
+        export last extended_key_usage: ExtendedKeyUsage?;
+        export last subject_alt_names: List<GeneralName>?;
+        export last issuer_alt_names: List<GeneralName>?;
+        export last name_constraints: NameConstraints?;
+        export last authority_key_identifier: AuthorityKeyIdentifier?;
+        export last subject_key_identifier: List<uint8>?;
+        export last policies: List<PolicyInformation>?;
+        export last policy_mappings: List<PolicyMapping>?;
+        export last policy_constraints: PolicyConstraints?;
+        export last inhibit_any_policy: int?;
+        export last crl_distribution_points: List<DistributionPoint>?;
+        export last authority_info_access: List<AccessDescription>?;
         /// @brief The TLS-encoded SignedCertificateTimestampList of RFC 6962 (read it with
         /// Std.Crypto.Pki.Transparency).
-        export last sct_list: Optional<uint8[list]>;
+        export last sct_list: List<uint8>?;
 
         /// @brief Takes the parts a successful `parse` collected.
-        export let init = func(p: CertificateParts) {
+        .Internal
+        export const init = func(p: CertificateParts) {
             der_bytes = p.der_bytes;
             tbs_bytes = p.tbs_bytes;
             version = p.version;
@@ -143,7 +144,7 @@ export let Certificate = module (
         };
 
         /// @brief The extension with the dotted OID.
-        export let extension = func(dotted: string) -> Optional<Extension> {
+        export const extension = func(dotted: string) -> Extension? {
             for (let e in extensions) {
                 if (e.oid.dotted == dotted) {
                     return Optional<Extension>.Some(e);
@@ -153,10 +154,10 @@ export let Certificate = module (
         };
 
         /// @brief Whether issuer and subject are the same name (RFC 5280's self-issued).
-        export let is_self_issued = func -> bool => issuer.equals(subject);
+        export const is_self_issued = func -> bool => issuer.equals(subject);
 
         /// @brief Whether basicConstraints says cA.
-        export let is_ca = func -> bool {
+        export const is_ca = func -> bool {
             match (basic_constraints) {
                 Optional.Some(b) => {
                     return b.ca;
@@ -169,17 +170,17 @@ export let Certificate = module (
         };
 
         /// @brief Whether the instant lies in [notBefore, notAfter], both inclusive (RFC 5280, 4.1.2.5).
-        export let is_valid_at = func(at: instant.Instant) -> bool =>
+        export const is_valid_at = func(at: instant.Instant) -> bool =>
             at.compare_to(not_before) != Ordering.Less && at.compare_to(not_after) != Ordering.Greater;
 
         /// @brief The SHA-256 of the DER.
-        export let fingerprint_sha256 = func -> uint8[list] => sha2.sha256(der_bytes);
+        export const fingerprint_sha256 = func -> List<uint8> => sha2.sha256(der_bytes);
 
         /// @brief The serial number as lowercase hexadecimal of its content bytes.
-        export let serial_hex = func -> string => hex.encode(serial);
+        export const serial_hex = func -> string => hex.encode(serial);
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Certificate) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Certificate) {
                 return false;
             }
             if (that.der_bytes.length != der_bytes.length) {
@@ -193,13 +194,13 @@ export let Certificate = module (
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "Certificate(<subject>, serial <hex>)".
-        export let.override to_string = func -> string => "Certificate(" .. subject.to_string() .. ", serial " .. serial_hex() .. ")";
+        export override const to_string = func -> string => "Certificate(" + subject.to_string() + ", serial " + serial_hex() + ")";
     );
 
-    let must = func<T>(value: Optional<T>) -> T {
+    let must = func<T>(value: T?) -> T {
         match (value) {
             Optional.Some(v) => {
                 return v;
@@ -211,27 +212,60 @@ export let Certificate = module (
         trap_with_message("invalid state: certificate part missing");
     };
 
+    /// @brief The first instant of 2050, from which a validity date must be a GeneralizedTime.
+    const Year2050: int64 = 2524608000;
+
+    /// @brief A validity date: UTCTime through 2049 and GeneralizedTime from 2050 (RFC 5280, section 4.1.2.5).
+    let validity_time = func(e: der.Element) -> Result<instant.Instant> {
+        last at = e.time()?;
+        if (e.tag_number == der.TagGeneralizedTime && at.epoch_seconds < Year2050) {
+            return fail<instant.Instant>(e.offset, "a validity date before 2050 must be a UTCTime");
+        }
+        return Result<instant.Instant>.Ok(at);
+    };
+
     let fail = func<T>(offset: int, message: string) -> Result<T> =>
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
     /// @brief Parses a DER certificate.
-    #[NoDiscard, Since("0.3.0")]
-    export let parse = func(bytes: uint8[list]) -> Result<Certificate> => parse_certificate(bytes, false);
+    .[NoDiscard, Since("0.3.0")]
+    export let parse = func(bytes: List<uint8>) -> Result<Certificate> => parse_certificate(bytes, false);
 
     /// @brief Parses a historical AMD Milan CA certificate using its original signed bytes.
-    #[Hidden, NoDiscard, Since("0.3.0")]
-    export let parse_amd_milan_ca = func(bytes: uint8[list]) -> Result<Certificate> {
+    .[Hidden, Internal, NoDiscard, Since("0.3.0")]
+    export let parse_amd_milan_ca = func(bytes: List<uint8>) -> Result<Certificate> {
         last cert = parse_certificate(bytes, true)?;
         last names = cert.subject.common_names();
-        if (not cert.is_ca() || names.length != 1 || (names[0] != "SEV-Milan" && names[0] != "ARK-Milan")) {
+        if (!cert.is_ca() || names.length != 1 || (names[0] != "SEV-Milan" && names[0] != "ARK-Milan")) {
             return fail<Certificate>(0, "expected an AMD Milan ASK or ARK certificate");
         }
         return Result<Certificate>.Ok(cert);
     };
 
-    let parse_certificate = func(bytes: uint8[list], amd_milan: bool) -> Result<Certificate> {
+    /// @brief The certificate as its encoding gives it: `der_bytes` parsed again as `parse` does, or as
+    /// `parse_amd_milan_ca` does for a certificate only that accepts. Library verdicts about a certificate
+    /// start from this parse.
+    .[Internal, NoDiscard]
+    export let from_encoding = func(certificate: Certificate) -> Result<Certificate> {
+        last strict = parse_certificate(certificate.der_bytes, false);
+        match (strict) {
+            Result.Ok(_) => {
+                return strict;
+            },
+            Result.Err(_) => {},
+        }
+        match (parse_amd_milan_ca(certificate.der_bytes)) {
+            Result.Ok(milan) => {
+                return Result<Certificate>.Ok(milan);
+            },
+            Result.Err(_) => {},
+        }
+        return strict;
+    };
+
+    let parse_certificate = func(bytes: List<uint8>, amd_milan: bool) -> Result<Certificate> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<Certificate>(0, "Certificate must be a SEQUENCE");
         }
         let p: CertificateParts = new;
@@ -250,7 +284,7 @@ export let Certificate = module (
         read_tbs(tbs, p, amd_milan)?;
         match (p.tbs_signature_algorithm) {
             Optional.Some(inner) => {
-                if (not inner.equals(outer_algorithm)) {
+                if (!inner.equals(outer_algorithm)) {
                     return fail<Certificate>(tbs.offset, "signature algorithms inside and outside the TBSCertificate differ");
                 }
             },
@@ -260,15 +294,15 @@ export let Certificate = module (
     };
 
     /// @brief Every CERTIFICATE block of PEM text, parsed.
-    #[NoDiscard, Since("0.3.0")]
-    export let parse_pem = func(text: string) -> Result<Certificate[list]> {
-        let out: Certificate[list] = new;
+    .[NoDiscard, Since("0.3.0")]
+    export let parse_pem = func(text: string) -> Result<List<Certificate>> {
+        let out: List<Certificate> = new;
         for (let block in pem.decode_all(text)?) {
             if (block.label == "CERTIFICATE") {
                 out.append(parse(block.der)?);
             }
         }
-        return Result<Certificate[list]>.Ok(out);
+        return Result<List<Certificate>>.Ok(out);
     };
 
     let read_tbs = func(tbs: der.Element, p: CertificateParts, amd_milan: bool) -> Result<Unit> {
@@ -290,8 +324,8 @@ export let Certificate = module (
         p.issuer = Optional<Name>.Some(names.parse(r.next_universal(der.TagSequence, "issuer")?)?);
         last validity = r.next_universal(der.TagSequence, "validity")?;
         let vr = validity.reader();
-        p.not_before = (vr.next()?).time()?;
-        p.not_after = (vr.next()?).time()?;
+        p.not_before = validity_time(vr.next()?)?;
+        p.not_after = validity_time(vr.next()?)?;
         vr.finish()?;
         p.subject = Optional<Name>.Some(names.parse(r.next_universal(der.TagSequence, "subject")?)?);
         p.public_key = Optional<SubjectPublicKeyInfo>.Some(public_keys.parse(r.next_universal(der.TagSequence,
@@ -320,14 +354,14 @@ export let Certificate = module (
                     return fail<Unit>(x.offset, "extensions need v3");
                 }
                 last list = x.explicit_inner()?;
-                if (not list.is_universal(der.TagSequence)) {
+                if (!list.is_universal(der.TagSequence)) {
                     return fail<Unit>(list.offset, "Extensions must be a SEQUENCE");
                 }
                 for (let item in list.children()?) {
                     last ext = extensions.parse_extension(item)?;
                     for (let seen in p.extensions) {
                         if (seen.oid.equals(ext.oid)) {
-                            return fail<Unit>(item.offset, "extension " .. ext.oid.dotted .. " appears twice");
+                            return fail<Unit>(item.offset, "extension " + ext.oid.dotted + " appears twice");
                         }
                     }
                     p.extensions.append(ext);
@@ -350,7 +384,7 @@ export let Certificate = module (
                 return Result<Unit>.Ok(u);
             },
             Result.Err(e) => {
-                return fail<Unit>(at, "malformed " .. oids.name_of(ext.oid.dotted) .. " extension");
+                return fail<Unit>(at, "malformed " + oids.name_of(ext.oid.dotted) + " extension");
             },
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -372,29 +406,29 @@ export let Certificate = module (
         } else if (id == oids.ExtKeyUsage) {
             p.extended_key_usage = Optional<ExtendedKeyUsage>.Some(extensions.parse_extended_key_usage(v)?);
         } else if (id == oids.SubjectAltName) {
-            p.subject_alt_names = Optional<GeneralName[list]>.Some(extensions.parse_general_names(v)?);
+            p.subject_alt_names = Optional<List<GeneralName>>.Some(extensions.parse_general_names(v)?);
         } else if (id == oids.IssuerAltName) {
-            p.issuer_alt_names = Optional<GeneralName[list]>.Some(extensions.parse_general_names(v)?);
+            p.issuer_alt_names = Optional<List<GeneralName>>.Some(extensions.parse_general_names(v)?);
         } else if (id == oids.NameConstraints) {
             p.name_constraints = Optional<NameConstraints>.Some(extensions.parse_name_constraints(v)?);
         } else if (id == oids.AuthorityKeyIdentifier) {
             p.authority_key_identifier = Optional<AuthorityKeyIdentifier>.Some(extensions.parse_authority_key_identifier(v)?);
         } else if (id == oids.SubjectKeyIdentifier) {
-            p.subject_key_identifier = Optional<uint8[list]>.Some(extensions.parse_subject_key_identifier(v)?);
+            p.subject_key_identifier = Optional<List<uint8>>.Some(extensions.parse_subject_key_identifier(v)?);
         } else if (id == oids.CertificatePolicies) {
-            p.policies = Optional<PolicyInformation[list]>.Some(extensions.parse_certificate_policies(v)?);
+            p.policies = Optional<List<PolicyInformation>>.Some(extensions.parse_certificate_policies(v)?);
         } else if (id == oids.PolicyMappings) {
-            p.policy_mappings = Optional<PolicyMapping[list]>.Some(extensions.parse_policy_mappings(v)?);
+            p.policy_mappings = Optional<List<PolicyMapping>>.Some(extensions.parse_policy_mappings(v)?);
         } else if (id == oids.PolicyConstraints) {
             p.policy_constraints = Optional<PolicyConstraints>.Some(extensions.parse_policy_constraints(v)?);
         } else if (id == oids.InhibitAnyPolicy) {
             p.inhibit_any_policy = Optional<int>.Some(extensions.parse_inhibit_any_policy(v)?);
         } else if (id == oids.CrlDistributionPoints) {
-            p.crl_distribution_points = Optional<DistributionPoint[list]>.Some(extensions.parse_crl_distribution_points(v)?);
+            p.crl_distribution_points = Optional<List<DistributionPoint>>.Some(extensions.parse_crl_distribution_points(v)?);
         } else if (id == oids.AuthorityInfoAccess) {
-            p.authority_info_access = Optional<AccessDescription[list]>.Some(extensions.parse_info_access(v)?);
+            p.authority_info_access = Optional<List<AccessDescription>>.Some(extensions.parse_info_access(v)?);
         } else if (id == oids.SctList) {
-            p.sct_list = Optional<uint8[list]>.Some(extensions.parse_sct_list(v)?);
+            p.sct_list = Optional<List<uint8>>.Some(extensions.parse_sct_list(v)?);
         }
         return Result<Unit>.Ok(Unit.Value);
     };

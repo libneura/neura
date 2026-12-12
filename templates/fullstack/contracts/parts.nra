@@ -1,10 +1,10 @@
 // The contract the page, the server and the desktop child share: the starting parts and the rule for a name.
-let strings = import:Std.Text.Strings;
+import Std.Text.Strings as strings;
 
 let Parts = module (
     /// @brief The parts a new stock list starts with.
-    export let starter_names = func -> string[list] {
-        last names: string[list] = new;
+    export let starter_names = func -> List<string> {
+        last names: List<string> = new;
         names.append("Bolt");
         names.append("Nut");
         names.append("Washer");

@@ -1,20 +1,22 @@
 /// @brief Mutable link storage owned by a view builder.
-#Internal
+.Internal
 export let Storage = module (
-    #NotThreadSafe
+    .NotThreadSafe
     export let Slot = class (
         export last index: uint32;
         /// The slot evaluated before this one; the builder sets it when it links the slot.
-        export let next: Slot = nil;
+        export let next: Slot? = nil;
 
-        export let init = func(index: uint32) => set;
+        export let init = func(index: uint32) {
+            instance.index = index;
+        };
 
         /// @brief Names the slot and its index.
-        export let.override to_string = func -> string => "Slot(" .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Slot(" + index.to_string() + ")";
     );
 
     /// @brief Preserves a slot's ordinary Neura type, including a callable's signature.
-    #NotThreadSafe
+    .NotThreadSafe
     export let Payload = class<T>:Slot (
         export last value: T;
 
@@ -24,6 +26,6 @@ export let Storage = module (
         };
 
         /// @brief Names the payload and its slot index.
-        export let.override to_string = func -> string => "Payload(" .. index.to_string() .. ")";
+        export override let to_string = func -> string => "Payload(" + index.to_string() + ")";
     );
 );

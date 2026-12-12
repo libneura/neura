@@ -1,0 +1,9 @@
+error[E0403]: cannot convert R? to S?
+  --> $DIR/conversion-under-optional-record.nra:11:35
+   |
+11 | const cast = func(r: R?) -> S? => r as S?;
+   |                                   ^^^^^^^ an optional is not converted
+   |
+   = help: unwrap it first: '(r as R) as S?'
+
+For more information about this error, try `neura explain E0403`.

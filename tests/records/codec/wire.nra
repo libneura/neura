@@ -1,21 +1,21 @@
-let json = import:Std.Encoding.Json;
-let errors = import:Std.Core.Error;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Core.Error as errors;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
-let Key = record (id: uint64);
-let Entry = record (key: Key, low: int64, note: Optional<string>);
-let Variant = enum<T> (Stop, Pair(T, T), Named { key: Key });
-let Envelope = record (entry: Entry, payload: Variant<int>, tuple: [bool, float64]);
-let Number = record (real: float64);
+const Key = record (id: uint64);
+const Entry = record (key: Key?, low: int64, note: string?);
+const Variant = enum<T> (Stop, Pair(T, T), Named { key: Key });
+const Envelope = record (entry: Entry?, payload: Variant<int>, tuple: (bool, float64));
+const Number = record (real: float64);
 let EntryJson = derive json.Codec<Entry>;
 let VariantJson = derive json.Codec<Variant<int>>;
 let EnvelopeJson = derive json.Codec<Envelope>;
 let NumberJson = derive json.Codec<Number>;
 
-let result_line = func<T>(value: Result<T>) {
+const result_line = func<T>(value: Result<T>) {
     match (value) {
         Result.Ok(_) => { console.print_line("ok"); },
         Result.Err(e) => {
@@ -31,7 +31,7 @@ let result_line = func<T>(value: Result<T>) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last text = "{\"key\":{\"id\":18446744073709551615},\"low\":-9223372036854775808}";
         match (EntryJson.decode(text)) {
             Result.Ok(entry) => {
@@ -52,7 +52,7 @@ let App = module:program.Entry (
         result_line(EntryJson.decode("{\"key\":null,\"low\":1.0}"));
         result_line(EntryJson.decode("{\"key\":null,\"low\":1e2}"));
         result_line(EntryJson.decode("{\"key\":{\"id\":18446744073709551616},\"low\":0}"));
-        result_line(NumberJson.encode(new Number(float64.from_bits(9221120237041090561))));
+        result_line(NumberJson.encode(Number(float64.from_bits(9221120237041090561))));
         result_line(NumberJson.decode("{\"real\":1e999}"));
         result_line(VariantJson.decode("{\"variant\":\"Stop\"}"));
         result_line(VariantJson.decode("{\"variant\":\"Stop\",\"payload\":null}"));

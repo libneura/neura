@@ -1,0 +1,58 @@
+// A 'mut' method receives the caller's place, borrowed for the call: its
+// writes reach the place at once, and a read of the place through another
+// path during the call sees them, as a write through that path is seen
+// through 'instance'. A 'mut' method calls another on 'instance', and an
+// '&R' parameter is a receiver for one.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int, z: int) (
+    export mut const translate = func(dx: int) {
+        x += dx;
+        instance.y = y + dx;
+    };
+    export mut const twice = func(dx: int) {
+        translate(dx);
+        instance.translate(dx);
+    };
+    export mut const watch = func(h: H) -> string {
+        x = 50;
+        const seen = h.p.x;
+        h.p.y = 60;
+        return seen.to_string() + " " + y.to_string();
+    };
+);
+const H = class (export let p: P);
+let g: P = P(0, 0, 0);
+
+const via = func(p: &P) { p.translate(100); };
+const moved = func(p: P) -> P {
+    p.translate(1000);
+    return p;
+};
+const S = class (
+    export static let s: P = P(0, 0, 9);
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = P(1, 2, 3);
+        p.translate(10);
+        console.print_line(p.to_string());
+        p.twice(1);
+        console.print_line(p.to_string());
+        let h = new H(P(1, 1, 1));
+        h.p.translate(5);
+        console.print_line(h.p.to_string());
+        console.print_line(h.p.watch(h) + " " + h.p.to_string());
+        g.translate(7);
+        console.print_line(g.to_string());
+        via(&p);
+        via(&h.p);
+        console.print_line(p.to_string() + " " + h.p.to_string());
+        console.print_line(moved(p).to_string() + " " + p.to_string());
+        S.s.twice(2);
+        console.print_line(S.s.to_string());
+        return program.ExitCode.Ok;
+    };
+);

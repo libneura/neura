@@ -1,0 +1,90 @@
+// Parameter defaults that are payload-free variants of generic enums
+// (docs/design/Calls030.md): each instance of the enum names its own copy of
+// the variant, so the default survives specialization (E0899 regression).
+import Std.Core.Optional as optional;
+import Std.Test as test;
+
+let DefaultVariantTests = module (
+    const Maybe = enum<T> (Nothing, Just(T));
+    const Either = enum<A, B> (Neither, Left(A), Right(B));
+    const Light = enum (Red, Green);
+
+    let library = func(value: int? = optional.Optional<int>.None) -> int => match (value) {
+        optional.Optional.None => -1,
+        optional.Optional.Some(item) => item,
+    };
+
+    let declared = func(value: Maybe<int> = Maybe<int>.Nothing) -> int => match (value) {
+        Maybe.Nothing => -1,
+        Maybe.Just(item) => item,
+    };
+
+    let two = func(value: Either<int, string> = Either<int, string>.Neither) -> string => match (value) {
+        Either.Neither => "neither",
+        Either.Left(number) => number.to_string(),
+        Either.Right(text) => text,
+    };
+
+    // Two instances of one generic enum, each with its own default.
+    let texts = func(value: Maybe<string> = Maybe<string>.Nothing) -> string => match (value) {
+        Maybe.Nothing => "nothing",
+        Maybe.Just(item) => item,
+    };
+
+    let nested = func(value: Maybe<Maybe<int>> = Maybe<Maybe<int>>.Nothing) -> int => match (value) {
+        Maybe.Nothing => -2,
+        Maybe.Just(inner) => declared(inner),
+    };
+
+    let plain = func(value: Light = Light.Green) -> Light => value;
+
+    // A generic function whose default does not mention its type parameter:
+    // each copy keeps the default.
+    let generic = func<T>(item: T, value: Maybe<int> = Maybe<int>.Nothing) -> int => declared(value);
+
+    // A method of a generic class: its copy per instance keeps the default.
+    let Box = class<T> (export let item: T) (
+        export let count = func(value: Maybe<int> = Maybe<int>.Nothing) -> int => declared(value);
+    );
+
+    export let test_library_enum = func() -> void {
+        test.assert_equal_int32(-1, library());
+        test.assert_equal_int32(6, library(optional.Optional<int>.Some(6)));
+        test.assert_equal_int32(-1, library(optional.Optional<int>.None));
+    };
+
+    export let test_declared_enum = func() -> void {
+        test.assert_equal_int32(-1, declared());
+        test.assert_equal_int32(3, declared(Maybe<int>.Just(3)));
+        test.assert_equal_string("nothing", texts());
+        test.assert_equal_string("text", texts(Maybe<string>.Just("text")));
+    };
+
+    export let test_two_parameter_enum = func() -> void {
+        test.assert_equal_string("neither", two());
+        test.assert_equal_string("7", two(Either<int, string>.Left(7)));
+        test.assert_equal_string("right", two(Either<int, string>.Right("right")));
+    };
+
+    export let test_nested_instance = func() -> void {
+        test.assert_equal_int32(-2, nested());
+        test.assert_equal_int32(-1, nested(Maybe<Maybe<int>>.Just(Maybe<int>.Nothing)));
+        test.assert_equal_int32(8, nested(Maybe<Maybe<int>>.Just(Maybe<int>.Just(8))));
+    };
+
+    export let test_non_generic_enum = func() -> void {
+        test.assert(plain() == Light.Green);
+        test.assert(plain(Light.Red) == Light.Red);
+    };
+
+    export let test_generic_function = func() -> void {
+        test.assert_equal_int32(-1, generic<string>("x"));
+        test.assert_equal_int32(9, generic<bool>(true, Maybe<int>.Just(9)));
+    };
+
+    export let test_generic_class_method = func() -> void {
+        let box = new Box<string>("x");
+        test.assert_equal_int32(-1, box.count());
+        test.assert_equal_int32(5, box.count(Maybe<int>.Just(5)));
+    };
+);

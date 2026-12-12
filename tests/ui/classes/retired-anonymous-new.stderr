@@ -1,0 +1,13 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-new.nra:4:20
+  |
+4 |     let made = new class (export let x: int = 99; export let label: string = "body";)();
+  |                    ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+help: construct the anonymous record
+  |
+4 |     let made = record { x: 99, label: "body" };
+  |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0298`.

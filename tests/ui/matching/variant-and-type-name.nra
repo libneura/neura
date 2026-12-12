@@ -1,0 +1,23 @@
+// A whole pattern that is a name: a variant of the matched enum first, then
+// a type. 'Figure.Circle' is the variant although a class 'Circle' is
+// visible, and on a Shape 'Circle' is the class. An unqualified 'Circle' on
+// a Figure is read as the variant, which is written with its enum (E0412).
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const Figure = enum (Circle, Square);
+const variant = func(figure: Figure) -> int => match (figure) {
+    Figure.Circle => 1,
+    _ => 2,
+};
+const type = func(shape: Shape) -> int => match (shape) {
+    Circle => 1,
+    _ => 2,
+};
+const unqualified = func(figure: Figure) -> int => match (figure) {
+    Circle => 1,
+    _ => 2,
+};

@@ -1,0 +1,16 @@
+error[E0911]: class 'Secret' is internal to its library
+  --> $DIR/internal-inferred-new.nra:6:29
+   |
+ 6 | let total: int32 = kit.take(new);
+   |                             ^^^ used outside the library that declares it
+  ::: $DIR/acme/kit.nra:2:5
+   |
+ 2 |     .Internal
+   |     --------- 'Secret' is marked internal here
+...
+27 |     export let take = func(s: Secret) -> int32 => s.v;
+   |                            - parameter 's' is declared here
+   |
+   = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories
+
+For more information about this error, try `neura explain E0911`.

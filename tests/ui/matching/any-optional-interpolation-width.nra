@@ -1,0 +1,2 @@
+// An any? as the nested width of a hole is refused as formatting.
+const read = func(n: int, v: any?) -> string => $"[{n:{v}}]";

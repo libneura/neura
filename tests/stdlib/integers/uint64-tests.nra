@@ -1,9 +1,9 @@
-let error = import:Std.Core.Error;
-let ints = import:Std.Core.UInt64;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Core.UInt64 as ints;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // UInt64 against reference vectors computed with Python's unbounded integers
 // (generated; the operands are the boundary values of Stdlib.md section 17:
@@ -530,7 +530,7 @@ let UInt64Tests = module (
         }
     };
 
-    let check_optional = func(actual: optional.Optional<uint64>, present: bool, expected: uint64, what: string, index: int) -> void {
+    let check_optional = func(actual: uint64?, present: bool, expected: uint64, what: string, index: int) -> void {
         match (actual) {
             optional.Optional.None => {
                 check(!present, what, index);

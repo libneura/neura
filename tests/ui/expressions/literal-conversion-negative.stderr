@@ -1,0 +1,9 @@
+error[E0424]: -1 is outside the range of uint32
+ --> $DIR/literal-conversion-negative.nra:3:16
+  |
+3 | let negative = -1 as uint32;
+  |                ^^
+  |
+  = help: int32 holds -1
+
+For more information about this error, try `neura explain E0424`.

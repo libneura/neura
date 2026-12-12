@@ -4,6 +4,10 @@
 #include "jit/jit.hpp"
 #include "lift/evaluate.hpp"
 
+#ifndef NEURA_WASM_RUNTIME
+#include "tier3.hpp"
+#endif
+
 #include <algorithm>
 #include <cassert>
 #include <functional>
@@ -826,10 +830,11 @@ private:
                 const bool resumes = exit.kind == nvr::ExitKind::Continue || exit.kind == nvr::ExitKind::Call ||
                                      exit.kind == nvr::ExitKind::State || exit.kind == nvr::ExitKind::Host ||
                                      exit.kind == nvr::ExitKind::Scheduler;
-                // A kernel charges steps the Budget did not count: its resume is
-                // an entry, so a checkpoint, although the program follows it.
-                const bool kernel = exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::Kernel;
-                if (!resumes || (edge(local, exit) && exit.kind != nvr::ExitKind::Call && !kernel)) continue;
+                // Helpers that charge extra steps need a checkpoint before
+                // the next block, even when the program follows the resume.
+                const bool charges_steps = exit.kind == nvr::ExitKind::State &&
+                    (exit.operation == nvr::StateOp::Kernel || exit.operation == nvr::StateOp::AppendRun);
+                if (!resumes || (edge(local, exit) && exit.kind != nvr::ExitKind::Call && !charges_steps)) continue;
                 if (in_region(exit.resume)) entry[local_.at(exit.resume)] = 1;
                 if (exit.kind == nvr::ExitKind::Host && in_region(exit.error_resume)) {
                     entry[local_.at(exit.error_resume)] = 1;
@@ -862,7 +867,7 @@ private:
             }
         }
         for (std::uint32_t local = 0; local < n; ++local) {
-            if (entry[local] || head[local]) region_.entries.push_back({blocks_[local], 0, {}, {}});
+            if (entry[local] || head[local]) region_.entries.push_back({blocks_[local], 0, {}, {}, head[local] != 0});
         }
     }
 
@@ -2060,7 +2065,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
     };
     auto formation = tier2::form_program(image_, function, form, options_.checkable);
 
-    const std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     auto& found = programs_[function];
     const auto patience = std::uint64_t{options_.region_after} * options_.region_patience;
     if (found.state == RegionEntry::State::Settled) {
@@ -2093,9 +2098,28 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
         return {nullptr, false, found.next_attempt};
     }
     found.state = RegionEntry::State::Settled;
+    const auto settled = [&](RegionResolution result) {
+#ifndef NEURA_WASM_RUNTIME
+        if (native_enabled() && options_.native_inlining) {
+            // Initial settlement is a cold path. Consult the recorded
+            // dependencies here, with no poll on interpreted or native calls.
+            std::vector<std::pair<const tier2::Region*, tier3::Variant>> callers;
+            for (const auto& code : native_owned_) {
+                const auto& pending = code->pending_callees;
+                if (!code->rebuild_attempted && std::binary_search(pending.begin(), pending.end(), function) &&
+                    std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
+                        return programs_[callee].state == RegionEntry::State::Settled;
+                    })) callers.emplace_back(code->ir.region, code->ir.variant);
+            }
+            lock.unlock();
+            for (const auto& [caller, variant] : callers) compile_native(*caller, variant);
+        }
+#endif
+        return result;
+    };
     if (!formation.region) {
         ++statistics_.program_rejections[formation.reason];
-        return {nullptr, true, 0};
+        return settled({nullptr, true, 0});
     }
     found.formed_after = settled_before;
     found.refresh_at = !formation.pending ? 0 : options_.defer_proofs ? next_check(arrivals) : arrivals * 4;
@@ -2115,7 +2139,7 @@ TierCache::RegionResolution TierCache::program(std::uint32_t function, std::uint
 #ifndef NEURA_WASM_RUNTIME
     if (std::getenv("NEURA_TIER_DUMP")) std::fputs(tier2::describe(*found.region).c_str(), stderr);
 #endif
-    return {found.region.get(), true, found.refresh_at};
+    return settled({found.region.get(), true, found.refresh_at});
 }
 
 #ifndef NEURA_WASM_RUNTIME

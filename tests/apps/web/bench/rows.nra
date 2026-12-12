@@ -1,19 +1,19 @@
 // The 1,000-row keyed list of budgets B-W5, B-W6 and B-W7 (docs/design/Apps030.md, "Budgets"), measured in a
 // browser by tests/apps/web/bench-web.py. Each row is a component over its own state, so a click on a row's button
 // renders that row alone; Reverse renders the list in the other order, and the rows, which do not render, move.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 let row_view = html(key: string, count: int32, on_add: func(ui.ClickEvent) -> void) {
     <span>{key}</span> <button type="button" data-key={key} on:click={on_add}>{count}</button>
 };
 
-let rows_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], views: ui.View[list],
+let rows_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>, views: List<ui.View>,
                      on_reverse: func(ui.ClickEvent) -> void) {
     <button type="button" id="reverse" on:click={on_reverse}>Reverse</button>
     <ul id="rows">
@@ -23,7 +23,7 @@ let rows_view = html(indexes: frozen.FrozenList<int32>, keys: string[list], view
     </ul>
 };
 
-let make_row = func(key: string) -> ui.Component {
+const make_row = func(key: string) -> ui.Component {
     last count = new ui.State<int32>(0);
     last add = new func(event: ui.ClickEvent) {
         count.update(func(value: int32) -> int32 => value + 1);
@@ -32,8 +32,8 @@ let make_row = func(key: string) -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        last rows: ui.Component[list] = new;
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last rows: List<ui.Component> = new;
         for (let i = 0; i < 1000; i++) {
             rows.append(make_row("r" + i.to_string()));
         }
@@ -42,11 +42,11 @@ let Main = module:program.Entry (
             reversed.update(func(value: bool) -> bool => !value);
         };
         last page = ui.component<bool>(reversed, new func(backwards: bool) -> ui.View {
-            last indexes: int32[list] = new;
-            last keys: string[list] = new;
-            last views: ui.View[list] = new;
+            last indexes: List<int32> = new;
+            last keys: List<string> = new;
+            last views: List<ui.View> = new;
             for (let i = 0; i < rows.length; i++) {
-                last at = backwards ? rows.length - 1 - i : i;
+                last at = if (backwards) rows.length - 1 - i else i;
                 indexes.append(i as int32);
                 keys.append("r" + at.to_string());
                 views.append(ui.slot(rows[at]));

@@ -1,0 +1,15 @@
+// A record does not contain what lies behind a class reference it holds
+// (Types.md, Exclusivity: a class reference is not the storage), so
+// 'both(&p, &p.c.count)' is accepted; the same field behind one reference
+// borrowed twice still conflicts (E0599).
+let C = class (
+    export let count: int = 0;
+);
+const P = record (let x: int, let c: C);
+const both = func(p: &P, v: &int) { };
+const add = func(a: &int, b: &int) { };
+const f = func() {
+    let p = P(1, new C());
+    both(&p, &p.c.count);
+    add(&p.c.count, &p.c.count);
+};

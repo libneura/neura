@@ -1,0 +1,69 @@
+import * from Std.Core.Result;
+import Std.Crypto.Random.ChaCha20Drbg as drbgs;
+import * from Std.Random.RandomSource;
+
+/// @brief The cryptographic `RandomSource`: output from the library's ChaCha20 DRBG
+/// (`Std.Crypto.Random.ChaCha20Drbg.fork_safe`), seeded with 32 bytes (256 bits) from the operating system and
+/// reseeded from it after a fork or a VM clone.
+///
+/// Pass it to every API that sends what it draws to a peer: DNS query IDs, WebSocket masking keys and
+/// `Sec-WebSocket-Key`, trace and span IDs, peer-visible jitter and endpoint choice, and version 4 UUIDs. Its
+/// output cannot be reproduced; tests pass a seeded `Std.Random.Random` instead, which makes the values
+/// predictable. It needs the entropy capability at `create` and for every output, so every member makes a host
+/// request: a parallel map worker cannot use one (E0601), and a seeded `Random` can.
+///
+/// A step is eight DRBG bytes read least significant first; `next_float64` is the top 53 bits of a step times
+/// 2^-53, as in `Random`, and `next_int_below` is the DRBG's own `next_below`.
+/// @see [Std.Random.SecureRandom](https://github.com/libneura/neura/wiki/Stdlib-Random-SecureRandom)
+.Since("0.3.1")
+export let SecureRandom = module (
+    /// @brief Restricts construction to `create`.
+    const Seal = enum (Token);
+
+    /// @brief A generator over a fork-safe ChaCha20 DRBG.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const SecureRandom = class implements RandomSource (
+        /// @brief The DRBG every member draws from.
+        let drbg: drbgs.ChaCha20Drbg;
+
+        /// @brief Wraps the DRBG `create` made.
+        export const init = func(seal: Seal, source: drbgs.ChaCha20Drbg) {
+            drbg = source;
+        };
+
+        /// @brief Eight DRBG bytes, least significant first.
+        export const next_uint64 = func -> uint64 => drbg.next_uint64();
+
+        /// @brief Four DRBG bytes, least significant first.
+        export const next_uint32 = func -> uint32 => drbg.next_uint32();
+
+        /// @brief Uniform in 0 up to but excluding `bound` (`ChaCha20Drbg.next_below`: 32-bit draws above the
+        /// largest multiple of `bound` are rejected). A bound below 1 traps with "invalid argument: bound must be
+        /// positive".
+        export const next_int_below = func(bound: int) -> int => drbg.next_below(bound);
+
+        /// @brief The top 53 bits of one step times 2^-53: uniform in 0 up to but excluding 1.
+        export const next_float64 = func -> float64 =>
+            ((next_uint64() >> 11) as float64) * 0.00000000000000011102230246251565404236316680908203125;
+
+        /// @brief A new list of `count` DRBG bytes. A negative count traps with "invalid argument: negative count".
+        export const fill_bytes = func(count: int) -> List<uint8> {
+            if (count < 0) {
+                trap_with_message("invalid argument: negative count");
+            }
+            return drbg.fill(count);
+        };
+
+        /// @brief Names the generator; the state is never shown.
+        export override const to_string = func -> string => "SecureRandom";
+    );
+
+    /// @brief A new generator. Needs the entropy capability; a denied or failed request is the Io error of
+    /// `ChaCha20Drbg.fork_safe` (CapabilityDenied when denied), and nothing falls back to a non-cryptographic
+    /// generator. A crypto policy that forbids `ChaCha20Drbg` traps, as the DRBG does.
+    .[NoDiscard, Since("0.3.1")]
+    export let create = func -> Result<SecureRandom> {
+        last source = drbgs.fork_safe()?;
+        return Result<SecureRandom>.Ok(new SecureRandom(Seal.Token, source));
+    };
+);

@@ -7,6 +7,7 @@
 
 #include "nvm/tier1.hpp"
 #include "nvm/tier2.hpp"
+#include "nvm/heap.hpp"
 #include "nvm/tier3.hpp"
 
 #include <algorithm>
@@ -445,7 +446,7 @@ nvr::Image overwritten_slot_image() {
     using Kind = nvr::TypeKind;
     using nvr::ValueKind;
     nvr::Image image;
-    // 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 uint8[list]
+    // 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 List<uint8>
     image.types = {{Kind::Void}, {Kind::Signed, 32}, {Kind::Text}, {Kind::Array, 0, 2}, {Kind::Unsigned, 8},
                    {Kind::List, 0, 4}};
     image.constants = {nvr::Constant{1, {9, 0, 0, 0}}, nvr::Constant{4, {0xFF}}, nvr::Constant{1, {7, 0, 0, 0}}};
@@ -548,21 +549,6 @@ Stopped stop_after(const nvr::Image& image, std::uint64_t steps) {
     stopped.execution = std::make_unique<nvm::Execution>(image, std::vector<std::string>{}, limits);
     stopped.event = stopped.execution->advance();
     return stopped;
-}
-
-void check_same_frames(const std::vector<nvm::Execution::Tier3Frame>& actual,
-                       const std::vector<nvm::Execution::Tier3Frame>& expected, const std::string& label) {
-    check_equal(actual.size(), expected.size(), label + " frame count");
-    for (std::size_t i = 0; i < std::min(actual.size(), expected.size()); ++i) {
-        const auto where = label + " frame " + std::to_string(i);
-        check_equal(actual[i].function, expected[i].function, where + " function");
-        check_equal(actual[i].block, expected[i].block, where + " block");
-        check_equal(actual[i].return_slot, expected[i].return_slot, where + " return slot");
-        check_equal(actual[i].return_block, expected[i].return_block, where + " return block");
-        check_equal(actual[i].boundary, expected[i].boundary, where + " boundary");
-        check(actual[i].slots == expected[i].slots, where + " slots");
-        check(actual[i].initialized == expected[i].initialized, where + " initialized flags");
-    }
 }
 
 } // namespace
@@ -1093,6 +1079,90 @@ NEURA_TEST(tier3, the_verifier_rejects_a_crafted_violation_of_each_rule) {
         copy.insts[at.id].guard = guard_id;
         const auto violations = t3::verify(*found.image, copy);
         check(!reports_rule(violations, "V10"), "a guard before its check is accepted by V10");
+    }
+}
+
+// V10 and V12 tie each heap access to the checks that make it safe
+// (docs/design/MemorySafety031.md, gaps 2 to 4): an element access or a
+// widening store names the bounds check of its own index against the length
+// of the entry it accesses, and a read or write at a fixed offset of an entry
+// has a dominating kind check of that entry whose test admits only entries
+// with those words.
+NEURA_TEST(tier3, the_verifier_ties_each_heap_access_to_its_own_checks) {
+    const auto all = everything(environment);
+    const auto checked_element = [](const t3::Function& ir, const t3::Inst& in) {
+        return (in.op == t3::Op::LoadElement || in.op == t3::Op::StoreElement) && in.guard != t3::none &&
+               ir.insts[in.guard].op == t3::Op::CheckIndex;
+    };
+    const auto with_checked_element = [&](const t3::Function& ir) {
+        return std::any_of(ir.blocks.begin(), ir.blocks.end(), [&](const t3::Block& block) {
+            return std::any_of(block.insts.begin(), block.insts.end(),
+                               [&](std::uint32_t id) { return checked_element(ir, ir.insts[id]); });
+        });
+    };
+    // V10: the access reads another index than its check compares.
+    {
+        const auto found = find_ir(all, with_checked_element);
+        check(found.ir != nullptr, "an IR with an element access and its bounds check");
+        expect_rejected(*found.image, *found.ir, "V10", "V10 another index", [&](t3::Function& ir) {
+            const auto at = locate(ir, [&](const t3::Inst& in) { return checked_element(ir, in); });
+            const auto access = ir.insts[at.id];
+            const auto other = insert(ir, at.block, at.index,
+                                      constant_inst(123457, 64, access.origin_block, access.origin_function));
+            ir.insts[at.id].operands[1] = other;
+        });
+        // ... and the check compares the index with a constant, not a length.
+        expect_rejected(*found.image, *found.ir, "V10", "V10 not a length", [&](t3::Function& ir) {
+            const auto at = locate(ir, [&](const t3::Inst& in) { return checked_element(ir, in); });
+            const auto check_id = ir.insts[at.id].guard;
+            const auto c = ir.insts[check_id];
+            const auto place = locate(ir, [&](const t3::Inst& in) { return &in == &ir.insts[check_id]; });
+            const auto other = insert(ir, place.block, place.index, constant_inst(1U << 20, 64, c.origin_block, c.origin_function));
+            ir.insts[check_id].operands[1] = other;
+        });
+        // ... and a bounds proof on an op that is no element access.
+        const auto field = find_ir(all, [](const t3::Function& ir) { return has_op(ir, t3::Op::LoadField); });
+        check(field.ir != nullptr, "an IR with a field read");
+        expect_rejected(*field.image, *field.ir, "V10", "V10 a bounds proof on a field read", [](t3::Function& ir) {
+            const auto at = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::LoadField; });
+            ir.insts[at.id].flags |= t3::BoundsProven;
+        });
+    }
+    // The widening store's rule: tier3_heap_tests.cpp, whose widening image has one.
+    // V12: a field read through a lookup that lets nil through, at a field
+    // past the layouts its kind check admits, or with no kind check at all;
+    // and a length read whose kind check admits objects.
+    {
+        const auto found = find_ir(all, [](const t3::Function& ir) { return has_op(ir, t3::Op::LoadField); });
+        const auto field_at = [](t3::Function& ir) { return locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::LoadField; }); };
+        expect_rejected(*found.image, *found.ir, "V12", "V12 a nil-passing lookup", [&](t3::Function& ir) {
+            const auto at = field_at(ir);
+            ir.insts[ir.insts[at.id].operands[0]].imm |= 1U;
+        });
+        expect_rejected(*found.image, *found.ir, "V12", "V12 a field past the layouts", [&](t3::Function& ir) {
+            const auto at = field_at(ir);
+            ir.insts[at.id].imm = 100000;
+        });
+        expect_rejected(*found.image, *found.ir, "V12", "V12 no kind check", [&](t3::Function& ir) {
+            const auto at = field_at(ir);
+            const auto entry = ir.insts[at.id].operands[0];
+            for (auto& block : ir.blocks) {
+                std::erase_if(block.insts, [&](std::uint32_t id) {
+                    return ir.insts[id].op == t3::Op::CheckKind && ir.insts[id].operands[0] == entry;
+                });
+            }
+        });
+        const auto length = find_ir(all, [](const t3::Function& ir) { return has_op(ir, t3::Op::LoadLength); });
+        check(length.ir != nullptr, "an IR with a length read");
+        expect_rejected(*length.image, *length.ir, "V12", "V12 a length of an object", [](t3::Function& ir) {
+            const auto at = locate(ir, [](const t3::Inst& in) { return in.op == t3::Op::LoadLength; });
+            const auto entry = ir.insts[at.id].operands[0];
+            for (auto& in : ir.insts) {
+                if (in.op == t3::Op::CheckKind && in.operands[0] == entry) {
+                    ir.type_tests[in.imm].kind = static_cast<std::uint8_t>(nvm::EntryKind::Object);
+                }
+            }
+        });
     }
 }
 

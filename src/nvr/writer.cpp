@@ -1,4 +1,5 @@
 #include "format.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <array>
@@ -286,7 +287,34 @@ std::vector<Section> sections(const Image& image, std::uint16_t minor) {
         });
     }
     if (image.transferable_layouts) {
-        add("TRNS", true, [&](Output& out) { indices(out, *image.transferable_layouts); });
+        add("TRNS", true, [&](Output& out) {
+            indices(out, *image.transferable_layouts);
+            if (minor >= pointer_minor_version) {
+                vector(out, image.transferable_cell_layouts, [](Output& writer, const TransferableCellLayout& cell) {
+                    writer.u32(cell.cell_layout);
+                    writer.u32(cell.box_layout);
+                });
+            }
+        });
+    }
+    std::vector<std::array<std::uint32_t, 3>> non_nil_receivers;
+    if (minor >= 2) {
+        for (std::uint32_t fi = 0; fi < image.functions.size(); ++fi) {
+            const auto& blocks = image.functions[fi].blocks;
+            for (std::uint32_t bi = 0; bi < blocks.size(); ++bi) {
+                const auto& exits = blocks[bi].exits;
+                for (std::uint32_t ei = 0; ei < exits.size(); ++ei) {
+                    if (exits[ei].receiver_non_nil) non_nil_receivers.push_back({fi, bi, ei});
+                }
+            }
+        }
+    }
+    if (!non_nil_receivers.empty()) {
+        add("NILP", false, [&](Output& out) {
+            vector(out, non_nil_receivers, [](Output& o, const auto& location) {
+                for (const auto index : location) o.u32(index);
+            });
+        });
     }
     for (const auto& raw : image.other_sections) {
         for (char c : raw.tag) {
@@ -350,14 +378,76 @@ bool concurrent_image(const Image& image) {
     return false;
 }
 
+// Whether `exit` is a select with a Request arm (NVR 1.14). The writer and
+// the loader read arm kinds the same way: a uint32 constant whose payload is
+// the kind in little-endian order.
+bool selects_a_request(const Image& image, const Exit& exit) {
+    if (exit.kind != ExitKind::Scheduler || exit.scheduler != SchedulerOp::Select) return false;
+    for (std::size_t index = 0; index < exit.arguments.size();) {
+        const auto& kind = exit.arguments[index];
+        if (kind.kind != ValueKind::Constant || kind.index >= image.constants.size()) return false;
+        std::uint32_t code = 0;
+        const auto& payload = image.constants[kind.index].payload;
+        for (std::size_t byte = 0; byte < payload.size() && byte < 4; ++byte) {
+            code |= static_cast<std::uint32_t>(payload[byte]) << (8 * byte);
+        }
+        if (code == static_cast<std::uint32_t>(SelectArm::Request)) return true;
+        index += code == static_cast<std::uint32_t>(SelectArm::Send) ? 3 : 2;
+    }
+    return false;
+}
+
+bool uses_class_hooks(const Image& image) {
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::State && (is_hook_operation(exit.operation) || extended_reference_state(exit)))
+                    return true;
+    return false;
+}
+
 std::uint16_t required_minor_version(const Image& image) {
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::Trap &&
+                    (exit.reason == static_cast<std::uint32_t>(TrapReason::NilReference) ||
+                     exit.reason == static_cast<std::uint32_t>(TrapReason::AbsentOptional)))
+                    return optional_minor_version;
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if ((exit.kind == ExitKind::Scheduler && is_request_operation(exit.scheduler)) ||
+                    selects_a_request(image, exit))
+                    return started_request_minor_version;
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::State && exit.operation == StateOp::RegisterSoftCell)
+                    return soft_minor_version;
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::State && exit.operation == StateOp::RetainObjectStorage)
+                    return object_storage_minor_version;
+    if (!image.transferable_cell_layouts.empty()) return pointer_minor_version;
+    bool concat = false;
+    bool append_run = false;
     for (const auto& function : image.functions) {
         for (const auto& block : function.blocks) {
             for (const auto& exit : block.exits) {
-                if (exit.kind == ExitKind::State && exit.operation == StateOp::ConcatText) return concat_minor_version;
+                if ((exit.kind == ExitKind::State && exit.operation == StateOp::RetainCellStorage) ||
+                    (exit.kind == ExitKind::Trap && exit.reason == static_cast<std::uint32_t>(
+                                                                     TrapReason::StaleCollectionView)))
+                    return pointer_minor_version;
+                if (exit.kind != ExitKind::State) continue;
+                if (exit.operation == StateOp::AppendRun) append_run = true;
+                if (exit.operation == StateOp::ConcatText) concat = true;
             }
         }
     }
+    if (append_run) return append_run_minor_version;
+    if (concat) return concat_minor_version;
     for (const auto& function : image.functions) {
         for (const auto& block : function.blocks) {
             for (const auto& exit : block.exits) {
@@ -436,14 +526,29 @@ std::uint16_t required_minor_version(const Image& image) {
     return version;
 }
 
+std::uint16_t written_minor_version(const Image& image) {
+    // The declared version, raised to the lowest one whose features the
+    // image uses: an assembled or loaded image keeps the version it declares.
+    auto minor = std::max(image.minor_version, required_minor_version(image));
+    // An image with record descriptors needs 1.17. A RECD section read from
+    // an older image stays opaque, so the loader does not require the
+    // version for it.
+    if (std::ranges::any_of(image.other_sections, [](const RawSection& raw) { return raw.tag == record_descriptors_tag; }))
+        minor = std::max(minor, record_descriptors_minor_version);
+    return minor <= released_minor_version ? minor : minor_version;
+}
+
 std::vector<std::uint8_t> encode(const Image& image) {
     if (image.minor_version > minor_version) {
         throw std::invalid_argument("the image records an unsupported minor version");
     }
-    const auto minor = std::max(image.minor_version, required_minor_version(image));
+    const auto minor = written_minor_version(image);
+    if (minor >= no_hooks_minor_version && uses_class_hooks(image))
+        throw std::invalid_argument("class hook operations exist only in images before NVR 1." +
+                                    std::to_string(no_hooks_minor_version));
     // A scheduler exit or a poll needs the table; the loader accepts it only
     // together with the table.
-    if (!image.transferable_layouts && concurrent_image(image)) {
+    if (!image.transferable_layouts && (concurrent_image(image) || !image.transferable_cell_layouts.empty())) {
         throw std::invalid_argument("an image with tasks or polls needs its transferable-layout table");
     }
     const auto parts = sections(image, minor);

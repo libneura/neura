@@ -1,0 +1,12 @@
+// A tuple pattern in square brackets is retired (E0276). Its fix writes
+// parentheses, with ',' before ')' for one element (retired-tuple-empty-pattern
+// has '[]', which has no fix).
+const f = func(p: (int32, (int32, bool))) -> int32 => match (p) {
+    (x, (y,
+         // the flag
+         flag)) if flag => x + y,
+    (x, _) => x,
+};
+const g = func(p: (int32,)) -> int32 => match (p) {
+    (only,) => only,
+};

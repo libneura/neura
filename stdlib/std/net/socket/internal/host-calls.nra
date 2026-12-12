@@ -3,30 +3,37 @@
 /// The first group binds the base runtime's TCP services (`neura.net.connect`, `listen`, `local_port`,
 /// `accept`, `close`); reading and writing go through `Std.Net.TcpStream`. The second group binds the socket
 /// services that `Std.Net.Internal.Sockets` also binds (UDP, Unix-domain sockets, options, TLS streams,
-/// `send_file`), with the same parameters and outcome shapes. The third group names operations that no runtime
-/// offers yet; each traps, and its runtime need is recorded in the design note.
-#Since("0.3.0")
+/// `send_file`), with the same parameters and outcome shapes. The third group binds additional socket and
+/// TLS operations.
+.Since("0.3.0")
 export let HostCalls = module (
     /// @brief A socket or other ID, or an unsigned host error code.
-    export let IdOutcome = enum (Ok(int64), Error(uint32));
+    export const IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief A byte count or port, or an unsigned host error code.
-    export let CountOutcome = enum (Ok(int), Error(uint32));
+    export const CountOutcome = enum (Ok(int), Error(uint32));
     /// @brief Bytes read, or an unsigned host error code.
-    export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief A 64-bit count or option value, or an unsigned host error code.
-    export let LongOutcome = enum (Ok(int64), Error(uint32));
+    export const LongOutcome = enum (Ok(int64), Error(uint32));
+    /// @brief The accepted prefix length and the deadline token, or an unsigned host error code.
+    export const TransferOutcome = enum (Ok((int, int64)), Error(uint32));
     /// @brief Success without a value, or an unsigned host error code.
-    export let DoneOutcome = enum (Ok, Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A datagram, its sender's numeric address (or Unix path, `@` for abstract) and port, or an
     /// unsigned host error code.
-    export let DatagramOutcome = enum (Ok([uint8[list], string, int]), Error(uint32));
+    export const DatagramOutcome = enum (Ok((List<uint8>, string, int)), Error(uint32));
     /// @brief A TLS stream ID and the selected ALPN protocol (empty when none), or an unsigned host error code.
-    export let TlsOutcome = enum (Ok([int64, string]), Error(uint32));
+    export const TlsOutcome = enum (Ok((int64, string)), Error(uint32));
     /// @brief A numeric address (or Unix path) and port, or an unsigned host error code.
-    export let AddressOutcome = enum (Ok([string, int]), Error(uint32));
+    export const AddressOutcome = enum (Ok((string, int)), Error(uint32));
+    /// @brief An accepted stream's ID and its peer's numeric address (or Unix path, empty when unnamed) and port,
+    /// or an unsigned host error code.
+    export const PeerOutcome = enum (Ok((int64, string, int)), Error(uint32));
+    /// @brief One sequenced-packet record and whether it was cut at the maximum, or an unsigned host error code.
+    export const RecordOutcome = enum (Ok((List<uint8>, bool)), Error(uint32));
     /// @brief Coalesced datagrams, the sender's address and port, and the segment size, or an unsigned host
     /// error code.
-    export let CoalescedOutcome = enum (Ok([uint8[list], string, int, int]), Error(uint32));
+    export const CoalescedOutcome = enum (Ok((List<uint8>, string, int, int)), Error(uint32));
 
     // The option numbers of `neura.net.option.set` and `get`, as in Std.Net.Internal.Sockets.
     /// @brief Option SO_REUSEADDR.
@@ -62,8 +69,9 @@ export let HostCalls = module (
     export let listen = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
     /// @brief The bound port of a socket (getsockname).
     export let local_port = func(socket: int64) -> CountOutcome host("neura.net.local_port", 1);
-    /// @brief Accepts one stream from a listener. Overlapping and cancellable (version 2).
-    export let accept = func(listener: int64) -> IdOutcome host("neura.net.accept", 2);
+    /// @brief Accepts one stream from a listener, with the peer the accept reported. Overlapping and cancellable
+    /// (version 3).
+    export let accept = func(listener: int64) -> PeerOutcome host("neura.net.accept", 3);
     /// @brief Releases any socket ID.
     export let close = func(socket: int64) -> DoneOutcome host("neura.net.close", 1);
 
@@ -72,7 +80,7 @@ export let HostCalls = module (
     /// @brief A UDP socket bound to a numeric address and port. As `Std.Net.Internal.Sockets.udp_bind`.
     export let udp_bind = func(host: string, port: int) -> IdOutcome host("neura.net.udp.bind", 1);
     /// @brief Sends one datagram; the count sent. As `udp_send_to`.
-    export let udp_send_to = func(socket: int64, host: string, port: int, bytes: uint8[list]) -> CountOutcome
+    export let udp_send_to = func(socket: int64, host: string, port: int, bytes: List<uint8>) -> CountOutcome
         host("neura.net.udp.send_to", 1);
 
     /// @brief Receives one datagram; TimedOut (12) when none arrives in time. As `udp_receive_from`.
@@ -86,7 +94,7 @@ export let HostCalls = module (
     /// @brief A Unix-domain datagram socket, bound unless the path is empty. As `unix_datagram`.
     export let unix_datagram = func(path: string) -> IdOutcome host("neura.net.unix.datagram", 1);
     /// @brief Sends one Unix datagram. As `unix_send_to`.
-    export let unix_send_to = func(socket: int64, path: string, bytes: uint8[list]) -> CountOutcome
+    export let unix_send_to = func(socket: int64, path: string, bytes: List<uint8>) -> CountOutcome
         host("neura.net.unix.send_to", 1);
 
     /// @brief Receives one Unix datagram. As `unix_receive_from`.
@@ -100,10 +108,10 @@ export let HostCalls = module (
     /// @brief A verified TLS client stream; PermissionDenied (2) when verification fails, Unsupported (13) in a
     /// build without TLS. As `tls_connect`.
     export let tls_connect = func(host: string, port: int, timeout_nanos: int64, server_name: string,
-        alpn: string[list], ca_file: string) -> TlsOutcome host("neura.net.tls.connect", 1);
+        alpn: List<string>, ca_file: string) -> TlsOutcome host("neura.net.tls.connect", 1);
 
     /// @brief Accepts one TLS server stream. As `tls_accept`.
-    export let tls_accept = func(listener: int64, certificate_file: string, key_file: string, alpn: string[list],
+    export let tls_accept = func(listener: int64, certificate_file: string, key_file: string, alpn: List<string>,
         timeout_nanos: int64) -> TlsOutcome host("neura.net.tls.accept", 1);
 
     /// @brief Decrypted bytes; empty at the end. As `tls_read`.
@@ -111,128 +119,94 @@ export let HostCalls = module (
         host("neura.net.tls.read", 1);
 
     /// @brief Encrypts and sends a prefix; its length. As `tls_write`.
-    export let tls_write = func(stream: int64, bytes: uint8[list]) -> CountOutcome host("neura.net.tls.write", 1);
+    export let tls_write = func(stream: int64, bytes: List<uint8>) -> CountOutcome host("neura.net.tls.write", 1);
     /// @brief Sends close_notify and releases the stream. As `tls_close`.
     export let tls_close = func(stream: int64) -> DoneOutcome host("neura.net.tls.close", 1);
-    /// @brief Sends part of an open file to a stream; the count sent. As `send_file`.
+    /// @brief Sends a prefix of `count` bytes of an open file from `offset` to a connected stream and returns
+    /// the count this call sent, 0 at the end of the file. Waits at most 30 seconds while nothing is accepted.
+    /// Overlapping and cancellable.
     export let send_file = func(socket: int64, file: int64, offset: int64, count: int64) -> LongOutcome
-        host("neura.net.send_file", 1);
+        host("neura.net.send_file", 3);
 
-    // Group 3: operations no runtime offers yet.
-    /// @brief Ends reading (0), writing (1) or both (2) of a stream. Needed service: neura.net.shutdown.
-    /// @stub no host service for shutdown(2)
-    export let shutdown = func(socket: int64, how: int) -> DoneOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.shutdown is not implemented in Neura 0.3.0 (no host service for shutdown(2))");
-    };
+    // Group 3: additional socket and TLS operations.
+    /// @brief Ends reading (0), writing (1) or both (2) of a stream. Host service: neura.net.shutdown.
+    export let shutdown = func(socket: int64, how: int) -> DoneOutcome host("neura.net.shutdown", 1);
 
-    /// @brief The numeric local address and port (getsockname). Needed service: neura.net.local_address.
-    /// @stub no host service reports a socket's local address
-    export let local_address = func(socket: int64) -> AddressOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.local_address is not implemented in Neura 0.3.0 (no host service reports a socket's local address)");
-    };
+    /// @brief The numeric local address and port (getsockname). Host service: neura.net.local_address.
+    export let local_address = func(socket: int64) -> AddressOutcome host("neura.net.local_address", 1);
 
-    /// @brief A Multipath TCP stream (IPPROTO_MPTCP). Needed service: neura.net.mptcp.connect.
-    /// @stub no MPTCP host service; it is a stub on the runtime-services branch too
-    export let mptcp_connect = func(host: string, port: int, timeout_nanos: int64) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.mptcp_connect is not implemented in Neura 0.3.0 (no MPTCP host service; it is a stub on the runtime-services branch too)");
-    };
+    /// @brief A Multipath TCP stream (IPPROTO_MPTCP). Host service: neura.net.mptcp.connect.
+    export let mptcp_connect = func(host: string, port: int, timeout_nanos: int64) -> IdOutcome host("neura.net.mptcp.connect", 1);
 
-    /// @brief A Multipath TCP listener. Needed service: neura.net.mptcp.listen.
-    /// @stub no MPTCP host service; it is a stub on the runtime-services branch too
-    export let mptcp_listen = func(host: string, port: int) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.mptcp_listen is not implemented in Neura 0.3.0 (no MPTCP host service; it is a stub on the runtime-services branch too)");
-    };
+    /// @brief A Multipath TCP listener. Host service: neura.net.mptcp.listen.
+    export let mptcp_listen = func(host: string, port: int) -> IdOutcome host("neura.net.mptcp.listen", 1);
 
-    /// @brief A raw IP socket (SOCK_RAW) for family 4 or 6 and an IP protocol number. Needed service:
-    /// neura.net.raw.open.
-    /// @stub no raw-socket host service
-    export let raw_open = func(family: int, protocol: int) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.raw_open is not implemented in Neura 0.3.0 (no raw-socket host service)");
-    };
+    /// @brief A raw IP socket (SOCK_RAW) for family 4 or 6 and an IP protocol number. Requires net and raw.
+    export let raw_open = func(family: int, protocol: int) -> IdOutcome host("neura.net.raw.open", 1);
 
-    /// @brief Sends one raw datagram to a numeric address. Needed service: neura.net.raw.send_to.
-    /// @stub no raw-socket host service
-    export let raw_send_to = func(socket: int64, host: string, bytes: uint8[list]) -> CountOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.raw_send_to is not implemented in Neura 0.3.0 (no raw-socket host service)");
-    };
+    /// @brief The numeric local address of a raw socket. Host service: neura.net.raw.local_address.
+    export let raw_local_address = func(socket: int64) -> AddressOutcome host("neura.net.raw.local_address", 1);
 
-    /// @brief Receives one raw datagram with its sender. Needed service: neura.net.raw.receive_from.
-    /// @stub no raw-socket host service
-    export let raw_receive_from = func(socket: int64, max: int, timeout_nanos: int64) -> DatagramOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.raw_receive_from is not implemented in Neura 0.3.0 (no raw-socket host service)");
-    };
+    /// @brief Sends one raw datagram to a numeric address. Host service: neura.net.raw.send_to.
+    export let raw_send_to = func(socket: int64, host: string, bytes: List<uint8>) -> CountOutcome host("neura.net.raw.send_to", 1);
 
-    /// @brief Moves bytes between two descriptors through a pipe. Needed service: neura.net.splice.
-    /// @stub no splice host service; the providers have no pipe handles
-    export let splice = func(source: int64, target: int64, count: int64) -> LongOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.splice is not implemented in Neura 0.3.0 (no splice host service; the providers have no pipe handles)");
-    };
+    /// @brief Receives one raw datagram with its sender. Host service: neura.net.raw.receive_from.
+    export let raw_receive_from = func(socket: int64, max: int, timeout_nanos: int64) -> DatagramOutcome host("neura.net.raw.receive_from", 2);
 
-    /// @brief Sends with MSG_ZEROCOPY. Needed service: neura.net.send_zerocopy.
-    /// @stub no MSG_ZEROCOPY host service; host values are copied at the boundary
-    export let send_zerocopy = func(socket: int64, bytes: uint8[list]) -> CountOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.send_zerocopy is not implemented in Neura 0.3.0 (no MSG_ZEROCOPY host service; host values are copied at the boundary)");
-    };
+    /// @brief Moves bytes between two streams. Host service: neura.net.splice version 2.
+    export let splice = func(source: int64, target: int64, count: int64) -> LongOutcome host("neura.net.splice", 2);
 
-    /// @brief Sends a buffer as datagrams of segment_size bytes with UDP_SEGMENT. Needed service:
-    /// neura.net.udp.send_segmented.
-    /// @stub no UDP GSO host service
-    export let udp_send_segmented = func(socket: int64, host: string, port: int, bytes: uint8[list],
-        segment_size: int) -> CountOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.udp_send_segmented is not implemented in Neura 0.3.0 (no UDP GSO host service)");
-    };
+    /// @brief Sends a prefix without blocking the task scheduler, using a copy-avoidance hint when available.
+    /// Pass 0 for the first prefix and the returned deadline for each later prefix in the same transfer.
+    export let send_zerocopy = func(socket: int64, bytes: List<uint8>, deadline: int64) -> TransferOutcome
+        host("neura.net.send_zerocopy", 3);
 
-    /// @brief Receives coalesced datagrams with UDP_GRO and their segment size. Needed service:
-    /// neura.net.udp.receive_coalesced.
-    /// @stub no UDP GRO host service
-    export let udp_receive_coalesced = func(socket: int64, max: int, timeout_nanos: int64) -> CoalescedOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.udp_receive_coalesced is not implemented in Neura 0.3.0 (no UDP GRO host service)");
-    };
+    /// @brief Sends a buffer as datagrams of segment_size bytes, using segmentation offload when available.
+    export let udp_send_segmented = func(socket: int64, host: string, port: int, bytes: List<uint8>,
+        segment_size: int) -> CountOutcome host("neura.net.udp.send_segmented", 1);
 
-    /// @brief Asks the driver to wait with backend 1 io_uring, 2 epoll, 3 kqueue or 4 poll. Needed service:
-    /// neura.runtime.event_loop.
-    /// @stub the runtime driver waits with poll(2) only
-    export let select_event_loop = func(backend: int) -> DoneOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.select_event_loop is not implemented in Neura 0.3.0 (the runtime driver waits with poll(2) only)");
-    };
+    /// @brief Receives coalesced datagrams and their segment size. Host service: neura.net.udp.receive_segments.
+    export let udp_receive_coalesced = func(socket: int64, max: int, timeout_nanos: int64) -> CoalescedOutcome host("neura.net.udp.receive_segments", 1);
 
-    /// @brief A TLS client stream with a version range (12 or 13) and an optional client certificate. Needed service:
-    /// neura.net.tls.connect version 2.
-    /// @stub neura.net.tls.connect takes no version range or client certificate
+    /// @brief Probes backend 1 io_uring, 2 epoll, 3 kqueue or 4 poll. A successful request selects it for the execution.
+    export let select_event_loop = func(backend: int) -> DoneOutcome host("neura.runtime.event_loop", 1);
+
+    /// @brief A verified TLS client with an exact version range, optional client certificate and kTLS request.
     export let tls_connect_extended = func(host: string, port: int, timeout_nanos: int64, server_name: string,
-        alpn: string[list], ca_file: string, min_version: int, max_version: int, certificate_file: string,
-        key_file: string) -> TlsOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.tls_connect_extended is not implemented in Neura 0.3.0 (neura.net.tls.connect takes no version range or client certificate)");
-    };
+        alpn: List<string>, ca_file: string, min_version: int, max_version: int, certificate_file: string,
+        key_file: string, kernel_offload: bool) -> TlsOutcome host("neura.net.tls.connect", 2);
 
-    /// @brief A TLS server stream that requires and verifies a client certificate against client_ca_file. Needed
-    /// service: neura.net.tls.accept version 2.
-    /// @stub neura.net.tls.accept requests no client certificate
-    export let tls_accept_mutual = func(listener: int64, certificate_file: string, key_file: string, alpn: string[list],
-        timeout_nanos: int64, min_version: int, max_version: int, client_ca_file: string) -> TlsOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.tls_accept_mutual is not implemented in Neura 0.3.0 (neura.net.tls.accept requests no client certificate)");
-    };
+    /// @brief A TLS server with an exact version range. A non-empty client CA file requires mutual TLS.
+    export let tls_accept_mutual = func(listener: int64, certificate_file: string, key_file: string, alpn: List<string>,
+        timeout_nanos: int64, min_version: int, max_version: int, client_ca_file: string,
+        kernel_offload: bool) -> TlsOutcome host("neura.net.tls.accept", 2);
 
-    /// @brief Moves the record layer of a TLS stream into the kernel (kTLS). Needed service:
-    /// neura.net.tls.kernel_offload.
-    /// @stub kTLS is a stub on the runtime-services branch
-    export let tls_enable_kernel_offload = func(stream: int64) -> DoneOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.tls_enable_kernel_offload is not implemented in Neura 0.3.0 (kTLS is a stub on the runtime-services branch)");
-    };
+    /// @brief Checks whether kTLS is active in both directions after negotiating with kTLS enabled.
+    export let tls_enable_kernel_offload = func(stream: int64) -> DoneOutcome host("neura.net.tls.kernel_offload", 1);
 
     /// @brief A TCP listener whose options (numbers as for set_option) are set before bind(2) and listen(2), as
-    /// SO_REUSEADDR, SO_REUSEPORT and TCP_FASTOPEN need. Needed service: neura.net.listen version 3.
-    /// @stub no host service sets options before bind; neura.net.listen binds at once
-    export let listen_with_options = func(host: string, port: int, options: int[list],
-        values: int64[list]) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.listen_with_options is not implemented in Neura 0.3.0 (no host service sets options before bind; neura.net.listen binds at once)");
-    };
+    /// SO_REUSEADDR, SO_REUSEPORT and TCP_FASTOPEN need. Host service: neura.net.listen version 3.
+    export let listen_with_options = func(host: string, port: int, options: List<int>,
+        values: List<int64>) -> IdOutcome host("neura.net.listen", 3);
 
-    /// @brief A UDP socket whose options are set before bind(2), as SO_REUSEADDR and SO_REUSEPORT need. Needed service:
-    /// neura.net.udp.bind version 2.
-    /// @stub no host service sets options before bind; neura.net.udp.bind binds at once
-    export let udp_bind_with_options = func(host: string, port: int, options: int[list],
-        values: int64[list]) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Socket.Internal.HostCalls.udp_bind_with_options is not implemented in Neura 0.3.0 (no host service sets options before bind; neura.net.udp.bind binds at once)");
-    };
+    /// @brief Binds a UDP socket after applying its reuse options. Host service: neura.net.udp.bind version 2.
+    export let udp_bind_with_options = func(host: string, port: int, options: List<int>,
+        values: List<int64>) -> IdOutcome host("neura.net.udp.bind", 2);
+
+    // Unix-domain sequenced-packet sockets (Linux; Unsupported, 13, elsewhere). These services start at version 1
+    // and are cancellable from it.
+    /// @brief A listening `SOCK_SEQPACKET` socket bound to a path (`@name` abstract); its connections are accepted
+    /// with `accept`.
+    export let seqpacket_listen = func(path: string) -> IdOutcome host("neura.net.unix.seqpacket.listen", 1);
+    /// @brief A `SOCK_SEQPACKET` connection to a listener. Overlapping and cancellable; it completes at once, and
+    /// a full listener queue answers Busy (17).
+    export let seqpacket_connect = func(path: string) -> IdOutcome host("neura.net.unix.seqpacket.connect", 1);
+    /// @brief One record of at most `max` bytes, cut and flagged when longer; an empty, whole record at the end.
+    /// Overlapping and cancellable; TimedOut (12) when none arrives in time.
+    export let seqpacket_receive = func(socket: int64, max: int, timeout_nanos: int64) -> RecordOutcome
+        host("neura.net.unix.seqpacket.receive", 1);
+
+    /// @brief Writes a prefix of `bytes` to a stream; on a sequenced-packet socket, one record. Overlapping and
+    /// cancellable (version 2).
+    export let write = func(socket: int64, bytes: List<uint8>) -> CountOutcome host("neura.net.write", 2);
 );

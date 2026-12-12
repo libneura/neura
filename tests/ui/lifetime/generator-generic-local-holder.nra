@@ -1,0 +1,21 @@
+// A generic generator whose local of type T, instantiated with a type that holds a borrow, is in scope at a
+// `yield`: E0477 after specialization, as for the same non-generic generator.
+const S = enum (Empty, Borrow(&int));
+
+const numbers = iterator<T>(make: func() -> T) -> int {
+    let kept = make();
+    yield 1;
+    yield 2;
+};
+
+let total: int = 5;
+
+const make_slot = func() -> S => S.Borrow(&total);
+
+const count = func() -> int {
+    let sum: int = 0;
+    for (let x in numbers<S>(make_slot)) {
+        sum += x;
+    }
+    return sum;
+};

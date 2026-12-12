@@ -1,10 +1,10 @@
-error[E0492]: a value of type [int32, int32] cannot be held in any
+error[E0492]: a value of type (int32, int32) cannot be held in any
  --> $DIR/any-tuple.nra:5:14
   |
 5 | let v: any = pair;
-  |              ^^^^ this has type [int32, int32]
+  |              ^^^^ this has type (int32, int32)
   |
-  = note: an any holds a bool, a sized integer, a float, a string, a class or interface reference, or nil
+  = note: an any holds a bool, a sized integer, a float, a string, or a class or interface reference
   = help: hold it in a class and pack the reference
 
 For more information about this error, try `neura explain E0492`.

@@ -8,7 +8,7 @@ set(windows "${TEST_DIR}/windows.nra")
 set(output "${TEST_DIR}/index.json")
 
 file(WRITE "${source}" [=[
-let dependency = import:"missing.nir";
+import "missing.nir" as dependency;
 let prior = 1; /// A trailing comment.
 let trailing = 2;
 /// This block is separated by a blank line.
@@ -30,7 +30,7 @@ export let Example = module (
         /// A local constant.
         const result = value;
         /// Applies to both named bindings.
-        let [first, second, _] = [result, result, 0];
+        let (first, second, _) = [result, result, 0];
         return first + second;
     };
     /// First overload.
@@ -39,23 +39,23 @@ export let Example = module (
         or
         func(value: string) -> string => value;
     /// A status enumeration.
-    export let Status = enum (
+    export const Status = enum (
         /// The operation succeeded.
         Ready,
         Failed
     );
 );
-/// A class with cast overloads.
-let Wrapped = class (
+/// A class with conversions.
+let Wrapped = class implements Convertible<int16>, Convertible<string> (
     /// The stored value.
     let value: int16 = 0;
     /// Reads the stored value.
-    export let.as int16 = func -> int16 => value
+    export let convert = func -> int16 => value
         /// Formats the stored value.
-        or as string = func -> string => value.to_string();
+        or func -> string => value.to_string();
 );
 /// Increments the caller's integer.
-let increment = func(value: &int) {
+const increment = func(value: &int) {
     value += 1;
 };
 ]=])
@@ -119,8 +119,8 @@ expect_json("Status" files 0 symbols 8 scope 1)
 expect_json("Ready" files 0 symbols 8 name)
 expect_json("Wrapped" files 0 symbols 9 name)
 expect_json("value" files 0 symbols 10 name)
-expect_json("let.as int16 = func() -> int16" files 0 symbols 11 signature)
-expect_json("let.as string = func() -> string" files 0 symbols 12 signature)
+expect_json("convert = func() -> int16" files 0 symbols 11 signature)
+expect_json("convert = func() -> string" files 0 symbols 12 signature)
 expect_json("increment = func(value: &int) -> void" files 0 symbols 13 signature)
 expect_json("First line\n\nThird line" files 1 symbols 0 documentation text)
 expect_json(3 files 1 symbols 0 documentation range offset)
@@ -141,7 +141,7 @@ foreach(pattern IN ITEMS
         "/// First overload[.]\nint32 convert[(]int32 value[)];"
         "/// Second overload[.]\nstring convert[(]string value[)];"
         "/// The operation succeeded[.]\nstatic const Status Ready;"
-        "/// Formats the stored value[.]\noperator string[(][)];"
+        "/// Formats the stored value[.]\nstring convert[(][)];"
         "/// Increments the caller's integer[.]\nvoid increment[(]int& value[)];")
     if(NOT stubs MATCHES "${pattern}")
         message(FATAL_ERROR "Doxygen filter lost a comment, name, or signature\n${stubs}")
@@ -210,58 +210,26 @@ if(NOT original_count EQUAL stub_count OR NOT stubs MATCHES "/// Read-only outsi
     message(FATAL_ERROR "Doxygen filter mishandled accessor clauses\n${stubs}")
 endif()
 
-# An anonymous class is summarized by its fields with their written types,
-# and a typed destructuring declaration gives each name its element type.
+# An anonymous record type is shown as written, and a typed destructuring
+# declaration gives each name its element type.
 set(anonymous "${TEST_DIR}/anonymous.nra")
 file(WRITE "${anonymous}" [=[
 /// A point.
-let point: class (
-    export let x: int = 1;
-    export let label: string = "p";
-) = new;
+let point: record (x: int, label: string) = record { x: 1, label: "p" };
 /// Shows a point.
-let show = func(p: class (export let x: int; export let label: string;)) -> string => p.label;
+const show = func(p: record (x: int, label: string)) -> string => p.label;
 /// A pair.
-let [count, items]: [int, class (export let v: int;)[]] = 1, [];
+let count: int, items: record (v: int)[] = 1, [];
 ]=])
 run_docs(index "${anonymous}")
-expect_json("let point: class(x: int, label: string)" files 0 symbols 0 signature)
-expect_json("show = func(p: class(x: int, label: string)) -> string" files 0 symbols 1 signature)
+expect_json("let point: record (x: int, label: string)" files 0 symbols 0 signature)
+expect_json("show = func(p: record (x: int, label: string)) -> string" files 0 symbols 1 signature)
 expect_json("let count: int" files 0 symbols 2 signature)
-expect_json("let items: class(v: int)[]" files 0 symbols 3 signature)
+expect_json("let items: record (v: int)[]" files 0 symbols 3 signature)
 run_docs(stubs --doxygen "${anonymous}")
-if(NOT stubs MATCHES "/// A point[.]\nNeuraObject point;" OR
-   NOT stubs MATCHES "/// Shows a point[.]\nstring show[(]NeuraObject p[)];")
-    message(FATAL_ERROR "Doxygen filter lost an anonymous class type\n${stubs}")
-endif()
-
-# An anonymous class with accessors, `last`, and `const` fields lists each
-# field with its keyword and its accessors, as a field signature does.
-set(anonymous_accessors "${TEST_DIR}/anonymous-accessors.nra")
-file(WRITE "${anonymous_accessors}" [=[
-/// The owner's record.
-let my_data: class (
-    export let data: string = "";
-        | set: data = value;
-        | get: data;
-
-    export let code = "XY729H08";
-        | get: code;
-) = new;
-/// A ticket.
-let ticket: class (export last id: int = 1; export const prefix = "T";) = new;
-]=])
-run_docs(index "${anonymous_accessors}")
-expect_json("let my_data: class(data: string { get; set }, code { get })" files 0 symbols 0 signature)
-expect_json("let ticket: class(last id: int, const prefix)" files 0 symbols 1 signature)
-run_docs(stubs --doxygen "${anonymous_accessors}")
-file(READ "${anonymous_accessors}" original)
-string(REGEX MATCHALL "\n" original_newlines "${original}")
-string(REGEX MATCHALL "\n" stub_newlines "${stubs}")
-list(LENGTH original_newlines original_count)
-list(LENGTH stub_newlines stub_count)
-if(NOT original_count EQUAL stub_count OR NOT stubs MATCHES "/// A ticket[.]\nNeuraObject ticket;")
-    message(FATAL_ERROR "Doxygen filter mishandled an anonymous class with accessors\n${stubs}")
+if(NOT stubs MATCHES "/// A point[.]\nNeuraValue point;" OR
+   NOT stubs MATCHES "/// Shows a point[.]\nstring show[(]NeuraValue p[)];")
+    message(FATAL_ERROR "Doxygen filter lost an anonymous record type\n${stubs}")
 endif()
 
 # Tags (docs/lang/Tags.md): a documentation comment before the tags, among
@@ -271,27 +239,27 @@ endif()
 set(tagged "${TEST_DIR}/tagged.nra")
 file(WRITE "${tagged}" [=[
 /// Before the tags.
-#Deprecated(as_of: "0.2.0", use_instead: next)
-#[Since("0.1.0"), Author("Ada")]
-let before = func() -> int32 {
+.Deprecated(as_of: "0.2.0", use_instead: next)
+.[Since("0.1.0"), Author("Ada")]
+const before = func() -> int32 {
     return 1;
 };
 
-#Stable
+.Stable
 /// Between the tags and the declaration.
-let between = func() -> int32 {
+const between = func() -> int32 {
     return 2;
 };
 
-#Example("Tagged.count()")
+.Example("Tagged.count()")
 /// Among the tags.
-#SeeAlso(between)
-let among = func() -> int32 {
+.SeeAlso(between)
+const among = func() -> int32 {
     return 3;
 };
 
 /// Not listed.
-#Hidden
+.Hidden
 let Secret = module (
     /// Not listed either.
     export let inner = func() -> int32 {
@@ -299,10 +267,10 @@ let Secret = module (
     };
 );
 
-let Colors = enum (
+const Colors = enum (
     /// The first color.
-    #Likely Red,
-    #Removed(version: "1.0.0", reason: "unused")
+    .Likely Red,
+    .Removed(version: "1.0.0", reason: "unused")
     /// The second color.
     Green,
 );
@@ -340,7 +308,7 @@ expect_json("unused" files 0 symbols 4 tags 0 arguments 1 value)
 # generator, its pinned wire names and its four generated functions.
 set(records "${TEST_DIR}/records.nra")
 file(WRITE "${records}" [=[
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 /// Something with a name.
 let Named = interface (
     /// The display name.
@@ -348,15 +316,15 @@ let Named = interface (
         | get;
 );
 /// A user.
-let User = record implements Named (
+const User = record (
     /// The identifier.
     id: int64,
     name: string,
-);
+) implements Named;
 /// A type with a zero.
 let Zero = interface<T> (
     /// The zero of the type.
-    static let zero = func() -> T;
+    static const zero = func() -> T;
 );
 /// The user's JSON form.
 export let UserJson = derive json.Codec<User> {
@@ -371,9 +339,9 @@ endif()
 expect_json("let name: string { get }" files 0 symbols 1 signature)
 expect_json("User" files 0 symbols 2 name)
 expect_json("record" files 0 symbols 2 kind)
-expect_json("User = record implements Named (id: int64, name: string)" files 0 symbols 2 signature)
+expect_json("User = record (id: int64, name: string) implements Named" files 0 symbols 2 signature)
 expect_json("init" files 0 symbols 3 name)
-expect_json("init = func(id: int64, name: string) => set" files 0 symbols 3 signature)
+expect_json("init = func(id: int64, name: string)" files 0 symbols 3 signature)
 expect_json("User" files 0 symbols 3 scope 0)
 expect_json("" files 0 symbols 3 documentation text)
 expect_json("last id: int64" files 0 symbols 4 signature)

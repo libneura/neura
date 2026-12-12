@@ -1,0 +1,14 @@
+error[E0410]: non-exhaustive match, 'Point { x: 1, y: _ }' is not covered
+ --> $DIR/record-pattern-declared-later-missing.nra:3:39
+  |
+3 | const read = func(p: Point) -> int => match (p) {
+  |                                       ^^^^^ 'Point { x: 1, y: _ }' is not covered
+  |
+  = note: a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value
+  = help: add an arm for 'Point { x: 1, y: _ }', or a '_' arm
+help: insert the '_' arm before the closing brace
+  |
+5 |     _ => <value>,
+  |     +++++++++++++
+
+For more information about this error, try `neura explain E0410`.

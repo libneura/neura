@@ -1,16 +1,16 @@
-let datagrams = import:Std.Net.Socket.DatagramSocket;
-let event_loop = import:Std.Net.Socket.EventLoop;
-let error = import:Std.Core.Error;
-let offload = import:Std.Net.Socket.Offload;
-let optional = import:Std.Core.Optional;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let test = import:Std.Test;
-let unix_addr = import:Std.Net.Core.UnixAddr;
+import Std.Net.Socket.DatagramSocket as datagrams;
+import Std.Net.Socket.EventLoop as event_loop;
+import Std.Core.Error as error;
+import Std.Net.Socket.Offload as offload;
+import Std.Core.Optional as optional;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Test as test;
+import Std.Net.Core.UnixAddr as unix_addr;
 
 // The pure parts of Std.Net.Socket: UDP segmentation rules, event-loop backend selection, and datagram values.
 let LogicTests = module (
-    let numbered = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let numbered = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < count) {
             out.append(i as uint8);
@@ -54,14 +54,14 @@ let LogicTests = module (
         test.assert(!event_loop.is_available(event_loop.EventLoopBackend.Epoll, mac));
         test.assert(event_loop.is_available(event_loop.EventLoopBackend.Poll, mac));
         test.assert(event_loop.is_available(event_loop.EventLoopBackend.Kqueue, new event_loop.Platform("FreeBSD", 14, 1)));
-        test.assert(!event_loop.is_available(event_loop.EventLoopBackend.Poll, new event_loop.Platform("windows", 10, 0)));
+        test.assert(event_loop.is_available(event_loop.EventLoopBackend.Poll, new event_loop.Platform("windows", 10, 0)));
         test.assert_equal_string("linux 5.10", linux(5, 10).to_string());
         test.assert(linux(5, 10).equals(new event_loop.Platform("LINUX", 5, 10)));
         test.assert_equal<uint32>(linux(5, 10).hash_code(), new event_loop.Platform("linux", 5, 10).hash_code());
     };
 
     export let test_select_prefers_then_falls_back = func {
-        last empty: event_loop.EventLoopBackend[list] = new;
+        last empty: List<event_loop.EventLoopBackend> = new;
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(linux(6, 1), empty))
             == event_loop.EventLoopBackend.IoUring);
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(linux(4, 19), empty))
@@ -70,14 +70,13 @@ let LogicTests = module (
             empty)) == event_loop.EventLoopBackend.Kqueue);
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(new event_loop.Platform("illumos", 5, 11),
             empty)) == event_loop.EventLoopBackend.Poll);
-        last preference: event_loop.EventLoopBackend[list] = new([event_loop.EventLoopBackend.Kqueue,
+        last preference: List<event_loop.EventLoopBackend> = new([event_loop.EventLoopBackend.Kqueue,
             event_loop.EventLoopBackend.Poll]);
         // Kqueue is not on Linux: the next preference wins over the default order.
         test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(linux(6, 1), preference))
             == event_loop.EventLoopBackend.Poll);
-        last failure = test.assert_err<event_loop.EventLoopBackend>(event_loop.select(
-            new event_loop.Platform("windows", 10, 0), preference));
-        test.assert_equal_string("no event-loop backend is available on windows 10.0", error.message(failure));
+        test.assert(test.assert_ok<event_loop.EventLoopBackend>(event_loop.select(
+            new event_loop.Platform("windows", 10, 0), preference)) == event_loop.EventLoopBackend.Poll);
         test.assert_equal<int>(4, event_loop.default_order().length);
     };
 

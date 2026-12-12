@@ -1,0 +1,111 @@
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:16:30
+   |
+16 | const kept = func -> &int => total;
+   |                              ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+16 | const kept = func -> &int => &total;
+   |                              +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:18:12
+   |
+18 |     return total;
+   |            ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+18 |     return &total;
+   |            +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:22:30
+   |
+22 |     export let alias: &int = backing;
+   |                              ^^^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+22 |     export let alias: &int = &backing;
+   |                              +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:26:15
+   |
+26 |     increment(count);
+   |               ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+26 |     increment(&count);
+   |               +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:27:22
+   |
+27 |     increment(value: count);
+   |                      ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+27 |     increment(value: &count);
+   |                      +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:29:9
+   |
+29 |         count);
+   |         ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+29 |         &count);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:30:23
+   |
+30 |     let alias: &int = count;
+   |                       ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+30 |     let alias: &int = &count;
+   |                       +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:31:15
+   |
+31 |     increment(alias);
+   |               ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+31 |     increment(&alias);
+   |               +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:32:25
+   |
+32 |     let text = $"{shown(count)}";
+   |                         ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+32 |     let text = $"{shown(&count)}";
+   |                         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/reference-mark-missing.nra:38:15
+   |
+38 |     <p>{shown(count)}</p>
+   |               ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+38 |     <p>{shown(&count)}</p>
+   |               +
+
+For more information about this error, try `neura explain E0286`.

@@ -1,0 +1,7 @@
+error[E0417]: 'double' is a function and takes no type arguments
+ --> $DIR/type-application-plain-function.nra:3:19
+  |
+3 | const IntDouble = double<int>;
+  |                   ^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

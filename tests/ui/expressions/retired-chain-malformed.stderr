@@ -1,0 +1,19 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-malformed.nra:4:12
+  |
+4 |     return x == 0 and y == 1;
+  |            ^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+  = note: it goes on with another comparison, so it is not one subject compared with several values
+  = help: write 'x == a || x == b' for 'x == a or b', and 'x != a && x != b' for 'x != a and b'
+
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-malformed.nra:8:12
+  |
+8 |     return x == 0 or 1 and 2;
+  |            ^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+  = note: it joins its values with both 'and' and 'or'
+  = help: write 'x == a || x == b' for 'x == a or b', and 'x != a && x != b' for 'x != a and b'
+
+For more information about this error, try `neura explain E0292`.

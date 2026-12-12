@@ -1,0 +1,26 @@
+// E0460: an owner moved by the update of an endless loop moves again in the
+// next iteration.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func -> int64 {
+    let owner = make();
+    let total: int64 = 0;
+    for (let i: int64 = 0; true; i += take(owner)) {
+        if (i > 3) {
+            break;
+        }
+        total += i;
+    }
+    return total;
+};

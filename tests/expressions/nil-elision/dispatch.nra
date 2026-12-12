@@ -1,0 +1,28 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Library as library;
+
+let Override = class:library.Base (
+    export override let pick = func -> library.Node? => nil;
+);
+
+let Implementation = class implements library.Provider (
+    export let pick = func -> library.Node? => nil;
+);
+
+const run_case = func(mode: string) -> int {
+    if (mode == "virtual") {
+        return library.read_virtual(new Override());
+    }
+    if (mode == "interface") {
+        return library.read_interface(new Implementation());
+    }
+    return library.guarded(new Override());
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{}", run_case(args[0]));
+        return program.ExitCode.Ok;
+    };
+);

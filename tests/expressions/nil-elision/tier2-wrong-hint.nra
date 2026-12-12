@@ -1,0 +1,27 @@
+// A hot loop reads through a plain Node local. The test forges an absent
+// value for `spare` into the built artifact and a non-nil hint onto the read,
+// so on the last iteration the hinted read is reached with nil after the loop
+// has run in a region: the run must still trap there, as unhinted code does.
+import Std.Program as program;
+
+let Node = class (
+    export last value: int = 17;
+);
+
+const accumulate = func(item: Node, spare: Node, fail_at: int) -> int {
+    let current = item;
+    let total = 0;
+    for (let i = 0; i < 64; i = i + 1) {
+        if (i == fail_at) {
+            current = spare;
+        }
+        total = total + current.value;  // trap: wrong hint
+    }
+    return total;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return if (accumulate(new Node(), new Node(), 63) == 1088) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

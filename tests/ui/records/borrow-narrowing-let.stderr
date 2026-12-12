@@ -1,0 +1,15 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/borrow-narrowing-let.nra:11:16
+   |
+11 |         return p.maybe.n;
+   |                ^^^^^^^^^
+   |                ------- this has type C?, which may be absent
+   |
+   = help: bind it to a local and test that: a test does not narrow a 'let' field, which any call can change ('const value = p.maybe;')
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+11 |         return (p.maybe as C).n;
+   |                +       ++++++
+
+For more information about this error, try `neura explain E0592`.

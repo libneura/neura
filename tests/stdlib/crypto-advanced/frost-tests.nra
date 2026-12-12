@@ -1,29 +1,29 @@
 // test-options: --gpu=off --max-steps 1500000000 --deny-entropy
-let.promote _ = import:Std.Crypto.Algorithm;
-let frost = import:Std.Crypto.Advanced.Frost;
-let cases = import:FrostTestCases;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:FrostVectors;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Advanced.Frost as frost;
+import FrostTestCases as cases;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import FrostVectors as vectors;
 
 let FrostTests = module (
-    let bytes = func(text: string) -> uint8[list] => cases.bytes(text);
+    let bytes = func(text: string) -> List<uint8> => cases.bytes(text);
 
     export let test_appendix_e3_rounds_and_aggregation = func {
         last group = cases.trusted_group();
         last one = cases.signer(group, 0);
         last three = cases.signer(group, 2);
-        last record = vectors.transcript;
+        last record_ = vectors.transcript;
         last key = vectors.group;
-        last first = test.assert_ok(one.commit_with_randomness(bytes(record[1])));
-        last third = test.assert_ok(three.commit_with_randomness(bytes(record[5])));
-        test.assert_equal_string(record[2], hex.encode(first.commitment().to_bytes()));
-        test.assert_equal_string(record[6], hex.encode(third.commitment().to_bytes()));
+        last first = test.assert_ok(one.commit_with_randomness(bytes(record_[1])));
+        last third = test.assert_ok(three.commit_with_randomness(bytes(record_[5])));
+        test.assert_equal_string(record_[2], hex.encode(first.commitment().to_bytes()));
+        test.assert_equal_string(record_[6], hex.encode(third.commitment().to_bytes()));
         test.assert(!first.is_used() && !third.is_used());
         last commitment = cases.transcript(0);
         test.assert(commitment.equals(first.commitment()) && commitment.hash_code() == first.commitment().hash_code());
-        test.assert_equal_string(record[0], hex.encode(commitment.identifier()));
+        test.assert_equal_string(record_[0], hex.encode(commitment.identifier()));
         test.assert_equal_string("Frost.Commitment", commitment.to_string());
         test.assert_equal_string("Frost.NonceState(<redacted>)", first.to_string());
 
@@ -37,13 +37,13 @@ let FrostTests = module (
         last first_share = test.assert_ok(one.sign_share(first, round, bytes(key[3])));
         last third_share = test.assert_ok(three.sign_share(third, round, bytes(key[3])));
         test.assert(first.is_used() && third.is_used());
-        test.assert_equal_string(record[3], hex.encode(first_share.scalar()));
-        test.assert_equal_string(record[7], hex.encode(third_share.scalar()));
+        test.assert_equal_string(record_[3], hex.encode(first_share.scalar()));
+        test.assert_equal_string(record_[7], hex.encode(third_share.scalar()));
         test.assert(round.verify_share(first_share) && round.verify_share(third_share));
         last expected = cases.signature_share(0);
         test.assert(expected.equals(first_share) && expected.hash_code() == first_share.hash_code());
         test.assert_equal_string("Frost.SignatureShare", first_share.to_string());
-        test.assert_equal_string(record[0], hex.encode(first_share.identifier()));
+        test.assert_equal_string(record_[0], hex.encode(first_share.identifier()));
         last signature = test.assert_ok(round.aggregate(new([third_share, first_share])));
         test.assert_equal_string(key[5], hex.encode(signature));
         test.assert(group.verify(bytes(key[3]), signature));

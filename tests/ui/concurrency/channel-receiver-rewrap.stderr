@@ -1,0 +1,13 @@
+error[E0407]: expected 2 argument(s)
+  --> $DIR/channel-receiver-rewrap.nra:8:19
+   |
+ 8 |     let colours = new channels.Receiver<Colour>(incoming.select_handle());
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected 2 arguments, found 1
+  ::: $ROOT/stdlib/std/concurrent/channel.nra:77:22
+   |
+77 |         export const init = func(seal: Seal, shared: State) {
+   |                      ---- 'init' takes 2 parameters
+   |
+   = note: parameter 'shared' is not given a value
+
+For more information about this error, try `neura explain E0407`.

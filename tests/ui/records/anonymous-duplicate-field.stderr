@@ -1,0 +1,10 @@
+error[E0303]: duplicate field 'x'
+ --> $DIR/anonymous-duplicate-field.nra:2:38
+  |
+2 |     let value = record { x: 1, y: 2, x: 3 };
+  |                                      ^ 'x' is written again here
+  |                          - 'x' is first written here
+  |
+  = help: write each field once
+
+For more information about this error, try `neura explain E0303`.

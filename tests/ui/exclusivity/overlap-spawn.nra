@@ -1,0 +1,8 @@
+// E0599: a spawned call is checked as the call it is.
+let g: int = 1;
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    scope {
+        const t = spawn add(&g, &g);
+    }
+};

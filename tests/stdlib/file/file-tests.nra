@@ -1,16 +1,16 @@
 // test-options: --allow-fs=file-work
-let buffered_reader = import:Std.Io.BufferedReader;
-let closeable = import:Std.Io.Closeable;
-let error = import:Std.Core.Error;
-let file = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
-let utf8_reader = import:Std.Io.Utf8Reader;
-let utf8_writer = import:Std.Io.Utf8Writer;
-let optional = import:Std.Core.Optional;
+import Std.Io.BufferedReader as buffered_reader;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import Std.Fs.File as file;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+import Std.Io.Utf8Reader as utf8_reader;
+import Std.Io.Utf8Writer as utf8_writer;
+import Std.Core.Optional as optional;
 
 // Runs against the real file system in file-work/ below the test's working
 // directory, the only path the capability grants.
@@ -48,8 +48,8 @@ let FileTests = module (
         test.assert_with(kind_of(failure) == expected, "expected " + expected.to_string() + ", got " + error.message(failure));
     };
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             out.append(text.byte_at(i));
@@ -58,8 +58,8 @@ let FileTests = module (
         return out;
     };
 
-    let text_of = func(data: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(data);
+    let text_of = func(data: List<uint8>) -> string {
+        let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
     };
@@ -82,11 +82,11 @@ let FileTests = module (
         test.assert_ok<unit.Unit>(out.write(bytes_of("")));
         test.assert_ok<unit.Unit>(out.close());
         let input = open(p, file.OpenMode.Read);
-        test.assert_equal_string("hé", text_of(test.assert_ok<uint8[list]>(input.read(3))));
+        test.assert_equal_string("hé", text_of(test.assert_ok<List<uint8>>(input.read(3))));
         let source = input.read;
-        test.assert_equal_string("llo world", text_of(test.assert_ok<uint8[list]>(source(100))));
-        test.assert_equal_int32(0, test.assert_ok<uint8[list]>(input.read(10)).length);
-        test.assert_equal_int32(0, test.assert_ok<uint8[list]>(input.read(10)).length);
+        test.assert_equal_string("llo world", text_of(test.assert_ok<List<uint8>>(source(100))));
+        test.assert_equal_int32(0, test.assert_ok<List<uint8>>(input.read(10)).length);
+        test.assert_equal_int32(0, test.assert_ok<List<uint8>>(input.read(10)).length);
         test.assert_ok<unit.Unit>(input.close());
         finish(dir);
     };
@@ -99,7 +99,7 @@ let FileTests = module (
         let created = open(p, file.OpenMode.CreateNew);
         test.assert_ok<unit.Unit>(created.write(bytes_of("abcdef")));
         test.assert_ok<int64>(created.seek(0, file.SeekOrigin.Start));
-        test.assert_equal_string("abc", text_of(test.assert_ok<uint8[list]>(created.read(3))));
+        test.assert_equal_string("abc", text_of(test.assert_ok<List<uint8>>(created.read(3))));
         test.assert_ok<unit.Unit>(created.close());
         expect_kind<file.File>(file.open(p, file.OpenMode.CreateNew), error.IoErrorKind.AlreadyExists);
         let appended = open(p, file.OpenMode.Append);
@@ -107,7 +107,7 @@ let FileTests = module (
         test.assert_ok<unit.Unit>(appended.close());
         test.assert_equal_string("abcdefgh", contents(p));
         let both = open(p, file.OpenMode.ReadWrite);
-        test.assert_equal_string("ab", text_of(test.assert_ok<uint8[list]>(both.read(2))));
+        test.assert_equal_string("ab", text_of(test.assert_ok<List<uint8>>(both.read(2))));
         test.assert_ok<unit.Unit>(both.write(bytes_of("XY")));
         test.assert_ok<unit.Unit>(both.close());
         test.assert_equal_string("abXYefgh", contents(p));
@@ -126,7 +126,7 @@ let FileTests = module (
         test.assert_equal_int64(10, test.assert_ok<int64>(f.seek(0, file.SeekOrigin.Current)));
         test.assert_equal_int64(2, test.assert_ok<int64>(f.seek(2, file.SeekOrigin.Start)));
         test.assert_equal_int64(5, test.assert_ok<int64>(f.seek(3, file.SeekOrigin.Current)));
-        test.assert_equal_string("56", text_of(test.assert_ok<uint8[list]>(f.read(2))));
+        test.assert_equal_string("56", text_of(test.assert_ok<List<uint8>>(f.read(2))));
         test.assert_equal_int64(8, test.assert_ok<int64>(f.seek(-2, file.SeekOrigin.End)));
         test.assert_equal_int64(10, test.assert_ok<int64>(f.size()));
         test.assert_equal_int64(8, test.assert_ok<int64>(f.seek(0, file.SeekOrigin.Current)));
@@ -136,7 +136,7 @@ let FileTests = module (
         test.assert_ok<unit.Unit>(f.write(bytes_of("!")));
         test.assert_equal_int64(13, test.assert_ok<int64>(f.size()));
         test.assert_ok<unit.Unit>(f.close());
-        let all = test.assert_ok<uint8[list]>(fs.read_bytes(p));
+        let all = test.assert_ok<List<uint8>>(fs.read_bytes(p));
         test.assert_equal_int32(13, all.length);
         test.assert_equal_int32(0, all[10] as int);
         finish(dir);
@@ -150,7 +150,7 @@ let FileTests = module (
         expect_kind<unit.Unit>(reading.write(bytes_of("x")), error.IoErrorKind.PermissionDenied);
         test.assert_ok<unit.Unit>(reading.close());
         let writing = open(p, file.OpenMode.Append);
-        expect_kind<uint8[list]>(writing.read(4), error.IoErrorKind.PermissionDenied);
+        expect_kind<List<uint8>>(writing.read(4), error.IoErrorKind.PermissionDenied);
         test.assert_ok<unit.Unit>(writing.close());
         finish(dir);
     };
@@ -160,11 +160,11 @@ let FileTests = module (
         let f = open(dir.join("c.txt"), file.OpenMode.CreateNew);
         test.assert_ok<unit.Unit>(f.close());
         test.assert_ok<unit.Unit>(f.close());
-        expect_kind<uint8[list]>(f.read(1), error.IoErrorKind.Closed);
+        expect_kind<List<uint8>>(f.read(1), error.IoErrorKind.Closed);
         expect_kind<unit.Unit>(f.write(bytes_of("x")), error.IoErrorKind.Closed);
         expect_kind<int64>(f.seek(0, file.SeekOrigin.Start), error.IoErrorKind.Closed);
         expect_kind<int64>(f.size(), error.IoErrorKind.Closed);
-        let failure = test.assert_err<uint8[list]>(f.read(1));
+        let failure = test.assert_err<List<uint8>>(f.read(1));
         test.assert_equal_string("Closed: file is closed (file-work/closed/c.txt)", error.message(failure));
         finish(dir);
     };
@@ -218,7 +218,7 @@ let FileTests = module (
         let reader = utf8_reader.create(new bound(buffered_reader.with_capacity(new bound(input.read), 64).read));
         let count = 0;
         while (true) {
-            match (test.assert_ok<optional.Optional<string>>(reader.read_line())) {
+            match (test.assert_ok<string?>(reader.read_line())) {
                 optional.Optional.Some(line) => {
                     test.assert_equal_string("line " + count.to_string(), line);
                     count = count + 1;
@@ -238,14 +238,14 @@ let FileTests = module (
         let dir = fresh("limit");
         let p = dir.join("shared.txt");
         test.assert_ok<unit.Unit>(fs.write_text(p, "x"));
-        let opened: file.File[list] = new;
+        let opened: List<file.File> = new;
         while (opened.length < 1024) {
             opened.append(open(p, file.OpenMode.Read));
         }
         expect_kind<file.File>(file.open(p, file.OpenMode.Read), error.IoErrorKind.Other);
         test.assert_ok<unit.Unit>(opened[7].close());
         let again = open(p, file.OpenMode.Read);
-        test.assert_equal_string("x", text_of(test.assert_ok<uint8[list]>(again.read(4))));
+        test.assert_equal_string("x", text_of(test.assert_ok<List<uint8>>(again.read(4))));
         expect_kind<file.File>(file.open(p, file.OpenMode.Read), error.IoErrorKind.Other);
         finish(dir);
     };
@@ -256,7 +256,7 @@ let FileTests = module (
         let dir = fresh("released");
         let p = dir.join("again.txt");
         test.assert_ok<unit.Unit>(fs.write_text(p, "y"));
-        let opened: file.File[list] = new;
+        let opened: List<file.File> = new;
         while (opened.length < 1023) {
             opened.append(open(p, file.OpenMode.Read));
         }

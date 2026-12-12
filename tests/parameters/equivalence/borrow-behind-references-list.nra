@@ -1,0 +1,35 @@
+// Port to the collections of 0.3.1 (List<P>). A list reference on the path
+// of an '&' argument is read once where the argument stands: a call that
+// reassigns the field holding it leaves the borrow on the old list, which
+// the write changes; the new list is not written (Types.md, Exclusivity).
+// A record does not contain the elements of a list it holds, so
+// 'both(&h, &h.items[0].x)' borrows two places.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+let H = class (
+    export let xs: List<P> = new([P(10, 20), P(11, 21)]);
+);
+const R = record (let n: int, let items: List<P>);
+const poke = func(a: &int, h: H) {
+    h.xs = new([P(7, 7)]);
+    a = 99;
+};
+const both = func(r: &R, v: &int) {
+    r.n += 1;
+    v += 3;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new H();
+        const old = h.xs;
+        poke(&h.xs[0].x, h);
+        console.print_line("old " + old.to_string() + " new " + h.xs.to_string());
+        let r = R(0, new([P(1, 2)]));
+        both(&r, &r.items[0].x);
+        console.print_line("both " + r.n.to_string() + " " + r.items.to_string());
+        return program.ExitCode.Ok;
+    };
+);

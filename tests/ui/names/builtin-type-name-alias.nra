@@ -1,0 +1,4 @@
+// A type alias cannot take a built-in type name, even one that names the
+// same type.
+let Count = int;
+let int32 = Count;

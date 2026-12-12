@@ -1,0 +1,26 @@
+// status: 139
+// run-options: --max-frames 1000
+// stderr: frame depth limit exceeded
+// A recursive function over a 5,000-deep recursive enum reaches the frame limit, the same trap at the same place in
+// every tier. Building and walking the value by loops costs no frames (tests/backend/programs/recursive-enums-deep.nra).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+
+const size = func(tree: Tree) -> int => match (tree) {
+    Tree.Leaf(_) => 1,
+    Tree.Node(left, right) => size(left) + size(right),
+};
+
+let Depth = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let tree = Tree.Leaf(0);
+        for (let i in 0 .. 5000) {
+            tree = Tree.Node(tree, Tree.Leaf(i));
+        }
+        console.print_line("built");
+        console.print_line(size(tree).to_string());
+        return program.ExitCode.Ok;
+    };
+);

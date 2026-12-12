@@ -1,0 +1,8 @@
+// The members one library module calls on another are .Internal (E0911): a stream is made by the library from
+// the ID the host gave it, so a program cannot turn an ID of its choosing into one.
+import Std.Core.Result as result;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+
+const wrap = func(listener: tcp_listener.TcpListener) -> result.Result<tcp_stream.TcpStream> =>
+    listener.accept_answered((1, "127.0.0.1", 1));

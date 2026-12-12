@@ -1,0 +1,9 @@
+error[E0446]: class 'Holder' has no 'init' to assign field 'name'
+ --> $DIR/let-field-without-init.nra:2:16
+  |
+2 |     export let name: string;
+  |                ^^^^ declared here without a value
+  |
+  = help: give it its value here, declare it with an optional type, or add an 'init' that assigns it
+
+For more information about this error, try `neura explain E0446`.

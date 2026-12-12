@@ -1,0 +1,26 @@
+// status: 134
+// stderr: reflection: constructor 0 of StringBuilder cannot be called dynamically
+// StringBuilder's constructor takes a seal and the cell that links the builder
+// to itself; only `create` passes the right cell (docs/design/Reflect030.md,
+// The descriptor model). Dynamically it cannot be called, so a builder linked to
+// another builder cannot be forged.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.StringBuilder as builders;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Core.Cell as cells;
+import * from Std.Core.Cell;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(if (registry.find_name("StringBuilder.Seal") == nil) "no StringBuilder.Seal" else "StringBuilder.Seal");
+        last real = builders.create();
+        last other = builders.create();
+        last link = cells.of<builders.StringBuilder?>(other);
+        last parts: List<variants.Variant> = new([variants.of(0 as int32), variants.of(link)]);
+        last forged = variants.construct(variants.of(real).descriptor(), 0, parts).get<builders.StringBuilder>();
+        console.print_line(forged.append("abc").to_string());
+        return program.ExitCode.Ok;
+    };
+);

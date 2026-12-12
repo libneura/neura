@@ -1,0 +1,13 @@
+error[E0594]: the constructor of 'Base', which can be subclassed, gives 'instance' to 'show'
+  --> $DIR/init-passes-instance-to-reader.nra:10:15
+   |
+ 3 | const show = func(item: Base) -> string => item.label;
+   |                                            ---------- this calls the getter of 'Base.label', which a subclass can override, on 'instance'
+...
+10 |         tag = show(instance);
+   |               ^^^^^^^^^^^^^^ 'instance' leaves the constructor here
+   |
+   = note: a subclass's own fields are assigned only after its base's constructor returns, so code it supplies would read them unassigned
+   = help: declare 'Base' 'const' so that it has no subclasses, or pass 'instance' to this code after construction, from the caller
+
+For more information about this error, try `neura explain E0594`.

@@ -1,9 +1,9 @@
-error[E0220]: a 'using' binding has no type annotation
-  --> $DIR/using-annotation.nra:11:18
+error[E0220]: an annotated 'using' binding is written with 'const'
+  --> $DIR/using-annotation.nra:12:18
    |
-11 |     using (source: Resource = open()) {
-   |                  ^ the resource's type is the type of its value
+12 |     using (source: Resource = open()) {
+   |                  ^ an annotation follows the name of a 'const' binding
    |
-   = help: write 'using (source = value) { ... }'
+   = help: write 'using (const source: Type = value) { ... }'
 
 For more information about this error, try `neura explain E0220`.

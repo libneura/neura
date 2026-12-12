@@ -1,23 +1,23 @@
-let error = import:Std.Core.Error;
-let int8s = import:Std.Core.Int8;
-let int16s = import:Std.Core.Int16;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let random = import:Std.Random.Random;
-let ref_int8 = import:ReferenceInt8;
-let ref_int16 = import:ReferenceInt16;
-let ref_int32 = import:ReferenceInt32;
-let ref_int64 = import:ReferenceInt64;
-let ref_uint8 = import:ReferenceUInt8;
-let ref_uint16 = import:ReferenceUInt16;
-let ref_uint32 = import:ReferenceUInt32;
-let ref_uint64 = import:ReferenceUInt64;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let uint8s = import:Std.Core.UInt8;
-let uint16s = import:Std.Core.UInt16;
-let uint32s = import:Std.Core.UInt32;
-let uint64s = import:Std.Core.UInt64;
+import Std.Core.Error as error;
+import Std.Core.Int8 as int8s;
+import Std.Core.Int16 as int16s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Random.Random as random;
+import ReferenceInt8 as ref_int8;
+import ReferenceInt16 as ref_int16;
+import ReferenceInt32 as ref_int32;
+import ReferenceInt64 as ref_int64;
+import ReferenceUInt8 as ref_uint8;
+import ReferenceUInt16 as ref_uint16;
+import ReferenceUInt32 as ref_uint32;
+import ReferenceUInt64 as ref_uint64;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.UInt8 as uint8s;
+import Std.Core.UInt16 as uint16s;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). The integer
 // companions' to_string_radix and parse_radix run the neura.integer kernels;
@@ -62,7 +62,7 @@ let IntegersKernelOracle = module (
     // text parses the same back.
     let agree_value = func(bits: uint64, radix: int) {
         let signed = uint64s.to_signed(bits);
-        let texts: string[list][list] = new([
+        let texts: List<List<string>> = new([
             new([ref_uint64.to_string_radix(bits, radix), uint64s.to_string_radix(bits, radix)]),
             new([ref_int64.to_string_radix(signed, radix), int64s.to_string_radix(signed, radix)]),
             new([ref_uint32.to_string_radix((bits & 4294967295) as uint32, radix),
@@ -96,7 +96,7 @@ let IntegersKernelOracle = module (
     // Values at every type's bounds and one past them, in every radix, and
     // malformed texts.
     export let test_edge_corpus = func {
-        let values: uint64[list] = new([0, 1, 2, 9, 10, 35, 36, 126, 127, 128, 129, 254, 255, 256, 32766, 32767, 32768,
+        let values: List<uint64> = new([0, 1, 2, 9, 10, 35, 36, 126, 127, 128, 129, 254, 255, 256, 32766, 32767, 32768,
             32769, 65534, 65535, 65536, 2147483646, 2147483647, 2147483648, 2147483649, 4294967294, 4294967295,
             4294967296, 9223372036854775806, 9223372036854775807, 9223372036854775808, 9223372036854775809,
             18446744073709551488, 18446744073709551615, 18446744073709551614]);

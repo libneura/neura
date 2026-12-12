@@ -1,0 +1,3 @@
+// A minus applied to a byte literal is the range error of an unsigned
+// literal (docs/lang/CoreLanguage.md, Byte literals).
+let negated = -b'A';

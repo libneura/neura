@@ -1,0 +1,2 @@
+// '===' on a value (E0597): the fix writes '=='.
+const same = func(a: int, b: int) -> bool => a === b;

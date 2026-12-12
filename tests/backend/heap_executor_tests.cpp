@@ -3,6 +3,8 @@
 // collects (docs/runtime/NVM.md, "Garbage collection").
 
 #include "fixtures.hpp"
+#include "decompiler/assembly.hpp"
+#include "jit/tier3_native.hpp"
 #include "nvm/heap.hpp"
 
 #include "neura_digest.h"
@@ -12,6 +14,8 @@
 #include <atomic>
 #include <fstream>
 #include <limits>
+#include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -116,7 +120,7 @@ bool has(const std::vector<unsigned>& widths, unsigned width) {
 
 // Types shared by the collection images below.
 //   0 void, 1 int32, 2 text, 3 text[], 4 object (layout 0: one uint64 field),
-//   5 uint64[list], 6 uint64, 7 object[list], 8 uint32
+//   5 List<uint64>, 6 uint64, 7 List<object>, 8 uint32
 nvr::Image collection_image() {
     nvr::Image image;
     image.types = {{Kind::Void},      {Kind::Signed, 32}, {Kind::Text},         {Kind::Array, 0, 2}, {Kind::Object, 0, 0},
@@ -153,6 +157,198 @@ nvr::Image scalar_elements_image(nvr::Block allocation) {
 }
 
 } // namespace
+
+NEURA_TEST(heap, retained_cell_storage_executes_in_every_tier_and_round_trips) {
+    auto image = collection_image();
+    image.layouts[0].fields[0] = 1;
+    image.constants.push_back({1, {42, 0, 0, 0}});
+    const nvr::Value cell{ValueKind::Slot, 4, 1};
+    const nvr::Value retained{ValueKind::Slot, 4, 2};
+    const nvr::Value cloned{ValueKind::Slot, 4, 4};
+    const nvr::Value forty_two{ValueKind::Constant, 1, 4};
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 1;
+    entry.frame_types = {3, 4, 4, 4, 4, 1};
+    entry.blocks = {state_block(Op::AllocateObject, 1, 1),
+                    state_block(Op::WriteField, 2, nvr::absent, {cell, forty_two}),
+                    state_block(Op::RetainCellStorage, 3, 2, {cell}),
+                    state_block(Op::RetainCellStorage, 4, 3, {cell}),
+                    state_block(Op::RetainCellStorage, 5, 4, {retained}),
+                    state_block(Op::FreeObject, 6, nvr::absent, {cell}),
+                    state_block(Op::ReadField, 7, 5, {cloned}),
+                    return_block({{ValueKind::Slot, 1, 5}})};
+    image.functions.push_back(entry);
+    const auto bytes = nvr::encode(image);
+    image = nvr::load(bytes);
+    check_equal(nvr::required_minor_version(image), nvr::pointer_minor_version, "the retained handle needs NVR 1.11");
+    check_equal(image.minor_version, nvr::minor_version, "which is written as the newest minor");
+    check(decompiler::assemble(decompiler::disassemble(image)) == image, "assembly round-trips the new operation");
+    for (std::uint8_t tier = 0; tier <= 2; ++tier) {
+        for (const auto mode : {jit::Mode::Off, jit::Mode::On}) {
+            if (tier == 2 && mode == jit::Mode::On && !jit::native::supported()) continue;
+            nvm::RunLimits limits;
+            limits.tier = tier;
+            limits.jit = mode;
+            // The empty arguments array, the original Cell and two retained
+            // handles: each retain of the Cell takes a fresh handle, and
+            // retaining a retained handle takes none. No retain adds cells.
+            limits.max_handles = 4;
+            const auto run = finish(image, limits);
+            check(run.event.kind == nvm::Event::Kind::Completed, describe(run, image));
+            check_equal(run.event.status, 42, "the retained handle still reads the original storage");
+            check_equal(run.peak, std::uint64_t{3}, "retention did not allocate another object");
+            // One handle fewer: the second retain of the Cell reaches the
+            // limit, whether or not an earlier storage handle was collected.
+            limits.max_handles = 3;
+            const auto limited = finish(image, limits);
+            check(limited.event.kind == nvm::Event::Kind::Trapped &&
+                      limited.event.trap.kind == nvm::TrapKind::HandleLimit,
+                  "the second retain of the Cell needs a handle of its own");
+        }
+    }
+    auto older = bytes;
+    // The last released minor below 1.11: 1.10 itself was never released and
+    // is refused at the header.
+    older[6] = static_cast<std::uint8_t>(nvr::released_minor_version);
+    bool rejected = false;
+    try {
+        (void)nvr::load(older);
+    } catch (const std::exception& error) {
+        rejected = std::string_view(error.what()).find("NVR 1.11 features but declares 1.9") != std::string_view::npos;
+    }
+    check(rejected, "the loader rejects a retained handle in an older image");
+
+    image.functions[0].blocks[6].exits[0].arguments = {cell};
+    const auto destroyed = finish(nvr::load(nvr::encode(image)));
+    check(destroyed.event.kind == nvm::Event::Kind::Trapped &&
+              destroyed.event.trap.kind == nvm::TrapKind::InvalidHandle,
+          "retention does not keep a destroyed Cell handle usable");
+}
+
+NEURA_TEST(heap, retained_cell_storage_rejects_region_entries) {
+    auto image = collection_image();
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 1;
+    entry.frame_types = {3, 6, 4, 4};
+    entry.blocks = {state_block(Op::EnterRegion, 1, 1),
+                    state_block(Op::RegionObject, 2, 2, {{ValueKind::Slot, 6, 1}}),
+                    state_block(Op::RetainCellStorage, 3, 3, {{ValueKind::Slot, 4, 2}}),
+                    return_block({{ValueKind::Constant, 1, 0}})};
+    image.functions.push_back(entry);
+    const auto run = finish(nvr::load(nvr::encode(image)));
+    check(run.event.kind == nvm::Event::Kind::Trapped && run.event.trap.kind == nvm::TrapKind::InvalidRegion,
+          "region entries cannot be retained by a managed pointer");
+}
+
+NEURA_TEST(heap, transfer_checks_the_retained_handle_inside_a_const_view) {
+    auto image = collection_image();
+    image.layouts[0].fields[0] = 1;
+    image.layouts.push_back({nvr::absent, {4}});
+    image.types.push_back({Kind::Object, 0, 1});
+    image.transferable_layouts = std::vector<std::uint32_t>{1};
+    image.transferable_cell_layouts = {{0}};
+    image.constants.push_back({1, {42, 0, 0, 0}});
+    const nvr::Value cell{ValueKind::Slot, 4, 1};
+    const nvr::Value storage{ValueKind::Slot, 4, 2};
+    const nvr::Value view{ValueKind::Slot, 9, 3};
+    const auto scheduler = [](nvr::SchedulerOp op, std::uint32_t resume, std::uint32_t result = nvr::absent,
+                              std::vector<nvr::Value> args = {}, std::uint32_t target = 0) {
+        nvr::Exit exit;
+        exit.kind = nvr::ExitKind::Scheduler;
+        exit.scheduler = op;
+        exit.target = target;
+        exit.resume = resume;
+        exit.result_slot = result;
+        exit.arguments = std::move(args);
+        return one_exit(std::move(exit));
+    };
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 1;
+    entry.frame_types = {3, 4, 4, 9, 6, 1};
+    entry.blocks = {scheduler(nvr::SchedulerOp::ScopeEnter, 1),
+                    state_block(Op::AllocateObject, 2, 1),
+                    state_block(Op::WriteField, 3, nvr::absent, {cell, {ValueKind::Constant, 1, 4}}),
+                    state_block(Op::RetainCellStorage, 4, 2, {cell}),
+                    state_block(Op::AllocateObject, 5, 3, {}, 1),
+                    state_block(Op::WriteField, 6, nvr::absent, {view, storage}),
+                    scheduler(nvr::SchedulerOp::Spawn, 7, 4, {view}, 1),
+                    scheduler(nvr::SchedulerOp::Join, 8, 5, {{ValueKind::Slot, 6, 4}}),
+                    scheduler(nvr::SchedulerOp::ScopeExit, 9),
+                    return_block({{ValueKind::Slot, 1, 5}})};
+    nvr::Function child;
+    child.parameter_count = 1;
+    child.result_type = 1;
+    child.frame_types = {9, 4, 1};
+    child.blocks = {state_block(Op::ReadField, 1, 1, {{ValueKind::Slot, 9, 0}}),
+                    state_block(Op::ReadField, 2, 2, {{ValueKind::Slot, 4, 1}}),
+                    return_block({{ValueKind::Slot, 1, 2}})};
+    image.functions = {std::move(entry), std::move(child)};
+    auto transferred_image = nvr::load(nvr::encode(image));
+    check(decompiler::assemble(decompiler::disassemble(transferred_image)) == transferred_image,
+          "assembly round-trips the transferable backing layouts");
+    const auto transferable = finish(transferred_image);
+    check(transferable.event.kind == nvm::Event::Kind::Completed, "the field retains storage, which can cross a task");
+    check_equal(transferable.event.status, 42, "the child reads the original stored value");
+
+    image.functions[0].blocks[5].exits[0].arguments = {view, cell};
+    const auto unmarked = finish(nvr::load(nvr::encode(image)));
+    check(unmarked.event.kind == nvm::Event::Kind::Trapped &&
+              unmarked.event.trap.kind == nvm::TrapKind::InvalidTaskOperation,
+          "an ordinary Cell cannot cross a task in the same layout");
+
+    image.layouts[0] = {3, {10}};
+    image.layouts.push_back({3, {1, 11}});
+    image.layouts.push_back({});
+    image.types.push_back({Kind::Object, 0, 2});
+    image.types.push_back({Kind::Object, 0, 3});
+    image.transferable_cell_layouts = {{0, 2}};
+    auto& host = image.functions[0];
+    const nvr::Value box{ValueKind::Slot, 10, 6};
+    host.frame_types.push_back(10);
+    host.blocks[2] = state_block(Op::AllocateObject, 10, 6, {}, 2);
+    host.blocks[5].exits[0].arguments = {view, storage};
+    host.blocks.push_back(state_block(Op::WriteField, 11, nvr::absent, {box, {ValueKind::Constant, 1, 4}}));
+    host.blocks.push_back(state_block(Op::WriteField, 12, nvr::absent, {box, cell}, 1));
+    host.blocks.push_back(state_block(Op::WriteField, 3, nvr::absent, {cell, box}));
+    // Expire the original handle in the box's owner word after retention. A
+    // normal primitive reference still has that lifetime; the const view
+    // owns the retained storage and transfers only the primitive payload.
+    host.blocks[3].exits[0].resume = 13;
+    host.blocks.push_back(state_block(Op::FreeObject, 4, nvr::absent, {cell}));
+    auto& reader = image.functions[1];
+    reader.frame_types = {9, 4, 10, 1};
+    reader.blocks[2] = state_block(Op::ReadField, 3, 3, {{ValueKind::Slot, 10, 2}});
+    reader.blocks.push_back(return_block({{ValueKind::Slot, 1, 3}}));
+    const auto materialized = nvr::load(nvr::encode(image));
+    check(decompiler::assemble(decompiler::disassemble(materialized)) == materialized,
+          "assembly round-trips the optional primitive borrow box");
+    const auto boxed = finish(materialized);
+    check(boxed.event.kind == nvm::Event::Kind::Completed, describe(boxed, materialized));
+    check_equal(boxed.event.status, 42, "the child reads a primitive even if its borrow owner is destroyed");
+}
+
+NEURA_TEST(heap, stale_list_pointer_recovers_bounds_trap_class) {
+    auto image = collection_image();
+    nvr::Function entry;
+    entry.parameter_count = 1;
+    entry.result_type = 1;
+    entry.frame_types = {3};
+    nvr::Exit stale;
+    stale.kind = nvr::ExitKind::Trap;
+    stale.reason = static_cast<std::uint32_t>(nvr::TrapReason::StaleCollectionView);
+    entry.blocks = {one_exit(stale)};
+    image.functions.push_back(entry);
+    image = nvr::load(nvr::encode(image));
+    check_equal(nvr::required_minor_version(image), nvr::pointer_minor_version, "a stale view needs NVR 1.11");
+    check_equal(image.minor_version, nvr::minor_version, "which is written as the newest minor");
+    const auto run = finish(image);
+    check(run.event.kind == nvm::Event::Kind::Trapped && run.event.trap.kind == nvm::TrapKind::IndexOutOfBounds,
+          "a stale view is an ordinary bounds-class trap");
+    check_equal(run.event.trap.detail, std::string("stale ListPointer view"), "the trap names the stale view");
+}
 
 NEURA_TEST(heap, scalar_elements_do_not_keep_objects_alive) {
     // The argument array (1 cell) and two unreachable two-cell objects leave
@@ -213,9 +409,9 @@ NEURA_TEST(heap, reference_elements_keep_objects_alive) {
 }
 
 NEURA_TEST(heap, state_operations_and_host_values_declare_element_widths) {
-    // types: 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 uint8[list],
-    // 6 uint64, 7 int32[], 8 uint32, 9 int16, 10 int16[list], 11 bool,
-    // 12 bool[], 13 object (layout 0: int16, text), 14 float32[list], 15 float32
+    // types: 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 List<uint8>,
+    // 6 uint64, 7 int32[], 8 uint32, 9 int16, 10 List<int16>, 11 bool,
+    // 12 bool[], 13 object (layout 0: int16, text), 14 List<float32>, 15 float32
     nvr::Image image;
     image.types = {{Kind::Void},          {Kind::Signed, 32},  {Kind::Text},          {Kind::Array, 0, 2},
                    {Kind::Unsigned, 8},   {Kind::List, 0, 4},  {Kind::Unsigned, 64},  {Kind::Array, 0, 1},
@@ -265,32 +461,32 @@ NEURA_TEST(heap, state_operations_and_host_values_declare_element_widths) {
                              nvm::HostCompletion::ok(tuple)});
     check(run.event.kind == nvm::Event::Kind::Completed, describe(run, image));
     const auto widths = check_declared_widths(run, image);
-    // text[] (launch arguments), uint8[list] (host), int32[] (host),
-    // int16[list] (repeat, empty allocate), bool[], float32[list].
+    // text[] (launch arguments), List<uint8> (host), int32[] (host),
+    // List<int16> (repeat, empty allocate), bool[], List<float32>.
     check_equal(widths.size(), std::size_t{7}, "collections");
     for (const unsigned width : {1U, 2U, 4U, 8U}) check(has(widths, width), "a collection of width " + std::to_string(width));
 }
 
 NEURA_TEST(heap, compiled_paths_declare_element_widths) {
-    // Kernel results (a digest's uint8[list]), parallel results and the
+    // Kernel results (a digest's List<uint8>), parallel results and the
     // values a parallel item returns (int32[] and string[] of imported
     // text), collection literals, and the launch arguments.
-    const auto path = fs::temp_directory_path() / "neura-heap-tests" / "widths.nra";
+    const auto path = scratch_path("neura-heap-tests") / "widths.nra";
     fs::create_directories(path.parent_path());
-    std::ofstream(path) << R"(let console = import:Std.Io.Console;
-let sha256s = import:Std.Digest.Sha256;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
+    std::ofstream(path) << R"(import Std.Io.Console as console;
+import Std.Digest.Sha256 as sha256s;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
 
-let twice = func(x: int) -> int => x + x;
-let echo = func(text: string) -> string => text + "!";
+const twice = func(x: int) -> int => x + x;
+const echo = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let bytes: uint8[list] = new([1, 2, 3]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let bytes: List<uint8> = new([1, 2, 3]);
         let flags: bool[] = [true, false];
-        let reals: float64[list] = new([1.5]);
-        let numbers: int[list] = new([1, 2, 3]);
+        let reals: List<float64> = new([1.5]);
+        let numbers: List<int> = new([1, 2, 3]);
         let words: string[] = ["a", "b"];
         let digest = sha256s.of(bytes);
         let doubled = parallel.map<int, int>([1, 2, 3], twice, parallel.limits(100000, 100000));
@@ -392,8 +588,8 @@ std::vector<std::uint8_t> le_bytes(std::uint64_t bits, unsigned bytes) {
 } // namespace
 
 NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
-    // types: 0 void, 1 uint8, 2 uint8[list], 3 uint32, 4 uint8[], 5 int64,
-    // 6 int64[list]
+    // types: 0 void, 1 uint8, 2 List<uint8>, 3 uint32, 4 uint8[], 5 int64,
+    // 6 List<int64>
     nvr::Image base;
     base.types = {{Kind::Void},          {Kind::Unsigned, 8}, {Kind::List, 0, 1}, {Kind::Unsigned, 32},
                   {Kind::Array, 0, 1},   {Kind::Signed, 64},  {Kind::List, 0, 5}};
@@ -442,7 +638,7 @@ NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
 }
 
 NEURA_TEST(heap, writable_kernel_views_are_copied_and_written_back_on_success_only) {
-    // types: 0 void, 1 int64, 2 int64[list], 3 text
+    // types: 0 void, 1 int64, 2 List<int64>, 3 text
     nvr::Image base;
     base.types = {{Kind::Void}, {Kind::Signed, 64}, {Kind::List, 0, 1}, {Kind::Text}};
     base.graphs = {nvr::Graph{}};
@@ -502,7 +698,7 @@ NEURA_TEST(heap, narrow_collections_through_state_operations) {
         const auto width = element.type.kind == Kind::Bool ? 8U : element.type.width;
         const auto what = std::string("element of ") + std::to_string(width) + " bits, kind " +
                           std::to_string(static_cast<int>(element.type.kind));
-        // types: 0 void, 1 element, 2 element[list], 3 uint64, 4 element[]
+        // types: 0 void, 1 element, 2 List<element>, 3 uint64, 4 element[]
         nvr::Image image;
         image.types = {{Kind::Void}, element.type, {Kind::List, 0, 1}, {Kind::Unsigned, 64}, {Kind::Array, 0, 1}};
         image.graphs = {nvr::Graph{}};
@@ -547,6 +743,199 @@ NEURA_TEST(heap, narrow_collections_through_state_operations) {
         // after the removal; the array of 3 then adds 4.
         check_equal(execution.peak_heap_cells(), std::uint64_t{element.values.size() + 44},
                     what + ": cells count one per element");
+    }
+}
+
+namespace {
+
+// One run of a source fixture with its console captured, and what the
+// collector did. With `watch`, the run is at tier 0 and every block checks
+// the collection point against the limit and the live size.
+struct Observed {
+    nvm::Event event;
+    std::string output;
+    std::uint64_t collections = 0;
+    std::uint64_t evictions = 0;
+    bool next_within_limit = true;
+    bool live_above_next = false;
+};
+
+Observed observe(const nvr::Image& image, nvm::RunLimits limits, const std::vector<std::string>& arguments,
+                 bool watch = false) {
+    CapturingConsole console;
+    Observed observed;
+    const nvm::Execution* current = nullptr;
+    if (watch) {
+        limits.tier = 0;
+        limits.jit = jit::Mode::Off;
+        const auto maximum = limits.max_heap_cells;
+        limits.block_observer = [&observed, &current, maximum](std::uint32_t, std::uint32_t) {
+            if (current == nullptr) return;
+            const auto next = current->next_collection();
+            if (next > maximum) observed.next_within_limit = false;
+            if (current->live_heap_cells() > next) observed.live_above_next = true;
+        };
+    }
+    nvm::Execution execution(image, arguments, limits);
+    current = &execution;
+    for (;;) {
+        auto event = execution.advance();
+        if (event.kind == nvm::Event::Kind::HostRequest) {
+            execution.complete(console.invoke(event.request));
+            continue;
+        }
+        if (event.kind == nvm::Event::Kind::Poll || event.kind == nvm::Event::Kind::Cancel) continue;
+        observed.event = event;
+        break;
+    }
+    observed.output = console.output();
+    observed.collections = execution.collections();
+    observed.evictions = execution.soft_evictions();
+    return observed;
+}
+
+bool completed(const Observed& run) {
+    return run.event.kind == nvm::Event::Kind::Completed && run.event.status == 0;
+}
+
+bool heap_trap(const Observed& run) {
+    return run.event.kind == nvm::Event::Kind::Trapped && run.event.trap.kind == nvm::TrapKind::HeapLimit;
+}
+
+// The tiers a backend test can choose: 0, 1 and 2 without native code, and 2
+// with it where this host supports it. Tier 3 is chosen per process
+// (NEURA_TIER3); tests/pointer/qualify.py runs it.
+std::vector<std::pair<std::string, nvm::RunLimits>> tier_limits() {
+    std::vector<std::pair<std::string, nvm::RunLimits>> tiers;
+    for (std::uint8_t tier = 0; tier <= 2; ++tier) {
+        nvm::RunLimits limits;
+        limits.tier = tier;
+        limits.jit = jit::Mode::Off;
+        tiers.emplace_back("tier " + std::to_string(tier), limits);
+    }
+    if (jit::native::supported()) {
+        nvm::RunLimits limits;
+        limits.tier = 2;
+        limits.jit = jit::Mode::On;
+        tiers.emplace_back("tier 2 native", limits);
+    }
+    return tiers;
+}
+
+// The smallest max_heap_cells at which the run completes, by bisection; a
+// run that completes in a heap completes in every larger one.
+std::uint64_t smallest_heap(const nvr::Image& image, nvm::RunLimits limits, const std::vector<std::string>& arguments) {
+    std::uint64_t low = 64;
+    std::uint64_t high = std::uint64_t{1} << 20;
+    limits.max_heap_cells = high;
+    check(completed(observe(image, limits, arguments)), "the run completes in a large heap");
+    while (high - low > 1) {
+        const auto middle = low + (high - low) / 2;
+        limits.max_heap_cells = middle;
+        if (completed(observe(image, limits, arguments))) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    return high;
+}
+
+} // namespace
+
+// The semantic heap limit with soft eviction: a request traps
+// exactly when the cells reachable at it, once every soft-only target is
+// dropped, plus the request exceed the limit. So the smallest heap a run
+// completes in is the same in every tier, whatever garbage was collected
+// before, and one cell less traps with HeapLimit. Every path that adds cells
+// checks them first (ensure_heap_cells): the scheduler's scope, task,
+// channel, timer and guard records before the operation, and an append run
+// stops at the collection point. So at every block the live size is at most
+// the collection point, which is at most the limit, also while 200 tasks
+// and 40 nested scopes are open ("spawn", "scope").
+NEURA_TEST(heap, semantic_heap_limit_holds_with_soft_eviction) {
+    const auto image = build_program({environment.source_dir / "tests" / "pointer" / "heap-limit.nra"});
+    std::map<std::string, std::uint64_t> smallest;
+    for (const auto* mode : {"plain", "churn", "spawn", "mixed", "scope", "cache", "owned"}) {
+        const std::vector<std::string> arguments{mode};
+        std::optional<std::uint64_t> agreed;
+        std::optional<std::string> output;
+        for (auto [name, base] : tier_limits()) {
+            // Churn takes steps, so with a short quantum it would move where
+            // the spawning loop is switched out, and with it how many task
+            // records are live at once: a schedule difference, not a
+            // collection one. A quantum longer than the run keeps the
+            // schedule the same in every mode.
+            base.task_quantum = std::uint64_t{1} << 40;
+            const auto what = std::string(mode) + " at " + name;
+            const auto cells = smallest_heap(image, base, arguments);
+            if (agreed) check_equal(cells, *agreed, what + ": the smallest heap is the same in every tier");
+            agreed = cells;
+            auto limits = base;
+            limits.max_heap_cells = cells;
+            const auto run = observe(image, limits, arguments);
+            check(completed(run), what + " completes in its smallest heap");
+            check(run.collections > 0, what + ": a collection ran");
+            if (output) check_equal(run.output, *output, what + ": the output is the same in every tier");
+            output = run.output;
+            check_equal(run.evictions, std::uint64_t{std::string_view(mode) == "cache" ? 1U : 0U},
+                        what + ": only the soft-only target is evicted");
+            limits.max_heap_cells = cells - 1;
+            check(heap_trap(observe(image, limits, arguments)), what + ": one cell less traps with HeapLimit");
+        }
+        smallest[mode] = *agreed;
+        nvm::RunLimits limits;
+        limits.max_heap_cells = *agreed;
+        limits.task_quantum = std::uint64_t{1} << 40;
+        const auto watched = observe(image, limits, arguments, true);
+        check(completed(watched), std::string(mode) + " completes while watched");
+        check(watched.next_within_limit, std::string(mode) + ": the collection point never exceeds the limit");
+        check(!watched.live_above_next, std::string(mode) + ": no path adds cells past the collection point");
+    }
+    check_equal(smallest["churn"], smallest["plain"], "collected garbage does not change the smallest heap");
+    check_equal(smallest["mixed"], smallest["spawn"], "nor does it after the scheduler records");
+    check_equal(smallest["scope"], smallest["plain"], "closed scopes and finished tasks leave no cells");
+    // Eviction drops the soft-only target, so the soft run needs only the
+    // plain run's heap and the cleared cell; an owned target needs room.
+    check(smallest["cache"] >= smallest["plain"] && smallest["cache"] < smallest["plain"] + 16,
+          "the soft run fits where the plain run does, apart from the soft cell");
+    check(smallest["owned"] > smallest["plain"] + 400, "a target that an owner claim holds is not evicted");
+}
+
+// Neura0.3.1.md section 6.3, item 13: collections run between and inside
+// AtomicPointer swap, compare_exchange and store sequences, while their old
+// targets and claims become unreachable, in a heap only just large enough.
+// Every tier completes with the same output, repeated runs are identical,
+// and one cell less traps.
+NEURA_TEST(heap, atomic_pointer_sequences_survive_collections) {
+    const auto image = build_program({environment.source_dir / "tests" / "pointer" / "atomic-collections.nra"});
+    for (const auto& arguments : {std::vector<std::string>{}, std::vector<std::string>{"tasks"}}) {
+        const auto mode = arguments.empty() ? std::string("one task") : std::string("four tasks");
+        for (const auto quantum : {std::uint64_t{1}, std::uint64_t{1024}}) {
+            std::optional<std::uint64_t> agreed;
+            std::optional<std::string> output;
+            for (auto [name, limits] : tier_limits()) {
+                const auto what = mode + ", quantum " + std::to_string(quantum) + ", " + name;
+                limits.task_quantum = quantum;
+                const auto cells = smallest_heap(image, limits, arguments);
+                if (agreed) check_equal(cells, *agreed, what + ": the smallest heap is the same in every tier");
+                agreed = cells;
+                limits.max_heap_cells = cells;
+                const auto first = observe(image, limits, arguments);
+                const auto second = observe(image, limits, arguments);
+                check(completed(first), what + " completes");
+                // Each of the 1000 rounds per task allocates at least a new
+                // Version, its payload text, a SharedPointer and its group,
+                // far more than the heap holds, so collections ran.
+                check(first.collections > 10, what + ": collections ran during the sequences");
+                check_equal(second.output, first.output, what + ": a repeated run is identical");
+                check_equal(second.collections, first.collections, what + ": and collects at the same points");
+                if (output) check_equal(first.output, *output, what + ": the output is the same in every tier");
+                output = first.output;
+                limits.max_heap_cells = cells - 1;
+                check(heap_trap(observe(image, limits, arguments)), what + ": one cell less traps with HeapLimit");
+            }
+        }
     }
 }
 

@@ -2,12 +2,12 @@
 // run-options: --gpu=off
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): denied: X25519MlKem768 is not allowed under the Fips140_3 policy
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let kem = import:Std.Crypto.Pqc.X25519MlKem768;
-let program = import:Std.Program;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Pqc.X25519MlKem768 as kem;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         crypto_policy.set_policy(crypto_policy.Policy.Fips140_3);
         let _ = new kem.X25519MlKem768();
         return program.ExitCode.Ok;

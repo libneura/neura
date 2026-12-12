@@ -1,26 +1,26 @@
 // Deferred calls at a propagating `?`, around a task scope, and at a
 // return that a scope holds (docs/design/Lifetime030.md, "Exit order",
 // edge cases 17 and 19).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
 
-let say = func(text: string) -> void {
+const say = func(text: string) -> void {
     console.print_line(text);
 };
 
-let parse = func(text: string) -> Result<int> {
+const parse = func(text: string) -> Result<int> {
     if (text == "bad") {
         return Result<int>.Err(error.Error.Parse { kind: error.ParseErrorKind.Syntax, offset: 0, message: "bad number" });
     }
     return Result<int>.Ok(text.byte_length);
 };
 
-let consume = func(receiver: channels.Receiver<int>) -> void {
+const consume = func(receiver: channels.Receiver<int>) -> void {
     let sum = 0;
-    do {
+    loop {
         match (receiver.receive()) {
             channels.Received.Value(value) => {
                 sum = sum + value;
@@ -33,7 +33,7 @@ let consume = func(receiver: channels.Receiver<int>) -> void {
     }
 };
 
-let report = func(outcome: Result<int>) -> void {
+const report = func(outcome: Result<int>) -> void {
     match (outcome) {
         Result.Ok(value) => {
             say("ok " + value.to_string());
@@ -61,7 +61,7 @@ let ExitOrder = module:program.Entry (
     // join, which runs after the scope's deferred calls, can complete.
 
     let drain = func() -> int {
-        const [sender, receiver, closer] = channels.open<int>(4);
+        const (sender, receiver, closer) = channels.open<int>(4);
         defer say("after the join");
         scope {
             defer closer.close();
@@ -74,7 +74,7 @@ let ExitOrder = module:program.Entry (
         return 6;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(doubled("four"));
         report(doubled("bad"));
         say("drained " + drain().to_string());

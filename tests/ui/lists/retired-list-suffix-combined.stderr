@@ -1,0 +1,12 @@
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix-combined.nra:7:42
+  |
+7 | ...d = func(shape: Shape, xs: Shape?[list]?[list]) -> bool => shape is Circle? && xs.length > 0;
+  |                                     ^^^^^^^^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+7 | ...d = func(shape: Shape, xs: List<List<Shape?>?>) -> bool => shape is Circle? && xs.length > 0;
+  |                               ++++++++++      ~ ~
+
+For more information about this error, try `neura explain E0297`.

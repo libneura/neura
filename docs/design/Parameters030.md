@@ -10,9 +10,9 @@ Neither feature adds a NeuraIR operation or changes an image. A program written 
 
 <!-- example: check -->
 ```neura
-let distance = func(x, y: float64, label: string) -> string { return label; };
+const distance = func(x, y: float64, label: string) -> string { return label; };
 // is the function
-let spread = func(x: float64, y: float64, label: string) -> string { return label; };
+const spread = func(x: float64, y: float64, label: string) -> string { return label; };
 ```
 
 | Rule | Status |
@@ -33,12 +33,7 @@ Tooling follows the expansion. Signature help, hovers and the documentation inde
 
 <!-- example: check -->
 ```neura
-let Point = class(
-    export last x: int;
-    export last y: int;
-
-    export let init = func(x, y: int) => set;
-);
+let Point = class(export x: int, export y: int);
 ```
 
 | Rule | Status |

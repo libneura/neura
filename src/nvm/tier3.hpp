@@ -6,15 +6,20 @@
 #include "tier2.hpp"
 
 #include <atomic>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <vector>
+
+namespace neura::nvm { class CompileObserver; }
 
 namespace neura::nvm::tier3 {
 
@@ -199,6 +204,7 @@ enum Flag : std::uint16_t {
     // it elsewhere (tier3_float.cpp places the Canons that make every
     // observed bit the reference's).
     Deferred = 16,
+    BoundsProven = 32,   // Element access whose bounds were proved without a guard.
 };
 
 struct Inst {
@@ -214,8 +220,9 @@ struct Inst {
     std::uint32_t aux = none;
     lift::Instruction lifted;
     std::uint32_t state = none;
-    // For an op whose check a guard replaced: the Guard that covers it (none
-    // otherwise). It dominates the op (verifier rule V10). A NotEqual
+    // For an op whose check a guard replaced: the Guard that covers it. An
+    // element access with an intact check names its CheckIndex here. Both
+    // dominate the op (verifier rule V10). A NotEqual
     // comparison that exits an induction loop and whose true edge the
     // analysis reads as "the variable is below the bound" names the Guard
     // that asserts the variable starts at or below it, and its `imm` says
@@ -255,6 +262,9 @@ struct StateSlot {
         Unchanged,
         Value,
         Const,
+        // A scalar that the reference continuation cannot read before replacing.
+        // Recovery leaves its physical value word alone.
+        Dead,
     };
     Kind kind = Kind::Unchanged;
     // The SSA value (Value), or the bits (Const).
@@ -290,6 +300,15 @@ struct FrameState {
     // SSA values of C and K (K: none while no inline kernel runs).
     std::uint32_t blocks = none;
     std::uint32_t kernel_steps = none;
+    // A speculative heap preflight can fail even when the original loop
+    // succeeds. Its state names the original loop header for back-off.
+    bool loop_preflight = false;
+};
+
+struct LoopSite {
+    std::uint32_t function;
+    std::uint32_t block;
+    auto operator<=>(const LoopSite&) const = default;
 };
 
 // The kind and type an entry must have: the static type of a reference
@@ -320,8 +339,17 @@ struct Entry {
 // per program version and variant. Standard inlines; Profile (--profile)
 // and Checkable (NEURA_TIER_CHECK=1) do not, so that every frame is the
 // reference's at every call and return.
-enum class Variant : std::uint8_t { Standard, Profile, Checkable };
-inline constexpr unsigned variant_count = 3;
+enum class Variant : std::uint8_t { Standard, Profile, Checkable, SparseFrames };
+inline constexpr unsigned variant_count = 4;
+
+constexpr bool standard_variant(Variant variant) {
+    return variant == Variant::Standard || variant == Variant::SparseFrames;
+}
+
+#ifdef NEURA_TEST_FRAME_HOOKS
+// The checker can ask generated code to deoptimize at sampled checkpoints.
+std::optional<std::uint64_t> frame_replay_seed();
+#endif
 
 struct Function {
     std::vector<Inst> insts;
@@ -356,6 +384,8 @@ struct Function {
     // sites given class tests from recorded tags.
     std::uint64_t inlined_calls = 0;
     std::uint64_t class_tested_dispatches = 0;
+    // AppendRun edges lowered to precommit exits for inlining.
+    std::uint64_t outlined_helper_exits = 0;
     // The variant it is built for. Machine code of the standard variant
     // pushes and pops the frames of its calls itself where there is room;
     // the profile variant leaves them to the helpers, which add the steps
@@ -405,7 +435,13 @@ struct Context;
 struct Program {
     Function ir;
     // The code of entry 0, read-only and executable; null without code.
-    std::unique_ptr<jit::Program> machine;
+    std::shared_ptr<jit::Program> machine;
+    // Entry zero may have its own graph, with all interpreter resume roots
+    // removed. It owns the same code mapping and uses its own IR metadata.
+    std::unique_ptr<Program> function_entry;
+    const Program& for_entry(std::uint32_t index) const {
+        return index == 0 && function_entry ? *function_entry : *this;
+    }
     // The offset in `machine` of each IR entry's code (Function::entries),
     // or jit::native::lazy for an entry whose code is made when a run first
     // enters there; and the offset of the stub a run calls to enter code.
@@ -413,20 +449,44 @@ struct Program {
     std::uint32_t trampoline = 0;
     // Whether to check the register allocation of code made later.
     bool verify = false;
+    CompileObserver* compile_observer = nullptr;
 
-    // The code of IR entry `entry`, made now the first time a lazy entry is
-    // asked for (by one thread; the others wait): null when it could not be
-    // made. `bytes` and `failure` say what this call made, for statistics.
-    const std::uint8_t* entry(std::uint32_t entry, std::uint64_t& bytes, std::string& failure) const;
+    struct EntryCode {
+        const Program* program;
+        const std::uint8_t* address;
+        std::uint32_t index;
+    };
+    // A lazy entry can have its own single-entry program. Its IR, address,
+    // and local entry index always travel together. A null address means
+    // code could not be made. `bytes` and `failure` report work done here.
+    EntryCode entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes, std::string& failure) const;
     // Runs the code at `address` (an entry's) with `context` filled as
     // run_native_program fills it; the context's `outcome` says how it ended.
     void enter(Context& context, const std::uint8_t* address) const;
 
-    // The lazy entries' code: by entry, its address once made (or `failed`),
-    // and the code, kept as long as the program.
+    // The lazy entries' code and IR stay live with the parent, including when
+    // callee settlement or loop preflight back-off replaces the parent.
+    struct LazyEntry {
+        std::atomic<const std::uint8_t*> address = nullptr;
+        const Program* program = nullptr;
+    };
     mutable std::mutex lazy_mutex;
-    mutable std::unique_ptr<std::atomic<const std::uint8_t*>[]> lazy_entries;
+    mutable std::unique_ptr<LazyEntry[]> lazy_entries;
     mutable std::vector<std::unique_ptr<jit::Program>> lazy_code;
+    // Keep the unoptimized, already inlined IR only when an OSR entry can
+    // reach a bounds check. The last eligible attempt consumes the template.
+    static constexpr unsigned max_osr_attempts = 2;
+    std::vector<std::uint32_t> osr_entries;
+    mutable std::unique_ptr<Function> osr_template;
+    std::vector<LoopSite> osr_checked_loops;
+    mutable unsigned osr_attempts = 0;
+    mutable std::vector<std::unique_ptr<Program>> osr_programs;
+
+    // Unsettled Tier 2 callee programs seen by the first inlining pass.
+    // Only the cache's publication path reads or writes this metadata,
+    // under its mutex. The IR and machine code of both versions stay live.
+    std::vector<std::uint32_t> pending_callees;
+    mutable bool rebuild_attempted = false;
 };
 
 // The speculation record of one Dispatch op of a function program: the first
@@ -446,19 +506,25 @@ struct DispatchRecord {
     bool read(std::vector<std::uint64_t>& tags) const;
 };
 
-// What the inliner reads from the cache: the published function program of a
-// function (null when it has none), and the speculation record of a dispatch
-// table of a program (null when there is none).
+// What the inliner reads from the cache: each function's Tier 2 program and
+// readiness, and the speculation record of a dispatch table (if any).
 struct InlineSource {
-    std::function<const tier2::Region*(std::uint32_t function)> program;
+    struct CalleeProgram {
+        const tier2::Region* region = nullptr;
+        bool settled = true;
+    };
+
+    std::function<CalleeProgram(std::uint32_t function)> program;
     std::function<const DispatchRecord*(const tier2::Region& program, std::uint32_t table)> record;
+    std::map<std::string, std::uint64_t>& refusals;
 };
 
 // Inlines calls into `function` (the IR of a function program, built and not
 // yet optimized), as tier3_inline.cpp describes: direct calls, and the calls
-// of dispatch and closure sites behind class tests on recorded tags. Verifies
-// the result when `verify` is set; a violation prints it and aborts.
-void inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify);
+// of dispatch and closure sites behind class tests on recorded tags. Checks
+// any inlined graph and returns a violation if it is unsuitable to publish.
+// In verification mode, always checks the result and aborts on a violation.
+std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify);
 
 struct BuildResult {
     std::unique_ptr<Program> program;
@@ -473,7 +539,11 @@ struct BuildResult {
 // Builds the IR of `program` (a function program of `image`) and verifies it
 // when `verify` is set (NEURA_TIER3_VERIFY=1, and debug builds).
 BuildResult build(const nvr::Image& image, const tier2::Region& program, bool verify,
-                  Variant variant = Variant::Standard);
+                  Variant variant = Variant::Standard, bool carry_kernel_steps = false);
+
+// Builds the standard IR for a callee clone. Its outlined helper edges
+// replay the original image block with the frame chain supplied by inlining.
+BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, bool carry_kernel_steps = false);
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.
@@ -488,7 +558,8 @@ bool verify_enabled();
 // verifying after each pass when `verify` is set; a violation prints the
 // pass and the IR and aborts. `NEURA_TIER3_PASSES=0` (a testing aid, read
 // once) turns the pipeline off in TierCache::compile_native.
-void optimize(const nvr::Image& image, Function& function, bool verify);
+void optimize(const nvr::Image& image, Function& function, bool verify,
+              std::span<const LoopSite> checked_loops = {});
 
 // Marks the float arithmetic and the Sqrts Deferred and places the Canons
 // that make every observed bit the reference's (tier3_float.cpp, design 7.2),
@@ -513,8 +584,8 @@ enum class Status : std::uint8_t {
     Trapped = 3,
 };
 
-enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits };
-inline constexpr unsigned reason_count = 7;
+enum class Reason : std::uint8_t { Budget, Checks, Selectors, References, StateTraps, Guards, Exits, FrameReplay };
+inline constexpr unsigned reason_count = 8;
 
 enum class Outcome : std::uint8_t {
     // The activation returned its value to a native caller.
@@ -686,9 +757,9 @@ struct NativeHelpers {
 // the run): the callee's entry, its program and region, and the frames its
 // code needs below its own. Zero (`entry` null) until the helper has entered
 // the callee once, and again whenever the run's program of the function
-// changes. Only for the standard variant and callees without floating-point
-// code or entry-0 clean slots, whose entry conditions all depend on the
-// function's program alone (see State::tier3_cache_callee).
+// changes. Only for standard variants and callees without entry-0 clean
+// slots. The dispatcher drops cells for floating-point callees when it next
+// enters a chain in a nondefault floating-point environment.
 struct CalleeCell {
     const std::uint8_t* entry = nullptr;
     const Program* program = nullptr;

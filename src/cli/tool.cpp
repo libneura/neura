@@ -1,8 +1,13 @@
 #include "tool.hpp"
 
+#include "platform/host_memory.hpp"
+
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <iostream>
+#include <limits>
 #include <system_error>
 
 #ifdef __APPLE__
@@ -13,7 +18,10 @@
 #include "platform/self.hpp"
 #include "platform/text.hpp"
 #include "platform/windows.hpp"
+
+#include <process.h>
 #else
+#include <pthread.h>
 #include <unistd.h>
 #endif
 
@@ -24,6 +32,33 @@ namespace fs = std::filesystem;
 namespace {
 
 LeaseHandle lease = no_lease;
+
+// The command that run_on_compiler_stack runs, and what it ended with.
+struct CompilerWork {
+    const std::function<int()>* body;
+    int status = 1;
+    std::exception_ptr error;
+};
+
+void run_compiler_work(CompilerWork& work) {
+    try {
+        work.status = (*work.body)();
+    } catch (...) {
+        work.error = std::current_exception();
+    }
+}
+
+#ifdef _WIN32
+unsigned __stdcall compiler_thread(void* work) {
+    run_compiler_work(*static_cast<CompilerWork*>(work));
+    return 0;
+}
+#else
+void* compiler_thread(void* work) {
+    run_compiler_work(*static_cast<CompilerWork*>(work));
+    return nullptr;
+}
+#endif
 
 // A path as a message shows it.
 std::string path_text(const fs::path& path) {
@@ -141,6 +176,9 @@ fs::path executable_path(const fs::path& launch) {
 }
 
 Start start(const Tool& tool, int argc, char** argv) {
+    // Before anything allocates: running out of host memory ends the tool
+    // with one diagnostic and status (docs/runtime/NVM.md, "Host memory").
+    platform::end_process_when_host_memory_runs_out();
     Start result;
 #ifdef _WIN32
     set_up_windows_process();
@@ -226,6 +264,46 @@ Start start(const Tool& tool, int argc, char** argv) {
 }
 
 LeaseHandle lease_descriptor() { return lease; }
+
+int run_on_compiler_stack(const std::function<int()>& body) {
+    static_assert(compiler_stack_bytes == std::size_t{2} << 30, "the messages below name the size");
+    CompilerWork work{&body, 1, nullptr};
+#ifdef _WIN32
+    // STACK_SIZE_PARAM_IS_A_RESERVATION makes the size the thread's reserve,
+    // not its initial commit, as pthreads does.
+    static_assert(compiler_stack_bytes <= std::numeric_limits<unsigned>::max(), "_beginthreadex takes an unsigned size");
+    const auto thread = ::_beginthreadex(nullptr, static_cast<unsigned>(compiler_stack_bytes), compiler_thread, &work,
+                                         STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (thread == 0) {
+        std::cerr << "neura: error: cannot start the compiler's thread with a stack of 2 GiB: "
+                  << std::strerror(errno)
+                  << "; the compiler reserves 2 GiB of address space for that stack, so raise the limit that "
+                     "refused it, such as a job object's memory limit\n";
+        return 1;
+    }
+    const auto handle = reinterpret_cast<HANDLE>(thread);
+    ::WaitForSingleObject(handle, INFINITE);
+    ::CloseHandle(handle);
+#else
+    pthread_attr_t attributes;
+    int error = ::pthread_attr_init(&attributes);
+    pthread_t thread{};
+    if (error == 0) {
+        error = ::pthread_attr_setstacksize(&attributes, compiler_stack_bytes);
+        if (error == 0) error = ::pthread_create(&thread, &attributes, compiler_thread, &work);
+        ::pthread_attr_destroy(&attributes);
+    }
+    if (error != 0) {
+        std::cerr << "neura: error: cannot start the compiler's thread with a stack of 2 GiB: " << std::strerror(error)
+                  << "; the compiler reserves 2 GiB of address space for that stack, so raise the limit that refused "
+                     "it: the virtual memory limit (`ulimit -v`) or a strict overcommit policy\n";
+        return 1;
+    }
+    ::pthread_join(thread, nullptr);
+#endif
+    if (work.error) std::rethrow_exception(work.error);
+    return work.status;
+}
 
 std::vector<char*> argv_of(std::vector<std::string>& arguments) {
     std::vector<char*> pointers;

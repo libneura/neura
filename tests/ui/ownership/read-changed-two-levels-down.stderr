@@ -1,0 +1,12 @@
+error[E0462]: 'point' is lent to this with_read callback and cannot be captured by a function value whose body keeps it
+  --> $DIR/read-changed-two-levels-down.nra:14:25
+   |
+13 |     return first.with_read<int64>(func(point: Point) -> int64 {
+   |            ----- this owner lends its target to the callback until it returns
+14 |         second.with_mut(func(other: Point) {
+   |                         ^^^^^^^^^^^^^^^^^^^^...
+   |
+   = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again
+   = help: keep a number, a string or a deeply immutable value read from it instead, or move the owner to keep the target
+
+For more information about this error, try `neura explain E0462`.

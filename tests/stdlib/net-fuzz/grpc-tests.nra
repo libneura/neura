@@ -1,0 +1,160 @@
+// test-options: --max-steps 160000000
+import Std.Net.Rpc.Framing as framing;
+import Std.Net.Rpc.Metadata as meta;
+import Mutator as mutator;
+import Std.Core.Optional as optional;
+import Std.Core.Result as results;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Program as program;
+import Std.Net.Rpc.Timeout as timeouts;
+import Std.Net.Rpc.GrpcWeb as web;
+
+// Mutation fuzzing of gRPC message framing (length-prefixed in random pieces, gzip messages, gRPC-Web trailer
+// frames and text, varint-delimited) and of metadata: header lines into Metadata, binary values, the status
+// trailers and grpc-timeout (support/mutator.nra). Each input must give Ok or Err, never a trap.
+let GrpcFuzzTests = module (
+    const MaxMessage: int = 4096;
+
+    const Trailers: string = "grpc-status: 3\r\ngrpc-message: bad%20value%E2%9C%93\r\n"
+        + "grpc-status-details-bin: CAMSA2JhZA==\r\nx-trace-bin: AAH+/w,AAH+/w==\r\ngrpc-timeout: 250m\r\n"
+        + "x-plain: value with spaces\r\n";
+
+    // A plain message, an empty one, a gzip message, and a gRPC-Web trailer frame.
+    let framed = func -> List<uint8> {
+        last out: List<uint8> = new;
+        framing.append_frame(out, 0, strings.to_bytes("hello"));
+        framing.append_frame(out, 0, new);
+        last packed = test.assert_ok<List<uint8>>(framing.compress(framing.Compression.Gzip,
+            strings.to_bytes(strings.repeat("gzip ", 20))));
+        framing.append_frame(out, 1, packed);
+        framing.append_frame(out, 128, strings.to_bytes(Trailers));
+        return out;
+    };
+
+    // Every frame in random pieces, decompressing compressed ones; gRPC-Web trailers parsed.
+    let read_framed = func(bytes: List<uint8>) -> bool {
+        last decoder = new framing.MessageDecoder(MaxMessage, true);
+        last random = new mutator.Random(bytes.length as int64);
+        for (let piece in mutator.pieces(bytes, random)) {
+            decoder.push(piece);
+            while (true) {
+                match (decoder.next()) {
+                    results.Result.Ok(next) => {
+                        match (next) {
+                            optional.Optional.Some(frame) => {
+                                if (frame.is_trailer()) {
+                                    if (results.is_err(web.parse_trailer_block(frame.payload))) {
+                                        return false;
+                                    }
+                                } else if (results.is_err(framing.message_of(frame, framing.Compression.Gzip,
+                                    MaxMessage))) {
+                                    return false;
+                                }
+                            },
+                            optional.Optional.None => {
+                                break;
+                            },
+                        }
+                    },
+                    results.Result.Err(_) => {
+                        return false;
+                    },
+                }
+            }
+        }
+        return results.is_ok(decoder.finish());
+    };
+
+    let whole_body = func(bytes: List<uint8>) -> bool => results.is_ok(web.decode_body(bytes, MaxMessage))
+        && results.is_ok(framing.decode_all(bytes, MaxMessage, false));
+
+    let text_body = func(bytes: List<uint8>) -> bool => results.is_ok(web.decode_text(strings.from_bytes_lossy(bytes)));
+
+    let delimited = func(bytes: List<uint8>) -> bool {
+        last decoder = new framing.DelimitedDecoder(MaxMessage);
+        decoder.push(bytes);
+        while (true) {
+            match (decoder.next()) {
+                results.Result.Ok(next) => {
+                    if (!optional.is_some<List<uint8>>(next)) {
+                        return true;
+                    }
+                },
+                results.Result.Err(_) => {
+                    return false;
+                },
+            }
+        }
+        return true;
+    };
+
+    // Header lines into metadata as received, then every binary value, the status and the timeout.
+    let metadata = func(bytes: List<uint8>) -> bool {
+        last pairs: List<(string, string)> = new;
+        for (let line in strings.split(strings.from_bytes_lossy(bytes), "\r\n")) {
+            last colon = strings.index_of(line, ":");
+            if (colon > 0) {
+                pairs.append((line.slice(0, colon), line.slice(colon + 1, line.byte_length)));
+            }
+        }
+        last received = meta.from_entries(pairs);
+        let clean = true;
+        for (let entry in received.entries()) {
+            let (name, value) = entry;
+            if (meta.is_binary_name(name) && results.is_err(received.get_binary(name))) {
+                clean = false;
+            }
+            if (name == "grpc-timeout" && results.is_err(timeouts.parse(value))) {
+                clean = false;
+            }
+        }
+        let _ = statuses.from_trailers(received, 200);
+        return clean;
+    };
+
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    let delimited_seed = func -> List<uint8> {
+        last seed = framing.encode_delimited(strings.to_bytes("one"));
+        for (let b in framing.encode_delimited(strings.to_bytes(strings.repeat("x", 200)))) {
+            seed.append(b);
+        }
+        return seed;
+    };
+
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("framed-messages", new func -> List<uint8> => framed(), 1, 1500, 51, read_framed, 330),
+        new mutator.Campaign("whole-bodies", new func -> List<uint8> => framed(), 3, 800, 52, whole_body, 42),
+        new mutator.Campaign("text-bodies", new func -> List<uint8> => strings.to_bytes(web.encode_text(framed())), 3,
+            800, 53, text_body, 45),
+        new mutator.Campaign("delimited", new func -> List<uint8> => delimited_seed(), 1, 800, 54, delimited, 48),
+        new mutator.Campaign("metadata", new func -> List<uint8> => strings.to_bytes(Trailers), 1, 2000, 55, metadata,
+            270)
+    ]);
+
+    export let test_framed_messages = func {
+        test.assert(read_framed(framed()));
+        test.assert(mutator.run(mutator.named(campaigns(), "framed-messages")) > 0);
+        let _ = mutator.run(mutator.named(campaigns(), "whole-bodies"));
+    };
+
+    export let test_text_and_delimited = func {
+        test.assert(text_body(strings.to_bytes(web.encode_text(framed()))));
+        test.assert(mutator.run(mutator.named(campaigns(), "text-bodies")) > 0);
+        test.assert(delimited(delimited_seed()));
+        test.assert(mutator.run(mutator.named(campaigns(), "delimited")) > 0);
+    };
+
+    export let test_metadata = func {
+        test.assert(metadata(strings.to_bytes(Trailers)));
+        test.assert(mutator.run(mutator.named(campaigns(), "metadata")) > 0);
+    };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let GrpcFuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(GrpcFuzzTests.campaigns(), args);
+);

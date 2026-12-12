@@ -1,0 +1,10 @@
+// '?.' is not an assignment target (E0233), so only the unwrap is offered.
+let Box = class (
+    export let size: int = 1;
+    export let name: string = "ab";
+    export let grow = func() -> int => size + 1;
+    export let items = func() -> List<int> => new([1, 2]);
+);
+const assign = func(box: Box?) {
+    box.size = 3;
+};

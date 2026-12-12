@@ -1,11 +1,11 @@
-let digest_sha256 = import:Std.Digest.Sha256;
-let pqc_keccak = import:Std.Crypto.Internal.PqcKeccak;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Digest.Sha256 as digest_sha256;
+import Std.Crypto.Internal.PqcKeccak as pqc_keccak;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The algorithms of FIPS 205 (SLH-DSA) over byte lists, for the twelve parameter sets, without policy
 /// checks or key objects. Internal: Std.Crypto.Pqc.SlhDsa wraps it. Addresses are 32-byte lists changed in
 /// place; tree addresses are `uint64` (at most 64 bits in every parameter set).
-#Since("0.3.0")
+.Since("0.3.0")
 export let SlhDsaCore = module (
     const WotsHash = 0;
     const WotsPk = 1;
@@ -19,7 +19,7 @@ export let SlhDsaCore = module (
     /// with its tables kept between messages. The constants are those of Std.Crypto.Internal.Sha2Core (printed
     /// by scripts/crypto-vectors/constants.py).
     let Sha512 = class (
-        let constants: uint64[list] = new([
+        let constants: List<uint64> = new([
             4794697086780616226, 8158064640168781261, 13096744586834688815, 16840607885511220156,
             4131703408338449720, 6480981068601479193, 10538285296894168987, 12329834152419229976,
             15566598209576043074, 1334009975649890238, 2608012711638119052, 6128411473006802146,
@@ -42,8 +42,8 @@ export let SlhDsaCore = module (
             5532061633213252278, 6448918945643986474, 6902733635092675308, 7801388544844847127
         ]);
 
-        let schedule: uint64[list] = new;
-        let state: uint64[list] = new;
+        let schedule: List<uint64> = new;
+        let state: List<uint64> = new;
 
         export let init = func {
             for (let t in 0 .. 80) {
@@ -54,8 +54,18 @@ export let SlhDsaCore = module (
             }
         };
 
+        /// @brief Zeroes the chaining state and the message schedule, which hold the last message's words.
+        export let clear = func {
+            for (let i in 0 .. 8) {
+                state[i] = 0;
+            }
+            for (let t in 0 .. 80) {
+                schedule[t] = 0;
+            }
+        };
+
         /// @brief The 64-byte SHA-512 hash of the bytes.
-        export let digest = func(bytes: uint8[list]) -> uint8[list] {
+        export let digest = func(bytes: List<uint8>) -> List<uint8> {
             state[0] = 7640891576956012808;
             state[1] = 13503953896175478587;
             state[2] = 4354685564936845355;
@@ -68,7 +78,7 @@ export let SlhDsaCore = module (
             for (let offset = 0; offset < full; offset += 128) {
                 compress(bytes, offset);
             }
-            let tail: uint8[list] = new;
+            let tail: List<uint8> = new;
             for (let i = full; i < bytes.length; i++) {
                 tail.append(bytes[i]);
             }
@@ -81,7 +91,7 @@ export let SlhDsaCore = module (
             for (let offset = 0; offset < tail.length; offset += 128) {
                 compress(tail, offset);
             }
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             for (let i in 0 .. 8) {
                 words.append64_be(out, state[i]);
             }
@@ -90,7 +100,7 @@ export let SlhDsaCore = module (
 
         /// @brief One block. Sums modulo 2^64 add the 32-bit halves separately in uint64, so no sum of at most
         /// six terms overflows: (2^32 - 1) * 6 plus a carry is below 2^35.
-        let compress = func(block: uint8[list], offset: int) {
+        let compress = func(block: List<uint8>, offset: int) {
             let w = schedule;
             for (let t = 0; t < 16; t++) {
                 w[t] = words.load64_be(block, offset + 8 * t);
@@ -149,14 +159,14 @@ export let SlhDsaCore = module (
             state[7] = words.add64(state[7], h);
         };
 
-        export let.override to_string = func -> string => "SlhDsaCore.Sha512";
+        export override let to_string = func -> string => "SlhDsaCore.Sha512";
     );
 
     /// @brief HMAC (FIPS 198-1) over SHA-256 or SHA-512.
-    let hmac = func(sha512: Sha512, wide: bool, key: uint8[list], message: uint8[list]) -> uint8[list] {
-        last block = wide ? 128 : 64;
-        let inner: uint8[list] = new;
-        let outer: uint8[list] = new;
+    let hmac = func(sha512: Sha512, wide: bool, key: List<uint8>, message: List<uint8>) -> List<uint8> {
+        last block = if (wide) 128 else 64;
+        let inner: List<uint8> = new;
+        let outer: List<uint8> = new;
         for (let i = 0; i < block; i++) {
             let b: uint8 = 0;
             if (i < key.length) {
@@ -175,8 +185,8 @@ export let SlhDsaCore = module (
     };
 
     /// @brief MGF1 (RFC 8017, B.2.1) over SHA-256 or SHA-512.
-    let mgf1 = func(sha512: Sha512, wide: bool, seed: uint8[list], length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let mgf1 = func(sha512: Sha512, wide: bool, seed: List<uint8>, length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let counter: uint32 = 0;
         while (out.length < length) {
             let input = words.copy(seed);
@@ -203,16 +213,18 @@ export let SlhDsaCore = module (
         last k: int;
         last m: int;
         last len: int;
-        /// @brief SHAKE256, reset for each message.
+        /// @brief SHAKE256, reset for each message. It, `sha512` and the message parts of `short_input` and
+        /// `pair_input` are cleared at the end of `keygen_root`, `sign` and `prf_msg`, since they hold SK.seed,
+        /// SK.prf or values derived from them.
         let xof: pqc_keccak.Xof = new(136, 31);
         /// @brief SHA-512 for the SHA-2 sets of categories 3 and 5.
         let sha512: Sha512 = new;
         /// @brief The SHA-2 input of F and PRF: PK.seed || 0^(64 - n) || ADRSc || an n-byte message. Only the
         /// address and the message change between calls.
-        let short_input: uint8[list] = new;
+        let short_input: List<uint8> = new;
         /// @brief The SHA-2 input of H: PK.seed || 0^(block - n) || ADRSc || a 2n-byte message, with a block of
         /// 64 bytes (SHA-256, category 1) or 128 (SHA-512).
-        let pair_input: uint8[list] = new;
+        let pair_input: List<uint8> = new;
         let pair_block: int = 64;
 
         /// @brief The parameter set with SHAKE or SHA-2, security category n = 16, 24 or 32 bytes, and the
@@ -266,25 +278,25 @@ export let SlhDsaCore = module (
 
         // ---- Addresses (section 4.2) ----
 
-        let set_word = func(adrs: uint8[list], at: int, value: uint32) {
+        let set_word = func(adrs: List<uint8>, at: int, value: uint32) {
             adrs[at] = (value >> 24) as uint8;
             adrs[at + 1] = ((value >> 16) & 255) as uint8;
             adrs[at + 2] = ((value >> 8) & 255) as uint8;
             adrs[at + 3] = (value & 255) as uint8;
         };
 
-        let get_word = func(adrs: uint8[list], at: int) -> uint32 =>
+        let get_word = func(adrs: List<uint8>, at: int) -> uint32 =>
             ((adrs[at] as uint32) << 24) | ((adrs[at + 1] as uint32) << 16) | ((adrs[at + 2] as uint32) << 8)
             | (adrs[at + 3] as uint32);
 
-        let set_type_and_clear = func(adrs: uint8[list], kind: int) {
+        let set_type_and_clear = func(adrs: List<uint8>, kind: int) {
             set_word(adrs, 16, kind as uint32);
             for (let i in 20 .. 32) {
                 adrs[i] = 0;
             }
         };
 
-        let set_tree_address = func(adrs: uint8[list], tree: uint64) {
+        let set_tree_address = func(adrs: List<uint8>, tree: uint64) {
             for (let i in 4 .. 8) {
                 adrs[i] = 0;
             }
@@ -296,7 +308,7 @@ export let SlhDsaCore = module (
 
         /// @brief Fills the fixed parts of the SHA-2 inputs for PK.seed. Every public entry calls it before
         /// hashing, and F, H and PRF assume the PK.seed given here.
-        let prepare = func(pk_seed: uint8[list]) {
+        let prepare = func(pk_seed: List<uint8>) {
             if (shake) {
                 return;
             }
@@ -310,7 +322,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief The SHA-2 prefix PK.seed || 0^(block - n) and the compressed address.
-        let sha2_input = func(pk_seed: uint8[list], adrs: uint8[list], block: int) -> uint8[list] {
+        let sha2_input = func(pk_seed: List<uint8>, adrs: List<uint8>, block: int) -> List<uint8> {
             let input = words.copy(pk_seed);
             for (let i = n; i < block; i++) {
                 input.append(0);
@@ -327,7 +339,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief Writes ADRSc into the input at `at`.
-        let put_address = func(input: uint8[list], at: int, adrs: uint8[list]) {
+        let put_address = func(input: List<uint8>, at: int, adrs: List<uint8>) {
             input[at] = adrs[3];
             for (let i in 0 .. 8) {
                 input[at + 1 + i] = adrs[8 + i];
@@ -339,8 +351,8 @@ export let SlhDsaCore = module (
         };
 
         /// @brief The first n bytes of the digest.
-        let truncate = func(digest: uint8[list]) -> uint8[list] {
-            let out: uint8[list] = new;
+        let truncate = func(digest: List<uint8>) -> List<uint8> {
+            let out: List<uint8> = new;
             for (let i = 0; i < n; i++) {
                 out.append(digest[i]);
             }
@@ -349,7 +361,7 @@ export let SlhDsaCore = module (
 
         /// @brief T_l: the hash of the message under PK.seed and the address. `wide` selects SHA-512 in
         /// categories 3 and 5.
-        let tweak = func(pk_seed: uint8[list], adrs: uint8[list], message: uint8[list], wide: bool) -> uint8[list] {
+        let tweak = func(pk_seed: List<uint8>, adrs: List<uint8>, message: List<uint8>, wide: bool) -> List<uint8> {
             if (shake) {
                 let sponge = xof;
                 sponge.reset();
@@ -369,7 +381,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief F (and PRF, whose message is SK.seed): an n-byte message.
-        let f = func(pk_seed: uint8[list], adrs: uint8[list], message: uint8[list]) -> uint8[list] {
+        let f = func(pk_seed: List<uint8>, adrs: List<uint8>, message: List<uint8>) -> List<uint8> {
             if (shake) {
                 return tweak(pk_seed, adrs, message, false);
             }
@@ -382,7 +394,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief H over the two n-byte halves.
-        let hh = func(pk_seed: uint8[list], adrs: uint8[list], left: uint8[list], right: uint8[list]) -> uint8[list] {
+        let hh = func(pk_seed: List<uint8>, adrs: List<uint8>, left: List<uint8>, right: List<uint8>) -> List<uint8> {
             if (shake) {
                 let sponge = xof;
                 sponge.reset();
@@ -405,11 +417,12 @@ export let SlhDsaCore = module (
             return truncate(digest_sha256.of(input));
         };
 
-        let prf = func(pk_seed: uint8[list], sk_seed: uint8[list], adrs: uint8[list]) -> uint8[list] =>
+        let prf = func(pk_seed: List<uint8>, sk_seed: List<uint8>, adrs: List<uint8>) -> List<uint8> =>
             f(pk_seed, adrs, sk_seed);
 
         /// @brief PRF_msg(SK.prf, opt_rand, M).
-        export let prf_msg = func(sk_prf: uint8[list], opt_rand: uint8[list], message: uint8[list]) -> uint8[list] {
+        export let prf_msg = func(sk_prf: List<uint8>, opt_rand: List<uint8>, message: List<uint8>) -> List<uint8> {
+            defer clear_state();
             if (shake) {
                 let sponge = xof;
                 sponge.reset();
@@ -422,7 +435,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief H_msg(R, PK.seed, PK.root, M), m bytes.
-        let h_msg = func(r: uint8[list], pk_seed: uint8[list], pk_root: uint8[list], message: uint8[list]) -> uint8[list] {
+        let h_msg = func(r: List<uint8>, pk_seed: List<uint8>, pk_root: List<uint8>, message: List<uint8>) -> List<uint8> {
             if (shake) {
                 let sponge = xof;
                 sponge.reset();
@@ -447,8 +460,8 @@ export let SlhDsaCore = module (
         // ---- WOTS+ (section 5) ----
 
         /// @brief base_2b(X, b, out_len) of Algorithm 4, reading from `at`.
-        let base_2b = func(x: uint8[list], at: int, b: int, out_len: int) -> int[list] {
-            let out: int[list] = new;
+        let base_2b = func(x: List<uint8>, at: int, b: int, out_len: int) -> List<int> {
+            let out: List<int> = new;
             let i = at;
             let bits = 0;
             let total: uint64 = 0;
@@ -466,14 +479,14 @@ export let SlhDsaCore = module (
         };
 
         /// @brief The base-16 digits of the message and of its checksum.
-        let wots_digits = func(message: uint8[list]) -> int[list] {
+        let wots_digits = func(message: List<uint8>) -> List<int> {
             let digits = base_2b(message, 0, 4, 2 * n);
             let csum = 0;
             for (let digit in digits) {
                 csum += 15 - digit;
             }
             csum = csum << 4;
-            let checksum: uint8[list] = new;
+            let checksum: List<uint8> = new;
             checksum.append(((csum >> 8) & 255) as uint8);
             checksum.append((csum & 255) as uint8);
             for (let digit in base_2b(checksum, 0, 4, 3)) {
@@ -483,7 +496,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief chain(X, i, s): s applications of F from hash address i.
-        let chain = func(x: uint8[list], start: int, steps: int, pk_seed: uint8[list], adrs: uint8[list]) -> uint8[list] {
+        let chain = func(x: List<uint8>, start: int, steps: int, pk_seed: List<uint8>, adrs: List<uint8>) -> List<uint8> {
             let tmp = x;
             for (let j = start; j < start + steps; j++) {
                 set_word(adrs, 28, j as uint32);
@@ -492,7 +505,7 @@ export let SlhDsaCore = module (
             return tmp;
         };
 
-        let wots_secret = func(sk_seed: uint8[list], pk_seed: uint8[list], adrs: uint8[list], chain_index: int) -> uint8[list] {
+        let wots_secret = func(sk_seed: List<uint8>, pk_seed: List<uint8>, adrs: List<uint8>, chain_index: int) -> List<uint8> {
             let sk_adrs = words.copy(adrs);
             set_type_and_clear(sk_adrs, WotsPrf);
             for (let i in 20 .. 24) {
@@ -503,7 +516,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief T_len over the chain ends, at the WOTS_PK address of the key pair.
-        let wots_compress = func(ends: uint8[list], pk_seed: uint8[list], adrs: uint8[list]) -> uint8[list] {
+        let wots_compress = func(ends: List<uint8>, pk_seed: List<uint8>, adrs: List<uint8>) -> List<uint8> {
             let pk_adrs = words.copy(adrs);
             set_type_and_clear(pk_adrs, WotsPk);
             for (let i in 20 .. 24) {
@@ -513,8 +526,8 @@ export let SlhDsaCore = module (
         };
 
         /// @brief wots_pkGen (Algorithm 6).
-        let wots_pk_gen = func(sk_seed: uint8[list], pk_seed: uint8[list], adrs: uint8[list]) -> uint8[list] {
-            let ends: uint8[list] = new;
+        let wots_pk_gen = func(sk_seed: List<uint8>, pk_seed: List<uint8>, adrs: List<uint8>) -> List<uint8> {
+            let ends: List<uint8> = new;
             for (let i = 0; i < len; i++) {
                 last secret = wots_secret(sk_seed, pk_seed, adrs, i);
                 set_word(adrs, 24, i as uint32);
@@ -524,8 +537,8 @@ export let SlhDsaCore = module (
         };
 
         /// @brief wots_sign (Algorithm 7), appended to `out`.
-        let wots_sign = func(out: uint8[list], message: uint8[list], sk_seed: uint8[list], pk_seed: uint8[list],
-            adrs: uint8[list]) {
+        let wots_sign = func(out: List<uint8>, message: List<uint8>, sk_seed: List<uint8>, pk_seed: List<uint8>,
+            adrs: List<uint8>) {
             last digits = wots_digits(message);
             for (let i = 0; i < len; i++) {
                 last secret = wots_secret(sk_seed, pk_seed, adrs, i);
@@ -535,10 +548,10 @@ export let SlhDsaCore = module (
         };
 
         /// @brief wots_pkFromSig (Algorithm 8) for the signature at `at`.
-        let wots_pk_from_sig = func(sig: uint8[list], at: int, message: uint8[list], pk_seed: uint8[list],
-            adrs: uint8[list]) -> uint8[list] {
+        let wots_pk_from_sig = func(sig: List<uint8>, at: int, message: List<uint8>, pk_seed: List<uint8>,
+            adrs: List<uint8>) -> List<uint8> {
             last digits = wots_digits(message);
-            let ends: uint8[list] = new;
+            let ends: List<uint8> = new;
             for (let i = 0; i < len; i++) {
                 set_word(adrs, 24, i as uint32);
                 last part = words.slice(sig, at + i * n, at + (i + 1) * n);
@@ -550,7 +563,7 @@ export let SlhDsaCore = module (
         // ---- XMSS (section 6) ----
 
         /// @brief xmss_node (Algorithm 9).
-        let xmss_node = func(sk_seed: uint8[list], i: int, z: int, pk_seed: uint8[list], adrs: uint8[list]) -> uint8[list] {
+        let xmss_node = func(sk_seed: List<uint8>, i: int, z: int, pk_seed: List<uint8>, adrs: List<uint8>) -> List<uint8> {
             if (z == 0) {
                 set_type_and_clear(adrs, WotsHash);
                 set_word(adrs, 20, i as uint32);
@@ -565,9 +578,9 @@ export let SlhDsaCore = module (
         };
 
         /// @brief xmss_sign (Algorithm 10), appended to `out`.
-        let xmss_sign = func(out: uint8[list], message: uint8[list], sk_seed: uint8[list], idx: int, pk_seed: uint8[list],
-            adrs: uint8[list]) {
-            let auth: uint8[list] = new;
+        let xmss_sign = func(out: List<uint8>, message: List<uint8>, sk_seed: List<uint8>, idx: int, pk_seed: List<uint8>,
+            adrs: List<uint8>) {
+            let auth: List<uint8> = new;
             for (let j = 0; j < hp; j++) {
                 last sibling = (idx >> j) ^ 1;
                 words.append_all(auth, xmss_node(sk_seed, sibling, j, pk_seed, adrs));
@@ -579,8 +592,8 @@ export let SlhDsaCore = module (
         };
 
         /// @brief xmss_pkFromSig (Algorithm 11) for the XMSS signature at `at`.
-        let xmss_pk_from_sig = func(idx: int, sig: uint8[list], at: int, message: uint8[list], pk_seed: uint8[list],
-            adrs: uint8[list]) -> uint8[list] {
+        let xmss_pk_from_sig = func(idx: int, sig: List<uint8>, at: int, message: List<uint8>, pk_seed: List<uint8>,
+            adrs: List<uint8>) -> List<uint8> {
             set_type_and_clear(adrs, WotsHash);
             set_word(adrs, 20, idx as uint32);
             let node = wots_pk_from_sig(sig, at, message, pk_seed, adrs);
@@ -606,7 +619,7 @@ export let SlhDsaCore = module (
         // ---- Hypertree (section 7) ----
 
         /// @brief ht_sign (Algorithm 12), appended to `out`.
-        let ht_sign = func(out: uint8[list], message: uint8[list], sk_seed: uint8[list], pk_seed: uint8[list],
+        let ht_sign = func(out: List<uint8>, message: List<uint8>, sk_seed: List<uint8>, pk_seed: List<uint8>,
             idx_tree: uint64, idx_leaf: int) {
             let adrs = words.zeros(32);
             let tree = idx_tree;
@@ -629,8 +642,8 @@ export let SlhDsaCore = module (
         };
 
         /// @brief ht_verify (Algorithm 13) for the hypertree signature at `at`.
-        let ht_verify = func(message: uint8[list], sig: uint8[list], at: int, pk_seed: uint8[list], idx_tree: uint64,
-            idx_leaf: int, pk_root: uint8[list]) -> bool {
+        let ht_verify = func(message: List<uint8>, sig: List<uint8>, at: int, pk_seed: List<uint8>, idx_tree: uint64,
+            idx_leaf: int, pk_root: List<uint8>) -> bool {
             let adrs = words.zeros(32);
             let tree = idx_tree;
             let leaf = idx_leaf;
@@ -655,7 +668,7 @@ export let SlhDsaCore = module (
 
         // ---- FORS (section 8) ----
 
-        let fors_secret = func(sk_seed: uint8[list], pk_seed: uint8[list], adrs: uint8[list], idx: int) -> uint8[list] {
+        let fors_secret = func(sk_seed: List<uint8>, pk_seed: List<uint8>, adrs: List<uint8>, idx: int) -> List<uint8> {
             let sk_adrs = words.copy(adrs);
             set_type_and_clear(sk_adrs, ForsPrf);
             for (let i in 20 .. 24) {
@@ -666,7 +679,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief fors_node (Algorithm 15).
-        let fors_node = func(sk_seed: uint8[list], i: int, z: int, pk_seed: uint8[list], adrs: uint8[list]) -> uint8[list] {
+        let fors_node = func(sk_seed: List<uint8>, i: int, z: int, pk_seed: List<uint8>, adrs: List<uint8>) -> List<uint8> {
             if (z == 0) {
                 last secret = fors_secret(sk_seed, pk_seed, adrs, i);
                 set_word(adrs, 24, 0);
@@ -681,7 +694,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief fors_sign (Algorithm 16), appended to `out`.
-        let fors_sign = func(out: uint8[list], md: uint8[list], sk_seed: uint8[list], pk_seed: uint8[list], adrs: uint8[list]) {
+        let fors_sign = func(out: List<uint8>, md: List<uint8>, sk_seed: List<uint8>, pk_seed: List<uint8>, adrs: List<uint8>) {
             last indices = base_2b(md, 0, a, k);
             for (let i = 0; i < k; i++) {
                 words.append_all(out, fors_secret(sk_seed, pk_seed, adrs, (i << a) + indices[i]));
@@ -693,10 +706,10 @@ export let SlhDsaCore = module (
         };
 
         /// @brief fors_pkFromSig (Algorithm 17) for the FORS signature at `at`.
-        let fors_pk_from_sig = func(sig: uint8[list], at: int, md: uint8[list], pk_seed: uint8[list], adrs: uint8[list])
-            -> uint8[list] {
+        let fors_pk_from_sig = func(sig: List<uint8>, at: int, md: List<uint8>, pk_seed: List<uint8>, adrs: List<uint8>)
+            -> List<uint8> {
             last indices = base_2b(md, 0, a, k);
-            let roots: uint8[list] = new;
+            let roots: List<uint8> = new;
             for (let i = 0; i < k; i++) {
                 last base = at + i * (a + 1) * n;
                 set_word(adrs, 24, 0);
@@ -729,7 +742,20 @@ export let SlhDsaCore = module (
         // ---- SLH-DSA internal functions (section 9) ----
 
         /// @brief slh_keygen_internal (Algorithm 18): PK.root for the seeds.
-        export let keygen_root = func(sk_seed: uint8[list], pk_seed: uint8[list]) -> uint8[list] {
+        /// @brief Zeroes the hash states and the message parts of the reused SHA-2 inputs.
+        let clear_state = func {
+            xof.reset();
+            sha512.clear();
+            for (let i = short_input.length - n; i >= 0 && i < short_input.length; i++) {
+                short_input[i] = 0;
+            }
+            for (let i = pair_input.length - 2 * n; i >= 0 && i < pair_input.length; i++) {
+                pair_input[i] = 0;
+            }
+        };
+
+        export let keygen_root = func(sk_seed: List<uint8>, pk_seed: List<uint8>) -> List<uint8> {
+            defer clear_state();
             prepare(pk_seed);
             let adrs = words.zeros(32);
             set_word(adrs, 0, (d - 1) as uint32);
@@ -737,7 +763,7 @@ export let SlhDsaCore = module (
         };
 
         /// @brief The message digest split of Algorithms 19 and 20: md, then idx_tree and idx_leaf.
-        let split_digest = func(digest: uint8[list]) -> uint64[list] {
+        let split_digest = func(digest: List<uint8>) -> List<uint64> {
             last md_bytes = (k * a + 7) / 8;
             last tree_bits = h - hp;
             last tree_bytes = (tree_bits + 7) / 8;
@@ -759,7 +785,8 @@ export let SlhDsaCore = module (
 
         /// @brief slh_sign_internal (Algorithm 19) with the private key SK.seed || SK.prf || PK.seed || PK.root
         /// and opt_rand (PK.seed for the deterministic variant).
-        export let sign = func(message: uint8[list], sk: uint8[list], opt_rand: uint8[list]) -> uint8[list] {
+        export let sign = func(message: List<uint8>, sk: List<uint8>, opt_rand: List<uint8>) -> List<uint8> {
+            defer clear_state();
             last sk_seed = words.slice(sk, 0, n);
             last sk_prf = words.slice(sk, n, 2 * n);
             last pk_seed = words.slice(sk, 2 * n, 3 * n);
@@ -782,7 +809,7 @@ export let SlhDsaCore = module (
 
         /// @brief slh_verify_internal (Algorithm 20) with the public key PK.seed || PK.root. The caller checks
         /// the signature length.
-        export let verify = func(message: uint8[list], sig: uint8[list], pk: uint8[list]) -> bool {
+        export let verify = func(message: List<uint8>, sig: List<uint8>, pk: List<uint8>) -> bool {
             last pk_seed = words.slice(pk, 0, n);
             last pk_root = words.slice(pk, n, 2 * n);
             prepare(pk_seed);
@@ -798,6 +825,6 @@ export let SlhDsaCore = module (
             return ht_verify(fors_pk, sig, n + k * (a + 1) * n, pk_seed, indices[0], indices[1] as int, pk_root);
         };
 
-        export let.override to_string = func -> string => "SlhDsaCore.Engine(n = " .. n.to_string() .. ")";
+        export override let to_string = func -> string => "SlhDsaCore.Engine(n = " + n.to_string() + ")";
     );
 );

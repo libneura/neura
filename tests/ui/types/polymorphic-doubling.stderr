@@ -1,0 +1,11 @@
+error[E0808]: generic specialization does not terminate: the type arguments of 'E<...>' grow past 4096 parts
+ --> $DIR/polymorphic-doubling.nra:6:33
+  |
+6 |     const E = enum<T> (Leaf(T), Node(E<(T, T)>));
+  |                                 ^^^^^^^^^^^^^^^ instantiates 'E<...>' with larger type arguments
+7 |     export let start = E<int>.Leaf(1);
+  |     ---------------------------------- in this instantiation of 'E<int32>'
+  |
+  = note: each instantiation here instantiates one with larger type arguments, so specialization would never finish
+
+For more information about this error, try `neura explain E0808`.

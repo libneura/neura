@@ -1,0 +1,27 @@
+// status: 134
+// stderr: reflection: method secret of Money is not exported
+// The alternatives of a private group stay hidden from a dynamic call.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Money = class implements Convertible<int64>, Convertible<string> (
+    export let cents: int64 = 250;
+    export let convert = func -> int64 => cents
+        or func -> string => cents.to_string();
+    export let scale = func(by: int32) -> int32 => by * 2
+        or func(by: string) -> string => by + by;
+    let secret = func(value: int32) -> int32 => value
+        or func(value: string) -> string => value;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last target = variants.of(new Money());
+        console.print_line("before");
+        target.invoke_named("secret", new([variants.of(1 as int32)]));
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,22 +1,22 @@
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // UTF-8 decoding and encoding. The vectors and totals were generated with
 // python3 (generators/utf8-vectors.py): bytes.decode('utf-8', 'replace') for
 // the lossy decoding (Unicode's maximal subpart practice) and
 // UnicodeDecodeError.start and .reason for from_bytes.
 let Utf8Tests = module (
-    let check_bytes = func(bytes: uint8[list], lossy: uint32[list], offset: int, reason: string) -> void {
+    let check_bytes = func(bytes: List<uint8>, lossy: List<uint32>, offset: int, reason: string) -> void {
         let text = strings.from_bytes_lossy(bytes);
-        test.assert_equal<uint32[list]>(lossy, strings.scalars(text));
-        let [valid, _] = string.from_utf8(bytes);
+        test.assert_equal<List<uint32>>(lossy, strings.scalars(text));
+        let (valid, _) = string.from_utf8(bytes);
         test.assert_equal_bool(offset < 0, valid);
         match (strings.from_bytes(bytes)) {
             result.Result.Ok(decoded) => {
                 test.assert_equal_int32(-1, offset);
-                test.assert_equal<uint8[list]>(bytes, strings.to_bytes(decoded));
+                test.assert_equal<List<uint8>>(bytes, strings.to_bytes(decoded));
                 test.assert_equal_string(decoded, text);
             },
             result.Result.Err(e) => {
@@ -107,9 +107,9 @@ let Utf8Tests = module (
     // rejects the whole input and the library decodes the candidate itself:
     // from_bytes must report the error at the candidate's end exactly when
     // the NVM accepts the candidate alone. The lossy totals are python3's.
-    let check_candidate = func(candidate: uint8[list]) -> void {
-        let [valid, _] = string.from_utf8(candidate);
-        let probe: uint8[list] = new;
+    let check_candidate = func(candidate: List<uint8>) -> void {
+        let (valid, _) = string.from_utf8(candidate);
+        let probe: List<uint8> = new;
         for (let b in candidate) {
             probe.append(b);
         }
@@ -131,8 +131,8 @@ let Utf8Tests = module (
         }
     };
 
-    let add_lossy = func(candidate: uint8[list], totals: int[]) -> void {
-        let probe: uint8[list] = new;
+    let add_lossy = func(candidate: List<uint8>, totals: int[]) -> void {
+        let probe: List<uint8> = new;
         for (let b in candidate) {
             probe.append(b);
         }
@@ -152,7 +152,7 @@ let Utf8Tests = module (
             let totals: int[] = [0, 0];
             let b = 0;
             while (b < 256) {
-                let candidate: uint8[list] = new([a as uint8, b as uint8]);
+                let candidate: List<uint8> = new([a as uint8, b as uint8]);
                 check_candidate(candidate);
                 add_lossy(candidate, totals);
                 b = b + 1;
@@ -176,7 +176,7 @@ let Utf8Tests = module (
             let b = 0;
             while (b < 256) {
                 for (let c in thirds) {
-                    let candidate: uint8[list] = new([a as uint8, b as uint8, c, 128]);
+                    let candidate: List<uint8> = new([a as uint8, b as uint8, c, 128]);
                     check_candidate(candidate);
                     add_lossy(candidate, totals);
                 }
@@ -192,12 +192,12 @@ let Utf8Tests = module (
 
     export let test_scalars_and_offsets = func() -> void {
         let text = "Aé€🙂";
-        let expected: uint32[list] = new([65, 233, 8364, 128578]);
-        test.assert_equal<uint32[list]>(expected, strings.scalars(text));
-        let offsets: [int, uint32][list] = new([[0, 65], [1, 233], [3, 8364], [6, 128578]]);
-        test.assert_equal<[int, uint32][list]>(offsets, strings.scalar_offsets(text));
-        let none: uint32[list] = new;
-        test.assert_equal<uint32[list]>(none, strings.scalars(""));
+        let expected: List<uint32> = new([65, 233, 8364, 128578]);
+        test.assert_equal<List<uint32>>(expected, strings.scalars(text));
+        let offsets: List<(int, uint32)> = new([(0, 65), (1, 233), (3, 8364), (6, 128578)]);
+        test.assert_equal<List<(int, uint32)>>(offsets, strings.scalar_offsets(text));
+        let none: List<uint32> = new;
+        test.assert_equal<List<uint32>>(none, strings.scalars(""));
         test.assert_equal_int32(0, strings.scalar_offsets("").length);
         test.assert_equal_int32(4, strings.scalar_count(text));
         test.assert_equal_int32(10, strings.byte_length(text));
@@ -230,13 +230,13 @@ let Utf8Tests = module (
     };
 
     export let test_from_scalars = func() -> void {
-        let values: uint32[list] = new([0, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111]);
+        let values: List<uint32> = new([0, 127, 128, 2047, 2048, 55295, 57344, 65535, 65536, 1114111]);
         let text = strings.from_scalars(values);
-        test.assert_equal<uint32[list]>(values, strings.scalars(text));
-        let bytes: uint8[list] = new([0, 127, 194, 128, 223, 191, 224, 160, 128, 237, 159, 191, 238, 128, 128, 239, 191, 191,
+        test.assert_equal<List<uint32>>(values, strings.scalars(text));
+        let bytes: List<uint8> = new([0, 127, 194, 128, 223, 191, 224, 160, 128, 237, 159, 191, 238, 128, 128, 239, 191, 191,
             240, 144, 128, 128, 244, 143, 191, 191]);
-        test.assert_equal<uint8[list]>(bytes, strings.to_bytes(text));
-        let empty: uint32[list] = new;
+        test.assert_equal<List<uint8>>(bytes, strings.to_bytes(text));
+        let empty: List<uint32> = new;
         test.assert_equal_string("", strings.from_scalars(empty));
         test.assert_equal_string("é🙂", strings.from_scalars(new([233, 128578])));
     };

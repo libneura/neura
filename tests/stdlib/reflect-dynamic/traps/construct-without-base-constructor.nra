@@ -1,0 +1,36 @@
+// status: 134
+// stderr: reflection: constructor 0 of D cannot be called dynamically
+// D declares no constructor and its base's constructor needs an argument, so
+// source cannot write `new D()` (E0506). Reflection lists D's constructor 0
+// as not exported and does not build a D without running Base.init.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Base = class (
+    last v: int;
+
+    export let init = func(x: int) {
+        if (x <= 0) {
+            trap_with_message("Base needs a positive value");
+        }
+        v = x;
+    };
+
+    export let value = func -> int => v;
+);
+
+let D = class : Base (
+    export let extra: int = 7;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("exported: " + types.of<D>().constructors[0].exported.to_string());
+        last none: List<variants.Variant> = new;
+        last d = variants.construct(types.of<D>(), 0, none).get<D>();
+        console.print_line("built a D, v " + d.value().to_string());
+        return program.ExitCode.Ok;
+    };
+);

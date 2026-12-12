@@ -1,0 +1,29 @@
+// A type reached only through values is outside the universe when the program links no public name for it
+// (docs/design/Reflect030.md, The descriptor model). Here no file the program loads re-exports
+// Std.Reflect.Internal.Model.TypeDescriptor: a live descriptor answers as class, and a field of that type
+// is not dynamic, so the codec leaves it out.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Dynamic.Variant as variants;
+
+export let Holder = class (
+    export let label: string = "h";
+    export let descriptor = registry.at(1);
+    export let init = func {};
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last d = registry.at(1);
+        console.print_line(d.qualified_name);
+        console.print_line(variants.of(d).descriptor().qualified_name);
+        last holder = variants.of(new Holder());
+        for (let f in holder.descriptor().fields) {
+            console.print_line(f.name + ": " + f.type_name() + " dynamic=" + f.dynamic.to_string());
+        }
+        console.print_line(bridge.encode(holder));
+        return program.ExitCode.Ok;
+    };
+);

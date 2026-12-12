@@ -1,19 +1,19 @@
-let argon2 = import:Std.Crypto.Kdf.Argon2;
-let hex = import:Std.Encoding.Hex;
-let hkdf = import:Std.Crypto.Kdf.Hkdf;
-let int32s = import:Std.Core.Int32;
-let pbkdf2 = import:Std.Crypto.Kdf.Pbkdf2;
-let scrypt = import:Std.Crypto.Kdf.Scrypt;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let test = import:Std.Test;
-let vectors = import:KdfVectors;
+import Std.Crypto.Kdf.Argon2 as argon2;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Kdf.Hkdf as hkdf;
+import Std.Core.Int32 as int32s;
+import Std.Crypto.Kdf.Pbkdf2 as pbkdf2;
+import Std.Crypto.Kdf.Scrypt as scrypt;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import * from Std.Crypto.StreamingDigest;
+import Std.Test as test;
+import KdfVectors as vectors;
 
 // HKDF against cryptography, PBKDF2 and scrypt against hashlib, Argon2id against RFC 9106 and openssl
 // (support/kdf-vectors.nra, scripts/crypto-vectors/gen-kdf.py).
 let KdfTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let number = func(text: string) -> int => test.assert_ok(int32s.parse(text));
 
     let check_hkdf = func<H: StreamingDigest<H>>(rows: string[], i: int) {

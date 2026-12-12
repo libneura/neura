@@ -1,0 +1,61 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/stream-lifetime.trace
+// A connection's stream lifetime limit (QuicConfig.with_stream_lifetime)
+// reaches the provider with connect version 2, and past it the provider's
+// StreamLifetime (27) fails an open and an accept with quic.stream_lifetime,
+// which names the limit and tells the program to open a new connection. A
+// limit out of its bounds is a quic.config error. The trace is written, not
+// recorded: a client with limit 2 connects to 127.0.0.1:4433 and opens two
+// streams, 0 (bidirectional) and 2 (unidirectional).
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+
+const describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
+    _ => errors.message(failure),
+};
+
+const opened = func(outcome: result.Result<streams.QuicStream>) -> string => match (outcome) {
+    result.Result.Ok(stream) => "stream " + stream.id.to_string(),
+    result.Result.Err(failure) => describe(failure),
+};
+
+const configured = func(outcome: result.Result<config.QuicConfig>) -> string => match (outcome) {
+    result.Result.Ok(settings) => "lifetime " + settings.stream_lifetime.to_string(),
+    result.Result.Err(failure) => describe(failure),
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["probe"]));
+        builder.set_server_name("localhost");
+        last defaults = result.expect<config.QuicConfig>(config.create(result.expect<tls.TlsConfig>(
+            builder.build_client(), "TLS configuration"), connections.StackStreamLimit, connections.StackStreamLimit,
+            0u64, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
+        console.print_line("default: " + configured(result.Result<config.QuicConfig>.Ok(defaults)));
+        console.print_line("zero: " + configured(defaults.with_stream_lifetime(0)));
+        console.print_line("above 2^60: " + configured(defaults.with_stream_lifetime(config.MaxStreamLifetime + 1)));
+        console.print_line("2^60: " + configured(defaults.with_stream_lifetime(config.MaxStreamLifetime)));
+        last settings = result.expect<config.QuicConfig>(defaults.with_stream_lifetime(2), "lifetime 2");
+        let connection = result.expect<connections.QuicConnection>(connections.connect(socket_addr.of_v4(
+            ipv4.localhost(), 4433), settings, optional.Optional<tickets.SessionTicket>.None, new), "connect");
+        console.print_line("first: " + opened(connection.open(true)));
+        console.print_line("second: " + opened(connection.open(false)));
+        console.print_line("third: " + opened(connection.open(true)));
+        console.print_line("accept: " + opened(connection.accept()));
+        let _ = connection.close();
+        return program.ExitCode.Ok;
+    };
+);

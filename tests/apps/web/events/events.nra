@@ -2,12 +2,12 @@
 // `neura.ui.root.open` (no element, an element inside another root, more than U-9 roots), every event kind
 // beyond click, input and submit, the input-overflow record, and `Root.reset`. Each mount error, event and
 // overflow is printed as one line; events-test.mjs drives the page and checks the lines and the DOM.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const EventStyles = css {
     #scroller { height: 40px; overflow: auto; }
@@ -15,18 +15,18 @@ const EventStyles = css {
     #pad { width: 100px; height: 100px; }
 };
 
-let flags = func(modifiers: ui.Modifiers) -> string =>
-    (modifiers.alt ? "alt " : "") + (modifiers.ctrl ? "ctrl " : "") + (modifiers.meta ? "meta " : "")
-    + (modifiers.shift ? "shift " : "");
+const flags = func(modifiers: ui.Modifiers) -> string =>
+    (if (modifiers.alt) "alt " else "") + (if (modifiers.ctrl) "ctrl " else "") + (if (modifiers.meta) "meta " else "")
+    + (if (modifiers.shift) "shift " else "");
 
-let pointer_kind = func(kind: ui.PointerKind) -> string => match (kind) {
+const pointer_kind = func(kind: ui.PointerKind) -> string => match (kind) {
     ui.PointerKind.Mouse => "mouse",
     ui.PointerKind.Pen => "pen",
     ui.PointerKind.Touch => "touch",
     ui.PointerKind.Other => "other",
 };
 
-let say = func(line: string) {
+const say = func(line: string) {
     console.print_line(line);
 };
 
@@ -55,13 +55,13 @@ let empty_view = html(text: string) {
     <p>{text}</p>
 };
 
-let spare = func(name: string) -> ui.Component =>
+const spare = func(name: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(name), new func(text: string) -> ui.View => empty_view(text));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last count = new ui.State<int32>(0);
-        last held: ui.Root[list] = new;
+        last held: List<ui.Root> = new;
         last on_flood = new func(event: ui.ClickEvent) {
             count.update(func(value: int32) -> int32 => value + 1);
         };
@@ -142,7 +142,7 @@ let Main = module:program.Entry (
                     }
                     // The page holds #spare-1 to #spare-16: with the application's root, the fifteenth spare root
                     // reaches U-9 (16 roots), and the sixteenth is refused.
-                    last spares: ui.Root[list] = new;
+                    last spares: List<ui.Root> = new;
                     for (let i = 1; i <= 16; i++) {
                         match (web.mount("#spare-" + i.to_string(), spare("spare " + i.to_string()), tasks)) {
                             result.Result.Ok(opened) => {

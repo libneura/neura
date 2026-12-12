@@ -1,0 +1,7 @@
+error[E0426]: a multiple declaration of 2 names requires 2 values or a tuple of 2 elements
+ --> $DIR/multiple-declaration-not-tuple.nra:4:26
+  |
+4 |     let a: int, b: int = 5;
+  |                          ^ this is int32
+
+For more information about this error, try `neura explain E0426`.

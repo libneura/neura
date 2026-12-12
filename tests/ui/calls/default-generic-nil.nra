@@ -1,0 +1,14 @@
+let Cell = class<T> ();
+let View = interface<T> ();
+
+// A parameter whose type mentions a type parameter takes `nil` as its
+// default when that type is optional.
+const class_default = func<T>(witness: T, cell: Cell<T>? = nil) -> bool => cell == nil;
+const interface_default = func<T>(witness: T, view: View<T>? = nil) -> bool => view == nil;
+const value_default = func<T>(witness: T, value: T? = nil) -> bool => value == nil;
+
+let class_omitted = class_default<int32>(1);
+let interface_omitted = interface_default<bool>(true);
+let value_omitted = value_default<int32>(1);
+let class_written = class_default<int32>(1, nil);
+let interface_written = interface_default<bool>(true, nil);

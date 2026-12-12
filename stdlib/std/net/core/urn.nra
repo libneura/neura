@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let percent = import:Std.Net.Core.PercentEncoding;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PercentEncoding as percent;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Uniform Resource Names (RFC 8141): parsing of `urn:<NID>:<NSS>` with the optional r-component
 /// (`?+`), q-component (`?=`) and f-component (`#`), and URN-equivalence (RFC 8141 section 3).
@@ -13,16 +13,16 @@ let strings = import:Std.Text.Strings;
 /// q-component is one or more pchar, `/` or `?` and does not start with `/` or `?`; the r-component ends at
 /// `?=`; any other `?` outside those components is an error. The registration rules on new NIDs (sections 5.1
 /// and 5.2, such as the reserved `urn-` and two-letter prefixes) are not parse rules and are not applied.
-/// @see [Std.Net.Core.Urn](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Urn)
-#Since("0.3.0")
+/// @see [Std.Net.Core.Urn](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Urn)
+.Since("0.3.0")
 export let Urn = module (
     /// @brief Restricts construction to parse.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A parsed URN. Equality is URN-equivalence: the lowercased NID and the NSS with uppercase
     /// percent-encoding hex digits are compared, and the r-, q- and f-components are ignored.
-    #[Final, Immutable, ThreadSafe, Since("0.3.0")]
-    export let Urn = class (
+    .[Immutable, ThreadSafe, Since("0.3.0")]
+    export const Urn = class (
         /// @brief The text as parsed.
         last text: string;
         /// @brief The scheme as written (`urn` in any case).
@@ -32,16 +32,16 @@ export let Urn = module (
         /// @brief The namespace-specific string as written (percent-encoded).
         export last nss: string;
         /// @brief The r-component after `?+`, as written.
-        export last r_component: optional.Optional<string>;
+        export last r_component: string?;
         /// @brief The q-component after `?=`, as written.
-        export last q_component: optional.Optional<string>;
+        export last q_component: string?;
         /// @brief The f-component after `#`, as written.
-        export last f_component: optional.Optional<string>;
+        export last f_component: string?;
 
         /// @brief Builds a URN from parsed parts; only this module can name the seal.
-        export let init = func(seal: Seal, source: string, scheme_text: string, nid_text: string,
-            nss_text: string, r: optional.Optional<string>, q: optional.Optional<string>,
-            f: optional.Optional<string>) {
+        export const init = func(seal: Seal, source: string, scheme_text: string, nid_text: string,
+            nss_text: string, r: string?, q: string?,
+            f: string?) {
             text = source;
             scheme = scheme_text;
             nid = nid_text;
@@ -53,33 +53,33 @@ export let Urn = module (
 
         /// @brief `urn:` + the lowercased NID + `:` + the NSS with percent-encoding hex in uppercase: the text
         /// URN-equivalence compares (RFC 8141 section 3.1). Percent-encoded bytes are not decoded.
-        #Pure
-        export let equivalence_key = func -> string =>
-            "urn:" .. strings.to_ascii_lower(nid) .. ":" .. uppercase_triplets(nss);
+        .Pure
+        export const equivalence_key = func -> string =>
+            "urn:" + strings.to_ascii_lower(nid) + ":" + uppercase_triplets(nss);
 
         /// @brief The assigned name `urn:<NID>:<NSS>` as written, without the optional components.
-        #Pure
-        export let assigned_name = func -> string => scheme .. ":" .. nid .. ":" .. nss;
+        .Pure
+        export const assigned_name = func -> string => scheme + ":" + nid + ":" + nss;
 
         /// @brief The NSS with percent-encoding decoded. Errors as in PercentEncoding.decode.
-        #NoDiscard
-        export let decoded_nss = func -> Result<string> => percent.decode(nss);
+        .NoDiscard
+        export const decoded_nss = func -> Result<string> => percent.decode(nss);
 
         /// @brief URN-equivalence (RFC 8141 section 3).
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Urn) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Urn) {
                 return false;
             }
             return equivalence_key() == that.equivalence_key();
         };
 
         /// @brief The hash of the equivalence key, consistent with equals.
-        #Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, equivalence_key().hash_code());
+        .Pure
+        export override const hash_code = func -> uint32 => hashing.combine(17, equivalence_key().hash_code());
 
         /// @brief The text as parsed.
-        #Pure
-        export let.override to_string = func -> string => text;
+        .Pure
+        export override const to_string = func -> string => text;
     );
 
     /// @brief Parses a URN.
@@ -88,13 +88,13 @@ export let Urn = module (
     /// in any case, the NID is malformed or not followed by `:`, the NSS is empty or starts with `/`, an r- or
     /// q-component is empty or starts with `/` or `?`, or a `?` is not followed by `+` or `=` in its place;
     /// InvalidCharacter at a byte that the component does not allow, including a `%` without two hex digits.
-    #[NoDiscard, Pure, ThreadSafe, Since("0.3.0")]
+    .[NoDiscard, Pure, ThreadSafe, Since("0.3.0")]
     export let parse = func(text: string) -> Result<Urn> {
         last length = text.byte_length;
         if (length == 0) {
             return failed(ParseErrorKind.Empty, 0, "empty URN");
         }
-        if (length < 4 || not strings.equals_ignore_ascii_case(text.slice(0, 4), "urn:")) {
+        if (length < 4 || !strings.equals_ignore_ascii_case(text.slice(0, 4), "urn:")) {
             return failed(ParseErrorKind.Syntax, 0, "a URN starts with \"urn:\"");
         }
         // NID: (alphanum) 0*30(ldh) (alphanum), then ':'.
@@ -121,7 +121,8 @@ export let Urn = module (
         let q = optional.Optional<string>.None;
         let f = optional.Optional<string>.None;
         if (position < length && text.byte_at(position) == 63) {
-            if (position + 1 >= length || not (text.byte_at(position + 1) == 43 or 61)) {
+            last marker = if (position + 1 < length) text.byte_at(position + 1) else 0;
+            if (marker != 43 && marker != 61) {
                 return failed(ParseErrorKind.Syntax, position, "'?' must start '?+' or '?='");
             }
             if (text.byte_at(position + 1) == 43) {
@@ -191,20 +192,20 @@ export let Urn = module (
     let check_component = func(component: string, start: int, set: percent.EncodeSet, name: string) -> Result<int> {
         if (component.byte_length == 0) {
             return Result<int>.Err(Error.Parse {
-                kind: ParseErrorKind.Syntax, offset: start, message: "empty " .. name
+                kind: ParseErrorKind.Syntax, offset: start, message: "empty " + name
             });
         }
         last first = component.byte_at(0);
-        if (first == 47 or 63) {
+        if (first == 47 || first == 63) {
             return Result<int>.Err(Error.Parse {
-                kind: ParseErrorKind.Syntax, offset: start, message: name .. " starts with '/' or '?'"
+                kind: ParseErrorKind.Syntax, offset: start, message: name + " starts with '/' or '?'"
             });
         }
         last bad = percent.first_invalid(component, set);
         if (bad >= 0) {
             return Result<int>.Err(Error.Parse {
                 kind: ParseErrorKind.InvalidCharacter, offset: start + bad,
-                message: "character not allowed in the " .. name
+                message: "character not allowed in the " + name
             });
         }
         return Result<int>.Ok(0);
@@ -218,14 +219,14 @@ export let Urn = module (
         let i = 0;
         while (i < length) {
             if (percent.is_triplet(text, i)) {
-                result ..= text.slice(copied, i) .. strings.to_ascii_upper(text.slice(i, i + 3));
+                result += text.slice(copied, i) + strings.to_ascii_upper(text.slice(i, i + 3));
                 i += 3;
                 copied = i;
             } else {
                 i++;
             }
         }
-        return result .. text.slice(copied, length);
+        return result + text.slice(copied, length);
     };
 
     /// @brief A parse failure.

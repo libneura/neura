@@ -1,0 +1,56 @@
+// Started requests beside native code: one function computes in a hot loop and, every 997 steps of it,
+// starts a sleep of 0 ms, selects on it beside a channel, and waits for it.
+// Under --tier=2 --jit=on the loop's region is compiled to machine code, so
+// native code runs between the start, the select arm and the wait;
+// programs.cmake checks that with --tier-stats, and that every tier gives the
+// same output, steps and trace. Virtual time makes the trace exact.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Pending as pending;
+import * from Std.Core.Unit;
+
+const ok = func(outcome: result.Result<Unit>) -> bool => match (outcome) {
+    result.Result.Ok(_) => true,
+    result.Result.Err(_) => false,
+};
+
+const compute = func(rounds: int) -> string {
+    const (_, receiver, _) = channels.open<int>(1);
+    let total: int64 = 0;
+    let started = 0;
+    let selected = 0;
+    let waited = 0;
+    for (let i: int = 0; i < rounds; i++) {
+        total = (total + (i as int64) * 3) % 1000003;
+        if (i % 997 == 0) {
+            last sleeping = pending.start_sleep(durations.of_millis(0));
+            started = started + 1;
+            select {
+                let outcome = sleeping.wait() => {
+                    if (ok(outcome)) {
+                        selected = selected + 1;
+                    }
+                },
+                let message = receiver.receive() => {},
+            }
+            if (ok(sleeping.wait())) {
+                waited = waited + 1;
+            }
+        }
+    }
+    return "total " + total.to_string() + ", started " + started.to_string() + ", selected " +
+        selected.to_string() + ", waited " + waited.to_string();
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let worker = spawn compute(200000);
+            console.print_line(worker.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

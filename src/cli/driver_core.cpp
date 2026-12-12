@@ -1,9 +1,12 @@
 #include "driver.hpp"
 
 #include "lifecycle.hpp"
+#include "platform/host_memory.hpp"
 
 #include <exception>
 #include <iostream>
+#include <new>
+#include <stdexcept>
 
 namespace neura::cli {
 
@@ -30,6 +33,14 @@ int core_options_main(std::vector<std::string> arguments, OptionsCommand command
     } catch (const RuntimeError& error) {
         std::cerr << "neura: runtime: " << error.what() << '\n';
         return error.status();
+    } catch (const std::bad_array_new_length& error) {
+        // A size the code should have refused first: a bug, status 70
+        // (docs/runtime/NVM.md, "Host memory").
+        platform::exit_on_internal_error(error.what());
+    } catch (const std::bad_alloc&) {
+        platform::exit_out_of_host_memory();
+    } catch (const std::length_error& error) {
+        platform::exit_on_internal_error(error.what());
     } catch (const std::exception& error) {
         std::cerr << "neura: error: " << error.what() << '\n';
     }
@@ -40,6 +51,12 @@ int core_protocol_main(const std::vector<std::string>& arguments, ProtocolComman
     try {
         const std::vector<std::string> rest(arguments.begin() + 2, arguments.end());
         return command(rest, executable_path(arguments.front()));
+    } catch (const std::bad_array_new_length& error) {
+        platform::exit_on_internal_error(error.what());
+    } catch (const std::bad_alloc&) {
+        platform::exit_out_of_host_memory();
+    } catch (const std::length_error& error) {
+        platform::exit_on_internal_error(error.what());
     } catch (const std::exception& error) {
         std::cerr << "neura: " << error.what() << '\n';
         return 1;

@@ -1,0 +1,19 @@
+// E0462: the borrowed target is stored in a field of an object the
+// callback captured.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let label: string = "";
+    export let next: Point? = nil;
+);
+
+let Holder = class (
+    export let point: Point? = nil;
+);
+
+const run = func(owner: UniquePointer<Point>, holder: Holder) {
+    owner.with_mut(func(point: Point) {
+        holder.point = point;
+    });
+};

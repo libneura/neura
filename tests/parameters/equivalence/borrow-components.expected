@@ -1,0 +1,11 @@
+local P(x: 2, y: 1, inner: Q(n: 2, label: q), ratio: 0.25, on: false)
+global P(x: 6, y: 5, inner: Q(n: 7, label: g), ratio: 0.5, on: false)
+other path 70 70
+field P(x: 10, y: 9, inner: Q(n: 8, label: h), ratio: 1.5, on: true)
+element P(x: 3, y: 4, inner: Q(n: 56, label: q), ratio: 0.25, on: false)
+through &P P(x: 1, y: 2, inner: Q(n: 102, label: q), ratio: 0.25, on: false)
+mut method P(x: 2, y: 1, inner: Q(n: 109, label: q), ratio: 0.25, on: false)
+by value P(x: 1002, y: 1, inner: Q(n: 109, label: q), ratio: 0.25, on: false) 2
+kinds P(x: 2, y: 1, inner: Q(n: 109, label: q!), ratio: 0.5, on: true)
+generic B<string>(v: b, w: a) 1
+loop 490488 P(x: 2248500, y: 2250001, inner: Q(n: 3000, label: q), ratio: 0.25, on: true) 1501 1503

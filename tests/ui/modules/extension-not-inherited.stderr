@@ -4,6 +4,6 @@ error[E0305]: unknown or inaccessible member 'shout' of string
 4 | let loud = relay.prefix + "ready".shout();
   |                           ^^^^^^^^^^^^^ string has no member 'shout'
   |
-  = help: 'shout' is an extension function of the module Words, whose set this file or module does not enable; a set is enabled with 'let.extensions'
+  = help: 'shout' is an extension function of the module Words, whose set this file or module does not enable; a set is enabled with 'import extensions from'
 
 For more information about this error, try `neura explain E0305`.

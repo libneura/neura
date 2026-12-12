@@ -1,7 +1,9 @@
 #include "options.hpp"
+#include "http_client_options.hpp"
 #include "tool.hpp"
 
 #include "jit/jit.hpp"
+#include "platform/text.hpp"
 #include "util/diagnostic.hpp"
 #include "util/diagnostic_codes.hpp"
 #include "util/suggest.hpp"
@@ -98,6 +100,12 @@ bool parse_policy_option(Options& options, std::string_view arg, Next next) {
         capabilities.fs_prefixes.insert(capabilities.fs_prefixes.end(), prefixes.begin(), prefixes.end());
     } else if (arg == "--allow-net") {
         options.capabilities.net = true;
+    } else if (arg == "--allow-raw") {
+        options.capabilities.raw = true;
+    } else if (arg == "--allow-ebpf") {
+        options.capabilities.ebpf = true;
+    } else if (parse_http_client_option(arg, options.capabilities)) {
+        return true;
     } else if (arg == "--allow-env") {
         options.capabilities.env = true;
     } else if (arg == "--allow-clock") {
@@ -112,6 +120,10 @@ bool parse_policy_option(Options& options, std::string_view arg, Next next) {
         options.capabilities.fs_prefixes.clear();
     } else if (arg == "--deny-net") {
         options.capabilities.net = false;
+    } else if (arg == "--deny-raw") {
+        options.capabilities.raw = false;
+    } else if (arg == "--deny-ebpf") {
+        options.capabilities.ebpf = false;
     } else if (arg == "--deny-env") {
         options.capabilities.env = false;
     } else if (arg == "--deny-clock") {
@@ -127,6 +139,8 @@ bool parse_policy_option(Options& options, std::string_view arg, Next next) {
     } else if (arg == "--sql-pool") {
         options.sql_pools.emplace_back(next());
         options.capabilities.sql = true;
+    } else if (arg == "--sql-memory-bytes") {
+        options.sql_memory_bytes = next();
     } else {
         return false;
     }
@@ -194,6 +208,8 @@ Options read_options(int argc, char** argv) {
     const std::string_view command = argv[1];
     if (command == "check") {
         options.command = Command::Check;
+    } else if (command == "prove") {
+        options.command = Command::Prove;
     } else if (command == "docs") {
         options.command = Command::Docs;
     } else if (command == "emit-ir") {
@@ -254,7 +270,8 @@ Options read_options(int argc, char** argv) {
         return options;
     }
     const bool runs = options.command == Command::Run || options.command == Command::Test;
-    const bool compiles = options.command == Command::Check || options.command == Command::EmitIr ||
+    const bool proving = options.command == Command::Prove;
+    const bool compiles = proving || options.command == Command::Check || options.command == Command::EmitIr ||
                           options.command == Command::Build || options.command == Command::Test ||
                           options.command == Command::CBindings;
     const bool single_input = options.command == Command::Run || options.command == Command::Disassemble ||
@@ -280,7 +297,7 @@ Options read_options(int argc, char** argv) {
             if (options.command == Command::Run) {
                 options.arguments.emplace_back(arg);
             } else {
-                options.files.push_back(fs::canonical(argv[i]));
+                options.files.push_back(fs::canonical(platform::path_from_utf8(arg)));
             }
         } else if (arg == "--") {
             positional_only = true;
@@ -313,8 +330,8 @@ Options read_options(int argc, char** argv) {
             const auto reporter = arg.substr(11);
             if (reporter != "json" && reporter != "human") throw std::runtime_error("--reporter expects json or human");
             options.test_reporter_json = reporter == "json";
-        } else if (arg.starts_with("--error-format=")) {
-            const auto format = arg.substr(15);
+        } else if (arg.starts_with("--error-format=") || (proving && arg == "--error-format")) {
+            const auto format = arg == "--error-format" ? std::string_view(next()) : arg.substr(15);
             if (format == "human") options.diagnostics.format = neura::cli::ErrorFormat::Human;
             else if (format == "short") options.diagnostics.format = neura::cli::ErrorFormat::Short;
             else if (format == "json") options.diagnostics.format = neura::cli::ErrorFormat::Json;
@@ -327,7 +344,7 @@ Options read_options(int argc, char** argv) {
             else throw std::runtime_error("--color expects auto, always, or never");
         } else if (arg.starts_with("-W") || arg == "--warn-library") {
             if (!compiles || options.command == Command::CBindings)
-                throw std::runtime_error(std::string(arg) + " applies only to check, emit-ir, build, and test");
+                throw std::runtime_error(std::string(arg) + " applies only to check, prove, emit-ir, build, and test");
             if (arg == "--warn-library") {
                 options.diagnostics.library_warnings = true;
             } else if (arg == "-Werror") {
@@ -350,20 +367,57 @@ Options read_options(int argc, char** argv) {
                 options.diagnostics.warnings.insert_or_assign(std::string(warning), enable);
             }
         } else if (arg == "--max-errors" || arg.starts_with("--max-errors=")) {
-            if (!compiles) throw std::runtime_error("--max-errors applies only to check, emit-ir, build, and test");
+            if (!compiles) throw std::runtime_error("--max-errors applies only to check, prove, emit-ir, build, and test");
             const std::string_view text = arg == "--max-errors" ? std::string_view(next()) : arg.substr(13);
             std::size_t limit = 0;
             const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), limit);
             if (error != std::errc{} || end != text.data() + text.size() || limit == 0)
                 throw std::runtime_error("expected a positive integer after --max-errors");
             neura::error_limit() = limit;
+            options.max_errors_set = true;
+        } else if (arg == "--proof-fuel" || arg.starts_with("--proof-fuel=")) {
+            if (!proving) throw std::runtime_error("--proof-fuel applies only to prove");
+            const std::string_view digits = arg == "--proof-fuel" ? std::string_view(next()) : arg.substr(13);
+            std::size_t fuel = 0;
+            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), fuel);
+            if (error != std::errc{} || end != digits.data() + digits.size() || fuel == 0)
+                throw std::runtime_error("expected a positive integer after --proof-fuel");
+            options.proof_fuel = fuel;
+        } else if (proving && arg == "--allow-incomplete") {
+            throw std::runtime_error("proof checking with --allow-incomplete is planned for a later release");
+        } else if (proving && arg == "--verdict") {
+            throw std::runtime_error("the independent --verdict proof checker is planned for a later release");
+        } else if ((proving || builds || options.command == Command::Check) &&
+                   (arg == "--laws" || arg.starts_with("--laws="))) {
+            throw std::runtime_error("the project-wide --laws option is planned for a later release");
         } else if (arg == "--fix") {
             if (options.command != Command::Check) throw std::runtime_error("--fix applies only to check");
             options.fix = true;
+        } else if (options.command == Command::Check && arg == "--swap-equality") {
+            options.swap_equality = true;
+        } else if (options.command == Command::Check && arg == "--dry-run") {
+            options.fix_dry_run = true;
+        } else if (options.command == Command::Check && arg.starts_with("--fix-only=")) {
+            auto list = arg.substr(11);
+            while (true) {
+                const auto comma = list.find(',');
+                const auto code = list.substr(0, comma);
+                if (diagnostic_title(code).empty() && !find_warning(code))
+                    throw std::runtime_error("--fix-only: '" + std::string(code) + "' is not a diagnostic code");
+                options.fix_only.emplace_back(code);
+                if (comma == std::string_view::npos) break;
+                list.remove_prefix(comma + 1);
+            }
+        } else if (options.command == Command::Check && arg == "--fix-library") {
+            options.fix_library = true;
+        } else if (options.command == Command::Check && arg == "--syntax-only") {
+            options.syntax_only = true;
+        } else if (options.command == Command::Check && arg == "--stdin-filepath") {
+            options.stdin_filepath = next();
         } else if (compiles && arg == "-I") {
-            const auto root = fs::canonical(next());
+            const auto root = fs::canonical(platform::path_from_utf8(next()));
             if (!fs::is_directory(root)) {
-                throw std::runtime_error("source root is not a directory: " + root.string());
+                throw std::runtime_error("source root is not a directory: " + platform::native_utf8_path(root));
             }
             options.roots.push_back(root);
         } else if (arg == "--no-optimize") {
@@ -372,6 +426,16 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("--no-optimize applies only to emit-ir, build, and test");
             }
             options.optimize = false;
+        } else if (arg == "--equality-sites" || arg == "--equality-sites-library" || arg == "--equality-sites-0.3.0") {
+            if (options.command != Command::EmitIr) throw std::runtime_error(std::string(arg) + " applies only to emit-ir");
+            options.equality_sites = true;
+            options.equality_sites_library = arg == "--equality-sites-library";
+            options.equality_sites_030 = arg == "--equality-sites-0.3.0";
+        } else if (arg == "--no-nil-check-elision") {
+            if (options.command != Command::Build && options.command != Command::Test) {
+                throw std::runtime_error("--no-nil-check-elision applies only to build and test");
+            }
+            options.elide_nil_checks = false;
         } else if (arg == "--no-provenance") {
             if (options.command != Command::Decompile) {
                 throw std::runtime_error("--no-provenance applies only to decompile");
@@ -400,11 +464,11 @@ Options read_options(int argc, char** argv) {
                 }
                 if (triple.empty() || triple == "." || triple == ".." ||
                     triple.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != std::string::npos) {
-                    throw std::runtime_error("--target expects an ELF target triple");
+                    throw std::runtime_error("--target expects a target triple");
                 }
                 options.native_target = triple;
             } else {
-                const fs::path file = next();
+                const auto file = platform::path_from_utf8(next());
                 if (options.launcher && *options.launcher != file) throw std::runtime_error("conflicting --launcher values");
                 options.launcher = file;
             }
@@ -438,7 +502,7 @@ Options read_options(int argc, char** argv) {
                 options.command != Command::Decompile) {
                 throw std::runtime_error("-o applies only to docs, emit-ir, build, inspect, disassemble, assemble, and decompile");
             }
-            options.output = fs::path(next());
+            options.output = platform::path_from_utf8(next());
         } else if (options.command == Command::Run && arg == "--profile") {
             options.limits.profile = true;
         } else if (arg == "--max-tasks" || arg == "--task-quantum" || arg == "--max-queued-messages" ||
@@ -453,6 +517,12 @@ Options read_options(int argc, char** argv) {
             else if (arg == "--max-pending-requests") options.limits.max_pending_requests = value;
             else if (value > 1024) throw std::runtime_error("--parallel-workers is at most 1024");
             else options.limits.parallel_workers = static_cast<std::uint32_t>(value);
+        } else if (arg == "--max-held-answer-cells") {
+            // Not a native policy setting: a run of a started request's image.
+            if (!runs) throw std::runtime_error("--max-held-answer-cells applies only to run and test");
+            const auto value = parse_limit(arg, next());
+            if (value == 0) throw std::runtime_error("--max-held-answer-cells must be positive");
+            options.limits.max_held_answer_cells = value;
         } else if (arg == "--task-dump" || arg.starts_with("--task-dump=")) {
             if (!runs) throw std::runtime_error("--task-dump applies only to run and test");
             const auto form = arg == "--task-dump" ? std::string_view("text") : arg.substr(12);
@@ -498,7 +568,8 @@ Options read_options(int argc, char** argv) {
         } else if (runs && arg == "--stats") {
             options.stats = true;
         } else if (compiles && arg == "--c-include") {
-            options.c_import.include_dirs.push_back(fs::canonical(next()).string());
+            const auto directory = fs::canonical(platform::path_from_utf8(next()));
+            options.c_import.include_dirs.push_back(platform::native_utf8_path(directory));
         } else if (compiles && arg == "--c-define") {
             options.c_import.defines.emplace_back(next());
         } else if (compiles && arg == "--libclang") {
@@ -550,7 +621,7 @@ Options read_options(int argc, char** argv) {
         } else if (single_input && !options.files.empty()) {
             throw std::runtime_error("expected one input file");
         } else {
-            options.files.push_back(fs::canonical(argv[i]));
+            options.files.push_back(fs::canonical(platform::path_from_utf8(arg)));
         }
     }
     if (options.test_coverage) {
@@ -573,10 +644,24 @@ Options read_options(int argc, char** argv) {
     if (first_policy_flag && !options.native_executable) {
         throw std::runtime_error(std::string(*first_policy_flag) + " applies only with --native");
     }
-    if (options.files.empty()) {
+    if (options.swap_equality && (options.fix || options.task_safety || options.show_derived))
+        throw std::runtime_error("--swap-equality is a command of its own: it cannot be combined with --fix, "
+                                 "--task-safety or --show-derived");
+    if ((!options.fix_only.empty() || options.fix_library || options.syntax_only) && !options.fix)
+        throw std::runtime_error("--dry-run, --fix-only, --fix-library and --syntax-only apply only with --fix");
+    if (options.fix_dry_run && !options.fix && !options.swap_equality)
+        throw std::runtime_error("--dry-run applies only with --fix or --swap-equality");
+    if (options.syntax_only != options.stdin_filepath.has_value())
+        throw std::runtime_error("--syntax-only and --stdin-filepath <name> are given together");
+    if (options.syntax_only) {
+        if (!options.files.empty()) throw std::runtime_error("--syntax-only reads its fragment from standard input, not a file");
+        if (options.fix_library) throw std::runtime_error("--fix-library applies to files, not to --syntax-only");
+    } else if (options.files.empty()) {
         throw std::runtime_error(options.command == Command::Run ? "expected an image file"
                                                                 : "expected at least one input file");
     }
+    // A fix round should see every site the parser can report.
+    if (options.fix && !options.max_errors_set) neura::error_limit() = static_cast<std::size_t>(-1);
     if (options.command == Command::Build && !options.output) {
         throw std::runtime_error(options.native_executable ? "build --native requires -o <file>" : "build requires -o <file.nvr>");
     }
@@ -608,6 +693,9 @@ Options read_options(int argc, char** argv) {
     }
     if (!options.sql_pools.empty() && options.runtime && *options.runtime != RuntimeMode::Off) {
         throw RuntimeError("--sql-pool applies only to a direct run; run without --runtime", 1);
+    }
+    if (options.sql_memory_bytes && options.runtime && *options.runtime != RuntimeMode::Off) {
+        throw RuntimeError("--sql-memory-bytes applies only to a direct run; run without --runtime", 1);
     }
 #if defined(_WIN32) && !defined(NEURA_HAS_SERVICE)
     // A build without the runtime service (cmake/windows/service.cmake).

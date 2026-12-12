@@ -3,11 +3,11 @@ error[E0602]: a value of type Sequence<int32> is not transferable, so it cannot 
    |
  9 |         spawn consume(numbers());
    |                       ^^^^^^^^^ not transferable
-  ::: $ROOT/stdlib/std/collections/sequence.nra:19:25
+  ::: $ROOT/stdlib/std/collections/sequence.nra:26:18
    |
-19 |     #[Final, NoDiscard, NotThreadSafe]
-   |                         ------------- 'Sequence<int32>' is marked #NotThreadSafe here
+26 |     .[NoDiscard, NotThreadSafe]
+   |                  ------------- 'Sequence<int32>' is marked .NotThreadSafe here
    |
-   = note: the instances of a #NotThreadSafe class, and of a class that extends one, stay in the task that holds them
+   = note: the instances of a .NotThreadSafe class, and of a class that extends one, stay in the task that holds them
 
 For more information about this error, try `neura explain E0602`.

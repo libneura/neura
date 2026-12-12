@@ -1,6 +1,6 @@
 // expect: 12:16 generic specialization does not terminate: the type arguments of 'grow
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Each instance calls the next with a deeper type argument, so the set of
 // instances is infinite.
@@ -12,7 +12,7 @@ let Grow = module:program.Entry (
         return grow<T[]>([value], depth - 1) + 1;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (grow<int32>(1, 3) == 3) {
             console.print_line("three");
         }

@@ -1,0 +1,29 @@
+// Where 'any?' is expected, a value is packed and lifted, and an optional
+// class or value keeps its absence and packs a present payload (Types.md,
+// Optional types).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class ( export let n: int = 7; );
+const hold = func(value: any?) -> string {
+    if (value == nil) {
+        return "absent";
+    }
+    return match (value as any) {
+        box: Box => "box " + box.n.to_string(),
+        number: int32 => "int " + number.to_string(),
+        _ => "other",
+    };
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let some: Box? = new Box();
+        let none: Box? = nil;
+        let count: int? = 3;
+        let missing: int? = nil;
+        console.print_line($"{hold(some)} {hold(none)} {hold(count)} {hold(missing)}");
+        console.print_line($"{hold(new Box())} {hold(5)} {hold(nil)} {hold("text")}");
+        return program.ExitCode.Ok;
+    };
+);

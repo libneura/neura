@@ -1,9 +1,9 @@
-error[E0906]: #Stable is given twice
+error[E0906]: .Stable is given twice
  --> $DIR/duplicate-tag.nra:4:19
   |
-3 | #Stable
+3 | .Stable
   | ------- first given here
-4 | #[Since("0.2.0"), Stable]
+4 | .[Since("0.2.0"), Stable]
   |                   ^^^^^^ given again here
   |
   = help: remove one of them

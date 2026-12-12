@@ -2,24 +2,24 @@
 // fetch-check.py. The page's own server answers /api/*; a second origin, which the bundle lists as a connect
 // origin, answers /cors/* with CORS headers and /plain/* without them. Each case prints one line, and the
 // lines are posted to /api/report at the end, so the check reads them without the browser's console.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let http = import:Std.Net.Http.Fetch;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Http.Fetch as http;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
 
-let lines: string[list] = new;
+let lines: List<string> = new;
 
-let say = func(line: string) {
+const say = func(line: string) {
     console.print_line(line);
     lines.append(line);
 };
 
-let header_or = func(response: http.Response, name: string, fallback: string) -> string {
+const header_or = func(response: http.Response, name: string, fallback: string) -> string {
     return match (response.header(name)) {
         optional.Optional.Some(value) => value,
         _ => fallback,
@@ -27,7 +27,7 @@ let header_or = func(response: http.Response, name: string, fallback: string) ->
 };
 
 // "status body" for a response, the failure kind otherwise.
-let outcome = func(sent: result.Result<http.Response>) -> string {
+const outcome = func(sent: result.Result<http.Response>) -> string {
     return match (sent) {
         result.Result.Ok(response) => response.status.to_string() + " " + match (response.text()) {
             result.Result.Ok(text) => text,
@@ -37,23 +37,23 @@ let outcome = func(sent: result.Result<http.Response>) -> string {
     };
 };
 
-let now = func -> int64 {
+const now = func -> int64 {
     return match (system_clock.create().monotonic()) {
         result.Result.Ok(reading) => reading.to_nanos(),
         result.Result.Err(_) => 0,
     };
 };
 
-let slow = func(url: string, out: channels.Sender<string>) {
+const slow = func(url: string, out: channels.Sender<string>) {
     out.send(outcome(http.get(url)));
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Same origin: a text body, a status that is not 2xx, a binary echo.
         say("hello: " + outcome(http.get("/api/hello")));
         say("missing: " + outcome(http.get("/api/missing")));
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let i: int = 0; i < 256; i++) {
             bytes.append(i as uint8);
         }

@@ -1,7 +1,0 @@
-error[E0413]: operator '==' is not defined for Choice
- --> $DIR/payload-equals-operator.nra:3:58
-  |
-3 | let equal = func(left: Choice, right: Choice) -> bool => left == right;
-  |                                                          ^^^^^^^^^^^^^
-
-For more information about this error, try `neura explain E0413`.

@@ -1,0 +1,19 @@
+// The retired '#' tag sigil (E0272): every '#' before a tag or a tag group
+// is reported in one run, each with its fix to '.', and the tags parse as
+// they do with '.'.
+.Note("a counter")
+let count = 1;
+
+.[Since("0.3.1"), Stable]
+let Values = module (
+    .Unit("ms")
+    export let period = 1;
+);
+
+const State = enum (.Likely Ready, Waiting);
+
+const read = func(.Note("input") value: int32) -> int32 {
+    .Note("local")
+    let result = value;
+    return result;
+};

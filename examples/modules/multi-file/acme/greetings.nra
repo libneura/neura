@@ -1,4 +1,4 @@
-let punctuation = import:Acme.Greetings.Punctuation;
+import Acme.Greetings.Punctuation as punctuation;
 
 let Greetings = module (
     export let message = func(name: string) -> string {

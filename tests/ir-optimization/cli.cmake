@@ -44,10 +44,8 @@ function(symbol_section output listing)
 endfunction()
 
 # Emits `ARGN` twice with and twice without optimization. Each mode must be
-# reproducible. Optimization must not change the symbol table; the default
-# listing is also specialized, which appends generic instances and retypes
-# uses of generic types. It also replaces structural closures with concrete
-# receiver layouts. Check for the corresponding output in those programs.
+# reproducible. The executable symbol table stays the same after proof erasure,
+# apart from optimization and specialization changes checked below.
 function(check_both_modes label)
     run_success(optimized emit-ir ${ARGN})
     run_success(optimized_again emit-ir ${ARGN})
@@ -64,6 +62,33 @@ function(check_both_modes label)
     endif()
     symbol_section(optimized_symbols "${optimized}")
     symbol_section(unoptimized_symbols "${unoptimized}")
+    if(optimized_symbols MATCHES "\n  %[0-9]+ law ")
+        message(FATAL_ERROR "${label}: optimized emission kept a proof-only declaration")
+    endif()
+    list(FIND ARGN "${SOURCE_DIR}/examples/laws/boolean.nra" boolean_law)
+    if(NOT boolean_law EQUAL -1)
+        if(NOT unoptimized_symbols MATCHES
+           "\n  %([0-9]+) law \"DoubleInversion\"[^\n]* parameters=\\[%([0-9]+)\\]")
+            message(FATAL_ERROR "${label}: unoptimized emission lost the Boolean law or its binder")
+        endif()
+        set(law_id "${CMAKE_MATCH_1}")
+        set(binder_id "${CMAKE_MATCH_2}")
+        if(NOT unoptimized_symbols MATCHES "\n  %${binder_id} parameter \"flag\" : bool owner=%${law_id} ")
+            message(FATAL_ERROR "${label}: the Boolean law's binder lacks its declaration")
+        endif()
+    endif()
+    if(unoptimized_symbols MATCHES "\n  %[0-9]+ law ")
+        file(WRITE "${TEST_DIR}/unoptimized-symbols.ir" "${unoptimized_symbols}")
+        file(WRITE "${TEST_DIR}/optimized-symbols.ir" "${optimized_symbols}")
+        execute_process(
+            COMMAND "${PYTHON}" "${SOURCE_DIR}/tests/ir-optimization/erase-law-symbols.py"
+                "${TEST_DIR}/unoptimized-symbols.ir" "${TEST_DIR}/optimized-symbols.ir"
+            RESULT_VARIABLE status OUTPUT_VARIABLE executable_symbols ERROR_VARIABLE stderr)
+        if(NOT status STREQUAL "0")
+            message(FATAL_ERROR "${label}: proof erasure check failed\n${stderr}")
+        endif()
+        set(unoptimized_symbols "${executable_symbols}")
+    endif()
     # Inlining appends a local to the caller for each inlined parameter and
     # local; every other symbol keeps its number and listing.
     string(REGEX REPLACE "\n  %[0-9]+ local \"[$]inline[.][^\n]*" "" optimized_symbols "${optimized_symbols}")
@@ -111,23 +136,11 @@ message(STATUS "Emitting ${example_count} examples with and without optimization
 # is still emitted on its own below.
 set(combined ${examples})
 list(FILTER combined EXCLUDE REGEX "/examples/(concurrency|apps/web-[^/]+)/")
-if(CMAKE_HOST_WIN32)
-    # The foreign example contributes a C import unit, whose link step is
-    # unavailable on Windows 0.3.0. Exercise its frontend and refusal below.
-    list(FILTER combined EXCLUDE REGEX "/examples/foreign/native[.]nra$")
-endif()
 check_both_modes("all examples" ${combined})
 set(roots -I "${SOURCE_DIR}/examples/guide" -I "${SOURCE_DIR}/examples/modules/multi-file")
 foreach(example IN LISTS examples)
     file(RELATIVE_PATH name "${SOURCE_DIR}" "${example}")
-    if(CMAKE_HOST_WIN32 AND name STREQUAL "examples/foreign/native.nra")
-        run_success(unused check ${roots} "${example}")
-        set(link_refusal "linking C imports is not supported on Windows in this release")
-        run_failure("${name} optimized emission" "${link_refusal}" emit-ir ${roots} "${example}")
-        run_failure("${name} unoptimized emission" "${link_refusal}" emit-ir --no-optimize ${roots} "${example}")
-    else()
-        check_both_modes("${name}" ${roots} "${example}")
-    endif()
+    check_both_modes("${name}" ${roots} "${example}")
 endforeach()
 
 # A fixture with rewrites shows the difference between the two modes. The
@@ -147,8 +160,12 @@ check_both_modes("folding fixture" "${folding}")
 # the NVM: the same stdout, exit status, and trap diagnostic. The diagnostic
 # is compared without the image path and the function and block numbers,
 # which name the blocks the converter built. The optimized run may consume
-# no more steps or peak heap cells than the unoptimized one
-# (docs/IrOptimization.md, "Resources").
+# no more steps than the unoptimized one, and no more heap: it completes in
+# the smallest --max-heap-cells the unoptimized run completes in, the cells
+# reachable at its worst request (docs/IrOptimization.md, "Resources"). The
+# peak heap cells --stats reports also count garbage that no collection has
+# reclaimed yet, which depends on where the collections fall, so they are
+# not compared.
 function(normalized_diagnostic output text)
     string(REGEX REPLACE "(^|\n)[^\n]*: trap: " "\\1trap: " text "${text}")
     string(REGEX REPLACE " in function [0-9]+ block [0-9]+" "" text "${text}")
@@ -174,6 +191,49 @@ function(run_image prefix image)
     set("${prefix}_diagnostic" "${diagnostic}" PARENT_SCOPE)
     set("${prefix}_steps" "${CMAKE_MATCH_1}" PARENT_SCOPE)
     set("${prefix}_heap" "${CMAKE_MATCH_2}" PARENT_SCOPE)
+endfunction()
+
+# Whether `image` run with `arguments` completes within `limit` heap cells:
+# the heap limit is the only trap a smaller limit can add.
+function(fits_heap output image limit)
+    execute_process(
+        COMMAND "${NEURA}" run --max-heap-cells "${limit}" "${image}" -- ${ARGN}
+        WORKING_DIRECTORY "${TEST_DIR}"
+        RESULT_VARIABLE status
+        OUTPUT_QUIET
+        ERROR_VARIABLE stderr
+    )
+    if(stderr MATCHES "heap limit exceeded")
+        set("${output}" FALSE PARENT_SCOPE)
+    else()
+        set("${output}" TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
+# The smallest --max-heap-cells in which `image` run with ARGN completes, by
+# bisection below its peak heap cells `peak`. The peak --stats reports is an
+# upper bound on what a run needs (docs/runtime/NVM.md, "Heap"): a run
+# completes with the peak as its limit, so each call checks that bound for
+# its program, and a run that does not complete there fails the test.
+function(least_heap output image peak)
+    set(low 0)
+    set(high "${peak}")
+    fits_heap(fits "${image}" "${high}" ${ARGN})
+    if(NOT fits)
+        message(FATAL_ERROR "${image} ${ARGN}: does not complete in its own reported peak of ${high} heap cells")
+    endif()
+    math(EXPR gap "${high} - ${low}")
+    while(gap GREATER 1)
+        math(EXPR middle "(${low} + ${high}) / 2")
+        fits_heap(fits "${image}" "${middle}" ${ARGN})
+        if(fits)
+            set(high "${middle}")
+        else()
+            set(low "${middle}")
+        endif()
+        math(EXPR gap "${high} - ${low}")
+    endwhile()
+    set("${output}" "${high}" PARENT_SCOPE)
 endfunction()
 
 # Builds `source` both ways and compares a run per argument list in ARGN;
@@ -202,9 +262,19 @@ function(compare_builds source)
                                     "optimized:\n${optimized_${part}}\nunoptimized:\n${unoptimized_${part}}")
             endif()
         endforeach()
-        if(optimized_steps GREATER unoptimized_steps OR optimized_heap GREATER unoptimized_heap)
-            message(FATAL_ERROR "${label}: optimization raised a resource: steps ${unoptimized_steps} -> "
-                                "${optimized_steps}, peak heap cells ${unoptimized_heap} -> ${optimized_heap}")
+        if(optimized_steps GREATER unoptimized_steps)
+            message(FATAL_ERROR "${label}: optimization raised the steps: ${unoptimized_steps} -> ${optimized_steps}")
+        endif()
+        least_heap(unoptimized_least "${stem}-unoptimized.nvr" "${unoptimized_heap}" ${arguments})
+        fits_heap(fits "${stem}.nvr" "${unoptimized_least}" ${arguments})
+        if(NOT fits)
+            least_heap(optimized_least "${stem}.nvr" "${optimized_heap}" ${arguments})
+            message(FATAL_ERROR "${label}: optimization raised the heap a run needs: it completes in "
+                                "${unoptimized_least} cells unoptimized and in ${optimized_least} optimized")
+        endif()
+        if(optimized_heap GREATER unoptimized_heap)
+            message(STATUS "${label}: peak heap cells ${unoptimized_heap} -> ${optimized_heap}, both complete in "
+                           "${unoptimized_least} cells: the difference is garbage not yet collected")
         endif()
         math(EXPR compared_runs "${compared_runs} + 1")
         if(optimized_steps LESS unoptimized_steps)
@@ -224,6 +294,7 @@ compare_builds("${programs}/values.nra" - "a,b,c" "a,b,c,d,e,f")
 compare_builds("${programs}/inlining.nra" - "a1b2-c3" "zz9,x" "0123456789abc")
 # Argument counts 1, 2, 3, 6, 7, and 8 select each case with operands that
 # fit and that overflow.
+compare_builds("${programs}/fields.nra" - "a,b" "a,b,c,d")
 compare_builds("${programs}/traps.nra" a "a,b" "a,b,c" "a,b,c,d,e,f" "a,b,c,d,e,f,g" "a,b,c,d,e,f,g,h")
 file(GLOB backend_programs "${SOURCE_DIR}/tests/backend/programs/*.nra")
 list(SORT backend_programs)
@@ -242,7 +313,7 @@ if(trapped_runs LESS 3 OR cheaper_runs EQUAL 0)
     message(FATAL_ERROR "expected traps and cheaper optimized runs: ${trapped_runs} trapped, ${cheaper_runs} cheaper")
 endif()
 message(STATUS "Compared ${compared_runs} runs of optimized and unoptimized images: ${trapped_runs} trapped, "
-               "${cheaper_runs} took fewer steps optimized, none took more steps or peak heap cells")
+               "${cheaper_runs} took fewer steps optimized, none took more steps or needed more heap cells")
 
 run_failure(check-option "--no-optimize applies only to emit-ir" check --no-optimize "${folding}")
 run_failure(unknown-option "unknown option: --optimize-harder" emit-ir --optimize-harder "${folding}")
@@ -282,7 +353,7 @@ endif()
 # says why, once per tag, when it optimizes; #Deny(inline) makes it an error.
 file(WRITE "${TEST_DIR}/inline-refused.nra" [=[
 let Math = module (
-    #Inline(always: true)
+    .Inline(always: true)
     export let factorial = func(value: int64) -> int64 {
         if (value <= 1) {
             return 1;
@@ -306,6 +377,6 @@ if(NOT status STREQUAL "0" OR stderr MATCHES "W0004")
     message(FATAL_ERROR "Expected no W0004 without optimization (${status})\n${stderr}")
 endif()
 file(READ "${TEST_DIR}/inline-refused.nra" refused_source)
-string(REPLACE "#Inline(always: true)" "#Inline(always: true)\n    #Deny(inline)" denied_source "${refused_source}")
+string(REPLACE ".Inline(always: true)" ".Inline(always: true)\n    .Deny(inline)" denied_source "${refused_source}")
 file(WRITE "${TEST_DIR}/inline-denied.nra" "${denied_source}")
 run_failure(inline-denied "inline-denied[.]nra:2:5: error\\[W0004\\]" emit-ir --error-format=short inline-denied.nra)

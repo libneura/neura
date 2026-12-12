@@ -1,8 +1,8 @@
 // Generic functions and classes, specialized per type argument: explicit type
 // arguments, a bound, nested generic types, collections of instances, generic
 // methods in plain and generic classes, and int as an alias of int32.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Generics = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {
@@ -21,16 +21,15 @@ let Generics = module:program.Entry (
     );
 
     let Square = class:Shape (
-        export let.override sides = func() -> int32 {
+        export override let sides = func() -> int32 {
             return 4;
         };
-        export let.override name = func() -> string {
+        export override let name = func() -> string {
             return "square";
         };
     );
 
-    let Box = class<T> (
-        export let value: T;
+    let Box = class<T> (export let value: T) (
         export let get = func() -> T {
             return value;
         };
@@ -39,17 +38,12 @@ let Generics = module:program.Entry (
         };
         // A generic method of a generic class.
         export let pair = func<U>(other: U) -> Pair<T, U> {
-            let result = new Pair<T, U>();
-            result.first = value;
-            result.second = other;
+            let result = new Pair<T, U>(value, other);
             return result;
         };
     );
 
-    let Pair = class<A, B> (
-        export let first: A;
-        export let second: B;
-    );
+    let Pair = class<A, B> (export let first: A, export let second: B);
 
     // A generic method of a plain class.
     let Tools = class (
@@ -63,8 +57,7 @@ let Generics = module:program.Entry (
     };
 
     let box_of = func<T>(value: T) -> Box<T> {
-        let box = new Box<T>();
-        box.put(value);
+        let box = new Box<T>(value);
         return box;
     };
 
@@ -76,7 +69,7 @@ let Generics = module:program.Entry (
         return total;
     };
 
-    let count = func<T>(items: T[list]) -> int {
+    let count = func<T>(items: List<T>) -> int {
         let result: int = 0;
         for (let item in items) {
             result = result + 1;
@@ -84,7 +77,7 @@ let Generics = module:program.Entry (
         return result;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(identity<int32>(7) == 7, "identity<int32>");
         console.print_line(identity<string>("identity<string>"));
         report(identity<bool>(true), "identity<bool>");
@@ -113,9 +106,9 @@ let Generics = module:program.Entry (
         report(total_sides<Square>(squares) == 8, "a bound permits sides()");
         console.print_line("dispatch through an instance: " + identity<Square>(squares[0]).name());
 
-        let letters: string[list] = new(["a", "b", "c"]);
+        let letters: List<string> = new(["a", "b", "c"]);
         report(count<string>(letters) == 3, "count<string>");
-        let flags: bool[list] = new;
+        let flags: List<bool> = new;
         report(count<bool>(flags) == 0, "count<bool> of an empty list");
         return program.ExitCode.Ok;
     };

@@ -36,6 +36,7 @@ jobs:
       prerelease: ${{ steps.plan.outputs.prerelease }}
       full: ${{ steps.plan.outputs.full }}
       previous: ${{ steps.previous.outputs.tag }}
+      size_reference: ${{ steps.previous.outputs.size_reference }}
     steps:
       - name: Check out the repository with its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,6 +83,17 @@ jobs:
           fi
           echo "previous release: ${tag:-none}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # The size budget (check 14) is measured against the most recent published release other than
+          # this tag. A trial's `previous` skips the releases of its own version so that check 9 updates
+          # from an earlier one; the size reference is still the latest published release.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            reference=$tag
+          else
+            reference=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 20 --json tagName \
+              --jq '.[0].tagName // ""')
+          fi
+          echo "size reference release: ${reference:-none}"
+          echo "size_reference=$reference" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and test (${{ matrix.triple }})
@@ -97,45 +109,67 @@ jobs:
         # timeout-scale multiplies every test's time limit
         # (NEURA_TEST_TIMEOUT_SCALE); the limits are set for a developer
         # machine with the JIT.
+        #
+        # Each minimum is the number of entries that target runs: those of
+        # release trial 46180541331 (7fd1208d), plus the entries split from
+        # stdlib-character, -crypto-asymmetric, -crypto-advanced and the
+        # SHAKE small signing file since, where the target runs them. Later
+        # entries (stdlib-net-socket-seqpacket and -ebpf, image-fuzz-corpus
+        # and others) raise the counts; a minimum is a floor, so they keep it.
         include:
           - triple: x86_64-linux-gnu
             runner: ubuntu-24.04
-            minimum: 180
+            minimum: 450
             exclude: "^$"
+            shard: ""
             timeout-scale: 3
           - triple: aarch64-linux-gnu
             runner: ubuntu-24.04-arm
-            minimum: 180
+            minimum: 445
             exclude: "^$"
+            shard: ""
             timeout-scale: 12
           # macOS has no native launcher, so the six native-* tests are not
           # registered there. Its runners have no Docker, which the
           # PostgreSQL provider's test starts its servers in: there it is
-          # left out instead of being reported as skipped.
+          # left out instead of being reported as skipped. macOS has no
+          # locked-buffer provider with dump and fork exclusions, so the two
+          # crypto-core lock entries, which would skip, are left out too.
           - triple: aarch64-apple-darwin
             runner: macos-15
-            minimum: 174
-            exclude: "^server-sql-postgres$"
+            minimum: 410
+            exclude: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock)$"
+            shard: ""
             timeout-scale: 12
           # The Intel runner runs the crypto suites five to six times slower than the arm one
           # (release trial 21), and its suite reaches the 360-minute job limit: the pure-Neura
           # suites stdlib-crypto-advanced, stdlib-crypto-asymmetric and stdlib-crypto-pqc with
-          # its parts (hours each without the JIT) run on the other three targets, including arm macOS with
+          # their parts (hours each without the JIT) run on the other three targets, including arm macOS with
           # the same compiler, library and interpreter without the JIT
           # (docs/ContinuousIntegration.md, "Tests that run on fewer targets").
+          # Its speed also varies by a factor of two, so the rest of the suite runs in two
+          # jobs of one build each, as in Tier 2: this job runs shard 1 and the
+          # build-macos-x86-64-shard-2 job runs shard 2 of the registered entries, by the
+          # weights file. The entries that `exclude` matches are the "dedicated" third shard,
+          # which no job runs, so the two shards run every other entry exactly once
+          # (docs/ContinuousIntegration.md, "Test inventories"). This job alone packs and
+          # uploads the archives.
           - triple: x86_64-apple-darwin
             runner: macos-15-intel
-            minimum: 174
-            exclude: "^(server-sql-postgres|stdlib-crypto-advanced|stdlib-crypto-asymmetric|stdlib-crypto-pqc(-.*)?)$"
+            exclude: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock|stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+            shard: "1"
+            weights: tests/inventory/macos-x86_64-weights.txt
             timeout-scale: 12
-          # Windows runs the interpreter. Tests for the deferred server
-          # transports, PostgreSQL and native launcher are not registered,
-          # and the crypto suites are left out as on x86-64 macOS: 321 of the
-          # 327 tests CMake registers on Windows.
+          # Windows runs the interpreter. Tests for PostgreSQL (a Windows
+          # limit of 0.3.1) are not registered; the PE launcher's native-pe-*
+          # tests are, and with TLS and HTTP/2 so are their tests. The
+          # crypto suites are left out here and run in the crypto-windows
+          # jobs.
           - triple: x86_64-windows-msvc
             runner: windows-2022
-            minimum: 321
-            exclude: "^(stdlib-crypto-advanced|stdlib-crypto-asymmetric|stdlib-crypto-pqc(-.*)?)$"
+            minimum: 408
+            exclude: "^(stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+            shard: ""
             timeout-scale: 12
     env:
       NEURA_LIBCLANG_REQUIRED: "1"
@@ -161,7 +195,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev
+            gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev gnupg
           echo "CC=gcc-14" >> "$GITHUB_ENV"
           echo "CXX=g++-14" >> "$GITHUB_ENV"
           echo "JOBS=$(nproc)" >> "$GITHUB_ENV"
@@ -174,7 +208,15 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install libffi pkgconf gnu-tar
+          # On the Intel runner Homebrew builds gnupg's dependencies from
+          # source, and linking one of them (python) fails where the runner
+          # image already has that Python's files in /usr/local. The install
+          # then exits 1 with every formula this job uses in place, so the
+          # formulas and the three programs are what is required.
+          brew install libffi pkgconf gnu-tar gnupg || {
+            brew list --versions libffi pkgconf gnu-tar gnupg &&
+              command -v gpg && command -v gtar && command -v pkg-config
+          }
           echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
           echo "JOBS=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
 
@@ -190,11 +232,32 @@ jobs:
       # lock's SHA-256 before it builds, so a restored cache cannot change
       # what is linked.
       - name: Restore the server component sources
-        if: ${{ runner.os != 'Windows' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: server-downloads
           key: server-sources-${{ hashFiles('packaging/server-components.lock.toml') }}
+
+      # Windows: OpenSSL and nghttp2 from the same lock, by the
+      # PowerShell twin of the script. Its fetch step is the only one that
+      # downloads; it checks each archive's SHA-256 and signature (NASM's
+      # archive, for which no signature is pinned, by its SHA-256), and the
+      # build checks them again. A tag always builds the components; no
+      # built components are restored for Windows. PostgreSQL is a Windows
+      # limit of 0.3.1.
+      - name: Fetch and verify the server component sources (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./packaging/build-server-components.ps1 -Fetch -Downloads server-downloads
+
+      - name: Build the server components (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        timeout-minutes: 75
+        shell: pwsh
+        run: |
+          ./packaging/build-server-components.ps1 -Downloads server-downloads -Jobs $env:JOBS "$env:RUNNER_TEMP\server-components" *>&1 |
+            Tee-Object -FilePath server-components.log
+          "NEURA_SERVER_COMPONENTS=$env:RUNNER_TEMP\server-components" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       # A trial started by hand may reuse the components an earlier trial
       # built on the same runner image from the same lock and script. A tag
@@ -206,7 +269,7 @@ jobs:
         id: server-key
         if: ${{ runner.os != 'Windows' && github.event_name == 'workflow_dispatch' }}
         env:
-          RECIPE: ${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.sh') }}
+          RECIPE: ${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.sh', 'packaging/server-component-keys/*.asc') }}
         run: |
           compiler=$("${CC:-cc}" --version 2> /dev/null | head -n 1 | tr -c 'A-Za-z0-9.\n' '-')
           key="server-built-$TRIPLE-${ImageOS:-unknown}-${ImageVersion:-unknown}-$compiler-$RECIPE"
@@ -265,6 +328,36 @@ jobs:
           "-DNEURA_BUILD_COMMIT=$env:GITHUB_SHA"
           "-DNEURA_TEST_TIMEOUT_SCALE=$env:TIMEOUT_SCALE"
 
+      # As on POSIX: the archive links the pinned libraries, never vcpkg's or
+      # another OpenSSL on the runner. Its OpenSSL is assembled by the locked
+      # NASM: a manifest without that openssl-assembler line fails here.
+      - name: Require the pinned server components (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $status = 0
+          foreach ($entry in 'SSL_EAY_RELEASE', 'LIB_EAY_RELEASE', 'OPENSSL_INCLUDE_DIR', 'NEURA_NGHTTP2_LIBRARY') {
+            $line = Select-String -LiteralPath build/CMakeCache.txt -Pattern "^${entry}:[A-Z]*=(.*)$"
+            $value = if ($line) { $line.Matches[0].Groups[1].Value } else { '' }
+            "${entry}: $value"
+            if (-not $value.Replace('\', '/').StartsWith($env:NEURA_SERVER_COMPONENTS.Replace('\', '/'))) {
+              "::error::$entry is $value, not under $env:NEURA_SERVER_COMPONENTS"
+              $status = 1
+            }
+          }
+          & "$env:NEURA_SERVER_COMPONENTS\openssl\bin\openssl.exe" version
+          $manifest = Get-Content -LiteralPath "$env:NEURA_SERVER_COMPONENTS\components.txt"
+          $manifest
+          $lock = Get-Content -Raw -LiteralPath packaging/server-components.lock.toml
+          if ($lock -notmatch '(?s)\[providers\.nasm\][^\[]*?\nversion = "([^"]*)"[^\[]*?\nsha256 = "([0-9a-f]{64})"') {
+            "::error::the lock has no NASM version and SHA-256"
+            $status = 1
+          } elseif ($manifest -notcontains "openssl-assembler nasm $($Matches[1]) $($Matches[2])") {
+            "::error::components.txt has no line 'openssl-assembler nasm $($Matches[1]) $($Matches[2])'"
+            $status = 1
+          }
+          exit $status
+
       # The build must compile against and link the pinned libraries, never a
       # system or Homebrew OpenSSL: FindOpenSSL may take the headers from the
       # pkg-config file of Homebrew's OpenSSL, so the include directory is
@@ -297,6 +390,16 @@ jobs:
           grep -E "Verify return code" trust.log
           grep -q "Verify return code: 0 (ok)" trust.log
 
+      # The configured CTest inventory (docs/ContinuousIntegration.md, "Test
+      # inventories"), for the release configurations' expected lists.
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          python=python3
+          if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+          "$python" -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build/ctest-inventory.json
+
       - name: Build
         id: build
         run: cmake --build build --parallel "$JOBS" 2>&1 | tee build/build.log
@@ -323,13 +426,44 @@ jobs:
       # component, which make-archive.sh packs into the target's archives
       # and describes with a manifest (docs/design/Lifecycle030.md).
       # stage-service is empty in a build without neurad.
+      #
+      # --strip removes the symbol tables and debug information from the
+      # installed executables and libraries with the toolchain's strip (on
+      # macOS `-x` for libraries and `-u -r` for executables), keeping the
+      # dynamic symbols they load and export by. The archives need no
+      # symbols, and v0.3.0's carried about 4.9 MB of them on x86-64 Linux.
+      # The Linux launchers are linked with -s already. MSVC has no strip:
+      # the Windows release keeps its symbols in PDBs that are CI artifacts
+      # and never installed (cmake/NeuraWindows.cmake).
       - name: Install into new prefixes
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          cmake --install build --prefix stage
+          cmake --install build --strip --prefix stage
           for component in core sdk service; do
-            cmake --install build --component "$component" --prefix "stage-$component"
+            cmake --install build --strip --component "$component" --prefix "stage-$component"
             mkdir -p "stage-$component"
+          done
+          # The same components without --strip, in a directory of their own, only so the
+          # size report can print what stripping saved from this very build. Nothing
+          # packed, tested or uploaded reads it but that report.
+          if [ "$RUNNER_OS" != Windows ]; then
+            for component in core sdk service; do
+              cmake --install build --component "$component" --prefix "unstripped/stage-$component"
+              mkdir -p "unstripped/stage-$component"
+            done
+          fi
+
+      # Stripping a linker-signed arm64 Mach-O file can leave its ad-hoc
+      # signature invalid, and macOS then refuses to run it: sign again
+      # (ad hoc) every installed file whose signature no longer verifies.
+      - name: Keep the macOS ad-hoc signatures valid after stripping
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'macOS' }}
+        run: |
+          for file in $(find stage stage-core stage-sdk stage-service -type f \( -perm -u+x -o -name '*.dylib' \) 2> /dev/null); do
+            if file "$file" | grep -q Mach-O && ! codesign --verify "$file" 2> /dev/null; then
+              echo "signing again: $file"
+              codesign --force --sign - "$file"
+            fi
           done
 
       # The archive must run on a machine without a C++ runtime or libffi,
@@ -425,7 +559,7 @@ jobs:
           tool=stage/bin/neura
           if [ "$RUNNER_OS" = Windows ]; then tool="$tool.exe"; fi
           mkdir identity
-          for source in examples/hello-world/hello-world.nra examples/types/class-hooks.nra examples/concurrency/monitor.nra; do
+          for source in examples/hello-world/hello-world.nra examples/concurrency/monitor.nra; do
             "$tool" build --no-source-map "$source" -o "identity/$(basename "$source" .nra).nvr"
           done
           # --tag, because without it the Windows sha256sum marks each name
@@ -440,16 +574,16 @@ jobs:
           path: image-sha256.txt
           if-no-files-found: error
 
-      # The archive sizes against rc.3's archive, before the tests: on the
-      # slower targets the packing below comes hours later. Only a report;
-      # check 14 of packaging/qualify.sh, with its per-target budget, is the
-      # gate.
+      # The archive sizes against the previous published release's SDK archive, before the tests: on
+      # the slower targets the packing below comes hours later. Only a report; check 14 of
+      # packaging/qualify.sh, with its 10% allowance, is the gate.
       - name: Report the archive sizes before the tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SIZE_REFERENCE: ${{ needs.plan.outputs.size_reference }}
         run: |
-          mkdir -p early/dist early/reference
+          mkdir -p early/dist
           for product in sdk runtime legacy; do
             case "$product" in
               runtime) parts="--service stage-service" ;;
@@ -459,14 +593,17 @@ jobs:
               --core stage-core $parts --build "$GITHUB_SHA" early/dist "$FULL" "$TRIPLE" > /dev/null
           done
           ls -l early/dist
-          reference="neura-0.2.1-rc.3-$TRIPLE.tar.gz"
-          if gh release download v0.2.1-rc.3 --repo "$GITHUB_REPOSITORY" --dir early/reference --pattern "$reference"; then
-            size=$(wc -c < "early/reference/$reference" | tr -d ' ')
-            echo "reference $reference: $size bytes"
+          # The reference is read from the release's metadata (name and size); a report that cannot read it says so.
+          if reference=$(sh packaging/previous-sdk-size.sh "$GITHUB_REPOSITORY" "$SIZE_REFERENCE" "$TRIPLE"); then
+            name=${reference% *}
+            size=${reference#* }
+            echo "reference $name: $size bytes"
             for file in early/dist/*.tar.gz; do
               actual=$(wc -c < "$file" | tr -d ' ')
               echo "$(basename "$file"): $actual bytes ($((actual * 100 / size))% of the reference)"
             done
+          else
+            echo "::warning::the size reference could not be read; check 14 will fail for the same reason"
           fi
 
       # Trials only: evidence before the hours of the full suite, whose log
@@ -488,17 +625,19 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          SIZE_REFERENCE: ${{ needs.plan.outputs.size_reference }}
         run: |
           for tag in v0.2.1-rc.3 v0.2.0; do
             mkdir -p "early/bridge/$tag"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "early/bridge/$tag" --pattern "neura-${tag#v}-$TRIPLE.tar.gz"
           done
           rc3="early/bridge/v0.2.1-rc.3/neura-0.2.1-rc.3-$TRIPLE.tar.gz"
+          reference=$(sh packaging/previous-sdk-size.sh "$GITHUB_REPOSITORY" "$SIZE_REFERENCE" "$TRIPLE")
           sh packaging/qualify.sh --archive "early/dist/neura-$FULL-$TRIPLE.tar.gz" \
             --sdk-archive "early/dist/neura-sdk-$FULL-$TRIPLE.tar.gz" \
             --runtime-archive "early/dist/neura-runtime-$FULL-$TRIPLE.tar.gz" --version "$FULL" --triple "$TRIPLE" \
             --examples examples --bridge "$rc3" --bridge "early/bridge/v0.2.0/neura-0.2.0-$TRIPLE.tar.gz" \
-            --size-reference "$rc3" --previous "$rc3" --require-previous --require-bridge --server-components \
+            --size-reference-name "${reference% *}" --size-reference-bytes "${reference#* }" --previous "$rc3" --require-previous --require-bridge --server-components \
             2>&1 | tee early/qualify.txt; test "${PIPESTATUS[0]}" = 0
 
       - name: Upload the early evidence (trials only)
@@ -519,18 +658,39 @@ jobs:
       - name: Test
         env:
           EXCLUDE: ${{ matrix.exclude }}
-        run: >
-          ctest --test-dir build --parallel "$JOBS" --no-tests=error
-          --output-on-failure --output-junit ctest-junit.xml -E "$EXCLUDE"
+          SHARD: ${{ matrix.shard }}
+          WEIGHTS: ${{ matrix.weights }}
+        run: |
+          if [ -n "$SHARD" ]; then
+            # Shards 1 and 2 of the registered entries; the entries of EXCLUDE are shard 3, which no job runs.
+            selection=$(python3 scripts/check-test-inventory.py select build/ctest-inventory.json \
+              --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE")
+            ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+              --output-on-failure --output-junit ctest-junit.xml -R "$selection"
+          else
+            ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+              --output-on-failure --output-junit ctest-junit.xml -E "$EXCLUDE"
+          fi
 
       - name: Require every test to have run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard == '' }}
         env:
           MINIMUM: ${{ matrix.minimum }}
         run: |
           python=python3
           if [ "$RUNNER_OS" = Windows ]; then python=python; fi
           "$python" scripts/check-test-report.py build/ctest-junit.xml --minimum "$MINIMUM"
+
+      # docs/ContinuousIntegration.md, "Test inventories"
+      - name: Require every test of this shard to have run
+        if: ${{ !cancelled() && matrix.shard != '' }}
+        env:
+          EXCLUDE: ${{ matrix.exclude }}
+          SHARD: ${{ matrix.shard }}
+          WEIGHTS: ${{ matrix.weights }}
+        run: >
+          python3 scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE"
 
       - name: Require the built version to be the planned one
         run: |
@@ -560,19 +720,45 @@ jobs:
           done
           ls -l dist
 
-      # The size report of the baseline: each executable's and library's
-      # stripped size, and each archive's size (the qualify job checks the
-      # archives against rc.3's).
-      - name: Report the sizes
+      # The size report: the same build packed without and with --strip. The unstripped archives
+      # are made in scratch/ only to be measured (never uploaded, attached or published; the
+      # upload steps name dist/*.tar.gz and sizes.txt). It prints each installed executable's
+      # and library's size before and after, each archive's size before and after, and the ten
+      # largest members of each archive (the qualify job checks the archives against the previous release's).
+      - name: Report the sizes before and after stripping
         if: ${{ runner.os != 'Windows' }}
         run: |
-          mkdir sizes
-          for file in $(find stage-core stage-sdk stage-service -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) | sort); do
-            cp "$file" sizes/item
-            strip sizes/item 2> /dev/null || true
-            printf '%s %s stripped %s\n' "$file" "$(wc -c < "$file" | tr -d ' ')" "$(wc -c < sizes/item | tr -d ' ')"
-          done | tee sizes.txt
-          ls -l dist | tee -a sizes.txt
+          mkdir scratch
+          # GNU tar, as make-archive.sh requires (gtar on macOS).
+          if command -v gtar > /dev/null 2>&1; then tar_program=gtar; else tar_program=tar; fi
+          set -- sdk runtime legacy
+          for product do
+            case "$product" in
+              runtime) parts="--service unstripped/stage-service" ;;
+              *) parts="--sdk unstripped/stage-sdk" ;;
+            esac
+            SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) sh packaging/make-archive.sh --product "$product" \
+              --core unstripped/stage-core $parts --build "$GITHUB_SHA" scratch "$FULL" "$TRIPLE"
+          done
+          {
+            echo "== files: installed size, unstripped then stripped"
+            for file in $(find stage-core stage-sdk stage-service -type f \( -perm -u+x -o -name '*.so' -o -name '*.dylib' \) | sort); do
+              printf '%s %s -> %s\n' "$file" "$(wc -c < "unstripped/$file" | tr -d ' ')" "$(wc -c < "$file" | tr -d ' ')"
+            done
+            echo "== archives: unstripped then stripped (bytes)"
+            for archive in dist/*.tar.gz; do
+              printf '%s %s -> %s\n' "$(basename "$archive")" "$(wc -c < "scratch/$(basename "$archive")" | tr -d ' ')" "$(wc -c < "$archive" | tr -d ' ')"
+            done
+            for where in scratch dist; do
+              for archive in "$where"/*.tar.gz; do
+                # sed reads the whole listing: head would end the pipe early and, under pipefail,
+                # fail the step on its own report.
+                echo "== ten largest members of $archive"
+                "$tar_program" -tvzf "$archive" | awk '{ print $3, $6 }' | sort -rn | sed -n 1,10p
+              done
+            done
+            ls -l dist
+          } | tee sizes.txt
 
       - name: Report the Windows binary and archive sizes
         if: ${{ runner.os == 'Windows' }}
@@ -586,6 +772,17 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # The qualify job checks the Windows archives against the manifest of
+      # the components they link (packaging/qualify.py, check 15).
+      - name: Upload the server component manifest (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-components-${{ matrix.triple }}
+          path: ${{ runner.temp }}/server-components/components.txt
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -594,9 +791,254 @@ jobs:
           path: |
             sizes.txt
             build/build.log
+            build/ctest-inventory.json
             build/ctest-junit.xml
             build/Testing/Temporary/LastTest.log
             server-components.log
+          if-no-files-found: warn
+          retention-days: 90
+
+  # The second half of the x86-64 macOS suite. The Intel runner's speed varies
+  # by a factor of two, so the suite runs in two jobs of one build each, as in
+  # Tier 2 (docs/ContinuousIntegration.md, "Test inventories"): shard 1 is the
+  # build job's part, and this job builds the same configuration, runs shard 2
+  # and packs nothing. The server components come from the same pinned sources.
+  build-macos-x86-64-shard-2:
+    name: Build and test (x86_64-apple-darwin, shard 2 of 2)
+    needs: plan
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    env:
+      NEURA_LIBCLANG_REQUIRED: "1"
+      NEURA_USERNS_REQUIRED: "1"
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      TRIPLE: x86_64-apple-darwin
+      TIMEOUT_SCALE: "12"
+      SHARD: "2"
+      WEIGHTS: tests/inventory/macos-x86_64-weights.txt
+      EXCLUDE: "^(server-sql-postgres|stdlib-crypto-core-(generic-)?lock|stdlib-crypto-(advanced|asymmetric|pqc)(-.*)?)$"
+    steps:
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies (macOS)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          # On the Intel runner Homebrew builds gnupg's dependencies from
+          # source, and linking one of them (python) fails where the runner
+          # image already has that Python's files in /usr/local. The install
+          # then exits 1 with every formula this job uses in place, so the
+          # formulas and the three programs are what is required.
+          brew install libffi pkgconf gnu-tar gnupg || {
+            brew list --versions libffi pkgconf gnu-tar gnupg &&
+              command -v gpg && command -v gtar && command -v pkg-config
+          }
+          echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "JOBS=$(sysctl -n hw.ncpu)" >> "$GITHUB_ENV"
+
+      # As in the build job: the sources are checked against the lock's
+      # SHA-256 before they are built, and a trial started by hand may reuse
+      # the components the build job built (this job restores them and never
+      # saves them).
+      - name: Restore the server component sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: server-downloads
+          key: server-sources-${{ hashFiles('packaging/server-components.lock.toml') }}
+
+      - name: Name the built server components (trials only)
+        id: server-key
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          RECIPE: ${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.sh', 'packaging/server-component-keys/*.asc') }}
+        run: |
+          compiler=$("${CC:-cc}" --version 2> /dev/null | head -n 1 | tr -c 'A-Za-z0-9.\n' '-')
+          key="server-built-$TRIPLE-${ImageOS:-unknown}-${ImageVersion:-unknown}-$compiler-$RECIPE"
+          echo "$key"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the built server components (trials only)
+        id: server-built
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/server-components
+          key: ${{ steps.server-key.outputs.key }}
+
+      - name: Build the server components
+        if: ${{ steps.server-built.outputs.cache-hit != 'true' }}
+        run: |
+          sh packaging/build-server-components.sh --downloads server-downloads --jobs "$JOBS" \
+            "$RUNNER_TEMP/server-components" 2>&1 | tee server-components.log
+
+      - name: Locate the server components
+        run: echo "SERVER_COMPONENTS=$RUNNER_TEMP/server-components" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DNEURA_PORTABLE_RELEASE=ON
+          "-DNEURA_VERSION_PRERELEASE=$PRERELEASE"
+          "-DNEURA_BUILD_COMMIT=$GITHUB_SHA"
+          -DNEURA_ENABLE_SERVER_TLS=ON "-DOPENSSL_ROOT_DIR=$SERVER_COMPONENTS/openssl"
+          "-DOPENSSL_INCLUDE_DIR=$SERVER_COMPONENTS/openssl/include"
+          -DNEURA_ENABLE_SERVER_HTTP2=ON "-DNEURA_NGHTTP2_ROOT=$SERVER_COMPONENTS/nghttp2"
+          -DNEURA_ENABLE_POSTGRES=ON "-DNEURA_LIBPQ_SOURCE=$SERVER_COMPONENTS/postgresql"
+          "-DNEURA_LIBPQ_BUILD=$SERVER_COMPONENTS/postgresql"
+          "-DNEURA_COMPONENT_LICENSES=$SERVER_COMPONENTS/licenses"
+          "-DNEURA_SERVER_TEST_OPENSSL=$SERVER_COMPONENTS/openssl/bin/openssl"
+          "-DNEURA_TEST_TIMEOUT_SCALE=$TIMEOUT_SCALE"
+
+      - name: Require the pinned server components
+        run: |
+          status=0
+          for entry in OPENSSL_SSL_LIBRARY OPENSSL_CRYPTO_LIBRARY OPENSSL_INCLUDE_DIR NEURA_NGHTTP2_LIBRARY; do
+            value=$(sed -n "s/^$entry:[A-Z]*=//p" build/CMakeCache.txt)
+            echo "$entry: $value"
+            case "$value" in
+              "$SERVER_COMPONENTS"/*) ;;
+              *) echo "::error::$entry is $value, not under $SERVER_COMPONENTS"; status=1 ;;
+            esac
+          done
+          "$SERVER_COMPONENTS/openssl/bin/openssl" version
+          cat "$SERVER_COMPONENTS/components.txt"
+          exit "$status"
+
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+          python3 -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build/ctest-inventory.json
+
+      - name: Build
+        run: cmake --build build --parallel "$JOBS" 2>&1 | tee build/build.log
+
+      - name: Require a build of Neura's sources without compiler warnings
+        run: |
+          if grep -F "warning:" build/build.log | grep -v -F "/third_party/"; then
+            echo "::error::The build reported the compiler warnings above in Neura's sources."
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          # Shards 1 and 2 of the registered entries; the entries of EXCLUDE are shard 3, which no job runs.
+          selection=$(python3 scripts/check-test-inventory.py select build/ctest-inventory.json \
+            --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE")
+          ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+            --output-on-failure --output-junit ctest-junit.xml -R "$selection"
+
+      # docs/ContinuousIntegration.md, "Test inventories"
+      - name: Require every test of this shard to have run
+        if: ${{ !cancelled() }}
+        run: >
+          python3 scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml --shards 3 --dedicated-shards 1 --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$EXCLUDE"
+
+      - name: Upload the build log and the test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-build-x86_64-apple-darwin-shard-2
+          path: |
+            build/build.log
+            build/ctest-inventory.json
+            build/ctest-junit.xml
+            build/Testing/Temporary/LastTest.log
+            server-components.log
+          if-no-files-found: warn
+          retention-days: 90
+
+  # The crypto suites the Windows build job leaves out (its exclude pattern)
+  # run here, in two jobs that build the same windows-release configuration
+  # and share the entries by their estimated Windows times
+  # (docs/ContinuousIntegration.md, "Test inventories"). Without an
+  # inventory file for this configuration, its own listing is the set the
+  # shards are taken from; shard 1 of the split is the build job's part.
+  crypto-windows:
+    name: Test the crypto suites (x86_64-windows-msvc, part ${{ matrix.part }} of 2)
+    needs: plan
+    runs-on: windows-2022
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      NEURA_LIBCLANG_REQUIRED: "1"
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      WEIGHTS: tests/inventory/windows-weights.txt
+      DEDICATED: "^stdlib-crypto-(asymmetric|advanced|pqc)"
+      SHARDING: --shards 3 --dedicated-shards 2
+      SHARD: ${{ matrix.part == 1 && '2' || '3' }}
+    steps:
+      - name: Record when the job started
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Keep LF line endings before checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Select the Windows build environment
+        uses: ./.github/actions/windows
+      # The same pinned server components as the Windows build job, since
+      # windows-release links them.
+      - name: Restore the server component sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: server-downloads
+          key: server-sources-${{ hashFiles('packaging/server-components.lock.toml') }}
+      - name: Fetch and verify the server component sources
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./packaging/build-server-components.ps1 -Fetch -Downloads server-downloads
+      - name: Build the server components
+        timeout-minutes: 75
+        shell: pwsh
+        run: |
+          ./packaging/build-server-components.ps1 -Downloads server-downloads -Jobs $env:JOBS "$env:RUNNER_TEMP\server-components"
+          "NEURA_SERVER_COMPONENTS=$env:RUNNER_TEMP\server-components" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake --preset windows-release -B build
+          "-DNEURA_VERSION_PRERELEASE=$env:PRERELEASE"
+          "-DNEURA_BUILD_COMMIT=$env:GITHUB_SHA"
+          -DNEURA_TEST_TIMEOUT_SCALE=12
+      - name: Save the test inventory
+        run: ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+      - name: Build
+        run: cmake --build build --parallel "$JOBS" 2>&1 | tee build/build.log
+      - name: Test
+        run: |
+          # SHARDING holds no shell pattern characters, so it splits into words.
+          selection=$(python scripts/check-test-inventory.py select build/ctest-inventory.json $SHARDING --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$DEDICATED")
+          stop=$(date -d "@$((JOB_START + 340 * 60))" +%H:%M:%S)
+          ctest --test-dir build --parallel "$JOBS" --no-tests=error \
+            --output-on-failure --output-junit ctest-junit.xml -R "$selection" --stop-time "$stop"
+      - name: Require every test of this part to have run
+        if: ${{ !cancelled() }}
+        run: >
+          python scripts/check-test-inventory.py ran build/ctest-inventory.json build/ctest-inventory.json
+          build/ctest-junit.xml $SHARDING --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$DEDICATED"
+      - name: Upload the build log and the test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-crypto-windows-${{ matrix.part }}
+          path: |
+            build/build.log
+            build/ctest-inventory.json
+            build/ctest-junit.xml
+            build/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 90
 
@@ -643,8 +1085,9 @@ jobs:
         shell: pwsh
         run: git config --global core.autocrlf false
 
-      # Only the qualification script and the examples are used from the
-      # checkout. Nothing is built on this runner.
+      # Only the qualification script, the examples and (on Windows) the
+      # server component lock are used from the checkout. Nothing is built
+      # on this runner.
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -655,6 +1098,13 @@ jobs:
         with:
           name: archive-${{ matrix.triple }}
           path: dist
+
+      - name: Download the server component manifest (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-components-${{ matrix.triple }}
+          path: server-components
 
       - name: Select Python for Windows qualification
         if: ${{ runner.os == 'Windows' }}
@@ -710,7 +1160,7 @@ jobs:
 
       # The 0.2 bridge (docs/design/Lifecycle030.md): the published 0.2
       # clients update into this release with their own neura update, then
-      # migrate. rc.3 is also the size reference of the baseline.
+      # migrate.
       - name: Download the 0.2 archives for the bridge
         if: ${{ runner.os != 'Windows' }}
         env:
@@ -726,11 +1176,17 @@ jobs:
 
       - name: Run the lifecycle checks (Linux and macOS)
         if: ${{ runner.os != 'Windows' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIZE_REFERENCE: ${{ needs.plan.outputs.size_reference }}
         run: |
+          # The size budget's reference, read from the previous published release's metadata; without it
+          # this step stops, so no archive passes a budget that could not be read (check 14).
+          reference=$(sh packaging/previous-sdk-size.sh "$GITHUB_REPOSITORY" "$SIZE_REFERENCE" "$TRIPLE")
           set -- --archive "dist/neura-$FULL-$TRIPLE.tar.gz" --sdk-archive "dist/neura-sdk-$FULL-$TRIPLE.tar.gz" \
             --runtime-archive "dist/neura-runtime-$FULL-$TRIPLE.tar.gz" --version "$FULL" --triple "$TRIPLE" --examples examples \
             --bridge "bridge/v0.2.1-rc.3/neura-0.2.1-rc.3-$TRIPLE.tar.gz" --bridge "bridge/v0.2.0/neura-0.2.0-$TRIPLE.tar.gz" \
-            --size-reference "bridge/v0.2.1-rc.3/neura-0.2.1-rc.3-$TRIPLE.tar.gz"
+            --size-reference-name "${reference% *}" --size-reference-bytes "${reference#* }"
           if [ -f previous/chosen ]; then
             set -- "$@" --previous "previous/$(cat previous/chosen)" --require-previous
           fi
@@ -753,6 +1209,16 @@ jobs:
           if [ -f previous/chosen ]; then
             set -- "$@" --previous "previous/$(cat previous/chosen)" --require-previous
           fi
+          # The archives link OpenSSL and nghttp2 (windows-release). Check 15
+          # needs a curl with HTTP/2: System32's and Git's have none, so the
+          # first candidate that lists HTTP2 is passed (none: check 15 fails).
+          for curl in /c/msys64/usr/bin/curl.exe /c/msys64/mingw64/bin/curl.exe /c/msys64/ucrt64/bin/curl.exe; do
+            if [ -x "$curl" ] && "$curl" --version 2>/dev/null | grep -q '^Features:.* HTTP2'; then
+              set -- "$@" --curl "$(cygpath -w "$curl")"
+              break
+            fi
+          done
+          set -- "$@" --server-components --server-manifest server-components/components.txt
           python packaging/qualify.py "$@" 2>&1 | tee "qualify-$TRIPLE.txt"
 
       - name: Upload the qualification report
@@ -767,7 +1233,7 @@ jobs:
   publish:
     name: Publish
     if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-    needs: [plan, build, qualify, image-identity]
+    needs: [plan, build, build-macos-x86-64-shard-2, crypto-windows, qualify, image-identity]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

@@ -1,0 +1,12 @@
+error[E0462]: 'point' is lent to this with_mut callback and cannot be captured by a function value that returns it to 'stash_result'
+  --> $DIR/borrow-returned-to-a-callee.nra:17:22
+   |
+16 |     owner.with_mut(func(point: Point) {
+   |     ----- this owner lends its target to the callback until it returns
+17 |         stash_result(func() -> Point => point);
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again
+   = help: keep a number, a string or a deeply immutable value read from it instead, or move the owner to keep the target
+
+For more information about this error, try `neura explain E0462`.

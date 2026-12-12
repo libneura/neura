@@ -1,0 +1,159 @@
+// A DNS-over-QUIC responder on the loopback interface (doq-loopback.py), in an
+// image without tasks. It prints its port, accepts one connection with ALPN
+// "doq" and one stream, reads the stream to its FIN and prints the exact bytes
+// it received in hex, then answers as its mode says:
+//   valid      the query back as a response (QR set), then FIN
+//   truncated  the first 8 bytes of that response, then FIN
+//   close      closes the connection with application error 5 and no reply
+//   silent     no reply
+//   nofin      the response without FIN
+//   extra      the response and one more byte, then FIN
+//   badid      the response with DNS ID 0x1200, then FIN
+//   noqr       the query back unchanged (QR clear), then FIN
+//   short      a 4-byte message behind its length, then FIN
+// Then it waits up to eight seconds for the client to close the connection.
+// A fourth argument replaces the ALPN protocol "doq" it offers.
+// A handshake the client refuses ends the accept with an error, which it
+// prints.
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Tls.TlsConfig as tls;
+
+const server_config = func(certificate: string, key: string, alpn: string) -> config.QuicConfig {
+    let builder = tls.builder();
+    builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+    builder.set_alpn(new([alpn]));
+    builder.set_certificate(certificate, key);
+    let settings = result.expect<tls.TlsConfig>(builder.build_server(), "tls");
+    return result.expect<config.QuicConfig>(config.create(settings, connections.StackStreamLimit,
+        connections.StackStreamLimit, 0, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false,
+        durations.of_seconds(10)), "config");
+};
+
+// The stream's bytes up to its FIN, or the error that ended it.
+const read_query = func(stream: streams.QuicStream) -> result.Result<List<uint8>> {
+    let query: List<uint8> = new;
+    while (true) {
+        match (stream.read(65536)) {
+            result.Result.Ok(optional.Optional.Some(data)) => {
+                for (let byte in data) {
+                    query.append(byte);
+                }
+            },
+            result.Result.Ok(optional.Optional.None) => {
+                return result.Result<List<uint8>>.Ok(query);
+            },
+            result.Result.Err(failure) => {
+                return result.Result<List<uint8>>.Err(failure);
+            },
+        }
+    }
+    return result.Result<List<uint8>>.Ok(query);
+};
+
+// The query as a response: the QR bit set in the first flags byte, which is
+// the third byte of the message and the fifth of the framed query.
+const response_of = func(query: List<uint8>) -> List<uint8> {
+    let reply: List<uint8> = new;
+    for (let byte in query) {
+        reply.append(byte);
+    }
+    reply[4] = (reply[4] as int + 128) as uint8;
+    return reply;
+};
+
+const send = func(stream: streams.QuicStream, reply: List<uint8>, fin: bool) {
+    match (stream.write(reply)) {
+        result.Result.Ok(_) => {},
+        result.Result.Err(failure) => {
+            console.print_line("server write failed: " + errors.message(failure));
+            return;
+        },
+    }
+    if (fin) {
+        match (stream.finish()) {
+            result.Result.Ok(_) => {},
+            result.Result.Err(failure) => {
+                console.print_line("server finish failed: " + errors.message(failure));
+            },
+        }
+    }
+};
+
+const answer = func(mode: string, connection: connections.QuicConnection, stream: streams.QuicStream,
+    query: List<uint8>) {
+    let reply = response_of(query);
+    if (mode == "valid") {
+        send(stream, reply, true);
+    } else if (mode == "truncated") {
+        let part: List<uint8> = new;
+        while (part.length < 8) {
+            part.append(reply[part.length]);
+        }
+        send(stream, part, true);
+    } else if (mode == "close") {
+        let _ = connection.close_with(5, "no answer");
+    } else if (mode == "nofin") {
+        send(stream, reply, false);
+    } else if (mode == "extra") {
+        reply.append(0 as uint8);
+        send(stream, reply, true);
+    } else if (mode == "badid") {
+        reply[2] = 18 as uint8;
+        send(stream, reply, true);
+    } else if (mode == "noqr") {
+        send(stream, query, true);
+    } else if (mode == "short") {
+        send(stream, new([0 as uint8, 4 as uint8, 0 as uint8, 0 as uint8, 128 as uint8, 0 as uint8]), true);
+    }
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let mode = args[2];
+        let alpn = if (args.length > 3) args[3] else "doq";
+        let any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
+        let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any, server_config(args[0], args[1], alpn)),
+            "bind");
+        console.print_line("PORT " + endpoint.address().port.to_string());
+        match (endpoint.accept()) {
+            result.Result.Ok(connection) => {
+                match (connection.accept()) {
+                    result.Result.Ok(stream) => {
+                        match (read_query(stream)) {
+                            result.Result.Ok(query) => {
+                                console.print_line("server received " + hex.encode(query));
+                                answer(mode, connection, stream, query);
+                            },
+                            result.Result.Err(failure) => {
+                                console.print_line("server read failed: " + errors.message(failure));
+                            },
+                        }
+                    },
+                    result.Result.Err(failure) => {
+                        console.print_line("server got no stream: " + errors.message(failure));
+                    },
+                }
+                // Until the client closes the connection, or eight seconds.
+                let _ = connection.accept(durations.of_seconds(8));
+            },
+            result.Result.Err(failure) => {
+                console.print_line("server accepted no connection: " + errors.message(failure));
+            },
+        }
+        let _ = endpoint.close();
+        return program.ExitCode.Ok;
+    };
+);

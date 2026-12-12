@@ -1,0 +1,9 @@
+const P = record (let x: int, let y: int) (
+    export mut const inc = func() { x += 1; };
+);
+let Holder = class (
+    export let p: P? = nil;
+);
+const run = func(holder: Holder) {
+    const value = holder.p; if (value != nil) { let copy = value; copy.inc(); holder.p = copy; }
+};

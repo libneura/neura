@@ -1,0 +1,41 @@
+// The conversion of the second written argument traps: the argument written
+// after it is never evaluated and the call is not made.
+import { Convertible } from Std.Core.Convertible;
+import Std.Core.Failure as failure;
+import Std.Program as program;
+
+let log: string = "";
+const record_ = func(line: string) {
+    log += line + "\n";
+};
+
+let Reading = class implements Convertible<int64> (
+    let label: string = "";
+    let fail: bool = false;
+
+    export let init = func(text: string, should_fail: bool) {
+        label = text;
+        fail = should_fail;
+        record_("evaluate " + text);
+    };
+
+    export let convert = func -> int64 {
+        record_("convert " + label);
+        if (fail) {
+            failure.trap(log);
+        }
+        return 1;
+    };
+);
+
+const call = func(first: int64, second: int64, third: int64 = 0) {
+    record_("call");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        call(second: new Reading("second", false) as int64, first: new Reading("first", true) as int64,
+            third: new Reading("third", false) as int64);
+        return program.ExitCode.Ok;
+    };
+);

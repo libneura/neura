@@ -1,10 +1,10 @@
-let program = import:Std.Program;
-let console = import:Std.Io.Console;
-let unit = import:Std.Core.Unit;
-let result = import:Std.Core.Result;
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Core.Unit as unit;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("");
         console.print_line("héllo 🙂");
         if (!result.is_ok<unit.Unit>(console.try_print_line("tried"))) {

@@ -1,5 +1,5 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief Percent-encoding of URI components (RFC 3986 section 2.1) and of HTML form data
 /// (application/x-www-form-urlencoded).
@@ -8,8 +8,8 @@ let.promote _ = import:Std.Core.Result;
 /// becomes `%` and two uppercase hex digits (RFC 3986 section 2.1 recommends uppercase). In the Form set a space
 /// becomes `+`. Decoding is strict: a `%` must be followed by two hex digits, and the decoded bytes must be
 /// well-formed UTF-8.
-/// @see [Std.Net.Core.PercentEncoding](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-PercentEncoding)
-#Since("0.3.0")
+/// @see [Std.Net.Core.PercentEncoding](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-PercentEncoding)
+.Since("0.3.0")
 export let PercentEncoding = module (
     /// @brief The bytes a component keeps unencoded, from the RFC 3986 appendix A grammar.
     ///
@@ -18,8 +18,8 @@ export let PercentEncoding = module (
     /// Fragment: pchar, `/`, `?`. QueryComponent: the Query set without `&`, `=`, `+`, for one key or value of a
     /// query string. Form: ALPHA, DIGIT, `*`, `-`, `.`, `_`, with space written as `+` (the WHATWG URL
     /// application/x-www-form-urlencoded serializer). `%` is never kept.
-    #Since("0.3.0")
-    export let EncodeSet = enum (
+    .Since("0.3.0")
+    export const EncodeSet = enum (
         Unreserved, UserInfo, RegName, PathSegment, Path, Query, QueryComponent, Fragment, Form
     );
 
@@ -27,19 +27,19 @@ export let PercentEncoding = module (
     const HexUpper: string = "0123456789ABCDEF";
 
     /// @brief Tests whether a byte is ALPHA, DIGIT, `-`, `.`, `_`, or `~` (RFC 3986 section 2.3).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_unreserved = func(b: uint8) -> bool {
-        return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) -> true
-            else -> b == 45 or 46 or 95 or 126;
+        return if ((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)) true
+            else (b == 45 || b == 46 || b == 95 || b == 126);
     };
 
     /// @brief Tests whether a byte is one of the sub-delims `!$&'()*+,;=` (RFC 3986 section 2.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_sub_delim = func(b: uint8) -> bool =>
-        b == 33 or 36 or 38 or 39 or 40 or 41 or 42 or 43 or 44 or 59 or 61;
+        b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 59 || b == 61;
 
     /// @brief Tests whether the set keeps the byte unencoded.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_allowed = func(b: uint8, set: EncodeSet) -> bool {
         return match (set) {
             EncodeSet.Unreserved => is_unreserved(b),
@@ -47,18 +47,18 @@ export let PercentEncoding = module (
             EncodeSet.RegName => is_unreserved(b) || is_sub_delim(b),
             EncodeSet.PathSegment => is_pchar(b),
             EncodeSet.Path => is_pchar(b) || b == 47,
-            EncodeSet.Query => is_pchar(b) || b == 47 or 63,
-            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 or 63) && not (b == 38 or 61 or 43),
-            EncodeSet.Fragment => is_pchar(b) || b == 47 or 63,
+            EncodeSet.Query => is_pchar(b) || b == 47 || b == 63,
+            EncodeSet.QueryComponent => (is_pchar(b) || b == 47 || b == 63) && !(b == 38 || b == 61 || b == 43),
+            EncodeSet.Fragment => is_pchar(b) || b == 47 || b == 63,
             EncodeSet.Form => (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
-                || b == 42 or 45 or 46 or 95,
+                || b == 42 || b == 45 || b == 46 || b == 95,
         };
     };
 
     /// @brief The text with every byte the set does not keep percent-encoded in uppercase hex.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let encode = func(text: string, set: EncodeSet) -> string {
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         last count = text.byte_length;
         for (let i = 0; i < count; i++) {
             bytes.append(text.byte_at(i));
@@ -67,9 +67,9 @@ export let PercentEncoding = module (
     };
 
     /// @brief The bytes as text, with every byte the set does not keep percent-encoded in uppercase hex.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode_bytes = func(bytes: uint8[list], set: EncodeSet) -> string {
-        last output: uint8[list] = new;
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode_bytes = func(bytes: List<uint8>, set: EncodeSet) -> string {
+        last output: List<uint8> = new;
         last form = set == EncodeSet.Form;
         for (let b in bytes) {
             if (is_allowed(b, set)) {
@@ -87,36 +87,36 @@ export let PercentEncoding = module (
     ///
     /// Errors: Parse InvalidCharacter at a `%` not followed by two hex digits; Encoding at the offset in the
     /// input of the first byte that starts an ill-formed UTF-8 sequence after decoding.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let decode = func(text: string) -> Result<string> => decode_text(text, plus_as_space: false);
 
     /// @brief Decodes an application/x-www-form-urlencoded key or value: `+` becomes a space, then each `%XX`
     /// triplet is decoded. Errors as in decode.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let decode_form = func(text: string) -> Result<string> => decode_text(text, plus_as_space: true);
 
     /// @brief The bytes of the text with each `%XX` triplet decoded, without any UTF-8 check.
     ///
     /// Errors: Parse InvalidCharacter at a `%` not followed by two hex digits.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode_bytes = func(text: string) -> Result<uint8[list]> {
-        last output: uint8[list] = new;
-        last offsets: int[list] = new;
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode_bytes = func(text: string) -> Result<List<uint8>> {
+        last output: List<uint8> = new;
+        last offsets: List<int> = new;
         last bad = decode_into(text, plus_as_space: false, output: output, offsets: offsets);
-        return if (bad >= 0) -> Result<uint8[list]>.Err(bad_triplet(bad))
-            else -> Result<uint8[list]>.Ok(output);
+        return if (bad >= 0) Result<List<uint8>>.Err(bad_triplet(bad))
+            else Result<List<uint8>>.Ok(output);
     };
 
     /// @brief The offset of the first byte that is neither kept by the set nor the start of a well-formed
     /// `%XX` triplet, or -1 when every byte is valid. Bytes of a triplet are skipped together.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let first_invalid = func(text: string, set: EncodeSet) -> int {
         last count = text.byte_length;
         let i = 0;
         while (i < count) {
             last b = text.byte_at(i);
             if (b == 37) {
-                return i unless is_triplet(text, i);
+                return unless (is_triplet(text, i)) i;
                 i += 3;
             } else if (is_allowed(b, set)) {
                 i++;
@@ -130,9 +130,9 @@ export let PercentEncoding = module (
     /// @brief Percent-encoding normalization (RFC 3986 sections 6.2.2.1 and 6.2.2.2): a triplet that encodes an
     /// unreserved byte is decoded, every other triplet gets uppercase hex digits. A `%` that does not start a
     /// well-formed triplet is copied unchanged.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let normalize = func(text: string) -> string {
-        last output: uint8[list] = new;
+        last output: List<uint8> = new;
         last count = text.byte_length;
         let i = 0;
         while (i < count) {
@@ -150,22 +150,22 @@ export let PercentEncoding = module (
                 i++;
             }
         }
-        let [valid, result] = string.from_utf8(output);
-        if (not valid) {
+        let (valid, result) = string.from_utf8(output);
+        if (!valid) {
             trap_with_message("invalid state: percent-encoding normalization broke UTF-8");
         }
         return result;
     };
 
     /// @brief Tests whether the text has a well-formed `%XX` triplet at the offset.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_triplet = func(text: string, offset: int) -> bool {
-        return if (offset + 2 >= text.byte_length || text.byte_at(offset) != 37) -> false
-            else -> hex_value(text.byte_at(offset + 1)) >= 0 && hex_value(text.byte_at(offset + 2)) >= 0;
+        return if (offset + 2 >= text.byte_length || text.byte_at(offset) != 37) false
+            else hex_value(text.byte_at(offset + 1)) >= 0 && hex_value(text.byte_at(offset + 2)) >= 0;
     };
 
     /// @brief The value of an ASCII hex digit in either case, or -1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let hex_value = func(b: uint8) -> int {
         if (b >= 48 && b <= 57) {
             return (b as int) - 48;
@@ -173,17 +173,17 @@ export let PercentEncoding = module (
         if (b >= 65 && b <= 70) {
             return (b as int) - 55;
         }
-        return if (b >= 97 && b <= 102) -> (b as int) - 87
-            else -> -1;
+        return if (b >= 97 && b <= 102) (b as int) - 87
+            else -1;
     };
 
     // Internal helpers.
 
     /// @brief pchar without its percent-encoded form: unreserved, sub-delims, `:`, `@`.
-    let is_pchar = func(b: uint8) -> bool => is_unreserved(b) || is_sub_delim(b) || b == 58 or 64;
+    let is_pchar = func(b: uint8) -> bool => is_unreserved(b) || is_sub_delim(b) || b == 58 || b == 64;
 
     /// @brief Appends `%` and the byte's two uppercase hex digits.
-    let append_triplet = func(output: uint8[list], b: uint8) {
+    let append_triplet = func(output: List<uint8>, b: uint8) {
         last value = b as int;
         output.append(37);
         output.append(HexUpper.byte_at(value / 16));
@@ -192,14 +192,14 @@ export let PercentEncoding = module (
 
     /// @brief Decodes into `output`, recording each output byte's input offset; returns the offset of a bad
     /// `%`, or -1.
-    let decode_into = func(text: string, plus_as_space: bool, output: uint8[list], offsets: int[list]) -> int {
+    let decode_into = func(text: string, plus_as_space: bool, output: List<uint8>, offsets: List<int>) -> int {
         last count = text.byte_length;
         let i = 0;
         while (i < count) {
             last b = text.byte_at(i);
             offsets.append(i);
             if (b == 37) {
-                return i unless is_triplet(text, i);
+                return unless (is_triplet(text, i)) i;
                 output.append(((hex_value(text.byte_at(i + 1)) * 16) + hex_value(text.byte_at(i + 2))) as uint8);
                 i += 3;
             } else if (plus_as_space && b == 43) {
@@ -215,13 +215,13 @@ export let PercentEncoding = module (
 
     /// @brief Decodes and checks UTF-8, reporting failures at input offsets.
     let decode_text = func(text: string, plus_as_space: bool) -> Result<string> {
-        last output: uint8[list] = new;
-        last offsets: int[list] = new;
+        last output: List<uint8> = new;
+        last offsets: List<int> = new;
         last bad = decode_into(text, plus_as_space: plus_as_space, output: output, offsets: offsets);
         if (bad >= 0) {
             return Result<string>.Err(bad_triplet(bad));
         }
-        let [valid, result] = string.from_utf8(output);
+        let (valid, result) = string.from_utf8(output);
         if (valid) {
             return Result<string>.Ok(result);
         }
@@ -238,7 +238,7 @@ export let PercentEncoding = module (
         };
 
     /// @brief The index of the first byte that starts an ill-formed UTF-8 sequence (RFC 3629 table).
-    let first_ill_formed = func(bytes: uint8[list]) -> int {
+    let first_ill_formed = func(bytes: List<uint8>) -> int {
         last count = bytes.length;
         let i = 0;
         while (i < count) {
@@ -252,7 +252,7 @@ export let PercentEncoding = module (
     };
 
     /// @brief The length of the well-formed UTF-8 sequence at i, or 0.
-    let sequence_length = func(bytes: uint8[list], i: int) -> int {
+    let sequence_length = func(bytes: List<uint8>, i: int) -> int {
         last count = bytes.length;
         last lead = bytes[i];
         if (lead < 128) {
@@ -296,9 +296,9 @@ export let PercentEncoding = module (
     };
 
     /// @brief The text of bytes known to be ASCII.
-    let ascii_text = func(bytes: uint8[list]) -> string {
-        let [valid, result] = string.from_utf8(bytes);
-        if (not valid) {
+    let ascii_text = func(bytes: List<uint8>) -> string {
+        let (valid, result) = string.from_utf8(bytes);
+        if (!valid) {
             trap_with_message("invalid state: percent-encoded output is not ASCII");
         }
         return result;

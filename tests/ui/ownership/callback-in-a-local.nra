@@ -1,0 +1,13 @@
+// E0464: a callback kept in a binding is not written at the call.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const run = func(owner: UniquePointer<Point>) {
+    let reset = func(point: Point) {
+        point.x = 0;
+    };
+    owner.with_mut(reset);
+};

@@ -1,0 +1,196 @@
+import Std.Net.Core.Internal.IdnaData as data;
+import Std.Text.Strings as strings;
+
+/// @brief Internal Unicode 17.0.0 nontransitional mapping and canonical composition.
+export let IdnaMapping = module (
+    const SBase: uint32 = 44032;
+    const LBase: uint32 = 4352;
+    const VBase: uint32 = 4449;
+    const TBase: uint32 = 4519;
+    const LCount: uint32 = 19;
+    const VCount: uint32 = 21;
+    const TCount: uint32 = 28;
+    const NCount: uint32 = VCount * TCount;
+    const SCount: uint32 = LCount * NCount;
+
+    /// @brief Runs Map and Normalize, without validating the resulting domain.
+    export let map_name = func(domain: string) -> string {
+        last ordered: List<uint32> = new;
+        for (let scalar in strings.scalars(domain)) {
+            last mapping = data.Mapping;
+            last row = lower_row(mapping, 16, scalar);
+            if (row >= 0 && scalar <= field(mapping, row + 4)) {
+                last offset = field(mapping, row + 8) as int;
+                last length = field(mapping, row + 12) as int;
+                for (let i = 0; i < length; i++) {
+                    decompose(field(data.Sequences, (offset + i) * 4), ordered);
+                }
+            } else {
+                decompose(scalar, ordered);
+            }
+        }
+        return strings.from_scalars(compose(ordered));
+    };
+
+    /// @brief The scalars in Unicode Normalization Form C, without mapping (UTS 46 section 4.1, criterion 1).
+    export let nfc = func(scalars: List<uint32>) -> List<uint32> {
+        last ordered: List<uint32> = new;
+        for (let scalar in scalars) {
+            decompose(scalar, ordered);
+        }
+        return compose(ordered);
+    };
+
+    /// @brief Whether UTS 46 marks the scalar valid or deviation (criterion 6, nontransitional).
+    export let is_valid = func(scalar: uint32) -> bool => in_run(data.Valid, scalar);
+
+    /// @brief Whether the scalar has General_Category Mn, Mc or Me (criterion 5).
+    export let is_mark = func(scalar: uint32) -> bool => in_run(data.Marks, scalar);
+
+    /// @brief The scalar's canonical combining class; 9 is Virama.
+    export let combining_of = func(scalar: uint32) -> uint32 => combining_class(scalar);
+
+    /// @brief The scalar's Bidi_Class as the Bidi table numbers it: L 0, R 1, AL 2, AN 3, EN 4, ES 5, CS 6, ET 7,
+    /// ON 8, BN 9, NSM 10, and 11 for any other class.
+    export let bidi_class = func(scalar: uint32) -> uint32 => run_value(data.Bidi, scalar, 0);
+
+    /// @brief The scalar's Joining_Type as the Joining table numbers it: L 1, D 2, R 3, T 4, and 0 for U or C.
+    export let joining_type = func(scalar: uint32) -> uint32 => run_value(data.Joining, scalar, 0);
+
+    // Whether a table of first-last pairs has a run holding scalar.
+    let in_run = func(table: string, scalar: uint32) -> bool {
+        last row = lower_row(table, 8, scalar);
+        return row >= 0 && scalar <= field(table, row + 4);
+    };
+
+    // The value of the first-last-value run holding scalar, or fallback.
+    let run_value = func(table: string, scalar: uint32, fallback: uint32) -> uint32 {
+        last row = lower_row(table, 12, scalar);
+        return if (row >= 0 && scalar <= field(table, row + 4)) field(table, row + 8)
+            else fallback;
+    };
+
+    let digit = func(value: uint8) -> uint32 {
+        return if (value >= 97) (value as uint32) - 61
+            else if (value >= 65 && value <= 90) (value as uint32) - 55
+            else if (value >= 48 && value <= 57) (value as uint32) - 48
+            else if (value == 45) 62
+            else 63;
+    };
+
+    let field = func(table: string, index: int) -> uint32 =>
+        (digit(table.byte_at(index)) << 18) | (digit(table.byte_at(index + 1)) << 12)
+        | (digit(table.byte_at(index + 2)) << 6) | digit(table.byte_at(index + 3));
+
+    // Return the last record whose first field is no greater than scalar.
+    let lower_row = func(table: string, width: int, scalar: uint32) -> int {
+        let first = 0;
+        let past = table.byte_length / width;
+        while (first < past) {
+            last middle = first + (past - first) / 2;
+            if (field(table, middle * width) <= scalar) {
+                first = middle + 1;
+            } else {
+                past = middle;
+            }
+        }
+        return (first - 1) * width;
+    };
+
+    let combining_class = func(scalar: uint32) -> uint32 {
+        last table = data.Combining;
+        last row = lower_row(table, 8, scalar);
+        return if (row >= 0 && field(table, row) == scalar) field(table, row + 4)
+            else 0;
+    };
+
+    // Canonical ordering is stable for marks with equal combining classes.
+    let append_ordered = func(output: List<uint32>, scalar: uint32) {
+        last combining = combining_class(scalar);
+        output.append(scalar);
+        if (combining == 0) {
+            return;
+        }
+        let index = output.length - 1;
+        while (index > 0 && combining_class(output[index - 1]) > combining) {
+            output[index] = output[index - 1];
+            index--;
+        }
+        output[index] = scalar;
+    };
+
+    let decompose = func(scalar: uint32, output: List<uint32>) {
+        if (scalar >= SBase && scalar < SBase + SCount) {
+            last offset = scalar - SBase;
+            append_ordered(output, LBase + offset / NCount);
+            append_ordered(output, VBase + (offset % NCount) / TCount);
+            if (offset % TCount != 0) {
+                append_ordered(output, TBase + offset % TCount);
+            }
+            return;
+        }
+        last table = data.Decomposition;
+        last row = lower_row(table, 12, scalar);
+        if (row < 0 || field(table, row) != scalar) {
+            append_ordered(output, scalar);
+            return;
+        }
+        last offset = field(table, row + 4) as int;
+        last length = field(table, row + 8) as int;
+        for (let i = 0; i < length; i++) {
+            decompose(field(data.Sequences, (offset + i) * 4), output);
+        }
+    };
+
+    // The two Hangul compositions are algorithmic. The other canonical
+    // pairs are sorted lexicographically and omit composition exclusions.
+    let pair = func(left: uint32, right: uint32) -> uint32 {
+        if (left >= LBase && left < LBase + LCount && right >= VBase && right < VBase + VCount) {
+            return SBase + ((left - LBase) * VCount + right - VBase) * TCount;
+        }
+        if (left >= SBase && left < SBase + SCount && (left - SBase) % TCount == 0
+            && right > TBase && right < TBase + TCount) {
+            return left + right - TBase;
+        }
+        last table = data.Composition;
+        let first = 0;
+        let past = table.byte_length / 12;
+        while (first < past) {
+            last middle = first + (past - first) / 2;
+            last row = middle * 12;
+            last lead = field(table, row);
+            last trail = field(table, row + 4);
+            if (lead == left && trail == right) {
+                return field(table, row + 8);
+            }
+            if (lead < left || (lead == left && trail < right)) {
+                first = middle + 1;
+            } else {
+                past = middle;
+            }
+        }
+        return 0;
+    };
+
+    let compose = func(input: List<uint32>) -> List<uint32> {
+        last result: List<uint32> = new;
+        let starter_index = -1;
+        let previous_class: uint32 = 0;
+        for (let scalar in input) {
+            last combining = combining_class(scalar);
+            if (starter_index >= 0 && (previous_class == 0 || previous_class < combining)) {
+                last composed = pair(result[starter_index], scalar);
+                if (composed != 0) {
+                    result[starter_index] = composed;
+                    continue;
+                }
+            }
+            if (combining == 0) {
+                starter_index = result.length;
+            }
+            result.append(scalar);
+            previous_class = combining;
+        }
+        return result;
+    };
+);

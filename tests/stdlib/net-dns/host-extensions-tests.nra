@@ -1,0 +1,37 @@
+// test-options: --allow-net
+import Std.Net.Dns.DoqTransport as doq;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Mdns as mdns;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Test as test;
+
+let DnsHostExtensions = module (
+    let kind_of = func(error: errors.Error) -> errors.IoErrorKind => match (error) {
+        errors.Error.Io { kind, message, path } => kind,
+        _ => errors.IoErrorKind.Other,
+    };
+
+    export let test_multicast_querier_on_loopback = func {
+        last querier = new mdns.MdnsQuerier(duration.of_millis(25));
+        test.assert_ok<List<messages.Message>>(querier.query_all_on(names.root(), messages.TypeA, ipv4.localhost()));
+    };
+
+    export let test_multicast_rejects_zero_window = func {
+        last querier = new mdns.MdnsQuerier(duration.of_nanos(0));
+        last failure = test.assert_err<List<messages.Message>>(
+            querier.query_all_on(names.root(), messages.TypeA, ipv4.localhost()));
+        test.assert(kind_of(failure) == errors.IoErrorKind.InvalidInput);
+        test.assert_equal_string("InvalidInput: mDNS query failed (224.0.0.251:5353)", errors.message(failure));
+    };
+
+    export let test_doq_rejects_missing_identity_or_build_support = func {
+        last transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), 1), "");
+        last failure = test.assert_err<messages.Message>(transport.exchange(
+            messages.query(12, names.root(), messages.TypeA)));
+        test.assert(kind_of(failure) == errors.IoErrorKind.InvalidInput || kind_of(failure) == errors.IoErrorKind.Unsupported);
+    };
+);

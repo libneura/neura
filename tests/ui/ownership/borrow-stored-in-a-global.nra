@@ -1,0 +1,16 @@
+// E0462: the target a with_mut callback borrows is kept in a global.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let label: string = "";
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        kept = point;
+    });
+};

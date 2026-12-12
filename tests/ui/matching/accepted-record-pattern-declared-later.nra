@@ -1,0 +1,9 @@
+// A record pattern before the record's declaration: its components are
+// known wherever the record is declared.
+const read = func(p: Point) -> int => match (p) {
+    Point(0, y) => y,
+    Point { x, y: 1 } => x,
+    Point(x, y) => x + y,
+};
+
+const Point = record (x: int, y: int);

@@ -1,0 +1,36 @@
+// A `last` or `const` field is narrowed when it is read through a path no
+// call can change: `instance` or the bare field name, a local or parameter,
+// a `const` global, then `last` or `const` fields (Types.md, Narrowing).
+let Leaf = class ( export let n: int = 1; );
+let Config = class (
+    export last endpoint: Leaf? = nil;
+    export const fixed: Leaf? = nil;
+);
+const defaults: Config? = nil;
+
+let Holder = class (
+    export last config: Config = new Config();
+    export last maybe: Config? = nil;
+    export let count = func -> int {
+        if (maybe != nil && maybe.endpoint != nil) {
+            return maybe.endpoint.n;
+        }
+        if (instance.config.endpoint != nil) {
+            return instance.config.endpoint.n;
+        }
+        if (config.fixed) {
+            return config.fixed.n;
+        }
+        return if (config.endpoint == nil) 0 else config.endpoint.n;
+    };
+);
+
+const through_parameter = func(h: Holder) -> int {
+    if (h.config.endpoint == nil) {
+        return 0;
+    }
+    some_call();
+    return h.config.endpoint.n;
+};
+const some_call = func() -> int => 0;
+const through_global = func() -> int => if (defaults != nil && defaults.fixed is Leaf) defaults.fixed.n else 0;

@@ -1,5 +1,6 @@
 #include "server/http_tls.hpp"
 #include "server/http_socket.hpp"
+#include "server/tls_policy.hpp"
 #ifdef NEURA_SERVER_HTTP2_ENABLED
 #include "server/http2_connection.hpp"
 #endif
@@ -10,11 +11,15 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <stdexcept>
-#include <unistd.h>
 #include <utility>
+#ifdef _WIN32
+#include "platform/text.hpp"
+#else
+#include <unistd.h>
+#endif
 
-#if OPENSSL_VERSION_MAJOR != 3 || OPENSSL_VERSION_MINOR != 5
-#error The Neura server TLS adapter requires OpenSSL 3.5.
+#if OPENSSL_VERSION_MAJOR != 4 || OPENSSL_VERSION_MINOR != 1
+#error The Neura server TLS adapter requires OpenSSL 4.1.
 #endif
 
 namespace neura::server::http {
@@ -32,39 +37,57 @@ namespace {
 using Ssl = std::unique_ptr<SSL, decltype(&SSL_free)>;
 using Deadline = ConnectionClock::time_point;
 
+// The calls that differ between the hosts, as in http_tcp.cpp: Winsock reports its errors through
+// WSAGetLastError (platform::last_socket_error) and closes a socket with closesocket.
+#ifdef _WIN32
+void close_socket(platform::native_socket descriptor) { (void)platform::close_socket(descriptor); }
+int receive(platform::native_socket descriptor, char* data, std::size_t size) {
+    return socket_io::recv(descriptor, data, size);
+}
+bool retryable() {
+    const auto error = platform::last_socket_error();
+    return error.interrupted() || error.would_block();
+}
+// OpenSSL takes file names as UTF-8 on Windows and converts them itself.
+std::string file_name(const std::filesystem::path& path) { return platform::native_utf8_path(path); }
+#else
+void close_socket(int descriptor) { ::close(descriptor); }
+ssize_t receive(int descriptor, char* data, std::size_t size) { return ::recv(descriptor, data, size, 0); }
+bool retryable() { return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK; }
+std::string file_name(const std::filesystem::path& path) { return path.string(); }
+#endif
+
 struct Socket {
-    explicit Socket(int fd) : descriptor(fd) {}
+    explicit Socket(platform::native_socket fd) : descriptor(fd) {}
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
-    ~Socket() { if (descriptor >= 0) ::close(descriptor); }
-    int descriptor;
+    ~Socket() { if (descriptor != platform::invalid_socket) close_socket(descriptor); }
+    platform::native_socket descriptor;
 };
-
-bool retryable(int error) { return error == EINTR || error == EAGAIN || error == EWOULDBLOCK; }
 
 // Use the same SIGPIPE-safe writes as the plain adapter. The BIO borrows the
 // descriptor and never closes it.
 int bio_write(BIO* bio, const char* data, std::size_t size, std::size_t* written) {
     BIO_clear_retry_flags(bio);
     *written = 0;
-    const auto sent = socket_io::send(*static_cast<const int*>(BIO_get_data(bio)), data, size);
+    const auto sent = socket_io::send(*static_cast<const platform::native_socket*>(BIO_get_data(bio)), data, size);
     if (sent > 0 || (sent == 0 && size == 0)) {
         *written = static_cast<std::size_t>(sent);
         return 1;
     }
-    if (sent < 0 && retryable(errno)) BIO_set_retry_write(bio);
+    if (sent < 0 && retryable()) BIO_set_retry_write(bio);
     return 0;
 }
 
 int bio_read(BIO* bio, char* data, std::size_t size, std::size_t* received) {
     BIO_clear_retry_flags(bio);
     *received = 0;
-    const auto count = ::recv(*static_cast<const int*>(BIO_get_data(bio)), data, size, 0);
+    const auto count = receive(*static_cast<const platform::native_socket*>(BIO_get_data(bio)), data, size);
     if (count > 0) {
         *received = static_cast<std::size_t>(count);
         return 1;
     }
-    if (count < 0 && retryable(errno)) BIO_set_retry_read(bio);
+    if (count < 0 && retryable()) BIO_set_retry_read(bio);
     return 0;
 }
 
@@ -114,7 +137,7 @@ int select_protocol(SSL*, const unsigned char** output, unsigned char* size,
 
 class TlsStream final : public ConnectionStream {
 public:
-    TlsStream(int descriptor, Ssl ssl) : descriptor_(descriptor), ssl_(std::move(ssl)) {}
+    TlsStream(platform::native_socket descriptor, Ssl ssl) : descriptor_(descriptor), ssl_(std::move(ssl)) {}
 
     TlsHandshake accept(Deadline deadline) {
         while (ConnectionClock::now() < deadline) {
@@ -128,9 +151,9 @@ public:
         return TlsHandshake::TimedOut;
     }
 
-    StreamRead read(std::span<char> output, Deadline deadline) override { return read(output, deadline, -1); }
+    StreamRead read(std::span<char> output, Deadline deadline) override { return read(output, deadline, no_wake); }
 
-    StreamRead read(std::span<char> output, Deadline deadline, int wake) override {
+    StreamRead read(std::span<char> output, Deadline deadline, WakeDescriptor wake) override {
         while (ConnectionClock::now() < deadline) {
             std::size_t count = 0;
             ERR_clear_error();
@@ -192,7 +215,7 @@ public:
     }
 
 private:
-    StreamStatus after_io(int result, Deadline deadline, int wake = -1) {
+    StreamStatus after_io(int result, Deadline deadline, WakeDescriptor wake = no_wake) {
         switch (SSL_get_error(ssl_.get(), result)) {
         case SSL_ERROR_WANT_READ: return socket_io::wait_for(descriptor_, POLLIN, deadline, wake);
         case SSL_ERROR_WANT_WRITE: return socket_io::wait_for(descriptor_, POLLOUT, deadline, wake);
@@ -203,7 +226,7 @@ private:
         }
     }
 
-    int descriptor_;
+    platform::native_socket descriptor_;
     Ssl ssl_;
 };
 
@@ -214,13 +237,12 @@ TlsContextHandle load_tls_context(const std::filesystem::path& certificate_chain
     ERR_clear_error();
     SslContext context(SSL_CTX_new(TLS_server_method()), SSL_CTX_free);
     if (!context) fail_context("could not create the server TLS context");
-    if (!SSL_CTX_set_min_proto_version(context.get(), TLS1_2_VERSION) ||
-        !SSL_CTX_set_max_proto_version(context.get(), TLS1_3_VERSION)) fail_context("could not enable TLS 1.2 and 1.3");
+    if (!tls_policy::apply(context.get())) fail_context("could not apply the TLS policy (TLS 1.2 and 1.3, ECDHE+AEAD)");
     SSL_CTX_set_default_passwd_cb(context.get(), refuse_password);
-    if (SSL_CTX_use_certificate_chain_file(context.get(), certificate_chain.c_str()) != 1) {
+    if (SSL_CTX_use_certificate_chain_file(context.get(), file_name(certificate_chain).c_str()) != 1) {
         fail_context("could not load the server TLS certificate chain");
     }
-    if (SSL_CTX_use_PrivateKey_file(context.get(), key.c_str(), SSL_FILETYPE_PEM) != 1 ||
+    if (SSL_CTX_use_PrivateKey_file(context.get(), file_name(key).c_str(), SSL_FILETYPE_PEM) != 1 ||
         SSL_CTX_check_private_key(context.get()) != 1) fail_context("could not load a matching server TLS private key");
 
     // A raw socket EOF must not be reported to the decoder as a close alert.
@@ -235,7 +257,7 @@ TlsContextHandle load_tls_context(const std::filesystem::path& certificate_chain
     return std::make_shared<const TlsContext>(std::move(context));
 }
 
-TlsConnectionEnd serve_tls_connection(int descriptor, TlsContextHandle context, const Responder& respond,
+TlsConnectionEnd serve_tls_connection(platform::native_socket descriptor, TlsContextHandle context, const Responder& respond,
                                      const ConnectionLimits& limits, std::chrono::milliseconds handshake_timeout) {
     Socket socket(descriptor);
     const auto deadline = ConnectionClock::now() + handshake_timeout;

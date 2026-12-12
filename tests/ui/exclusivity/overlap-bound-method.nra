@@ -1,0 +1,9 @@
+// E0599: a call through a bound method value.
+let g: int = 1;
+let C = class (
+    export const add = func(total: &int, amount: &int) { total += amount; };
+);
+const f = func(c: C) {
+    const h = c.add;
+    h(&g, &g);
+};

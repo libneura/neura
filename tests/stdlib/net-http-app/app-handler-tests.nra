@@ -1,12 +1,12 @@
-let adapters = import:Std.Net.Http.AppHandler;
-let app = import:Std.App;
-let errors = import:Std.Core.Error;
-let http = import:Std.Net.Http;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Http.AppHandler as adapters;
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Std.Net.Http.AppHandler: a Router as a Std.App.Handler.
 let AppHandlerTests = module (
@@ -36,13 +36,13 @@ let AppHandlerTests = module (
     };
 
     let host_request = func(method: string, target: string, body: string) -> app.Request {
-        last fields: [string, string][list] = new;
-        fields.append(["host", "shop.example"]);
-        fields.append(["x-user", "alice"]);
+        last fields: List<(string, string)> = new;
+        fields.append(("host", "shop.example"));
+        fields.append(("x-user", "alice"));
         return new app.Request(method, target, fields, strings.to_bytes(body), "192.0.2.7", "https", "r-9");
     };
 
-    let field = func(response: app.Response, name: string) -> optional.Optional<string> {
+    let field = func(response: app.Response, name: string) -> string? {
         for (let f in response.headers) {
             if (strings.equals_ignore_ascii_case(f[0], name)) {
                 return optional.Optional<string>.Some(f[1]);
@@ -97,7 +97,7 @@ let AppHandlerTests = module (
 
     export let test_failed_stream_gets_the_router_envelope = func {
         last r = new http.Router();
-        let reported: string[list] = new;
+        let reported: List<string> = new;
         r.on_error(new func(line: string) {
             reported.append(line);
         });

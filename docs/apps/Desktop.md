@@ -2,9 +2,7 @@
 
 This page is the reference for Neura desktop applications as implemented: the window host's application runner, the native child written with [`Std.Desktop`](../lang/Stdlib.md#115-stddesktop), bridge calls, windows, menus, dialogs and granted files, packages, and the measured budgets. The [desktop design](../design/Desktop030.md) keeps the rules not yet implemented and the reasons; the wire formats and host services are in [Providers](../runtime/Providers.md).
 
-*Status:* Neura 0.3.0, qualified on Linux x86-64 under Xvfb with the pinned Electron 45.3.3, implemented by autonomous agents and awaiting owner confirmation. **No Neura component renders in a desktop window yet:** the renderer's NVM and components (`desktop.mount`) need the browser runtime and components of the application platform, so the pages of the tests are fixture scripts that call the bridge. Windows and macOS runners, `.dmg`, `.msix`, signing and `neura contracts` (generated dispatchers) are not implemented.
-
-On Windows 0.3.0 the project commands report `the desktop host is unavailable on Windows in Neura 0.3.0` for desktop build, dev, run and package. Windows desktop hosting is deferred with the PE launcher.
+*Status:* Linux x86-64 is qualified under Xvfb with the pinned Electron 45.3.3. The 0.3.1 Win64 build, run and dev commands use the same host with a PE child and await desktop session qualification. The renderer tests use fixture pages that call the bridge. Renderer-side Neura components (`desktop.mount`) need a renderer NVM. macOS runners, `.dmg`, `.msix`, signing and `neura contracts` (generated dispatchers) are not implemented.
 
 ## Writing the native child
 
@@ -12,19 +10,19 @@ A desktop child is a program whose `main` returns `Std.Desktop.run_application(r
 
 <!-- example: check -->
 ```neura
-let desktop = import:Std.Desktop;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Desktop as desktop;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Parts = module:program.Entry (
     // A bridge operation runs as its own task: it reaches the host through call.host() and call.window().
-    let rename = func(call: desktop.Call) -> Result<uint8[list]> {
+    let rename = func(call: desktop.Call) -> Result<List<uint8>> {
         match (call.window().set_title("Parts")) {
-            Result.Ok(_) => { return Result<uint8[list]>.Ok(call.request()); },
-            Result.Err(problem) => { return Result<uint8[list]>.Err(problem); },
+            Result.Ok(_) => { return Result<List<uint8>>.Ok(call.request()); },
+            Result.Err(problem) => { return Result<List<uint8>>.Err(problem); },
         }
-        return Result<uint8[list]>.Ok(call.request());
+        return Result<List<uint8>>.Ok(call.request());
     };
 
     let start = func(context: desktop.Context) -> Result<Unit> {
@@ -37,7 +35,7 @@ let Parts = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode =>
+    export override let main = func(args: string[]) -> program.ExitCode =>
         desktop.run_application(new desktop.Registry(new(["parts.rename"])), start);
 );
 ```
@@ -63,7 +61,7 @@ The page's `neuraDesktop.call(operation_id, bytes)` answers `{status, bytes}`. T
 
 Every runner starts Electron under `xvfb-run` with `--ozone-platform=x11`, without `WAYLAND_DISPLAY`, `DISPLAY` and `XAUTHORITY` of the user's session, and with the session bus disabled; the Electron fixtures assert both. `xvfb-run` alone replaces only `DISPLAY`, and Electron 45 prefers Wayland when `WAYLAND_DISPLAY` is set, so a run that kept it opened its windows, dialogs and notifications on the user's own desktop. It also checks that a bridge operation capturing the `Context` is rejected (`tests/desktop/fixtures/capture-context.nra`, `E0602` at the program's call of `run`).
 
-CTest registers these runners as `desktop-native-child`, `desktop-shell`, `desktop-app` and `desktop-package` (label `desktop`, run one at a time) when the build is configured with `-DNEURA_DESKTOP_ENGINE=<pinned electron executable>`; without it, or without Node and `xvfb-run`, they are not registered and configuration says so.
+CTest registers these runners as `desktop-native-child`, `desktop-shell`, `desktop-app` and `desktop-package` (label `desktop`, run one at a time) when the build is configured with `-DNEURA_DESKTOP_ENGINE=<pinned electron executable>`; without it, or without Node and (except on Windows) `xvfb-run`, they are not registered and configuration says so. On Windows the Electron windows open on the session's own desktop. Where that is not an unlocked interactive desktop (session 0, a window station other than `WinSta0`, or a locked workstation), `desktop-shell`, `desktop-app` and `desktop-package` run the cases that open no window, print `SKIP:` with the reason, and exit 77, which CTest reports as skipped. `desktop-native-child` opens no window and always runs.
 
 ## Bridge calls in the child
 
@@ -72,15 +70,15 @@ CTest registers these runners as `desktop-native-child`, `desktop-shell`, `deskt
 - **The reader task.** `run_application` spawns one task that is the only reader of standard input. It reads through its own binding of the overlapping, cancellable `neura.console.read` version 2, not through `Std.Io.Console.input()`, whose read-ahead buffer belongs to the root task. It checks the host's `Hello`, answers each `HostReturn` to the request that registered its identifier, and passes `Call`, `Cancel` and `Event` frames to the application in order over a channel of 4,096 messages; messages beyond that wait in the reader. At the end of input it refuses new requests, answers every waiting request with `UnexpectedEnd`, and passes the end.
 - **Host requests from any task.** Every request goes through a `Host`, a monitor that writes the `HostCall` frame (frames are written whole by one writer monitor, so frames from different tasks never interleave) and parks until the reader routes the answer. `Context` uses its own `Host`; each call gets another through `call.host()`, so one call's waiting dialog holds up no other call. A request of a cancelled task answers `Cancelled` and its late answer is dropped.
 - **Calls.** `Context.run` spawns one task per `Call` frame. That task opens a scope, spawns the implementation in it, and waits for either the implementation or a `Cancel`; on a `Cancel` it cancels the scope, waits for the implementation to return, and writes no `Return`, because the host has already answered the caller. Request bytes reach the task as text when they are UTF-8 and as hex digits otherwise, because a byte list is not transferable.
-- **What an implementation may do.** It is a spawned call, so it must be task-safe and capture only transferable values (numbers, text, `#Immutable` objects, monitors such as `Window`, `Host` and `GrantedFile`, and `Std.Concurrent` handles). It reaches the window host through `call.host()` and `call.window()`, never through a captured `Context`; capturing one is `E0602` at the program's call of `run`. Event handlers given to `Dispatcher.on_event` run on the task that called `run` and may use the context.
+- **What an implementation may do.** It is a spawned call, so it must be task-safe and capture only transferable values (numbers, text, `.Immutable` objects, monitors such as `Window`, `Host` and `GrantedFile`, and `Std.Concurrent` handles). It reaches the window host through `call.host()` and `call.window()`, never through a captured `Context`; capturing one is `E0602` at the program's call of `run`. Event handlers given to `Dispatcher.on_event` run on the task that called `run` and may use the context.
 - **The end.** When the channel ends (the last window closed, `quit`, or the host gone), every call that has not reported finishing, a cancelled one included, is abandoned: the process ends at once with the application's status, with no scheduling point in between, because an operation that never parks and never asks would otherwise hold it forever with nobody waiting for its reply. When no call is left, `run` returns and `start` may continue. `run_application` ends the process with the application's status once `start` returns, so the reader task never keeps it alive.
-- **Limits of this form.** A desktop child's image uses tasks, so it needs a runtime with the tasks NVR minor ([NVR](../runtime/NVR.md#scheduler-operations-15)), and, under the first concurrent image profile, it cannot use `Std.DynamicForeign` or `import:c(...)`. Timers in operations need `--allow-clock`; D-4 itself is enforced by the host, which sends `Cancel`, so the child needs no clock for it.
+- **Limits of this form.** A desktop child's image uses tasks, so it needs a runtime with the tasks NVR minor ([NVR](../runtime/NVR.md#scheduler-operations-15)), and, under the first concurrent image profile, it cannot use `Std.DynamicForeign` or `import c(...)`. Timers in operations need `--allow-clock`; D-4 itself is enforced by the host, which sends `Cancel`, so the child needs no clock for it.
 
 A renderer that ends abnormally (its process crashes or is killed; in future, its NVM traps) leaves its window open: the host logs the reason, cancels the window's calls in flight (the child receives `Cancel`, the caller nothing), and loads the window's start route once more, which the window's protocol handler answers with a static failure page that has a Reload link to that route. Following it is a fresh execution of the bundle. Electron 45 answers the clipboard asynchronously; the host awaits both clipboard services.
 
 ## Menus, dialogs and granted files
 
-`neura.desktop.menu.set` takes the canonical JSON `{"items":[...],"schema":1}` that `Host.set_menu` writes: an entry is `{"kind":"separator"}`, `{"items":[...],"kind":"submenu","label":...}`, or `{"accelerator","enabled","id","kind":"item","label","role","target"}` with the target `"native"` or `"window"`. The host refuses (`InvalidInput`) an identifier outside `[a-z0-9._-]{1,128}` or used twice, more than four levels or 512 entries, a label that is empty, longer than 256 characters or holds a control character, an unknown role, or an accelerator outside Electron's form; the refused menu changes nothing. An empty list removes the menu. Until the child sets one there is no menu: Electron's default offers reloads and developer tools. Activating a `native` item sends `MenuActivated` with the focused runner window's handle (0 when none has focus); a `window` item goes to that window's page through `next_host_event()`, at most 64 waiting per window, and with no focused window it is dropped and logged (case 10).
+`neura.desktop.menu.set` takes the canonical JSON `{"items":[...],"schema":1}` that `Host.set_menu` writes: an entry is `{"kind":"separator"}`, `{"items":[...],"kind":"submenu","label":...}`, or `{"accelerator","enabled","id","kind":"item","label","role","target"}` with the target `"native"` or `"window"`. The host refuses (`InvalidInput`) an identifier outside `[a-z0-9._-]{1,128}` or used twice, more than four levels or 512 entries, a label that is empty, longer than 256 characters or holds a control character, an unknown role, or an accelerator outside Electron's form; the refused menu changes nothing. An empty list removes the menu. Until the child sets one there is no menu: Electron's default offers reloads and developer tools. Activating a `native` item sends `MenuActivated` with the focused runner window's handle (0 when none has focus); a `window` item goes to that window's page through `next_host_event()`, at most 64 waiting per window; a page has one outstanding `next_host_event()` per window, and a call made while one waits is rejected at once, and with no focused window it is dropped and logged (case 10).
 
 The dialog services take a window handle, a suggested file name (a name, not a path) and up to 32 filters, each a label and up to 32 extensions of 1 to 16 letters and digits, or `*`; they answer a chosen flag, a grant handle and the chosen file's name. The host keeps at most 64 grants (`Busy` beyond). An open dialog grants reading of a regular file; a save dialog grants writing, and the file is replaced at the first write, so a grant never written leaves an existing file as it was. `file.read` answers at most what fits one frame; `file.write` writes every byte; `file.close` revokes. The host closes every grant when the application ends.
 
@@ -88,13 +86,15 @@ The dialog services take a window handle, a suggested file name (a name, not a p
 
 ## Packages
 
-`python3 scripts/package-desktop.py --engine <electron directory> --package <package directory> --name <name> --icon <1024-pixel PNG> [--format tar.gz|deb|zip] [--test-hooks <dialog script>] -o <file>` assembles a package. The application tree is the engine with its executable renamed to `<name>` (`<name>.exe` for Windows) and without `default_app.asar`; `resources/app/` holding `package.json`, `main.js`, `preload.js` and the package directory; `resources/icons/` with the icon scaled from the one 1,024-pixel PNG (16 to 512 pixels, or a `.ico` of 16 to 256 for Windows); and `LICENSES/` with the engine's license, the Chromium notices, Neura's license, `PROVIDERS.txt` (the child's runtime and providers are Neura's; on Linux it links only the system C and math libraries, which the package does not carry) and the notices `desktop.json` lists under `notices`. The tool refuses a package directory that holds `.nra` source. Entries are sorted, owned by 0:0 and dated at `SOURCE_DATE_EPOCH` (default 0; a `.zip` records 1980-01-01), gzip records no name or time, and icons are encoded by Pillow without metadata, so the same inputs, Python and Pillow give the same bytes. The tool prints the archive's and the file tree's SHA-256 and says the package is unsigned.
+`python3 scripts/package-desktop.py --engine <electron directory> --package <package directory> --name <name> --icon <1024-pixel PNG> [--format tar.gz|deb|zip] [--test-hooks <dialog script>] -o <file>` assembles a package. The application tree contains the engine renamed to `<name>` (`<name>.exe` on Windows). `resources/app/` holds `package.json`, `main.js`, `preload.js` and the built bundle. `resources/icons/` holds the icon in Linux PNG sizes from 16 to 512 pixels or a Windows ICO with sizes from 16 to 256 pixels. `LICENSES/` contains the Electron license, Chromium notices, Neura's license, `PROVIDERS.txt`, and notices listed in `desktop.json`. The packager omits `default_app.asar` and refuses a bundle containing `.nra` source.
+
+Entries are sorted, owned by 0:0 and dated at `SOURCE_DATE_EPOCH` (default 0). ZIP entries always use 1980-01-01. Gzip omits the name and time, and Pillow encodes icons without metadata. Reproducing a package uses the same engine, bundle, icon, Python, Pillow and zlib inputs. The packager prints those three tool versions, the archive and file-tree SHA-256 hashes, and the unsigned status.
 
 | Format | What it is | Status |
 | --- | --- | --- |
 | `.tar.gz` | The tree, for Linux x86-64 | Built twice and compared, extracted under a path with spaces and non-ASCII characters and launched under Xvfb with no SDK on the path: the bridge retitles the window through the child, no process listens, SIGTERM ends it with 0 and no survivors |
 | `.deb` | The tree under `/opt/<name>` (with `chrome-sandbox` setuid root, which Chromium uses where unprivileged user namespaces are off), `/usr/bin/<name>`, a desktop entry, hicolor icons and a copyright file; `Depends` lists Electron's libraries and `xdg-utils` | Built twice and compared, checked with `dpkg-deb -I` and `-c`, extracted with `dpkg-deb -x` as an installation root and launched as the `.tar.gz` is. Never installed into a system here, so installation and removal by `dpkg` are not qualified |
-| `.zip` | The tree of a Windows x86-64 engine (a directory with `electron.exe`) | Only the container: built twice from a stand-in engine directory and compared and listed. Neither the Windows engine nor a Windows native child is available here, so no Windows package is built or qualified |
+| `.zip` | The pinned Windows x86-64 Electron tree with the PE child and a Windows `.ico` | Portable checks compare repeated archives and verify entries and notices. Windows CI extracts under a Unicode path, launches the packaged host and child in an isolated profile, and checks window behavior and cleanup. |
 | `.dmg`, `.msix`, `--sign` | | Refused with a message naming the system that builds them; nothing is produced |
 
 `--test-hooks` adds `test-dialogs.json` and names it in `desktop.json` (`testHooks.dialogs`); the host follows it in place of the system's dialogs, and the tool prints that the package is not a release. A release build refuses a `desktop.json` that names test hooks. `tests/desktop/run_package_test.py` runs all of the above. The fixture packages are about 127 MB, under B-D3.
@@ -110,5 +110,5 @@ Measured on 2026-11-17, Linux x86-64 (Debian 13, kernel 7.1), AMD Ryzen 7 9800X3
 | Budget | Measured | Limit | Met |
 | --- | --- | --- | --- |
 | B-D1 | 542.5 ms median, 560 ms 95th percentile from starting `xvfb-run`; 119.5 ms and 131 ms as the host reports it | 1.5 s median, 2.5 s 95th percentile | yes, for the fixture |
-| B-D2 | 276.4 MiB tree PSS over 8 processes (each shared page counted once; the budget's measure, owner decision 2026-11-18); for comparison, 632.7 MiB as the plain sum of RSS, which counts each shared page in every process; child 36.4 MiB RSS | 350 MiB tree, 40 MiB child | yes for the tree; yes for the child, with 3.6 MiB left before the budget and no application state |
+| B-D2 | 276.4 MiB tree PSS over 8 processes (each shared page counted once; the budget's measure); for comparison, 632.7 MiB as the plain sum of RSS, which counts each shared page in every process; child 36.4 MiB RSS | 350 MiB tree, 40 MiB child | yes for the tree; yes for the child, with 3.6 MiB left before the budget and no application state |
 | B-D3 | 126,861,127 bytes (`.tar.gz`) | 130 MiB | yes |

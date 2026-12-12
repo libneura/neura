@@ -1,20 +1,20 @@
-let cell = import:Std.Core.Cell;
-let int32 = import:Std.Core.Int32;
-let mutable_set = import:Std.Collections.MutableSet;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorted_set = import:Std.Collections.SortedSet;
-let test = import:Std.Test;
-let tree_set = import:Std.Collections.TreeSet;
+import Std.Core.Cell as cell;
+import Std.Core.Int32 as int32;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.SortedSet as sorted_set;
+import Std.Test as test;
+import Std.Collections.TreeSet as tree_set;
 
 let TreeSetTests = module (
-    let of = func(items: int[list]) -> tree_set.TreeSet<int> {
+    let of = func(items: List<int>) -> tree_set.TreeSet<int> {
         let set = tree_set.create<int>(int32.compare);
         set.add_all(items);
         return set;
     };
 
-    let text = func(value: optional.Optional<int>) -> string {
+    let text = func(value: int?) -> string {
         return optional.to_string<int>(value);
     };
 
@@ -66,15 +66,15 @@ let TreeSetTests = module (
         test.assert_equal_string("[20, 30]", set.range(15, 40).to_string());
         test.assert_equal_string("[]", set.range(40, 10).to_string());
         test.assert_equal_string("[40, 30, 20, 10]", set.descending().to_string());
-        test.assert_equal_string("Some(20)", text(set.floor(20)));
-        test.assert_equal_string("Some(20)", text(set.floor(25)));
-        test.assert_equal_string("None", text(set.floor(5)));
-        test.assert_equal_string("Some(30)", text(set.ceiling(25)));
-        test.assert_equal_string("None", text(set.ceiling(41)));
-        test.assert_equal_string("Some(10)", text(set.lower(20)));
-        test.assert_equal_string("None", text(set.lower(10)));
-        test.assert_equal_string("Some(30)", text(set.higher(20)));
-        test.assert_equal_string("None", text(set.higher(40)));
+        test.assert_equal_string("20", text(set.floor(20)));
+        test.assert_equal_string("20", text(set.floor(25)));
+        test.assert_equal_string("nil", text(set.floor(5)));
+        test.assert_equal_string("30", text(set.ceiling(25)));
+        test.assert_equal_string("nil", text(set.ceiling(41)));
+        test.assert_equal_string("10", text(set.lower(20)));
+        test.assert_equal_string("nil", text(set.lower(10)));
+        test.assert_equal_string("30", text(set.higher(20)));
+        test.assert_equal_string("nil", text(set.higher(40)));
         test.assert_equal_int32(10, set.remove_first());
         test.assert_equal_int32(40, set.remove_last());
         test.assert_equal_string("{20, 30}", set.to_string());
@@ -130,7 +130,6 @@ let TreeSetTests = module (
             return ordering.Ordering.Equal;
         });
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     // Elements the comparator calls Equal are the same element.

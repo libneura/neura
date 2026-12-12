@@ -1,0 +1,35 @@
+let Kit = module (
+    .Internal
+    export let Secret = class (
+        export let v: int32 = 0;
+
+        export let init = func() {
+            v = 9;
+        };
+
+        export let read = func -> int32 => v;
+    );
+
+    .Internal
+    export const Pair = record (a: int32, b: int32);
+
+    .Internal
+    export const Mode = enum (Fast, Slow);
+
+    export let Outer = class (
+        export last s: Secret;
+
+        export let init = func(x: Secret) {
+            s = x;
+        };
+    );
+
+    export let take = func(s: Secret) -> int32 => s.v;
+    export let take_outer = func(o: Outer) -> int32 => o.s.v;
+    export let take_list = func(xs: List<Secret>) -> int32 => xs.length as int32;
+    export let take_pair = func(p: Pair) -> int32 => p.a + p.b;
+    export let take_mode = func(m: Mode = Mode.Slow) -> int32 => if (m == Mode.Fast) 1 else 2;
+    export let give = func() -> Secret => new Secret();
+    export let give_pair = func() -> Pair => Pair(1, 2);
+    export let visit = func(visitor: func(Secret) -> int32) -> int32 => visitor(new Secret());
+);

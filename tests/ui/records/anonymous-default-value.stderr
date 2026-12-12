@@ -1,0 +1,9 @@
+error[E0570]: invalid record declaration
+ --> $DIR/anonymous-default-value.nra:1:51
+  |
+1 | const origin = func(point: record (x: int, y: int = 0)) -> int => point.x;
+  |                                                   ^^^ an anonymous record's field has no default value
+  |
+  = help: write the value where the record is constructed: 'record { y: ... }'
+
+For more information about this error, try `neura explain E0570`.

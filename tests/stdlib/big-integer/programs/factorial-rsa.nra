@@ -1,11 +1,11 @@
-let big = import:Std.Math.BigInteger;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Math.BigInteger as big;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // BigInteger end to end: 100!, a toy RSA round trip with mod_pow and
 // mod_inverse, and text in two radices.
 export let FactorialRsa = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let factorial = big.One;
         for (let i: int64 = 2; i <= 100; i = i + 1) {
             factorial = factorial.multiply(big.of_int64(i));
@@ -18,6 +18,9 @@ export let FactorialRsa = module:program.Entry (
         let phi = p.subtract(big.One).multiply(q.subtract(big.One));
         let e = big.of_int64(65537);
         let d = e.mod_inverse(phi);
+        if (d == nil) {
+            trap_with_message("expected a modular inverse for the RSA exponent");
+        }
         let message = big.of_int64(123456789);
         let cipher = message.mod_pow(e, n);
         console.print_line(cipher.to_string());

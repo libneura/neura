@@ -1,0 +1,11 @@
+error[E0452]: reference to a local stored in a longer-lived array element (held in a value of type 'S')
+  --> $DIR/reference-to-outer-array-element.nra:19:13
+   |
+18 |             let local: int = 41;
+   |             -------------------- borrow starts here
+19 |             kept[0] = S.Borrow(&local);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

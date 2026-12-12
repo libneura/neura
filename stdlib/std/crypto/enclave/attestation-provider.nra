@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Result;
 
 /// @brief An interface for requesting signed evidence from an attestation device.
-/// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
-#Since("0.3.0")
+/// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
+.Since("0.3.0")
 export let AttestationProvider = module (
     /// @brief A source of vendor-encoded attestation evidence. The device must bind the caller's report data.
-    /// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
-    #Since("0.3.0")
+    /// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
+    .Since("0.3.0")
     export let AttestationProvider = interface (
         /// @brief Requests evidence containing the specified challenge or transcript binding.
-        /// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
-        #Since("0.3.0")
-        let request = func(report_data: uint8[list]) -> Result<uint8[list]>;
+        /// @see [Std.Crypto.Enclave.AttestationProvider](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-AttestationProvider)
+        .Since("0.3.0")
+        let request = func(report_data: List<uint8>) -> Result<List<uint8>>;
     );
 );

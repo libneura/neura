@@ -1,0 +1,153 @@
+// Overload groups under reflection: every alternative is listed under the name written in the source, told
+// apart by its parameters and result; `method` is absent for a name with several methods, `methods_named` lists
+// them, and `invoke_named` runs the alternative the dynamic arguments select.
+import { Convertible } from Std.Core.Convertible;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+let Animal = class (
+    export let init = func { };
+);
+
+let Dog = class : Animal (
+    export let init = func { super.init(); };
+);
+
+let Money = class implements Convertible<int64>, Convertible<string> (
+    export let cents: int64 = 250;
+    export let convert = func -> int64 => cents
+        or func -> string => cents.to_string();
+    export let scale = func(by: int32) -> int32 => by * 2
+        or func(by: string) -> string => by + by
+        or func(by: int32, extra: int32) -> int32 => by + extra;
+    export let nothing = func { };
+    export let plain = func(by: int32) -> int32 => by + 1;
+    export let kind = func(value: Animal) -> string => "animal"
+        or func(value: Dog) -> string => "dog"
+        or func(value: int32?) -> string => "optional int32"
+        or func(value: any) -> string => "any";
+    let secret = func(value: int32) -> int32 => value
+        or func(value: string) -> string => value;
+);
+
+let Wallet = class : Money (
+    export let init = func { super.init(); };
+    export override let convert = func -> int64 => cents + 1
+        or func -> string => "wallet " + cents.to_string();
+);
+
+let Quiet = class (
+    export let init = func { };
+    export let speak = func -> string => "quiet";
+    let step = func -> int32 => 1;
+);
+
+let Loud = class : Quiet (
+    export let init = func { super.init(); };
+    export override let speak = func -> string => "loud";
+    export let step = func -> int32 => 2;
+);
+
+let Crate = class<T> (
+    export let content: T;
+    export let init = func(initial: T) { content = initial; };
+    export let put = func(value: T) -> T => value
+        or func(value: T, again: T) -> T => again;
+);
+
+let Base = class (
+    export let init = func { };
+    export let show = func(value: int32) -> string => "base int32"
+        or func(value: string) -> string => "base string";
+);
+
+let Child = class : Base (
+    export let init = func { super.init(); };
+    export let extra = func(value: bool) -> string => "child bool"
+        or func(value: int32) -> string => "child int32";
+);
+
+const list = func(type: types.TypeDescriptor) {
+    for (let item in type.methods) {
+        console.print_line("  " + item.to_string() + (if (item.exported) "" else " private"));
+    }
+};
+
+const call = func(target: variants.Variant, label: string, arguments: List<variants.Variant>) {
+    console.print_line(label + " -> " + target.invoke_named(label, arguments).to_string());
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let money = new Money();
+        let target = variants.of(money);
+        console.print_line("Money:");
+        list(types.of_value(money));
+        console.print_line("method scale: " + (types.of_value(money).method("scale")?.to_string() ?? "absent"));
+        console.print_line("method convert: " + (types.of_value(money).method("convert")?.to_string() ?? "absent"));
+        console.print_line("method plain: " + (types.of_value(money).method("plain")?.to_string() ?? "absent"));
+        console.print_line("method nothing: " + (types.of_value(money).method("nothing")?.to_string() ?? "absent"));
+        console.print_line("scale alternatives: " + types.of_value(money).methods_named("scale").length.to_string());
+        console.print_line("convert alternatives: " + types.of_value(money).methods_named("convert").length.to_string());
+        console.print_line("plain alternatives: " + types.of_value(money).methods_named("plain").length.to_string());
+        console.print_line("nothing alternatives: " + types.of_value(money).methods_named("nothing").length.to_string());
+        call(target, "scale", new([variants.of(3 as int32)]));
+        call(target, "scale", new([variants.of("ab")]));
+        call(target, "scale", new([variants.of(3 as int32), variants.of(4 as int32)]));
+        call(target, "plain", new([variants.of(3 as int32)]));
+        console.print_line("convert as int64 -> " + target.invoke_named_to<int64>("convert", new).to_string());
+        console.print_line("convert as string -> " + target.invoke_named_to<string>("convert", new).to_string());
+        call(target, "kind", new([variants.of(new Animal())]));
+        call(target, "kind", new([variants.of(new Dog())]));
+        call(target, "kind", new([variants.of(5 as int32)]));
+        call(target, "kind", new([target.invoke_named("nothing", new)]));
+        call(target, "kind", new([variants.of<int32?>(nil)]));
+        call(target, "kind", new([variants.of<int32?>(Optional<int32>.Some(4))]));
+        call(target, "kind", new([variants.of("text")]));
+        console.print_line("by index: " + target.invoke(types.of_value(money).methods_named("scale")[1].index,
+            new([variants.of("xy")])).to_string());
+
+        console.print_line("Crate<int32>:");
+        let crate = new Crate<int32>(1);
+        // A generic instance lists the methods the program refers to.
+        console.print_line("static: " + crate.put(1).to_string() + " " + crate.put(1, 2).to_string());
+        list(types.of_value(crate));
+        call(variants.of(crate), "put", new([variants.of(7 as int32)]));
+        call(variants.of(crate), "put", new([variants.of(7 as int32), variants.of(8 as int32)]));
+
+        console.print_line("Wallet:");
+        let wallet = new Wallet();
+        list(types.of_value(wallet));
+        console.print_line("convert as int64 -> " + variants.of(wallet).invoke_named_to<int64>("convert", new).to_string());
+        console.print_line("convert as string -> " + variants.of(wallet).invoke_named_to<string>("convert", new).to_string());
+        call(variants.of(wallet), "scale", new([variants.of("w")]));
+
+        console.print_line("Loud:");
+        let loud = new Loud();
+        list(types.of_value(loud));
+        console.print_line("method speak: " + (types.of_value(loud).method("speak")?.to_string() ?? "absent"));
+        console.print_line("method step: " + (types.of_value(loud).method("step")?.to_string() ?? "absent"));
+        console.print_line("step methods: " + types.of_value(loud).methods_named("step").length.to_string());
+        console.print_line("speak methods: " + types.of_value(loud).methods_named("speak").length.to_string());
+        call(variants.of(loud), "speak", new);
+        call(variants.of(loud), "step", new);
+
+        console.print_line("Child:");
+        let child = new Child();
+        list(types.of_value(child));
+        call(variants.of(child), "show", new([variants.of(1 as int32)]));
+        call(variants.of(child), "show", new([variants.of("s")]));
+        call(variants.of(child), "extra", new([variants.of(true)]));
+        call(variants.of(child), "extra", new([variants.of(2 as int32)]));
+
+        console.print_line("Convertible<int64>:");
+        list(types.of<Convertible<int64>>());
+        console.print_line("Convertible<string>:");
+        list(types.of<Convertible<string>>());
+        return program.ExitCode.Ok;
+    };
+);

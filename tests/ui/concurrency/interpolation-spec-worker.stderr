@@ -1,0 +1,39 @@
+error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'to_string', which uses an object's identity
+   --> $DIR/interpolation-spec-worker.nra:9:45
+    |
+  7 | const label = func(n: int) -> int => $"value {n:>5} here".byte_length;
+    |                                      -------------------- calls 'vformat'
+  8 |
+  9 | ...t[]) -> int[] => parallel.map<int, int>(starts, label, parallel.limits(100000000, 100000));
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
+    |                                                    ----- calls 'label'
+   ::: $ROOT/stdlib/std/io/console.nra:52:31
+    |
+ 48 |         formatting.try_vformat(pattern, args);
+    |         ------------------------------------- calls 'try_vformat'
+...
+ 52 |         result.expect<string>(try_vformat(pattern, args), "invalid format");
+    |                               -------------------------- calls 'try_vformat'
+   ::: $ROOT/stdlib/std/io/internal/formatting.nra:442:16
+    |
+ 74 |                     last field = replacement(values);
+    |                                  ------------------- calls 'replacement'
+...
+119 |             last text = render_value(values[index], spec);
+    |                         --------------------------------- calls 'render_value'
+...
+288 |             Argument.Object(object) => render_text(object_text(object), spec),
+    |                                                    ------------------- calls 'object_text'
+...
+442 |         return cursor.render(args);
+    |                ------------------- calls 'render'
+...
+465 |         return if (value == nil) "nil" else (value as class).to_string();
+    |                                             ---------------------------- calls 'to_string'
+   ::: <class>:1:1
+    = <class>:1:1: uses an object's identity here
+    |
+    = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
+    = help: an interpolation hole with a format specification is formatted by Std.Io.Console.vformat, which can call any class's to_string: turn the value into text before the interpolation and interpolate the text, or write the hole without a specification
+
+For more information about this error, try `neura explain E0601`.

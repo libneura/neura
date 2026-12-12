@@ -1,14 +1,14 @@
 // Edge case 30: 'using' binds one resource; nest a second 'using'.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let flush = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
 let open = func() -> Resource => new Resource();
 let work = func() -> Result<int> {
-    using (a = open(), b = open()) {
+    using (const a = open(), b = open()) {
     }
     return Result<int>.Ok(0);
 };

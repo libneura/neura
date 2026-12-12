@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Core.Result;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let entropy = import:Std.Crypto.Random.Entropy;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let secretbox = import:Std.Crypto.Internal.MacaroonSecretbox;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Result;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Crypto.Internal.MacaroonSecretbox as secretbox;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Macaroons with libmacaroons binary v1 and v2 encoding (Stdlib.md section 21.11).
 ///
@@ -14,8 +14,8 @@ let words = import:Std.Crypto.Internal.Words;
 /// A discharge binds to the final root signature before use. Locations are unauthenticated routing hints.
 /// Verification authenticates the entire discharge tree before passing any predicate to the supplied
 /// checker. Signature comparison is branch-free in source; the runtime does not guarantee constant time.
-/// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-#Since("0.3.0")
+/// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+.Since("0.3.0")
 export let Macaroon = module (
     const MaxFieldLength = 32767;
     const MaxCaveats = 1024;
@@ -24,22 +24,22 @@ export let Macaroon = module (
     const MaxVerifyCaveats = 4096;
 
     /// @brief The supported binary wire encodings.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-    #Since("0.3.0")
-    export let WireFormat = enum (V1, V2);
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    .Since("0.3.0")
+    export const WireFormat = enum (V1, V2);
 
     /// @brief An immutable bearer token. Treat its serialization as a credential.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-    #[Final, Since("0.3.0")]
-    export let Macaroon = class (
-        last location_hint: uint8[list];
-        last id: uint8[list];
-        last caveats: CaveatRecord[list];
-        last signature: uint8[list];
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    .[Since("0.3.0")]
+    export const Macaroon = class (
+        last location_hint: List<uint8>;
+        last id: List<uint8>;
+        last caveats: List<CaveatRecord>;
+        last signature: List<uint8>;
 
-        #Internal
-        export let init = func(location: uint8[list], identifier: uint8[list],
-            records: CaveatRecord[list], tag: uint8[list]) {
+        .Internal
+        export const init = func(location: List<uint8>, identifier: List<uint8>,
+            records: List<CaveatRecord>, tag: List<uint8>) {
             location_hint = location;
             id = identifier;
             caveats = records;
@@ -47,52 +47,52 @@ export let Macaroon = module (
         };
 
         /// @brief A copy of the unauthenticated location hint.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let location = func -> uint8[list] => words.copy(location_hint);
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const location = func -> List<uint8> => words.copy(location_hint);
 
         /// @brief A copy of the token identifier.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let identifier = func -> uint8[list] => words.copy(id);
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const identifier = func -> List<uint8> => words.copy(id);
 
         /// @brief The number of attached caveats.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let caveat_count = func -> int => caveats.length;
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const caveat_count = func -> int => caveats.length;
 
         /// @brief A copy of the caveat identifier, which is the predicate for a first-party caveat.
         /// An index outside the caveat list traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let caveat_identifier = func(index: int) -> uint8[list] => words.copy(caveat_at(index).id);
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const caveat_identifier = func(index: int) -> List<uint8> => words.copy(caveat_at(index).id);
 
         /// @brief A copy of the third-party location hint, empty when absent.
         /// An index outside the caveat list traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let caveat_location = func(index: int) -> uint8[list] => words.copy(caveat_at(index).location);
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const caveat_location = func(index: int) -> List<uint8> => words.copy(caveat_at(index).location);
 
         /// @brief Whether the caveat must be discharged before use.
         /// An index outside the caveat list traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let needs_discharge = func(index: int) -> bool => caveat_at(index).vid.length != 0;
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const needs_discharge = func(index: int) -> bool => caveat_at(index).vid.length != 0;
 
         /// @brief Attenuates the token with one first-party predicate. The source token is unchanged.
         /// An empty predicate, an oversized field or too many caveats traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let add_first_party = func(predicate: uint8[list]) -> Macaroon {
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const add_first_party = func(predicate: List<uint8>) -> Macaroon {
             check_caveat(caveats.length, predicate);
             return append(new CaveatRecord(new, words.copy(predicate), new), mac(signature, predicate));
         };
 
         /// @brief Attenuates with a third-party caveat and a fresh 24-byte OS nonce. Entropy failures are returned.
         /// Choose an unpredictable caveat key and pass it directly to the third party by a secure channel.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let add_third_party = func(location: uint8[list], identifier: uint8[list], caveat_key: uint8[list])
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const add_third_party = func(location: List<uint8>, identifier: List<uint8>, caveat_key: List<uint8>)
             -> Result<Macaroon> {
             check_third_party(location, identifier, caveat_key);
             last nonce = entropy.os_bytes(24)?;
@@ -101,10 +101,10 @@ export let Macaroon = module (
 
         /// @brief Attenuates with one third-party caveat using a caller-supplied 24-byte nonce. Use a fresh nonce
         /// every time. An invalid length or too many caveats traps with invalid argument.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let add_third_party_with_nonce = func(location: uint8[list], identifier: uint8[list],
-            caveat_key: uint8[list], nonce: uint8[list]) -> Macaroon {
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const add_third_party_with_nonce = func(location: List<uint8>, identifier: List<uint8>,
+            caveat_key: List<uint8>, nonce: List<uint8>) -> Macaroon {
             check_third_party(location, identifier, caveat_key);
             if (nonce.length != 24) {
                 trap_with_message("invalid argument: a third-party macaroon caveat nonce must be 24 bytes");
@@ -112,7 +112,7 @@ export let Macaroon = module (
             return seal_caveat(location, identifier, caveat_key, nonce);
         };
 
-        let check_third_party = func(location: uint8[list], identifier: uint8[list], caveat_key: uint8[list]) {
+        const check_third_party = func(location: List<uint8>, identifier: List<uint8>, caveat_key: List<uint8>) {
             check_caveat(caveats.length, identifier);
             check_field(location);
             if (caveat_key.length == 0) {
@@ -120,8 +120,8 @@ export let Macaroon = module (
             }
         };
 
-        let seal_caveat = func(location: uint8[list], identifier: uint8[list], caveat_key: uint8[list],
-            nonce: uint8[list]) -> Macaroon {
+        const seal_caveat = func(location: List<uint8>, identifier: List<uint8>, caveat_key: List<uint8>,
+            nonce: List<uint8>) -> Macaroon {
             last derived = derive(caveat_key);
             last vid = secretbox.seal(signature, nonce, derived);
             words.wipe(derived);
@@ -131,18 +131,18 @@ export let Macaroon = module (
 
         /// @brief Binds a discharge to this root token. Bind only after adding every caveat; bind all discharges,
         /// including nested ones, to the same final root.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let bind = func(discharge: Macaroon) -> Macaroon =>
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const bind = func(discharge: Macaroon) -> Macaroon =>
             new(discharge.location_hint, discharge.id, discharge.caveats, bind_signatures(signature, discharge.signature));
 
         /// @brief Verifies the root signature and every bound discharge, then requires the supplied checker to
         /// accept every authenticated first-party predicate. A missing discharge, multiple discharges for one
         /// identifier or a cyclic discharge chain fails closed.
         /// The bounds are 256 supplied discharges, depth 32 and 4096 visited caveats.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let verify = func(root_key: uint8[list], discharges: Macaroon[list], check: func(uint8[list]) -> bool)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const verify = func(root_key: List<uint8>, discharges: List<Macaroon>, check: func(List<uint8>) -> bool)
             -> bool {
             if (root_key.length == 0 || discharges.length > MaxDischarges) {
                 return false;
@@ -151,9 +151,9 @@ export let Macaroon = module (
             last derived = derive(root_key);
             last verified = verify_inner(derived, context, false);
             words.wipe(derived);
-            return false unless verified;
+            return unless (verified) false;
             for (let predicate in context.predicates) {
-                if (not check(words.copy(predicate))) {
+                if (!check(words.copy(predicate))) {
                     return false;
                 }
             }
@@ -162,15 +162,15 @@ export let Macaroon = module (
 
         /// @brief The compact v2 binary wire format as unpadded base64url.
         /// Pass a format explicitly to serialize as libmacaroons v1.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let serialize = func -> string => serialize(WireFormat.V2)
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const serialize = func -> string => serialize(WireFormat.V2)
             or func(format: WireFormat) -> string => jose.encode(serialize_binary(format));
 
         /// @brief The binary v1 or v2 wire bytes before base64url encoding.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #[NoDiscard, Since("0.3.0")]
-        export let serialize_binary = func(format: WireFormat) -> uint8[list] {
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .[NoDiscard, Since("0.3.0")]
+        export const serialize_binary = func(format: WireFormat) -> List<uint8> {
             if (format == WireFormat.V1) {
                 return encode_v1(location_hint, id, caveats, signature);
             }
@@ -178,10 +178,10 @@ export let Macaroon = module (
         };
 
         /// @brief Whether the tokens have the same wire fields and signature.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
-            if (other is not Macaroon) {
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .Since("0.3.0")
+        export override const equals = func(other: class) -> bool {
+            if (other !is Macaroon) {
                 return false;
             }
             return constant_time.ct_eq(serialize_binary(WireFormat.V2),
@@ -189,24 +189,24 @@ export let Macaroon = module (
         };
 
         /// @brief The hash of the canonical v2 encoding.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #Since("0.3.0")
-        export let.override hash_code = func -> uint32 => serialize().hash_code();
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .Since("0.3.0")
+        export override const hash_code = func -> uint32 => serialize().hash_code();
 
         /// @brief A fixed placeholder for the bearer credential.
-        /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-        #Since("0.3.0")
-        export let.override to_string = func -> string => "Macaroon(<redacted>)";
+        /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+        .Since("0.3.0")
+        export override const to_string = func -> string => "Macaroon(<redacted>)";
 
-        let caveat_at = func(index: int) -> CaveatRecord {
+        const caveat_at = func(index: int) -> CaveatRecord {
             if (index < 0 || index >= caveats.length) {
                 trap_with_message("invalid argument: macaroon caveat index is out of range");
             }
             return caveats[index];
         };
 
-        let append = func(caveat: CaveatRecord, tag: uint8[list]) -> Macaroon {
-            let records: CaveatRecord[list] = new;
+        const append = func(caveat: CaveatRecord, tag: List<uint8>) -> Macaroon {
+            let records: List<CaveatRecord> = new;
             for (let prior in caveats) {
                 records.append(prior);
             }
@@ -214,12 +214,12 @@ export let Macaroon = module (
             return new(location_hint, id, records, tag);
         };
 
-        let verify_inner = func(key: uint8[list], context: Verification, discharge: bool) -> bool {
+        const verify_inner = func(key: List<uint8>, context: Verification, discharge: bool) -> bool {
             if (context.active.length > MaxDepth || caveats.length > context.remaining) {
                 return false;
             }
             context.remaining -= caveats.length;
-            let prefixes: uint8[list][list] = new;
+            let prefixes: List<List<uint8>> = new;
             let expected = mac(key, id);
             for (let caveat in caveats) {
                 if (caveat.vid.length == 0) {
@@ -244,13 +244,13 @@ export let Macaroon = module (
             return verified;
         };
 
-        let check_caveats = func(context: Verification, prefixes: uint8[list][list]) -> bool {
+        const check_caveats = func(context: Verification, prefixes: List<List<uint8>>) -> bool {
             let prefix_at = 0;
             for (let caveat in caveats) {
                 if (caveat.vid.length == 0) {
                     context.predicates.append(caveat.id);
                 } else {
-                    if (not check_discharge(caveat, prefixes[prefix_at], context)) {
+                    if (!check_discharge(caveat, prefixes[prefix_at], context)) {
                         return false;
                     }
                     prefix_at++;
@@ -259,7 +259,7 @@ export let Macaroon = module (
             return true;
         };
 
-        let check_discharge = func(caveat: CaveatRecord, prefix: uint8[list], context: Verification) -> bool {
+        const check_discharge = func(caveat: CaveatRecord, prefix: List<uint8>, context: Verification) -> bool {
             let found = -1;
             for (let i = 0; i < context.discharges.length; i++) {
                 if (constant_time.ct_eq(caveat.id, context.discharges[i].id)) {
@@ -295,9 +295,9 @@ export let Macaroon = module (
 
     /// @brief Issues a root macaroon or a discharge with the given identifier and root key. The root key and
     /// identifier must be nonempty and each wire field must be at most 32767 bytes.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-    #[NoDiscard, Since("0.3.0")]
-    export let create = func(location: uint8[list], root_key: uint8[list], identifier: uint8[list]) -> Macaroon {
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    .[NoDiscard, Since("0.3.0")]
+    export let create = func(location: List<uint8>, root_key: List<uint8>, identifier: List<uint8>) -> Macaroon {
         check_field(location);
         check_caveat(0, identifier);
         if (root_key.length == 0) {
@@ -311,15 +311,15 @@ export let Macaroon = module (
 
     /// @brief Parses base64url binary v1 or v2. Decode does not authorize the token.
     /// Invalid or noncanonical framing returns crypto.token.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-    #[NoDiscard, Since("0.3.0")]
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    .[NoDiscard, Since("0.3.0")]
     export let parse = func(token: string) -> Result<Macaroon> =>
         parse_binary(jose.decode(token, "crypto.token", "invalid macaroon base64url")?);
 
     /// @brief Parses binary v1 or v2 wire bytes. Malformed input returns crypto.token.
-    /// @see [Std.Crypto.Token.Macaroon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Macaroon)
-    #[NoDiscard, Since("0.3.0")]
-    export let parse_binary = func(bytes: uint8[list]) -> Result<Macaroon> {
+    /// @see [Std.Crypto.Token.Macaroon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Macaroon)
+    .[NoDiscard, Since("0.3.0")]
+    export let parse_binary = func(bytes: List<uint8>) -> Result<Macaroon> {
         if (bytes.length == 0) {
             return invalid<Macaroon>("empty macaroon");
         }
@@ -329,54 +329,52 @@ export let Macaroon = module (
         return parse_v1(bytes);
     };
 
-    #Final
-    let CaveatRecord = class (
-        export last location: uint8[list];
-        export last id: uint8[list];
-        export last vid: uint8[list];
+    const CaveatRecord = class (
+        export last location: List<uint8>;
+        export last id: List<uint8>;
+        export last vid: List<uint8>;
 
-        export let init = func(hint: uint8[list], identifier: uint8[list], verification_id: uint8[list]) {
+        export const init = func(hint: List<uint8>, identifier: List<uint8>, verification_id: List<uint8>) {
             location = hint;
             id = identifier;
             vid = verification_id;
         };
 
-        export let.override to_string = func -> string => "Macaroon.CaveatRecord(<redacted>)";
+        export override const to_string = func -> string => "Macaroon.CaveatRecord(<redacted>)";
     );
 
-    #Final
-    let Verification = class (
-        export last root_signature: uint8[list];
-        export last discharges: Macaroon[list];
-        export last active: int[list] = new;
-        export last predicates: uint8[list][list] = new;
+    const Verification = class (
+        export last root_signature: List<uint8>;
+        export last discharges: List<Macaroon>;
+        export last active: List<int> = new;
+        export last predicates: List<List<uint8>> = new;
         export let remaining: int = MaxVerifyCaveats;
 
-        export let init = func(root: uint8[list], supplied: Macaroon[list]) {
+        export const init = func(root: List<uint8>, supplied: List<Macaroon>) {
             root_signature = root;
             discharges = supplied;
         };
 
-        export let.override to_string = func -> string => "Macaroon.Verification(<redacted>)";
+        export override const to_string = func -> string => "Macaroon.Verification(<redacted>)";
     );
 
-    let mac = func(key: uint8[list], bytes: uint8[list]) -> uint8[list] => hmac.mac<sha2.Sha256>(key, bytes);
+    let mac = func(key: List<uint8>, bytes: List<uint8>) -> List<uint8> => hmac.mac<sha2.Sha256>(key, bytes);
 
-    let derive = func(key: uint8[list]) -> uint8[list] => mac(words.utf8("macaroons-key-generator"), key);
+    let derive = func(key: List<uint8>) -> List<uint8> => mac(words.utf8("macaroons-key-generator"), key);
 
-    let hash2 = func(key: uint8[list], left: uint8[list], right: uint8[list]) -> uint8[list] =>
+    let hash2 = func(key: List<uint8>, left: List<uint8>, right: List<uint8>) -> List<uint8> =>
         mac(key, words.concat(mac(key, left), mac(key, right)));
 
-    let bind_signatures = func(root: uint8[list], discharge: uint8[list]) -> uint8[list] =>
+    let bind_signatures = func(root: List<uint8>, discharge: List<uint8>) -> List<uint8> =>
         hash2(words.zeros(32), root, discharge);
 
-    let check_field = func(value: uint8[list]) {
+    let check_field = func(value: List<uint8>) {
         if (value.length > MaxFieldLength) {
             trap_with_message("invalid argument: a macaroon field may hold at most 32767 bytes");
         }
     };
 
-    let check_caveat = func(count: int, id: uint8[list]) {
+    let check_caveat = func(count: int, id: List<uint8>) {
         check_field(id);
         if (id.length == 0 || count >= MaxCaveats) {
             trap_with_message("invalid argument: a macaroon identifier must be nonempty and at most 1024 caveats are allowed");
@@ -385,9 +383,9 @@ export let Macaroon = module (
 
     let invalid = func<T>(message: string) -> Result<T> => jose.fail<T>("crypto.token", message);
 
-    let encode_v2 = func(location: uint8[list], id: uint8[list], caveats: CaveatRecord[list],
-        signature: uint8[list]) -> uint8[list] {
-        let bytes: uint8[list] = new([2]);
+    let encode_v2 = func(location: List<uint8>, id: List<uint8>, caveats: List<CaveatRecord>,
+        signature: List<uint8>) -> List<uint8> {
+        let bytes: List<uint8> = new([2]);
         optional_v2(bytes, 1, location);
         write_v2(bytes, 2, id);
         bytes.append(0);
@@ -402,7 +400,7 @@ export let Macaroon = module (
         return bytes;
     };
 
-    let write_v2 = func(out: uint8[list], tag: uint8, field: uint8[list]) {
+    let write_v2 = func(out: List<uint8>, tag: uint8, field: List<uint8>) {
         out.append(tag);
         let length = field.length;
         while (length >= 128) {
@@ -413,13 +411,13 @@ export let Macaroon = module (
         words.append_all(out, field);
     };
 
-    let optional_v2 = func(out: uint8[list], tag: uint8, field: uint8[list]) {
+    let optional_v2 = func(out: List<uint8>, tag: uint8, field: List<uint8>) {
         if (field.length > 0) {
             write_v2(out, tag, field);
         }
     };
 
-    let write_v1 = func(out: uint8[list], name: string, field: uint8[list]) {
+    let write_v1 = func(out: List<uint8>, name: string, field: List<uint8>) {
         const Digits = "0123456789abcdef";
         last length = 6 + name.byte_length + field.length;
         for (let shift in [12, 8, 4, 0]) {
@@ -431,9 +429,9 @@ export let Macaroon = module (
         out.append(10);
     };
 
-    let encode_v1 = func(location: uint8[list], id: uint8[list], caveats: CaveatRecord[list],
-        signature: uint8[list]) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let encode_v1 = func(location: List<uint8>, id: List<uint8>, caveats: List<CaveatRecord>,
+        signature: List<uint8>) -> List<uint8> {
+        let bytes: List<uint8> = new;
         write_v1(bytes, "location", location);
         write_v1(bytes, "identifier", id);
         for (let caveat in caveats) {
@@ -449,34 +447,33 @@ export let Macaroon = module (
         return bytes;
     };
 
-    #Final
-    let Reader = class (
-        last bytes: uint8[list];
+    const Reader = class (
+        last bytes: List<uint8>;
         let at = 0;
 
-        export let init = func(input: uint8[list], offset: int) {
+        export const init = func(input: List<uint8>, offset: int) {
             bytes = input;
             at = offset;
         };
 
-        export let done = func -> bool => at == bytes.length;
+        export const done = func -> bool => at == bytes.length;
 
-        export let peek = func(value: uint8) -> bool => at < bytes.length && bytes[at] == value;
+        export const peek = func(value: uint8) -> bool => at < bytes.length && bytes[at] == value;
 
-        export let end_section = func -> Result<bool> {
-            if (not peek(0)) {
+        export const end_section = func -> Result<bool> {
+            if (!peek(0)) {
                 return invalid<bool>("missing macaroon v2 section terminator");
             }
             at++;
             return Result<bool>.Ok(true);
         };
 
-        export let v2 = func(tag: uint8, optional: bool) -> Result<uint8[list]> {
-            if (not peek(tag)) {
+        export const v2 = func(tag: uint8, optional: bool) -> Result<List<uint8>> {
+            if (!peek(tag)) {
                 if (optional) {
-                    return Result<uint8[list]>.Ok(new);
+                    return Result<List<uint8>>.Ok(new);
                 }
-                return invalid<uint8[list]>("missing macaroon v2 field");
+                return invalid<List<uint8>>("missing macaroon v2 field");
             }
             at++;
             let length = 0;
@@ -495,16 +492,16 @@ export let Macaroon = module (
                     return take(length);
                 }
             }
-            return invalid<uint8[list]>("invalid macaroon v2 field length");
+            return invalid<List<uint8>>("invalid macaroon v2 field length");
         };
 
-        let take = func(length: int) -> Result<uint8[list]> {
+        const take = func(length: int) -> Result<List<uint8>> {
             last value = words.slice(bytes, at, at + length);
             at += length;
-            return Result<uint8[list]>.Ok(value);
+            return Result<List<uint8>>.Ok(value);
         };
 
-        export let has_v1 = func(name: string) -> bool {
+        export const has_v1 = func(name: string) -> bool {
             if (bytes.length - at < 6 + name.byte_length) {
                 return false;
             }
@@ -520,12 +517,12 @@ export let Macaroon = module (
             return true;
         };
 
-        export let v1 = func(name: string, optional: bool) -> Result<uint8[list]> {
-            if (not has_v1(name)) {
+        export const v1 = func(name: string, optional: bool) -> Result<List<uint8>> {
+            if (!has_v1(name)) {
                 if (optional) {
-                    return Result<uint8[list]>.Ok(new);
+                    return Result<List<uint8>>.Ok(new);
                 }
-                return invalid<uint8[list]>("missing macaroon v1 field");
+                return invalid<List<uint8>>("missing macaroon v1 field");
             }
             let length = 0;
             for (let i in 0 .. 4) {
@@ -535,46 +532,46 @@ export let Macaroon = module (
                 } else if (byte >= 97 && byte <= 102) {
                     length = (length << 4) | (byte - 87);
                 } else {
-                    return invalid<uint8[list]>("invalid macaroon v1 packet length");
+                    return invalid<List<uint8>>("invalid macaroon v1 packet length");
                 }
             }
             last header = 5 + name.byte_length;
             last field_length = length - header - 1;
             if (field_length < 0 || field_length > MaxFieldLength || length > bytes.length - at
                 || bytes[at + length - 1] != 10 || (optional && field_length == 0)) {
-                return invalid<uint8[list]>("invalid macaroon v1 packet length");
+                return invalid<List<uint8>>("invalid macaroon v1 packet length");
             }
             at += header;
             last value = take(field_length)?;
             at++;
-            return Result<uint8[list]>.Ok(value);
+            return Result<List<uint8>>.Ok(value);
         };
 
-        export let.override to_string = func -> string => "Macaroon.Reader(<redacted>)";
+        export override const to_string = func -> string => "Macaroon.Reader(<redacted>)";
     );
 
-    let checked_caveat = func(location: uint8[list], id: uint8[list], vid: uint8[list]) -> Result<CaveatRecord> {
+    let checked_caveat = func(location: List<uint8>, id: List<uint8>, vid: List<uint8>) -> Result<CaveatRecord> {
         if (id.length == 0 || (vid.length == 0 && location.length != 0) || (vid.length != 0 && vid.length != 72)) {
             return invalid<CaveatRecord>("invalid macaroon caveat fields");
         }
         return Result<CaveatRecord>.Ok(new CaveatRecord(location, id, vid));
     };
 
-    let checked_token = func(location: uint8[list], id: uint8[list], caveats: CaveatRecord[list],
-        signature: uint8[list], reader: Reader) -> Result<Macaroon> {
-        if (id.length == 0 || signature.length != 32 || not reader.done()) {
+    let checked_token = func(location: List<uint8>, id: List<uint8>, caveats: List<CaveatRecord>,
+        signature: List<uint8>, reader: Reader) -> Result<Macaroon> {
+        if (id.length == 0 || signature.length != 32 || !reader.done()) {
             return invalid<Macaroon>("invalid macaroon identifier, signature or trailing data");
         }
         return Result<Macaroon>.Ok(new Macaroon(location, id, caveats, signature));
     };
 
-    let parse_v2 = func(bytes: uint8[list]) -> Result<Macaroon> {
+    let parse_v2 = func(bytes: List<uint8>) -> Result<Macaroon> {
         last reader = new Reader(bytes, 1);
         last location = reader.v2(1, true)?;
         last id = reader.v2(2, false)?;
         let _ = reader.end_section()?;
-        let caveats: CaveatRecord[list] = new;
-        while (not reader.peek(0)) {
+        let caveats: List<CaveatRecord> = new;
+        while (!reader.peek(0)) {
             if (caveats.length >= MaxCaveats) {
                 return invalid<Macaroon>("too many macaroon caveats");
             }
@@ -589,11 +586,11 @@ export let Macaroon = module (
         return checked_token(location, id, caveats, signature, reader);
     };
 
-    let parse_v1 = func(bytes: uint8[list]) -> Result<Macaroon> {
+    let parse_v1 = func(bytes: List<uint8>) -> Result<Macaroon> {
         last reader = new Reader(bytes, 0);
         last location = reader.v1("location", false)?;
         last id = reader.v1("identifier", false)?;
-        let caveats: CaveatRecord[list] = new;
+        let caveats: List<CaveatRecord> = new;
         while (reader.has_v1("cid")) {
             if (caveats.length >= MaxCaveats) {
                 return invalid<Macaroon>("too many macaroon caveats");

@@ -1,20 +1,20 @@
-let rings = import:Std.Net.Core.ByteRing;
-let io = import:Std.Net.Core.IoSlice;
-let.promote _ = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Net.Core.ByteRing as rings;
+import Std.Net.Core.IoSlice as io;
+import * from Std.Core.Result;
+import Std.Test as test;
 
 // ByteRing: capacity, full and empty, wrap-around, peek and skip, and readable_slices as a gather vector.
 let ByteRingTests = module (
-    let bytes_of = func(text: string) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             bytes.append(text.byte_at(i));
         }
         return bytes;
     };
 
-    let text_of = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
+    let text_of = func(bytes: List<uint8>) -> string {
+        let (valid, text) = string.from_utf8(bytes);
         test.assert(valid);
         return text;
     };
@@ -92,9 +92,9 @@ let ByteRingTests = module (
         test.assert_equal_int64(8, ring.write(bytes_of("789abcde")) as int64);
         last views = ring.readable_slices();
         test.assert_equal_int64(2, views.length as int64);
-        last sink: uint8[list] = new;
+        last sink: List<uint8> = new;
         last written = test.assert_ok<int>(io.write_gather(views, func(slice: io.IoSlice) -> Result<int> {
-            last taken = slice.length() < 3 ? slice.length() : 3;
+            last taken = if (slice.length() < 3) slice.length() else 3;
             slice.slice(0, taken).append_to(sink);
             return Result<int>.Ok(taken);
         }));

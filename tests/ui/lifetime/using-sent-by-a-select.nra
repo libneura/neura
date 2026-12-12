@@ -1,0 +1,20 @@
+// E0475: a select's send arm sends the resource on a
+// channel.
+import Std.Io.Closeable as closeable;
+import Std.Concurrent.Channel as channels;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+synchronized let Log = class implements closeable.Closeable (
+    export let write = func() -> void {};
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+const work = func(out: channels.Sender<Log>) -> Result<int> {
+    using (const log = new Log()) {
+        select {
+            let sent = out.send(log) => {},
+        }
+    }
+    return Result<int>.Ok(0);
+};

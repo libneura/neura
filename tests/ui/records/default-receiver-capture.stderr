@@ -1,0 +1,13 @@
+error[E0596]: the default member 'later' of 'Count' uses its receiver as a value, and the record 'Plain' is not converted to 'Count'
+  --> $DIR/default-receiver-capture.nra:7:39
+   |
+ 7 |         const next = func() -> int => count() + 1;
+   |                                       ^^^^^ the receiver is used here other than to call one of its members
+...
+14 | let five = Plain(4).later();
+   |            ---------------- the default is called on 'Plain' here
+   |
+   = note: a record gets an interface's default member as a copy whose receiver is the record
+   = help: declare 'later' in 'Plain', or declare 'Plain' as a class
+
+For more information about this error, try `neura explain E0596`.

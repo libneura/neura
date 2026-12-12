@@ -1,11 +1,11 @@
 // Calls examples/types/collections.nra, which exercises arrays, lists, and
 // nested collections without printing.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let collections = import:Collections;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Collections as collections;
 
 let CollectionsDriver = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         collections.example();
         console.print_line("collections example finished");
         return program.ExitCode.Ok;

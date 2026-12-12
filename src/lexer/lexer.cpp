@@ -24,6 +24,15 @@ constexpr bool is_name_char(char c) {
     return is_name_start(c) || is_digit(c);
 }
 
+constexpr NumericSuffix numeric_suffixes[] = {
+    {"s8", "int8", TokenKind::Integer}, {"s16", "int16", TokenKind::Integer},
+    {"s32", "int32", TokenKind::Integer}, {"s64", "int64", TokenKind::Integer},
+    {"u8", "uint8", TokenKind::Integer}, {"u16", "uint16", TokenKind::Integer},
+    {"u32", "uint32", TokenKind::Integer}, {"u64", "uint64", TokenKind::Integer},
+    {"f16", "float16", TokenKind::Float}, {"bf16", "bfloat16", TokenKind::Float},
+    {"f32", "float32", TokenKind::Float}, {"f64", "float64", TokenKind::Float},
+};
+
 constexpr bool is_hex_digit(char c) {
     return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
@@ -173,7 +182,7 @@ constexpr auto keywords = std::to_array<std::string_view>({
     "let", "const", "export", "override", "func", "module", "class", "import", "new",
     "destroy", "if", "else", "while", "do", "for", "in", "break", "continue", "return", "true", "false",
     "as", "is", "nil", "enum", "match", "and", "or", "interface", "implements",
-    "promote", "static", "singleton",
+    "static", "singleton",
     // docs/design/Expressions030.md: the negation word and the type query.
     "not", "typeof",
 });
@@ -228,8 +237,9 @@ public:
                 }
             }
             TokenKind kind;
+            const NumericSuffix* suffix = nullptr;
             try {
-                kind = scan(start);
+                kind = scan(start, suffix);
             } catch (const Skipped&) {
                 documentation_.reset();
                 parts_.reset();
@@ -243,7 +253,7 @@ public:
             documentation_.reset();
             tokens.push_back({kind, std::string(source_.substr(start.offset, width)),
                               {file_, start.line, start.column, start.offset, width},
-                              std::move(documentation), std::exchange(parts_, nullptr)});
+                              std::move(documentation), std::exchange(parts_, nullptr), suffix});
         }
         if (!errors_.empty()) {
             if (!diagnostics) throw combined();
@@ -380,7 +390,13 @@ private:
         ++column_;
     }
 
-    TokenKind scan(const Span& start) {
+    TokenKind scan(const Span& start, const NumericSuffix*& suffix) {
+        // A byte literal, b'A' (Expressions.md, Byte literals): a `b` that
+        // begins a token and touches a quote. `ab'A'` is the name `ab` and
+        // `b 'A'` the name `b`, each followed by a character literal.
+        if (peek() == 'b' && peek(1) == '\'') {
+            return character(start, true);
+        }
         if (is_name_start(peek())) {
             do {
                 advance();
@@ -390,7 +406,7 @@ private:
                                                                       : TokenKind::Identifier;
         }
         if (is_digit(peek())) {
-            return number();
+            return number(suffix);
         }
         if (peek() == '"') {
             return string(start);
@@ -415,7 +431,7 @@ private:
                 return TokenKind::Symbol;
             }
         }
-        // '#' begins a tag (docs/lang/Tags.md).
+        // '#' is the retired tag sigil: the parser reports it (E0272).
         constexpr std::string_view symbols = "(){}[]:;,.?=+-*/%!<>&|^~#";
         if (symbols.find(peek()) != std::string_view::npos) {
             advance();
@@ -453,7 +469,7 @@ private:
         if (text == "\xE2\x80\x9C" || text == "\xE2\x80\x9D") // U+201C, U+201D
             error.suggest("use an ASCII double quote", invalid, "\"", Applicability::MaybeIncorrect);
         else if (text == "\xE2\x80\x98" || text == "\xE2\x80\x99") // U+2018, U+2019
-            error.note("a character literal uses the ASCII quote ', as in 'a', and a string uses '\"'");
+            error.note("a byte literal uses the ASCII quote ', as in b'a', and a string uses '\"'");
         else if (text == "\xE2\x88\x92" || text == "\xE2\x80\x93") // U+2212, U+2013
             error.suggest("use an ASCII minus sign", invalid, "-", Applicability::MaybeIncorrect);
         else if (text == "\xC2\xA0") // U+00A0
@@ -463,17 +479,32 @@ private:
         throw Skipped{};
     }
 
-    TokenKind number() {
-        while (is_digit(peek())) {
+    [[noreturn]] void misplaced_digit_separator() {
+        auto invalid = location();
+        invalid.length = 1;
+        report(Diagnostic(std::move(invalid), "misplaced digit separator").with_code("E0106")
+            .label("a digit separator must be between two digits of one digit group"));
+        do {
+            advance();
+        } while (is_name_char(peek()) || peek() == '\'');
+        throw Skipped{};
+    }
+
+    void number_digits() {
+        const auto start = offset_;
+        while (is_digit(peek()) || peek() == '\'') {
+            if (peek() == '\'' && (offset_ == start || !is_digit(peek(1)))) misplaced_digit_separator();
             advance();
         }
+    }
+
+    TokenKind number(const NumericSuffix*& suffix) {
+        number_digits();
         auto kind = TokenKind::Integer;
-        if (peek() == '.' && is_digit(peek(1))) {
+        if (peek() == '.' && (is_digit(peek(1)) || peek(1) == '\'')) {
             kind = TokenKind::Float;
             advance();
-            while (is_digit(peek())) {
-                advance();
-            }
+            number_digits();
         }
         if (peek() == 'e' || peek() == 'E') {
             auto exponent = location();
@@ -482,37 +513,49 @@ private:
             if (peek() == '+' || peek() == '-') {
                 advance();
             }
-            if (!is_digit(peek())) {
+            if (!is_digit(peek()) && peek() != '\'') {
                 exponent.length = offset_ - exponent.offset;
                 report(Diagnostic(std::move(exponent), "expected digits in numeric exponent").with_code("E0105")
                     .label("an exponent needs at least one digit"));
                 while (is_name_char(peek())) advance();
                 throw Skipped{};
             }
-            while (is_digit(peek())) {
-                advance();
-            }
+            number_digits();
         }
         if (is_name_start(peek())) {
-            auto invalid = location();
-            invalid.length = 1;
-            report(Diagnostic(std::move(invalid), "unexpected character after numeric literal").with_code("E0105")
-                .label("a number cannot continue with a letter")
-                .help("separate the number from a following name with a space or an operator"));
+            auto spelling = location();
             while (is_name_char(peek())) advance();
-            throw Skipped{};
+            spelling.length = offset_ - spelling.offset;
+            const auto name = source_.substr(spelling.offset, spelling.length);
+            const auto found = std::ranges::find(numeric_suffixes, name, &NumericSuffix::spelling);
+            if (peek() == '\'') misplaced_digit_separator();
+            if (found == std::end(numeric_suffixes)) {
+                report(Diagnostic(std::move(spelling), "unknown numeric suffix '" + std::string(name) + "'")
+                    .with_code("E0105").label("not a supported literal type suffix")
+                    .help("separate the number from a following name with a space or an operator"));
+                throw Skipped{};
+            }
+            if (kind == TokenKind::Float && found->kind == TokenKind::Integer) {
+                report(Diagnostic(std::move(spelling), "integer suffix on a floating-point literal").with_code("E0107")
+                    .label("an integer suffix requires a number without a fraction or exponent"));
+                throw Skipped{};
+            }
+            suffix = found;
+            kind = found->kind;
         }
         return kind;
     }
 
-    // Character literals (docs/design/Expressions030.md, Character
-    // literals): one printable ASCII byte or one escape between single
-    // quotes. The token is an Integer whose text is the literal as written,
-    // so the formatter writes it back; decode_character_literal gives its
+    // Character literals (docs/lang/Types.md, Characters): one Unicode
+    // scalar value between single quotes, written as itself or as one
+    // escape. The token is an Integer whose text is the literal as written,
+    // so the formatter writes it back; decode_scalar_literal gives its
     // value.
     static constexpr std::string_view character_escapes =
-        "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", \\xHH with two hexadecimal digits, and "
-        "\\u{H} with one to six hexadecimal digits and a value up to FF";
+        "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", \\xHH with two hexadecimal digits up to 7F, "
+        "and \\u{H} with one to six hexadecimal digits";
+    static constexpr std::string_view byte_escapes =
+        "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", and \\xHH with two hexadecimal digits";
     static constexpr std::string_view string_escapes =
         "the escapes are \\n, \\r, \\t, \\0, \\\\, \\', \\\", \\xHH with two hexadecimal digits, and "
         "\\u{H} with one to six hexadecimal digits";
@@ -537,7 +580,15 @@ private:
         return lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
     }
 
-    TokenKind character(Span start) {
+    // A character literal 'A', or with `byte` a byte literal b'A': the
+    // same body after the `b`, without \u{...} escapes and limited to one
+    // byte (CoreLanguage.md, Byte literals). The token is an Integer whose
+    // text is the literal as written.
+    TokenKind character(Span start, bool byte = false) {
+        const std::string noun = byte ? "byte literal" : "character literal";
+        const std::string prefix = byte ? "b" : "";
+        const auto escapes = byte ? byte_escapes : character_escapes;
+        if (byte) advance();
         // Find the closing quote on this line; a backslash takes the byte
         // after it, so '\'' closes at its third quote.
         std::size_t end = offset_ + 1;
@@ -562,57 +613,90 @@ private:
         };
         auto literal = start;
         literal.length = (closed ? end + 1 : end) - start.offset;
+        // The opening quote, after the `b` of a byte literal.
+        auto quote = location();
+        quote.length = 1;
         if (!closed) {
-            auto quote = start;
-            quote.length = 1;
             finish();
-            report(Diagnostic(quote, "unterminated character literal").with_code("E0261")
-                .label("this character literal is not closed")
+            report(Diagnostic(quote, "unterminated " + noun).with_code("E0261")
+                .label("this " + noun + " is not closed")
                 .label(location(), offset_ >= source_.size() ? "the file ends here" : "the line ends here")
-                .note("a character literal is one character or one escape between single quotes, such as 'a' "
-                      "or '\\n'"));
+                .note("a " + noun + " is one character or one escape between single quotes, such as " + prefix +
+                      "'a' or " + prefix + "'\\n'"));
+            throw Skipped{};
+        }
+        // Invalid UTF-8 inside the literal is one E0102 at its first bad
+        // byte, and the literal is skipped whole: no error per byte, and none
+        // for the literal's length.
+        if (const auto bad = first_invalid_utf8(content); bad != std::string_view::npos) {
+            auto invalid = quote;
+            invalid.offset += 1 + bad;
+            invalid.column += 1 + bad;
+            invalid.length = 1;
+            advance();
+            while (offset_ < end) {
+                ++offset_;
+                ++column_;
+            }
+            advance();
+            report(Diagnostic(std::move(invalid), "invalid UTF-8").with_code("E0102")
+                .label("this byte does not begin a valid UTF-8 sequence")
+                .note("Neura source files are UTF-8 text"));
             throw Skipped{};
         }
         if (content.empty()) {
             // Three quotes in a row most likely mean a quote character.
             if (peek(2) == '\'') {
-                literal.length = 3;
+                literal.length = prefix.size() + 3;
                 end = offset_ + 2;
-                malformed(Diagnostic(literal, "empty character literal").with_code("E0261")
+                malformed(Diagnostic(literal, "empty " + noun).with_code("E0261")
                     .label("the first two quotes enclose nothing")
-                    .suggest("escape the quote character", literal, "'\\''", Applicability::MaybeIncorrect));
+                    .suggest("escape the quote character", literal, prefix + "'\\''", Applicability::MaybeIncorrect));
             }
-            malformed(Diagnostic(literal, "empty character literal").with_code("E0261")
-                .label("a character literal holds one character")
-                .help("write one character or one escape, such as 'a' or '\\0'"));
+            malformed(Diagnostic(literal, "empty " + noun).with_code("E0261")
+                .label("a " + noun + " holds one character")
+                .help("write one character or one escape, such as " + prefix + "'a' or " + prefix + "'\\0'"));
         }
         const auto first = static_cast<unsigned char>(content.front());
         if (first == '\\') {
             const auto read = read_escape(content);
-            auto escape = start;
+            auto escape = quote;
             escape.offset += 1;
             escape.column += 1;
             // A short \\x escape is shown with the two bytes after `x`.
             escape.length = std::min(read.status == EscapeRead::Status::BadByte ? std::size_t{4} : read.width,
                                      content.size());
+            // A byte literal has no Unicode escape: \xHH writes its byte.
+            if (byte && read.scalar) {
+                auto error = Diagnostic(escape, "unknown escape in byte literal").with_code("E0261")
+                    .label("a byte literal has no \\u escape");
+                if (read.status == EscapeRead::Status::Ok && read.value <= 0xFF)
+                    error.help("write the byte as \\x" + hex_digits(read.value, 2) + ", as in b'\\x" +
+                               hex_digits(read.value, 2) + "'");
+                else
+                    error.help("a byte literal writes a byte as \\xHH, with two hexadecimal digits up to FF");
+                malformed(std::move(error.note(std::string(escapes))));
+            }
             switch (read.status) {
             case EscapeRead::Status::Ok: break;
             case EscapeRead::Status::BadUnicode: malformed(unicode_escape_error(escape)); break;
             case EscapeRead::Status::NotScalar: malformed(scalar_escape_error(escape, read.value)); break;
             default:
-                malformed(Diagnostic(escape, read.byte ? "invalid \\x escape in character literal"
-                                                       : "unknown escape in character literal")
+                malformed(Diagnostic(escape, read.byte ? "invalid \\x escape in " + noun
+                                                       : "unknown escape in " + noun)
                     .with_code("E0261")
                     .label(read.byte ? "\\x takes exactly two hexadecimal digits" : "unknown escape")
-                    .note(std::string(character_escapes)));
+                    .note(std::string(escapes)));
                 break;
             }
-            if (read.scalar && read.value > 0xFF) {
-                malformed(Diagnostic(literal, "character literal is not one byte").with_code("E0260")
-                    .label("this escape is U+" + hex_digits(read.value, 4) + ", above U+00FF")
-                    .help("use Std.Core.Character for a Unicode code point, such as Character.of(0x" +
-                          hex_digits(read.value, 1) + "), or a string literal for text")
-                    .note(std::string(character_escapes)));
+            // A character's \x escape is an ASCII character: a byte above 7F
+            // is no scalar value on its own.
+            if (!byte && read.byte && read.value > 0x7F) {
+                malformed(Diagnostic(escape, "\\x escape above 7F in a character literal").with_code("E0261")
+                    .label("a character literal's \\x escape names an ASCII character")
+                    .help("write the code point as a Unicode escape, \\u{" + hex_digits(read.value, 2) +
+                          "}, or use a byte literal, b'\\x" + hex_digits(read.value, 2) + "', for the byte")
+                    .note(std::string(escapes)));
             }
             if (content.size() == read.width) {
                 finish();
@@ -624,25 +708,28 @@ private:
                 finish();
                 // Invalid UTF-8 is E0102, which advance_text reported.
                 if (errors_.size() != before) throw Skipped{};
-                report(Diagnostic(literal, "character literal is not one byte").with_code("E0260")
+                // One character outside ASCII is a character literal.
+                if (!byte) return TokenKind::Integer;
+                report(Diagnostic(literal, noun + " is not one byte").with_code("E0260")
                     .label("this character is not ASCII")
-                    .help("use Std.Core.Character for a Unicode code point, or a string literal for text")
-                    .note("a character literal names one byte; \\xHH writes any byte"));
+                    .help("use a character literal, without the b, for a Unicode character, or a string literal "
+                          "for text")
+                    .note("a byte literal names one byte; \\xHH writes any byte"));
                 throw Skipped{};
             }
         } else if (first < 0x20 || first == 0x7F) {
-            auto error = Diagnostic(literal, "control character in character literal").with_code("E0261")
+            auto error = Diagnostic(literal, "control character in " + noun).with_code("E0261")
                 .label(first == '\t' ? "a tab is written \\t" : "a control character is written as an escape")
-                .note(std::string(character_escapes));
+                .note(std::string(escapes));
             if (first == '\t' && content.size() == 1)
-                error.suggest("write the escape", literal, "'\\t'", Applicability::MachineApplicable);
+                error.suggest("write the escape", literal, prefix + "'\\t'", Applicability::MachineApplicable);
             malformed(std::move(error));
         } else if (content.size() == 1) {
             finish();
             return TokenKind::Integer;
         }
-        auto error = Diagnostic(literal, "character literal holds more than one character").with_code("E0261")
-            .label("a character literal holds one character");
+        auto error = Diagnostic(literal, noun + " holds more than one character").with_code("E0261")
+            .label("a " + noun + " holds one character");
         if (content.find_first_of("\\\"") == std::string_view::npos)
             error.suggest("use double quotes for a string", literal, "\"" + std::string(content) + "\"",
                           Applicability::MaybeIncorrect);
@@ -905,6 +992,9 @@ private:
         std::vector<char> brackets;
         std::optional<Span> conditional;
         std::optional<Span> question;
+        // A '?' followed by '!': the conditional's unless 'is' follows, which
+        // makes `x? !is T` the negated type test of a propagated value.
+        std::optional<Span> bang;
         while (true) {
             while (peek() == ' ' || peek() == '\t') advance();
             if (line_end()) unterminated(literal);
@@ -915,15 +1005,23 @@ private:
             }
             if (brackets.empty() && (peek() == '}' || peek() == ':')) break;
             const auto start = location();
-            const auto kind = scan(start);
+            const NumericSuffix* suffix = nullptr;
+            const auto kind = scan(start, suffix);
             const auto width = offset_ - start.offset;
             Token token{kind, std::string(source_.substr(start.offset, width)),
                         {file_, start.line, start.column, start.offset, width}, nullptr,
-                        std::exchange(parts_, nullptr)};
+                        std::exchange(parts_, nullptr), suffix};
             // A top-level '?' is a conditional's when the next token can
             // begin an expression, and otherwise a postfix propagation,
             // which ends no hole (docs/design/Matching030.md).
-            if (question && !conditional && begins_expression(token)) conditional = question;
+            if (bang) {
+                if (!conditional && !(kind == TokenKind::Keyword && token.text == "is")) conditional = bang;
+                bang.reset();
+            }
+            if (question && !conditional && begins_expression(token)) {
+                if (kind == TokenKind::Symbol && token.text == "!") bang = question;
+                else conditional = question;
+            }
             question.reset();
             if (kind == TokenKind::Symbol && token.text == "?" && brackets.empty()) {
                 question = token.span;
@@ -949,6 +1047,7 @@ private:
             at.length = offset_ - at.offset + 1;
             malformed_and_skip(at, "malformed interpolated string", "an empty hole");
         }
+        if (bang && !conditional) conditional = bang;
         if (conditional) {
             // The conditional runs to the hole's '}', past the ':' that ended
             // its expression.
@@ -959,11 +1058,25 @@ private:
             while (end > first.offset && (source_[end - 1] == ' ' || source_[end - 1] == '\t')) --end;
             Span expression{first.file, first.line, first.column, first.offset, end - first.offset};
             auto error = Diagnostic(*conditional, "malformed interpolated string").with_code("E0227")
-                .label("a conditional at the top of a hole is written in parentheses")
+                .label("the retired conditional operator at the top of a hole")
                 .note("the first ':' outside brackets begins the hole's specification");
-            error.suggest("parenthesize the conditional", expression,
-                          "(" + std::string(source_.substr(first.offset, expression.length)) + ")",
-                          Applicability::MaybeIncorrect);
+            // The suggestion writes the `if` expression, which has no ':'
+            // (E0278): `{c ? a : b}` becomes `{if (c) a else b}`, an arm
+            // that begins with '{' in parentheses.
+            const auto trimmed = [&](std::size_t from, std::size_t to) {
+                while (from < to && (source_[from] == ' ' || source_[from] == '\t')) ++from;
+                while (to > from && (source_[to - 1] == ' ' || source_[to - 1] == '\t')) --to;
+                return std::string(source_.substr(from, to - from));
+            };
+            const auto arm = [](std::string text) { return text.starts_with("{") ? "(" + text + ")" : text; };
+            if (offset_ < end && source_[offset_] == ':') {
+                const auto question = conditional->offset;
+                error.suggest("write an 'if' expression", expression,
+                              "if (" + trimmed(first.offset, question) + ") " +
+                                  arm(trimmed(question + conditional->length, offset_)) + " else " +
+                                  arm(trimmed(offset_ + 1, end)),
+                              Applicability::MaybeIncorrect);
+            }
             report(std::move(error));
             while (!line_end()) advance_text();
             throw Skipped{};
@@ -1052,11 +1165,33 @@ std::vector<Token> lex_recovering(std::string_view source, const std::string& fi
 }
 
 std::uint8_t decode_character_literal(std::string_view literal) {
+    if (literal.starts_with('b')) literal.remove_prefix(1);
     const auto text = literal.substr(1, literal.size() - 2);
     if (text.front() != '\\') return static_cast<std::uint8_t>(text.front());
-    // The lexer accepted the literal, so its escape is valid and, for a
-    // Unicode escape, at most U+00FF.
+    // The lexer accepted the literal, so its escape is a valid byte escape.
     return static_cast<std::uint8_t>(read_escape(text).value);
+}
+
+std::uint32_t decode_scalar_literal(std::string_view literal) {
+    const auto text = literal.substr(1, literal.size() - 2);
+    const auto lead = static_cast<unsigned char>(text.front());
+    if (lead == '\\') return read_escape(text).value;
+    if (lead < 0x80) return lead;
+    // The lexer accepted one well-formed UTF-8 sequence.
+    const auto width = lead >= 0xF0 ? 4U : lead >= 0xE0 ? 3U : 2U;
+    std::uint32_t value = lead & (0x7FU >> width);
+    for (std::size_t i = 1; i < width; ++i) value = (value << 6) | (static_cast<unsigned char>(text[i]) & 0x3FU);
+    return value;
+}
+
+std::string numeric_literal_text(const Token& token) {
+    auto text = std::string_view(token.text);
+    if (token.numeric_suffix) text.remove_suffix(token.numeric_suffix->spelling.size());
+    std::string result(text);
+    std::erase(result, '\'');
+    if (token.kind == TokenKind::Float && result.find_first_of(".eE") == std::string::npos)
+        result += ".0";
+    return result;
 }
 
 std::string decode_string_literal(std::string_view literal) {

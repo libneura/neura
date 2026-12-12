@@ -2,6 +2,7 @@
 
 #include "neura-ir/integer.hpp"
 #include "neura-ir/kernel_signature.hpp"
+#include "neura-ir/pointer_safety.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -84,8 +85,25 @@ Effects unknown_effects() {
 }
 
 bool value_type(const IrType& type) {
-    return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float;
+    return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
+           type.kind == TypeKind::Char;
 }
+
+namespace {
+
+std::set<SymbolId> soft_cell_fields(const IrProgram& program) {
+    std::set<SymbolId> fields;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto& field = program.symbols[id];
+        if (field.kind == SymbolKind::Field && field.owner < program.symbols.size() &&
+            soft_cell_class(program, field.owner)) {
+            fields.insert(id);
+        }
+    }
+    return fields;
+}
+
+} // namespace
 
 SymbolId EffectAnalysis::callee(const IrNode& node) const {
     if (node.op == IrOp::Call) return node.symbol;
@@ -95,12 +113,13 @@ SymbolId EffectAnalysis::callee(const IrNode& node) const {
 
 EffectAnalysis::EffectAnalysis(const IrProgram& program)
     : program_(program), owned_(std::make_unique<PurityAnalysis>(program)), purity_(*owned_), dispatch_(program),
-      unknown_(unknown_effects()) {
+      unknown_(unknown_effects()), soft_fields_(soft_cell_fields(program)) {
     build();
 }
 
 EffectAnalysis::EffectAnalysis(const IrProgram& program, const PurityAnalysis& purity)
-    : program_(program), purity_(purity), dispatch_(program), unknown_(unknown_effects()) {
+    : program_(program), purity_(purity), dispatch_(program), unknown_(unknown_effects()),
+      soft_fields_(soft_cell_fields(program)) {
     build();
 }
 
@@ -325,7 +344,7 @@ void EffectAnalysis::add(const IrNode& node, Effects& effects) const {
         break;
     case IrOp::Binary: {
         const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
         const bool safe = scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
         if (!safe) effects.may_trap = true;
         if (operand == TypeKind::String) effects.allocates = true;
@@ -368,6 +387,9 @@ void EffectAnalysis::add(const IrNode& node, Effects& effects) const {
         break;
     case IrOp::String:
     case IrOp::Allocate:
+    case IrOp::RetainCellStorage:
+    case IrOp::RetainObjectStorage:
+    case IrOp::RegisterSoftCell:
     case IrOp::Collection:
     case IrOp::RepeatCollection:
     case IrOp::Tuple:
@@ -428,18 +450,6 @@ void EffectAnalysis::add(const IrNode& node, Effects& effects) const {
         effects.merge(unknown_);
         effects.scheduler = true;
         break;
-    case IrOp::HookRead:
-    case IrOp::HookAdmit: {
-        // A class hook event is a call with effects, whatever its clause
-        // does (docs/design/Hooks030.md, Optimization and tiers): it is
-        // never repeated, merged, hoisted or removed. A hook cannot use the
-        // scheduler (E0544) and makes no host request of its own.
-        auto event = unknown_;
-        event.scheduler = false;
-        event.host = false;
-        effects.merge(event);
-        break;
-    }
     case IrOp::ReferencePlace:
         // The local escapes as a mutable reference.
         effects.local_reads.insert(node.symbol);
@@ -453,6 +463,7 @@ void EffectAnalysis::add(const IrNode& node, Effects& effects) const {
         break;
     }
     children(node);
+    if (effects.allocates) insert_all(effects.field_writes, soft_fields_);
 }
 
 } // namespace neura::optimization

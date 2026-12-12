@@ -1,0 +1,21 @@
+error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'claim', which issues a host request
+   --> $DIR/handoff-parallel-worker.nra:16:5
+    |
+  8 |     match (streams.adopt(connection)) {
+    |            ------------------------- calls 'adopt'
+...
+ 16 |     parallel.map<accepted.AcceptedConnection, bool>(connections, served, parallel.limits(10...
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
+    |                                                                  ------ calls 'served'
+   ::: $ROOT/stdlib/std/net/tcp-stream.nra:342:9
+    |
+342 |         handoff.claim(handoff.KindTcp, connection.id, connection.label)?;
+    |         --------------------------------------------------------------- calls 'claim'
+   ::: $ROOT/stdlib/std/net/internal/handoff.nra:37:92
+    |
+ 37 | ...func(kind: int, id: int64, label: string) -> Result<Unit> => match (adopt_host(kind, id)) {
+    |                                                                        -------------------- issues a host request here
+    |
+    = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
+
+For more information about this error, try `neura explain E0601`.

@@ -1,0 +1,7 @@
+error[E0417]: 'Box' is a generic class: only an instance of a generic enum can be named here; write Box<...> where a type is expected
+ --> $DIR/type-application-generic-class.nra:4:16
+  |
+4 | const IntBox = Box<int>;
+  |                ^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

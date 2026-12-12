@@ -1,8 +1,8 @@
 // #Pure on a generic function is decided per specialization: the int32
 // specialization of a sum through Additive is pure (edge case 109).
-let.promote _ = import:Std.Core.Arithmetic;
-#Pure
-let sum = func<T: Additive<T>>(items: T[]) -> T {
+import * from Std.Core.Arithmetic;
+.Pure
+const sum = func<T: Additive<T>>(items: T[]) -> T {
     let total = T.zero();
     for (let item in items) {
         total = T.add(total, item);

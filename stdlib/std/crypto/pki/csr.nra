@@ -1,23 +1,23 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let.promote _ = import:Std.Crypto.Pki.Name;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
-let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let der = import:Std.Crypto.Pki.Der;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let names = import:Std.Crypto.Pki.Name;
-let oid_module = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let pem = import:Std.Crypto.Pki.Pem;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.Extensions;
+import * from Std.Crypto.Pki.GeneralName;
+import * from Std.Crypto.Pki.Name;
+import * from Std.Crypto.Pki.Oid;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import * from Std.Crypto.Pki.SignatureVerifier;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Crypto.Pki.Name as names;
+import Std.Crypto.Pki.Oid as oid_module;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief PKCS #10 certification requests (RFC 2986) (Stdlib.md section 21.10): parsing, and building one from a
 /// caller-supplied signing function.
@@ -25,25 +25,25 @@ let writer = import:Std.Crypto.Pki.DerWriter;
 /// The extensionRequest attribute (PKCS #9, RFC 2985) is read into `extensions`, and challengePassword into
 /// `challenge_password`; every attribute also stays in `attributes`. Call `verify_signature` to check
 /// a parsed request against its own public key.
-/// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
-#Since("0.3.0")
+/// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
+.Since("0.3.0")
 export let Csr = module (
     /// @brief One Attribute: a type and the DER of each of its values.
-    #[Final, Since("0.3.0")]
-    export let Attribute = class (
+    .[Since("0.3.0")]
+    export const Attribute = class (
         export last type: Oid;
-        export last values: uint8[list][list];
+        export last values: List<List<uint8>>;
 
-        export let init = func(attribute: Oid, value_ders: uint8[list][list]) {
+        export const init = func(attribute: Oid, value_ders: List<List<uint8>>) {
             type = attribute;
             values = value_ders;
         };
 
         /// @brief The DER of SEQUENCE { type, SET OF values }.
-        export let encode = func -> uint8[list] => writer.sequence(new([writer.oid(type), writer.set(values)]));
+        export const encode = func -> List<uint8> => writer.sequence(new([writer.oid(type), writer.set(values)]));
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not Attribute) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is Attribute) {
                 return false;
             }
             last a = encode();
@@ -52,32 +52,34 @@ export let Csr = module (
                 && same(a, b);
         };
 
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             last a = encode();
             return der.hash_range(a, 0, a.length);
         };
 
-        export let.override to_string = func -> string => "Attribute(<redacted>)";
+        export override const to_string = func -> string => "Attribute(<redacted>)";
     );
 
     /// @brief A parsed certification request. Equal requests have equal DER.
-    #[Final, Since("0.3.0")]
-    export let CertificationRequest = class (
-        export last der_bytes: uint8[list];
+    .[Since("0.3.0")]
+    export const CertificationRequest = class (
+        export last der_bytes: List<uint8>;
         /// @brief The DER of CertificationRequestInfo, which the signature covers.
-        export last info_bytes: uint8[list];
+        export last info_bytes: List<uint8>;
         export last subject: Name;
         export last public_key: SubjectPublicKeyInfo;
-        export last attributes: Attribute[list];
+        export last attributes: List<Attribute>;
         /// @brief The extensions of the extensionRequest attribute (empty without one).
-        export last extensions: Extension[list];
-        export last challenge_password: Optional<string>;
+        export last extensions: List<Extension>;
+        export last challenge_password: string?;
         export last signature_algorithm: AlgorithmIdentifier;
-        export last signature: uint8[list];
+        export last signature: List<uint8>;
 
-        export let init = func(encoded: uint8[list], info: uint8[list], name: Name, key: SubjectPublicKeyInfo,
-            attrs: Attribute[list], requested: Extension[list], password: Optional<string>,
-            algorithm: AlgorithmIdentifier, signature_bytes: uint8[list]) {
+        /// @brief Takes the parts a successful `parse` read.
+        .Internal
+        export const init = func(encoded: List<uint8>, info: List<uint8>, name: Name, key: SubjectPublicKeyInfo,
+            attrs: List<Attribute>, requested: List<Extension>, password: string?,
+            algorithm: AlgorithmIdentifier, signature_bytes: List<uint8>) {
             der_bytes = encoded;
             info_bytes = info;
             subject = name;
@@ -89,41 +91,46 @@ export let Csr = module (
             signature = signature_bytes;
         };
 
-        /// @brief Checks the request's signature under its public key. A supplied verifier overrides
-        /// the library's AlgorithmVerifier.
-        /// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
-        #[NoDiscard, Since("0.3.0")]
-        export let verify_signature = func -> SignatureCheck {
+        /// @brief Checks the request's signature under its public key, with the signed part, the key, the
+        /// algorithm and the signature read again from `der_bytes`; an encoding that does not parse is Invalid. A
+        /// supplied verifier overrides the library's AlgorithmVerifier.
+        /// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
+        .[NoDiscard, Since("0.3.0")]
+        export const verify_signature = func -> SignatureCheck {
             return verify_signature(new algorithm_verifier.AlgorithmVerifier());
         } or func(verifier: SignatureVerifier) -> SignatureCheck {
-            return verifier.verify_signature(signature_algorithm, public_key, info_bytes, signature);
+            return match (parse(der_bytes)) {
+                Result.Ok(signed) => verifier.verify_signature(signed.signature_algorithm, signed.public_key,
+                    signed.info_bytes, signed.signature),
+                Result.Err(_) => SignatureCheck.Invalid,
+            };
         };
 
         /// @brief The requested subjectAltName entries, if the extensionRequest has them.
-        #NoDiscard
-        export let subject_alt_names = func -> Result<Optional<GeneralName[list]>> {
+        .NoDiscard
+        export const subject_alt_names = func -> Result<List<GeneralName>?> {
             for (let e in extensions) {
                 if (e.oid.matches(oids.SubjectAltName)) {
-                    return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.Some(
+                    return Result<List<GeneralName>?>.Ok(Optional<List<GeneralName>>.Some(
                         extensions_module_names(e.value)?));
                 }
             }
-            return Result<Optional<GeneralName[list]>>.Ok(Optional<GeneralName[list]>.None);
+            return Result<List<GeneralName>?>.Ok(Optional<List<GeneralName>>.None);
         };
 
-        export let.override equals = func(other: class) -> bool => other is CertificationRequest
+        export override const equals = func(other: class) -> bool => other is CertificationRequest
             && same(der_bytes, (other as CertificationRequest).der_bytes);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief A fixed placeholder for a request that may contain a challenge password.
-        export let.override to_string = func -> string => "CertificationRequest(<redacted>)";
+        export override const to_string = func -> string => "CertificationRequest(<redacted>)";
     );
 
-    let extensions_module_names = func(value: uint8[list]) -> Result<GeneralName[list]> =>
+    let extensions_module_names = func(value: List<uint8>) -> Result<List<GeneralName>> =>
         extensions.parse_general_names(value);
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -139,10 +146,10 @@ export let Csr = module (
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
     /// @brief Parses a DER certification request (version v1 only).
-    #[NoDiscard, Since("0.3.0")]
-    export let parse = func(bytes: uint8[list]) -> Result<CertificationRequest> {
+    .[NoDiscard, Since("0.3.0")]
+    export let parse = func(bytes: List<uint8>) -> Result<CertificationRequest> {
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return fail<CertificationRequest>(0, "CertificationRequest must be a SEQUENCE");
         }
         let r = top.reader();
@@ -161,26 +168,26 @@ export let Csr = module (
         last subject = names.parse(ir.next_universal(der.TagSequence, "subject")?)?;
         last key = public_keys.parse(ir.next_universal(der.TagSequence, "subjectPKInfo")?)?;
         last attrs_element = ir.next()?;
-        if (not attrs_element.is_context(0) || not attrs_element.constructed) {
+        if (!attrs_element.is_context(0) || !attrs_element.constructed) {
             return fail<CertificationRequest>(attrs_element.offset, "attributes must be [0] IMPLICIT SET");
         }
         ir.finish()?;
-        let attributes: Attribute[list] = new;
-        let requested: Extension[list] = new;
+        let attributes: List<Attribute> = new;
+        let requested: List<Extension> = new;
         let password = Optional<string>.None;
         for (let a in attrs_element.children()?) {
-            if (not a.is_universal(der.TagSequence)) {
+            if (!a.is_universal(der.TagSequence)) {
                 return fail<CertificationRequest>(a.offset, "Attribute must be a SEQUENCE");
             }
             let ar = a.reader();
             last type = (ar.next_universal(der.TagOid, "attribute type")?).oid()?;
             last set = ar.next_universal(der.TagSet, "attribute values")?;
             ar.finish()?;
-            let values: uint8[list][list] = new;
+            let values: List<List<uint8>> = new;
             for (let v in set.children()?) {
                 values.append(v.encoded());
                 if (type.matches(oids.ExtensionRequest)) {
-                    if (not v.is_universal(der.TagSequence)) {
+                    if (!v.is_universal(der.TagSequence)) {
                         return fail<CertificationRequest>(v.offset, "extensionRequest must hold Extensions");
                     }
                     for (let item in v.children()?) {
@@ -200,13 +207,13 @@ export let Csr = module (
     };
 
     /// @brief The only CERTIFICATE REQUEST block of PEM text, parsed.
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let parse_pem = func(text: string) -> Result<CertificationRequest> =>
         parse(pem.decode(text, "CERTIFICATE REQUEST")?);
 
     /// @brief Checks the request's signature under its public key using the library verifier or a supplied verifier.
-    /// @see [Std.Crypto.Pki.Csr](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Csr)
-    #[NoDiscard, Since("0.3.0")]
+    /// @see [Std.Crypto.Pki.Csr](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Csr)
+    .[NoDiscard, Since("0.3.0")]
     export let verify_signature = func(request: CertificationRequest) -> SignatureCheck {
         return request.verify_signature();
     } or func(request: CertificationRequest, verifier: SignatureVerifier) -> SignatureCheck {
@@ -214,9 +221,9 @@ export let Csr = module (
     };
 
     /// @brief The extensionRequest attribute carrying the extensions.
-    #[NoDiscard, Since("0.3.0")]
-    export let extension_request = func(items: Extension[list]) -> Attribute {
-        let encoded: uint8[list][list] = new;
+    .[NoDiscard, Since("0.3.0")]
+    export let extension_request = func(items: List<Extension>) -> Attribute {
+        let encoded: List<List<uint8>> = new;
         for (let e in items) {
             encoded.append(e.encode());
         }
@@ -225,18 +232,18 @@ export let Csr = module (
 
     /// @brief The challengePassword attribute (a PrintableString when every character allows it, else
     /// UTF8String).
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let challenge_password = func(password: string) -> Attribute {
         let printable = true;
         for (let i = 0; i < password.byte_length; i++) {
             last c = password.byte_at(i);
-            if (not ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 32 || c == 39
+            if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 32 || c == 39
                 || c == 40 || c == 41 || c == 43 || c == 44 || c == 45 || c == 46 || c == 47 || c == 58
                 || c == 61 || c == 63)) {
                 printable = false;
             }
         }
-        last value = printable ? writer.printable_string(password) : writer.utf8_string(password);
+        last value = if (printable) writer.printable_string(password) else writer.utf8_string(password);
         return new Attribute(oid_module.of(oids.ChallengePassword), new([value]));
     };
 
@@ -244,10 +251,10 @@ export let Csr = module (
     /// attributes) signed by `sign`, which receives the DER of CertificationRequestInfo and returns the
     /// signature bytes for `algorithm`. The function is the caller's signer (a private key never enters this
     /// module).
-    #[NoDiscard, Since("0.3.0")]
-    export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: Attribute[list],
-        algorithm: AlgorithmIdentifier, sign: func(uint8[list]) -> uint8[list]) -> uint8[list] {
-        let encoded: uint8[list][list] = new;
+    .[NoDiscard, Since("0.3.0")]
+    export let build = func(subject: Name, public_key: SubjectPublicKeyInfo, attributes: List<Attribute>,
+        algorithm: AlgorithmIdentifier, sign: func(List<uint8>) -> List<uint8>) -> List<uint8> {
+        let encoded: List<List<uint8>> = new;
         for (let a in attributes) {
             encoded.append(a.encode());
         }
@@ -260,7 +267,7 @@ export let Csr = module (
     };
 
     /// @brief The content length of an encoded SET (its header is 2 to 6 bytes).
-    let set_content_length = func(encoded: uint8[list]) -> int {
+    let set_content_length = func(encoded: List<uint8>) -> int {
         match (der.parse(encoded)) {
             Result.Ok(e) => {
                 return e.length;

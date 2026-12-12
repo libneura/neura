@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Digest.Crc32`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Digest.Crc32`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,22 +17,22 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Crc32** · [`export let Crc32 = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L17)
-  A running checksum. A new one, or one after reset, has the value 0, the checksum of no bytes. Tagged `#Final`.
-- **Crc32.Crc32** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L22)
+- **Crc32** · [`export const Crc32 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L16)
+  A running checksum. A new one, or one after reset, has the value 0, the checksum of no bytes.
+- **Crc32.Crc32** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L21)
   Initializes the checksum of an empty byte stream.
-- **Crc32.Crc32** · [`export let update = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L26)
+- **Crc32.Crc32** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L25)
   Adds the bytes to the checksum.
-- **Crc32.Crc32** · [`export let value = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L33)
-  The checksum of every byte added since creation or the last reset. Reading it does not end the computation. Tagged `#Pure`.
-- **Crc32.Crc32** · [`export let reset = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L36)
+- **Crc32.Crc32** · [`export const value = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L32)
+  The checksum of every byte added since creation or the last reset. Reading it does not end the computation. Tagged `.Pure`.
+- **Crc32.Crc32** · [`export const reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L35)
   Restores the initial register and discards the previous checksum state.
-- **Crc32.Crc32** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L41)
+- **Crc32.Crc32** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L40)
   Names the hasher.
-- **Crc32** · [`export let create = func -> Crc32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L46)
-  A new checksum with no bytes added. Tagged `#Pure`, `#ThreadSafe`.
-- **Crc32** · [`export let of = func(bytes: uint8[list]) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/crc32.nra#L50)
-  The checksum of the bytes. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+- **Crc32** · [`export let create = func -> Crc32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L45)
+  A new checksum with no bytes added. Tagged `.Pure`, `.ThreadSafe`.
+- **Crc32** · [`export let of = func(bytes: List<uint8>) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/crc32.nra#L49)
+  The checksum of the bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -62,4 +62,4 @@ These are for integrity checks and content addressing. The library makes no clai
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is task-safe: the checksum runs on a built-in kernel and keeps no module state, so a spawned task or a parallel item can compute one. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is task-safe: the checksum runs on a built-in kernel and keeps no module state, so a spawned task or a parallel item can compute one. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

@@ -1,13 +1,13 @@
 // run-options: --gpu=off --deny-entropy
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: JWE content encryption key must differ from its AES-GCM wrapping key
-let jwe = import:Std.Crypto.Token.Jwe;
-let program = import:Std.Program;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        last material: uint8[list] = new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-        last iv: uint8[list] = new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last material: List<uint8> = new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        last iv: List<uint8> = new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
         last key = new jwe.GcmWrappingKey(jwe.ContentEncryption.A128Gcm, jwe.GcmWrapAlgorithm.A128GcmKw, material);
         let _ = jwe.seal_with(key, new, material, iv, iv);
         return program.ExitCode.Ok;

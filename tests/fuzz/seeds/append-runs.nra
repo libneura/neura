@@ -1,0 +1,20 @@
+// A seed for the image fuzzer (tests/fuzz/README.md): standard-library
+// helpers whose loops the converter turns into append-run exits (a repeat in
+// Lists.filled and text ranges in StringBuilder.append), whose clamps the
+// fuzzer aims at.
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+
+let AppendRuns = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let filled = lists.filled<int64>(7, 5);
+        let b = builders.create();
+        b.append("left ");
+        b.append(args.length.to_string());
+        b.append(" right");
+        console.print_line(b.to_string() + " " + filled.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);

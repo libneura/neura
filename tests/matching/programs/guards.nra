@@ -1,33 +1,30 @@
 // Guards, nested and tuple patterns in match (docs/design/Matching030.md).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
 
-let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
-let Link = class (
-    export last item: Tree;
-    export let init = func(item: Tree) => set;
-);
-let Branch = enum (Leaf(int), Node(Link, Link));
-let Tree = enum (Leaf(int), Node(Branch, Link));
-let Light = enum (Red, Yellow, Green);
+const Shape = enum (Dot, Line(int), Box { size: (int, int), label: string? });
+let Link = class (export item: Tree);
+const Branch = enum (Leaf(int), Node(Link, Link));
+const Tree = enum (Leaf(int), Node(Branch, Link));
+const Light = enum (Red, Yellow, Green);
 
-let area = func(shape: Shape) -> int {
+const area = func(shape: Shape) -> int {
     return match (shape) {
         Shape.Dot => 0,
         Shape.Line(length) if length < 0 => 0,
         Shape.Line(length) => length,
-        Shape.Box { size: [width, height], label: Optional.Some(_) } => width * height,
-        Shape.Box { size: [width, _], label: Optional.None } => width,
+        Shape.Box { size: (width, height), label: Optional.Some(_) } => width * height,
+        Shape.Box { size: (width, _), label: Optional.None } => width,
     };
 };
 
-let trace = func(text: string, result: bool) -> bool {
+const trace = func(text: string, result: bool) -> bool {
     console.print_line(text);
     return result;
 };
 
-let leftmost = func(tree: Tree) -> int {
+const leftmost = func(tree: Tree) -> int {
     return match (tree) {
         Tree.Leaf(value) => value,
         Tree.Node(Branch.Leaf(a), _) => a,
@@ -35,19 +32,19 @@ let leftmost = func(tree: Tree) -> int {
     };
 };
 
-let pair = func(a: Light, b: Light) -> int => match ([a, b]) {
-    [Light.Red, _] => 1,
-    [_, Light.Red] => 2,
+const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
+    (Light.Red, _) => 1,
+    (_, Light.Red) => 2,
     _ => 3,
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.println("{}", area(Shape.Dot));
         console.println("{}", area(Shape.Line(-4)));
         console.println("{}", area(Shape.Line(7)));
-        console.println("{}", area(Shape.Box { size: [3, 4], label: Optional<string>.Some("box") }));
-        console.println("{}", area(Shape.Box { size: [3, 4], label: Optional<string>.None }));
+        console.println("{}", area(Shape.Box { size: (3, 4), label: Optional<string>.Some("box") }));
+        console.println("{}", area(Shape.Box { size: (3, 4), label: Optional<string>.None }));
         console.println("{}", leftmost(Tree.Node(Branch.Node(new Link(Tree.Leaf(5)), new Link(Tree.Leaf(6))), new Link(Tree.Leaf(7)))));
         console.println("{} {} {}", pair(Light.Red, Light.Green), pair(Light.Green, Light.Red), pair(Light.Green, Light.Yellow));
         // Guards run in order after their pattern; a false guard's effect stays.

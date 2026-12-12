@@ -1,13 +1,13 @@
-let hosts = import:Std.Net.Dns.HostsFile;
-let ips = import:Std.Net.Core.IpAddr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let naptr = import:Std.Net.Dns.NaptrLookup;
-let resolv = import:Std.Net.Dns.ResolvConf;
-let srv = import:Std.Net.Dns.SrvLookup;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let v4 = import:Std.Net.Core.Ipv4Addr;
+import Std.Net.Dns.HostsFile as hosts;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Net.Dns.NaptrLookup as naptr;
+import Std.Net.Dns.ResolvConf as resolv;
+import Std.Net.Dns.SrvLookup as srv;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Core.Ipv4Addr as v4;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Dns value classes agree.
 let ToStringHashTests = module (
@@ -18,8 +18,8 @@ let ToStringHashTests = module (
     };
 
     let differ = func(a: class, b: class) {
-        test.assert(not a.equals(b));
-        test.assert(not b.equals(a));
+        test.assert(!a.equals(b));
+        test.assert(!b.equals(a));
     };
 
     let name = func(text: string) -> names.DnsName => test.assert_ok<names.DnsName>(names.parse(text));

@@ -1,0 +1,24 @@
+// Accepted without W0006: a nil test of an owner field narrows the field
+// inside the branch, since nothing else can hold that owner.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Holder = class (
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const run = func(holder: Holder) -> int64 {
+    if (holder.owner) {
+        let x = (holder.owner as UniquePointer<Point>).with_read<int64>(func(point: Point) -> int64 => point.x);
+        return x + take((holder.owner as UniquePointer<Point>).move());
+    }
+    if (holder.owner == nil) {
+        return 0;
+    }
+    return take((holder.owner as UniquePointer<Point>).move());
+};

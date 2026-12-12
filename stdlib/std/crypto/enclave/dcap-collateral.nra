@@ -1,44 +1,44 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let algorithms = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let dcap = import:Std.Crypto.Enclave.Dcap;
-let der = import:Std.Crypto.Pki.Der;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hashing = import:Std.Core.Hash;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let json = import:Std.Encoding.Json;
-let name = import:Std.Crypto.Pki.Name;
-let path = import:Std.Crypto.Pki.PathValidation;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let strings = import:Std.Text.Strings;
-let utf8 = import:Std.Encoding.Utf8;
-let verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.AlgorithmIdentifier as algorithms;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Enclave.Dcap as dcap;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Core.Hash as hashing;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Encoding.Json as json;
+import Std.Crypto.Pki.Name as name;
+import Std.Crypto.Pki.PathValidation as path;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Text.Strings as strings;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Pki.AlgorithmVerifier as verifier;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Offline Intel SGX v3 and TDX v4 collateral validation for Dcap.verify.
 ///
 /// The caller supplies the exact signed TCB Info v3 and QE Identity v2 JSON bodies, their signatures and
 /// signing certificates, the PCK issuer certificate, and the root and PCK full CRLs. The validation instant
 /// and the Intel trust anchor come through Dcap.verify. The allowed TCB status policy defaults to UpToDate.
-/// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-#Since("0.3.0")
+/// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+.Since("0.3.0")
 export let DcapCollateral = module (
     const IntelSgxExtension = "1.2.840.113741.1.13.1";
     const AuthorityKeyIdentifier = "2.5.29.35";
     const CrlNumber = "2.5.29.20";
 
     /// @brief Intel platform, QE, or TDX module TCB statuses the caller can explicitly allow. Revoked always fails.
-    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    #Since("0.3.0")
-    export let TcbStatus = enum (
+    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+    .Since("0.3.0")
+    export const TcbStatus = enum (
         UpToDate, SwHardeningNeeded, ConfigurationNeeded, ConfigurationAndSwHardeningNeeded,
         OutOfDate, OutOfDateConfigurationNeeded
     );
@@ -58,52 +58,52 @@ export let DcapCollateral = module (
     let before = func(left: instant.Instant, right: instant.Instant) -> bool =>
         left.epoch_seconds < right.epoch_seconds || (left.epoch_seconds == right.epoch_seconds && left.nanos < right.nanos);
 
-    let valid_window = func(at, issued, next: instant.Instant) -> bool => not before(at, issued) && before(at, next);
+    let valid_window = func(at, issued, next: instant.Instant) -> bool => !before(at, issued) && before(at, next);
 
-    let check_status = func(status: string, allowed: TcbStatus[list]) -> Result<Unit> {
+    let check_status = func(status: string, allowed: List<TcbStatus>) -> Result<Unit> {
         for (let value in allowed) {
             if (status == wire_status(value)) {
                 return Result<Unit>.Ok(Unit.Value);
             }
         }
-        return Result<Unit>.Err(error.custom("crypto.dcap_tcb_status", "DCAP status refused by policy: " .. status));
+        return Result<Unit>.Err(error.custom("crypto.dcap_tcb_status", "DCAP status refused by policy: " + status));
     };
 
     /// @brief A signed Intel collateral body and its directly Intel-rooted signing certificate.
-    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    #[Final, Since("0.3.0")]
-    export let SignedJson = class (
+    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+    .[Since("0.3.0")]
+    export const SignedJson = class (
         /// @brief Exact UTF-8 JSON signed by Intel, without its outer response envelope.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
         export last body: string;
-        last raw_signature: uint8[list];
-        last signer: uint8[list];
+        last raw_signature: List<uint8>;
+        last signer: List<uint8>;
 
         /// @brief Copies the 64-byte signature and signing certificate DER alongside the signed JSON text.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let init = func(payload: string, signature_bytes, signer_certificate: uint8[list]) {
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export const init = func(payload: string, signature_bytes, signer_certificate: List<uint8>) {
             body = payload;
             raw_signature = words.copy(signature_bytes);
             signer = words.copy(signer_certificate);
         };
 
         /// @brief A copy of the fixed-width P-256 signature.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #[NoDiscard, Since("0.3.0")]
-        export let signature_bytes = func -> uint8[list] => words.copy(raw_signature);
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .[NoDiscard, Since("0.3.0")]
+        export const signature_bytes = func -> List<uint8> => words.copy(raw_signature);
 
         /// @brief A copy of the signing certificate.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #[NoDiscard, Since("0.3.0")]
-        export let certificate_der = func -> uint8[list] => words.copy(signer);
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .[NoDiscard, Since("0.3.0")]
+        export const certificate_der = func -> List<uint8> => words.copy(signer);
 
         /// @brief Whether the signed content, signature and signing certificate are equal.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
-            if (other is not right: SignedJson) {
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export override const equals = func(other: class) -> bool {
+            if (other !is right: SignedJson) {
                 return false;
             }
             return body == right.body && constant_time.ct_eq(raw_signature, right.signature_bytes())
@@ -111,9 +111,9 @@ export let DcapCollateral = module (
         };
 
         /// @brief A hash of the signed body and supporting bytes.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let.override hash_code = func -> uint32 {
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export override const hash_code = func -> uint32 {
             let hash = body.hash_code();
             for (let byte in raw_signature) {
                 hash = hashing.combine(hash, byte as uint32);
@@ -125,9 +125,9 @@ export let DcapCollateral = module (
         };
 
         /// @brief The type without the signed body.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.SignedJson";
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export override const to_string = func -> string => "DcapCollateral.SignedJson";
     );
 
     let key_usage = func(cert: certificate.Certificate, bit: int) -> bool => match (cert.key_usage) {
@@ -135,7 +135,7 @@ export let DcapCollateral = module (
         Optional.None => false,
     };
 
-    let parse_certificate = func(bytes: uint8[list]) -> Result<certificate.Certificate> {
+    let parse_certificate = func(bytes: List<uint8>) -> Result<certificate.Certificate> {
         if (bytes.length == 0 || bytes.length > 8192) {
             return failure<certificate.Certificate>("Intel collateral certificate exceeds its size bound");
         }
@@ -145,7 +145,7 @@ export let DcapCollateral = module (
     let authenticate_json = func(info: SignedJson, signer: certificate.Certificate, root: certificate.Certificate,
         at: instant.Instant) -> Result<json.JsonValue> {
         if (info.body.byte_length == 0 || info.body.byte_length > 65536 || signer.is_ca()
-            || not key_usage(signer, extensions.DigitalSignature)
+            || !key_usage(signer, extensions.DigitalSignature)
             || signer.public_key.key_algorithm != public_keys.KeyAlgorithm.Ec
             || signer.public_key.parameter_set != "P-256") {
             return failure<json.JsonValue>("invalid Intel collateral signer or document size");
@@ -156,49 +156,49 @@ export let DcapCollateral = module (
         }
         let options = new path.ValidationOptions(at);
         options.strict_profile = false;
-        let _ = path.validate(signer, new, new([root]), options)?;
-        last key = ecdsa.parse_public_key(ecdsa.Curve.P256, signer.public_key.key)?;
+        last validated = (path.validate(signer, new, new([root]), options)?).chain[0];
+        last key = ecdsa.parse_public_key(ecdsa.Curve.P256, validated.public_key.key)?;
         let checker = new ecdsa.EcdsaVerifier(key, Algorithm.Sha256);
-        if (not checker.verify_raw(words.utf8(info.body), info.signature_bytes())) {
+        if (!checker.verify_raw(words.utf8(info.body), info.signature_bytes())) {
             return failure<json.JsonValue>("invalid Intel signed JSON signature");
         }
         return json.parse_ordered_members(info.body);
     };
 
-    let object = func(value: json.JsonValue) -> Result<[string, json.JsonValue][list]> {
+    let object = func(value: json.JsonValue) -> Result<List<(string, json.JsonValue)>> {
         match (value) {
             json.JsonValue.Object(members) => {
                 if (members.length > 32) {
-                    return failure<[string, json.JsonValue][list]>("too many Intel collateral object members");
+                    return failure<List<(string, json.JsonValue)>>("too many Intel collateral object members");
                 }
                 for (let i = 0; i < members.length; i++) {
                     for (let j = 0; j < i; j++) {
                         if (members[i][0] == members[j][0]) {
-                            return failure<[string, json.JsonValue][list]>("duplicate Intel collateral JSON member");
+                            return failure<List<(string, json.JsonValue)>>("duplicate Intel collateral JSON member");
                         }
                     }
                 }
-                return Result<[string, json.JsonValue][list]>.Ok(members);
+                return Result<List<(string, json.JsonValue)>>.Ok(members);
             },
             _ => {
-                return failure<[string, json.JsonValue][list]>("expected an Intel collateral JSON object");
+                return failure<List<(string, json.JsonValue)>>("expected an Intel collateral JSON object");
             },
         }
     };
 
-    let field = func(members: [string, json.JsonValue][list], name: string) -> Result<json.JsonValue> =>
+    let field = func(members: List<(string, json.JsonValue)>, name: string) -> Result<json.JsonValue> =>
         match (json.member(members, name)) {
             Optional.Some(value) => Result<json.JsonValue>.Ok(value),
-            Optional.None => failure<json.JsonValue>("missing Intel collateral field " .. name),
+            Optional.None => failure<json.JsonValue>("missing Intel collateral field " + name),
         };
 
-    let text = func(members: [string, json.JsonValue][list], name: string) -> Result<string> =>
+    let text = func(members: List<(string, json.JsonValue)>, name: string) -> Result<string> =>
         match (field(members, name)?) {
             json.JsonValue.Text(value) => Result<string>.Ok(value),
-            _ => failure<string>("invalid Intel collateral text field " .. name),
+            _ => failure<string>("invalid Intel collateral text field " + name),
         };
 
-    let integer = func(members: [string, json.JsonValue][list], name: string, maximum: int64) -> Result<int> {
+    let integer = func(members: List<(string, json.JsonValue)>, name: string, maximum: int64) -> Result<int> {
         match (field(members, name)?) {
             json.JsonValue.Number(number) => {
                 match (json.number_to_int64(number)) {
@@ -210,93 +210,93 @@ export let DcapCollateral = module (
             },
             _ => {},
         }
-        return failure<int>("invalid Intel collateral integer field " .. name);
+        return failure<int>("invalid Intel collateral integer field " + name);
     };
 
-    let hex_value = func(members: [string, json.JsonValue][list], name: string, size: int) -> Result<uint8[list]> {
+    let hex_value = func(members: List<(string, json.JsonValue)>, name: string, size: int) -> Result<List<uint8>> {
         last value = text(members, name)?;
         if (value.byte_length != 2 * size) {
-            return failure<uint8[list]>("invalid Intel collateral hex field width " .. name);
+            return failure<List<uint8>>("invalid Intel collateral hex field width " + name);
         }
         return hex.decode(value);
     };
 
-    let array = func(members: [string, json.JsonValue][list], name: string, maximum: int)
-        -> Result<json.JsonValue[list]> {
+    let array = func(members: List<(string, json.JsonValue)>, name: string, maximum: int)
+        -> Result<List<json.JsonValue>> {
         match (field(members, name)?) {
             json.JsonValue.Array(values) if values.length > 0 && values.length <= maximum => {
-                return Result<json.JsonValue[list]>.Ok(values);
+                return Result<List<json.JsonValue>>.Ok(values);
             },
             _ => {
-                return failure<json.JsonValue[list]>("invalid Intel collateral array field " .. name);
+                return failure<List<json.JsonValue>>("invalid Intel collateral array field " + name);
             },
         }
     };
 
-    let date = func(members: [string, json.JsonValue][list], name: string) -> Result<instant.Instant> {
+    let date = func(members: List<(string, json.JsonValue)>, name: string) -> Result<instant.Instant> {
         last value = text(members, name)?;
         if (value.byte_length != 20 || value.byte_at(19) != 90) {
-            return failure<instant.Instant>("invalid Intel collateral timestamp " .. name);
+            return failure<instant.Instant>("invalid Intel collateral timestamp " + name);
         }
         return instant.parse(value);
     };
 
-    let check_json_window = func(members: [string, json.JsonValue][list], at: instant.Instant) -> Result<Unit> {
+    let check_json_window = func(members: List<(string, json.JsonValue)>, at: instant.Instant) -> Result<Unit> {
         last issued = date(members, "issueDate")?;
         last next = date(members, "nextUpdate")?;
-        if (not valid_window(at, issued, next) || integer(members, "tcbEvaluationDataNumber", 2147483647)? == 0) {
+        if (!valid_window(at, issued, next) || integer(members, "tcbEvaluationDataNumber", 2147483647)? == 0) {
             return failure<Unit>("Intel collateral is stale, premature or has invalid evaluation data");
         }
         return Result<Unit>.Ok(Unit.Value);
     };
 
     let PckTcb = class (
-        export last svns: uint8[list];
+        export last svns: List<uint8>;
         export last pce_svn: int;
-        export last pce_id: uint8[list];
-        export last fmspc: uint8[list];
+        export last pce_id: List<uint8>;
+        export last fmspc: List<uint8>;
 
-        export let init = func(components: uint8[list], svn: int, pce, family: uint8[list]) {
+        export let init = func(components: List<uint8>, svn: int, pce, family: List<uint8>) {
             svns = components;
             pce_svn = svn;
             pce_id = pce;
             fmspc = family;
         };
 
-        export let.override to_string = func -> string => "DcapCollateral.PckTcb";
+        export override let to_string = func -> string => "DcapCollateral.PckTcb";
     );
 
-    let pck_extension = func(cert: certificate.Certificate) -> Result<uint8[list]> =>
+    let pck_extension = func(cert: certificate.Certificate) -> Result<List<uint8>> =>
         match (cert.extension(IntelSgxExtension)) {
-            Optional.Some(ext) => Result<uint8[list]>.Ok(ext.value),
-            Optional.None => failure<uint8[list]>("missing Intel PCK extension"),
+            Optional.Some(ext) => Result<List<uint8>>.Ok(ext.value),
+            Optional.None => failure<List<uint8>>("missing Intel PCK extension"),
         };
 
-    let read_tcb = func(value: der.Element) -> Result<[uint8[list], int]> {
-        if (not value.is_universal(der.TagSequence)) {
-            return failure<[uint8[list], int]>("invalid Intel PCK TCB");
+    let read_tcb = func(value: der.Element) -> Result<(List<uint8>, int)> {
+        if (!value.is_universal(der.TagSequence)) {
+            return failure<(List<uint8>, int)>("invalid Intel PCK TCB");
         }
         let reader = value.reader();
         let svns = words.zeros(16);
         let seen: uint32 = 0;
         let pce_svn = -1;
-        let cpu_svn: uint8[list] = new;
-        last prefix = IntelSgxExtension .. ".2.";
+        let cpu_svn: List<uint8> = new;
+        last prefix = IntelSgxExtension + ".2.";
         for (let i = 0; reader.has_more(); i++) {
             if (i >= 18) {
-                return failure<[uint8[list], int]>("too many Intel PCK TCB fields");
+                return failure<(List<uint8>, int)>("too many Intel PCK TCB fields");
             }
             let entry = (reader.next_universal(der.TagSequence, "PCK TCB field")?).reader();
             last oid = (entry.next_universal(der.TagOid, "PCK TCB OID")?).oid()?;
             let number = 0;
             for (let n in 1 ..= 18) {
-                if (oid.dotted == (prefix .. n.to_string())) {
+                if (oid.dotted == (prefix + n.to_string())) {
                     number = n;
                     break;
                 }
             }
             if (number == 0 || (seen & ((1 as uint32) << number)) != 0) {
-                return failure<[uint8[list], int]>("unknown or repeated Intel PCK TCB field");
+                return failure<(List<uint8>, int)>("unknown or repeated Intel PCK TCB field");
             }
             seen = seen | ((1 as uint32) << number);
             last item = entry.next()?;
@@ -309,23 +309,23 @@ export let DcapCollateral = module (
                 svns[number - 1] = (item.small_integer(255)?) as uint8;
             }
         }
-        if (seen != 524286 || not constant_time.ct_eq(cpu_svn, svns)) {
-            return failure<[uint8[list], int]>("incomplete or inconsistent Intel PCK TCB");
+        if (seen != 524286 || !constant_time.ct_eq(cpu_svn, svns)) {
+            return failure<(List<uint8>, int)>("incomplete or inconsistent Intel PCK TCB");
         }
-        return Result<[uint8[list], int]>.Ok([svns, pce_svn]);
+        return Result<(List<uint8>, int)>.Ok((svns, pce_svn));
     };
 
     let check_platform_configuration = func(value: der.Element) -> Result<Unit> {
-        if (not value.is_universal(der.TagSequence)) {
+        if (!value.is_universal(der.TagSequence)) {
             return failure<Unit>("invalid Intel scalable PCK platform configuration");
         }
         let reader = value.reader();
-        let seen: string[list] = new;
-        last prefix = IntelSgxExtension .. ".7.";
+        let seen: List<string> = new;
+        last prefix = IntelSgxExtension + ".7.";
         while (reader.has_more()) {
             let entry = (reader.next_universal(der.TagSequence, "PCK platform configuration")?).reader();
             last field = (entry.next_universal(der.TagOid, "PCK platform configuration OID")?).oid()?;
-            if (field.dotted != (prefix .. "1") && field.dotted != (prefix .. "2") && field.dotted != (prefix .. "3")) {
+            if (field.dotted != (prefix + "1") && field.dotted != (prefix + "2") && field.dotted != (prefix + "3")) {
                 return failure<Unit>("unknown Intel scalable PCK platform configuration");
             }
             for (let name in seen) {
@@ -346,14 +346,14 @@ export let DcapCollateral = module (
             return failure<PckTcb>("Intel PCK extension exceeds its size bound");
         }
         last top = der.parse(bytes)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return failure<PckTcb>("invalid Intel PCK extension");
         }
         let reader = top.reader();
-        let seen: string[list] = new;
-        let fmspc: uint8[list] = new;
-        let pce_id: uint8[list] = new;
-        let svns: uint8[list] = new;
+        let seen: List<string> = new;
+        let fmspc: List<uint8> = new;
+        let pce_id: List<uint8> = new;
+        let svns: List<uint8> = new;
         let pce_svn = -1;
         let platform_type = -1;
         let platform_provisioning_id = false;
@@ -373,32 +373,32 @@ export let DcapCollateral = module (
             seen.append(oid.dotted);
             last value = entry.next()?;
             entry.finish()?;
-            if (oid.dotted == (IntelSgxExtension .. ".1") && scalable) {
+            if (oid.dotted == (IntelSgxExtension + ".1") && scalable) {
                 platform_provisioning_id = (value.octet_string()?).length == 16;
-            } else if (oid.dotted == (IntelSgxExtension .. ".2")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".2")) {
                 last parts = read_tcb(value)?;
                 svns = parts[0];
                 pce_svn = parts[1];
-            } else if (oid.dotted == (IntelSgxExtension .. ".3")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".3")) {
                 pce_id = value.octet_string()?;
-            } else if (oid.dotted == (IntelSgxExtension .. ".4")) {
+            } else if (oid.dotted == (IntelSgxExtension + ".4")) {
                 fmspc = value.octet_string()?;
-            } else if (oid.dotted == (IntelSgxExtension .. ".5")) {
-                if (not value.is_universal(der.TagEnumerated)) {
+            } else if (oid.dotted == (IntelSgxExtension + ".5")) {
+                if (!value.is_universal(der.TagEnumerated)) {
                     return failure<PckTcb>("invalid Intel PCK platform type");
                 }
                 platform_type = (value.small_integer(1)?) as int;
-            } else if (oid.dotted == (IntelSgxExtension .. ".6") && scalable) {
+            } else if (oid.dotted == (IntelSgxExtension + ".6") && scalable) {
                 platform_instance = (value.octet_string()?).length == 16;
-            } else if (oid.dotted == (IntelSgxExtension .. ".7") && scalable) {
+            } else if (oid.dotted == (IntelSgxExtension + ".7") && scalable) {
                 check_platform_configuration(value)?;
                 platform_configuration = true;
             } else if (scalable) {
                 return failure<PckTcb>("unsupported Intel scalable PCK component");
             }
         }
-        if ((scalable && (platform_type != 1 || not platform_provisioning_id || not platform_instance || not platform_configuration)) ||
-            (not scalable && platform_type != 0)) {
+        if ((scalable && (platform_type != 1 || !platform_provisioning_id || !platform_instance || !platform_configuration)) ||
+            (!scalable && platform_type != 0)) {
             return failure<PckTcb>("Intel PCK platform type or scalable configuration differs from the DCAP profile");
         }
         if (svns.length != 16 || pce_svn < 0 || pce_id.length != 2 || fmspc.length != 6) {
@@ -407,18 +407,18 @@ export let DcapCollateral = module (
         return Result<PckTcb>.Ok(new PckTcb(svns, pce_svn, pce_id, fmspc));
     };
 
-    let parse_component_svns = func(components: json.JsonValue[list]) -> Result<uint8[list]> {
+    let parse_component_svns = func(components: List<json.JsonValue>) -> Result<List<uint8>> {
         if (components.length != 16) {
-            return failure<uint8[list]>("Intel TCB level requires exactly sixteen component SVNs");
+            return failure<List<uint8>>("Intel TCB level requires exactly sixteen component SVNs");
         }
-        let result: uint8[list] = new;
+        let result: List<uint8> = new;
         for (let component in components) {
             result.append((integer(object(component)?, "svn", 255)?) as uint8);
         }
-        return Result<uint8[list]>.Ok(result);
+        return Result<List<uint8>>.Ok(result);
     };
 
-    let meets_svns = func(actual, required: uint8[list], first: int) -> bool {
+    let meets_svns = func(actual, required: List<uint8>, first: int) -> bool {
         for (let i = first; i < 16; i++) {
             if (actual[i] < required[i]) {
                 return false;
@@ -427,7 +427,7 @@ export let DcapCollateral = module (
         return true;
     };
 
-    let sort_key = func(sgx_svns, tdx_svns: uint8[list], pce_svn: int) -> uint8[list] {
+    let sort_key = func(sgx_svns, tdx_svns: List<uint8>, pce_svn: int) -> List<uint8> {
         let key = words.copy(sgx_svns);
         key.append((pce_svn >> 8) as uint8);
         key.append((pce_svn & 255) as uint8);
@@ -437,7 +437,7 @@ export let DcapCollateral = module (
         return key;
     };
 
-    let key_above = func(left, right: uint8[list]) -> bool {
+    let key_above = func(left, right: List<uint8>) -> bool {
         for (let i = 0; i < left.length; i++) {
             if (left[i] != right[i]) {
                 return left[i] > right[i];
@@ -446,34 +446,34 @@ export let DcapCollateral = module (
         return false;
     };
 
-    let platform_tcb = func(value: json.JsonValue, pck: PckTcb, tee_svns: uint8[list], at: instant.Instant)
+    let platform_tcb = func(value: json.JsonValue, pck: PckTcb, tee_svns: List<uint8>, at: instant.Instant)
         -> Result<string> {
         last fields = object(value)?;
         last tdx = tee_svns.length == 16;
-        if (text(fields, "id")? != (tdx ? "TDX" : "SGX") || integer(fields, "version", 3)? != 3
+        if (text(fields, "id")? != (if (tdx) "TDX" else "SGX") || integer(fields, "version", 3)? != 3
             || integer(fields, "tcbType", 0)? != 0
-            || not constant_time.ct_eq(hex_value(fields, "fmspc", 6)?, pck.fmspc)
-            || not constant_time.ct_eq(hex_value(fields, "pceId", 2)?, pck.pce_id)) {
+            || !constant_time.ct_eq(hex_value(fields, "fmspc", 6)?, pck.fmspc)
+            || !constant_time.ct_eq(hex_value(fields, "pceId", 2)?, pck.pce_id)) {
             return failure<string>("unsupported or mismatched Intel platform TCB information");
         }
         check_json_window(fields, at)?;
-        let previous_key: uint8[list] = new;
+        let previous_key: List<uint8> = new;
         let status = "";
         for (let level in array(fields, "tcbLevels", 64)?) {
             last entry = object(level)?;
             last requirements = object(field(entry, "tcb")?)?;
             last sgx_svns = parse_component_svns(array(requirements, "sgxtcbcomponents", 16)?)?;
             last pce_svn = integer(requirements, "pcesvn", 65535)?;
-            let tdx_svns: uint8[list] = new;
+            let tdx_svns: List<uint8> = new;
             let tdx_matches = true;
             if (tdx) {
                 // For a versioned TDX module, the first two TEE SVNs select that module below.
                 tdx_svns = parse_component_svns(array(requirements, "tdxtcbcomponents", 16)?)?;
-                last first = tee_svns[1] == 0 ? 0 : 2;
+                last first = if (tee_svns[1] == 0) 0 else 2;
                 tdx_matches = meets_svns(tee_svns, tdx_svns, first);
             }
             last key = sort_key(sgx_svns, tdx_svns, pce_svn);
-            if (previous_key.length != 0 && not key_above(previous_key, key)) {
+            if (previous_key.length != 0 && !key_above(previous_key, key)) {
                 return failure<string>("Intel platform TCB levels must have descending distinct SVN tuples");
             }
             previous_key = key;
@@ -493,9 +493,9 @@ export let DcapCollateral = module (
         return Result<string>.Ok(status);
     };
 
-    let u16 = func(bytes: uint8[list], offset: int) -> int => (bytes[offset] as int) | ((bytes[offset + 1] as int) << 8);
+    let u16 = func(bytes: List<uint8>, offset: int) -> int => (bytes[offset] as int) | ((bytes[offset + 1] as int) << 8);
 
-    let masked_matches = func(actual, expected, mask: uint8[list]) -> bool {
+    let masked_matches = func(actual, expected, mask: List<uint8>) -> bool {
         let different: uint8 = 0;
         for (let i = 0; i < actual.length; i++) {
             different = different | ((actual[i] & mask[i]) ^ expected[i]);
@@ -503,7 +503,7 @@ export let DcapCollateral = module (
         return different == 0;
     };
 
-    let component_tcb = func(fields: [string, json.JsonValue][list], svn: int, at: instant.Instant) -> Result<string> {
+    let component_tcb = func(fields: List<(string, json.JsonValue)>, svn: int, at: instant.Instant) -> Result<string> {
         let highest = 65536;
         let status = "";
         for (let level in array(fields, "tcbLevels", 64)?) {
@@ -530,19 +530,19 @@ export let DcapCollateral = module (
         return Result<string>.Ok(status);
     };
 
-    let qe_tcb = func(value: json.JsonValue, report: uint8[list], tee: dcap.Platform, at: instant.Instant)
+    let qe_tcb = func(value: json.JsonValue, report: List<uint8>, tee: dcap.Platform, at: instant.Instant)
         -> Result<string> {
         last fields = object(value)?;
-        last expected_id = tee == dcap.Platform.Tdx ? "TD_QE" : "QE";
+        last expected_id = if (tee == dcap.Platform.Tdx) "TD_QE" else "QE";
         if (text(fields, "id")? != expected_id || integer(fields, "version", 2)? != 2) {
             return failure<string>("unsupported Intel QE identity");
         }
         check_json_window(fields, at)?;
         last misc = words.slice(report, 16, 20);
-        if (not masked_matches(misc, hex_value(fields, "miscselect", 4)?, hex_value(fields, "miscselectMask", 4)?)
-            || not masked_matches(words.slice(report, 48, 64), hex_value(fields, "attributes", 16)?,
+        if (!masked_matches(misc, hex_value(fields, "miscselect", 4)?, hex_value(fields, "miscselectMask", 4)?)
+            || !masked_matches(words.slice(report, 48, 64), hex_value(fields, "attributes", 16)?,
                 hex_value(fields, "attributesMask", 16)?)
-            || not constant_time.ct_eq(words.slice(report, 128, 160), hex_value(fields, "mrsigner", 32)?)
+            || !constant_time.ct_eq(words.slice(report, 128, 160), hex_value(fields, "mrsigner", 32)?)
             || u16(report, 256) != integer(fields, "isvprodid", 65535)?) {
             return failure<string>("Intel quoting enclave does not match its signed identity");
         }
@@ -554,35 +554,35 @@ export let DcapCollateral = module (
         return Result<string>.Ok(status);
     };
 
-    let tdx_module = func(fields: [string, json.JsonValue][list], version: uint8) -> Result<[string, json.JsonValue][list]> {
+    let tdx_module = func(fields: List<(string, json.JsonValue)>, version: uint8) -> Result<List<(string, json.JsonValue)>> {
         last base = object(field(fields, "tdxModule")?)?;
         if (version == 0) {
-            return Result<[string, json.JsonValue][list]>.Ok(base);
+            return Result<List<(string, json.JsonValue)>>.Ok(base);
         }
-        let selected: [string, json.JsonValue][list] = new;
-        last wanted = "TDX_" .. strings.to_ascii_upper(hex.encode(new([version])));
+        let selected: List<(string, json.JsonValue)> = new;
+        last wanted = "TDX_" + strings.to_ascii_upper(hex.encode(new([version])));
         for (let item in array(fields, "tdxModuleIdentities", 64)?) {
             last identity = object(item)?;
             if (strings.to_ascii_upper(text(identity, "id")?) == wanted) {
                 if (selected.length != 0) {
-                    return failure<[string, json.JsonValue][list]>("duplicate Intel TDX module identity");
+                    return failure<List<(string, json.JsonValue)>>("duplicate Intel TDX module identity");
                 }
                 selected = identity;
             }
         }
         if (selected.length == 0) {
-            return failure<[string, json.JsonValue][list]>("no matching Intel TDX module identity");
+            return failure<List<(string, json.JsonValue)>>("no matching Intel TDX module identity");
         }
-        return Result<[string, json.JsonValue][list]>.Ok(selected);
+        return Result<List<(string, json.JsonValue)>>.Ok(selected);
     };
 
-    let tdx_module_tcb = func(tcb_info: json.JsonValue, report: uint8[list], at: instant.Instant) -> Result<string> {
+    let tdx_module_tcb = func(tcb_info: json.JsonValue, report: List<uint8>, at: instant.Instant) -> Result<string> {
         last version = report[1];
         last identity = tdx_module(object(tcb_info)?, version)?;
         last actual = words.slice(report, 112, 120);
-        if (not constant_time.ct_eq(words.slice(report, 64, 112), hex_value(identity, "mrsigner", 48)?)
-            || not constant_time.ct_eq(actual, words.zeros(8))
-            || not masked_matches(actual, hex_value(identity, "attributes", 8)?,
+        if (!constant_time.ct_eq(words.slice(report, 64, 112), hex_value(identity, "mrsigner", 48)?)
+            || !constant_time.ct_eq(actual, words.zeros(8))
+            || !masked_matches(actual, hex_value(identity, "attributes", 8)?,
                 hex_value(identity, "attributesMask", 8)?)) {
             return failure<string>("TDX module signer or SEAM attributes differ from the signed identity");
         }
@@ -597,7 +597,7 @@ export let DcapCollateral = module (
     };
 
     let check_crl_extensions = func(wrapper: der.Element, issuer: certificate.Certificate) -> Result<Unit> {
-        if (wrapper.tag_class != der.ContextSpecific || wrapper.tag_number != 0 || not wrapper.constructed) {
+        if (wrapper.tag_class != der.ContextSpecific || wrapper.tag_number != 0 || !wrapper.constructed) {
             return failure<Unit>("invalid Intel CRL extension wrapper");
         }
         let outer = wrapper.reader();
@@ -607,10 +607,10 @@ export let DcapCollateral = module (
         let aki_seen = false;
         while (entries.has_more()) {
             last ext = extensions.parse_extension(entries.next()?)?;
-            if (ext.oid.dotted == CrlNumber && not number_seen && not ext.critical) {
+            if (ext.oid.dotted == CrlNumber && !number_seen && !ext.critical) {
                 let _ = (der.parse(ext.value)?).small_integer(9223372036854775807)?;
                 number_seen = true;
-            } else if (ext.oid.dotted == AuthorityKeyIdentifier && not aki_seen && not ext.critical) {
+            } else if (ext.oid.dotted == AuthorityKeyIdentifier && !aki_seen && !ext.critical) {
                 last aki = extensions.parse_authority_key_identifier(ext.value)?;
                 match (issuer.subject_key_identifier) {
                     Optional.Some(ski) if aki.has_key_identifier && constant_time.ct_eq(ski, aki.key_identifier) => {},
@@ -623,13 +623,13 @@ export let DcapCollateral = module (
                 return failure<Unit>("unsupported, scoped, or duplicate Intel CRL extension");
             }
         }
-        if (not number_seen || not aki_seen) {
+        if (!number_seen || !aki_seen) {
             return failure<Unit>("Intel CRL needs its number and authority key identifier");
         }
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let check_revocations = func(list: der.Element, issued: instant.Instant, targets: certificate.Certificate[list])
+    let check_revocations = func(list: der.Element, issued: instant.Instant, targets: List<certificate.Certificate>)
         -> Result<Unit> {
         let entries = list.reader();
         for (let i = 0; entries.has_more(); i++) {
@@ -649,9 +649,9 @@ export let DcapCollateral = module (
                 let invalidity_seen = false;
                 while (attributes.has_more()) {
                     last ext = extensions.parse_extension(attributes.next()?)?;
-                    if (ext.oid.dotted == "2.5.29.21" && not reason_seen && not ext.critical) {
+                    if (ext.oid.dotted == "2.5.29.21" && !reason_seen && !ext.critical) {
                         last reason = der.parse(ext.value)?;
-                        if (not reason.is_universal(der.TagEnumerated)) {
+                        if (!reason.is_universal(der.TagEnumerated)) {
                             return failure<Unit>("invalid Intel CRL revocation reason");
                         }
                         last reason_code = reason.small_integer(10)?;
@@ -659,9 +659,9 @@ export let DcapCollateral = module (
                             return failure<Unit>("invalid revocation reason for a complete Intel CRL");
                         }
                         reason_seen = true;
-                    } else if (ext.oid.dotted == "2.5.29.24" && not invalidity_seen && not ext.critical) {
+                    } else if (ext.oid.dotted == "2.5.29.24" && !invalidity_seen && !ext.critical) {
                         last invalidity = der.parse(ext.value)?;
-                        if (not invalidity.is_universal(der.TagGeneralizedTime) || before(revoked_at, invalidity.time()?)) {
+                        if (!invalidity.is_universal(der.TagGeneralizedTime) || before(revoked_at, invalidity.time()?)) {
                             return failure<Unit>("invalid Intel CRL invalidity date");
                         }
                         invalidity_seen = true;
@@ -680,13 +680,13 @@ export let DcapCollateral = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let verify_crl = func(bytes: uint8[list], issuer: certificate.Certificate, targets: certificate.Certificate[list],
+    let verify_crl = func(bytes: List<uint8>, issuer: certificate.Certificate, targets: List<certificate.Certificate>,
         at: instant.Instant) -> Result<Unit> {
-        if (bytes.length == 0 || bytes.length > 131072 || not key_usage(issuer, extensions.CrlSign)) {
+        if (bytes.length == 0 || bytes.length > 131072 || !key_usage(issuer, extensions.CrlSign)) {
             return failure<Unit>("missing or oversized Intel CRL or issuer without cRLSign");
         }
         last top = der.parse_with_depth(bytes, 16)?;
-        if (not top.is_universal(der.TagSequence)) {
+        if (!top.is_universal(der.TagSequence)) {
             return failure<Unit>("invalid Intel CertificateList");
         }
         let list = top.reader();
@@ -706,8 +706,8 @@ export let DcapCollateral = module (
         last declared_issuer = name.parse(fields.next_universal(der.TagSequence, "CRL issuer")?)?;
         last issued = (fields.next()?).time()?;
         last next = (fields.next()?).time()?;
-        if (version != 1 || not inner.equals(algorithm) || not declared_issuer.equals(issuer.subject)
-            || not valid_window(at, issued, next)) {
+        if (version != 1 || !inner.equals(algorithm) || !declared_issuer.equals(issuer.subject)
+            || !valid_window(at, issued, next)) {
             return failure<Unit>("invalid, wrong-issuer, or expired Intel CRL");
         }
         if (fields.peek_is(der.Universal, der.TagSequence)) {
@@ -718,7 +718,7 @@ export let DcapCollateral = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let check_issuer = func(quote: dcap.Quote, expected: uint8[list]) -> Result<Unit> {
+    let check_issuer = func(quote: dcap.Quote, expected: List<uint8>) -> Result<Unit> {
         let pem = quote.certification_data();
         if (pem.length == 0 || pem.length > 16384) {
             return failure<Unit>("DCAP PCK chain exceeds its size bound");
@@ -727,7 +727,7 @@ export let DcapCollateral = module (
             pem.remove_at(pem.length - 1);
         }
         last chain = certificate.parse_pem(utf8.decode(pem)?)?;
-        if (chain.length != 3 || not constant_time.ct_eq(chain[1].der_bytes, expected)) {
+        if (chain.length != 3 || !constant_time.ct_eq(chain[1].der_bytes, expected)) {
             return failure<Unit>("Intel CRL issuer differs from the quote's authenticated PCK issuer");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -736,13 +736,13 @@ export let DcapCollateral = module (
     let Collateral = class (
         last tcb: SignedJson;
         last identity: SignedJson;
-        last pck_issuer: uint8[list];
-        last root_crl: uint8[list];
-        last pck_crl: uint8[list];
-        last allowed: TcbStatus[list];
+        last pck_issuer: List<uint8>;
+        last root_crl: List<uint8>;
+        last pck_crl: List<uint8>;
+        last allowed: List<TcbStatus>;
 
-        export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list],
-            statuses: TcbStatus[list]) {
+        export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>,
+            statuses: List<TcbStatus>) {
             if (statuses.length == 0 || statuses.length > 6) {
                 trap_with_message("invalid argument: DCAP needs between one and six acceptable TCB statuses");
             }
@@ -751,43 +751,48 @@ export let DcapCollateral = module (
             pck_issuer = words.copy(issuer_der);
             root_crl = words.copy(root_list);
             pck_crl = words.copy(pck_list);
-            let copy: TcbStatus[list] = new;
+            let copy: List<TcbStatus> = new;
             for (let status in statuses) {
                 copy.append(status);
             }
             allowed = copy;
         };
 
-        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        export let verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>,
             at: instant.Instant, expected: dcap.Platform) -> Result<Unit> {
-            if (quote.platform != expected) {
+            // The quote as its original bytes give it.
+            last signed_quote = dcap.parse(quote.to_bytes())?;
+            if (signed_quote.platform != expected) {
                 return Result<Unit>.Err(error.custom("crypto.unsupported_dcap", "DCAP collateral profile differs from the quote"));
             }
             if (at.nanos < 0 || at.nanos >= 1000000000) {
                 trap_with_message("invalid argument: DCAP collateral needs a normalized instant");
             }
-            check_issuer(quote, pck_issuer)?;
-            last root = parse_certificate(trusted_root_der)?;
-            last issuer = parse_certificate(pck_issuer)?;
-            last pck = parse_certificate(pck_der)?;
+            check_issuer(signed_quote, pck_issuer)?;
+            last given_root = parse_certificate(trusted_root_der)?;
+            last given_issuer = parse_certificate(pck_issuer)?;
+            last given_pck = parse_certificate(pck_der)?;
             last tcb_signer = parse_certificate(tcb.certificate_der())?;
             last qe_signer = parse_certificate(identity.certificate_der())?;
             let options = new path.ValidationOptions(at);
             options.strict_profile = false;
-            last chain = path.validate(pck, new([issuer]), new([root]), options)?;
-            if (chain.chain.length != 3 || not chain.chain[1].equals(issuer)) {
+            last chain = path.validate(given_pck, new([given_issuer]), new([given_root]), options)?;
+            if (chain.chain.length != 3 || !chain.chain[1].equals(given_issuer)) {
                 return failure<Unit>("Intel PCK must chain through the supplied issuer");
             }
+            last pck = chain.chain[0];
+            last issuer = chain.chain[1];
+            last root = chain.chain[2];
             verify_crl(root_crl, root, new([issuer, tcb_signer, qe_signer]), at)?;
             verify_crl(pck_crl, issuer, new([pck]), at)?;
             last platform = authenticate_json(tcb, tcb_signer, root, at)?;
             last quoting = authenticate_json(identity, qe_signer, root, at)?;
-            last qe_status = qe_tcb(quoting, quote.qe_report(), expected, at)?;
+            last qe_status = qe_tcb(quoting, signed_quote.qe_report(), expected, at)?;
             check_status(qe_status, allowed)?;
             last tdx = expected == dcap.Platform.Tdx;
             last pck_tcb = read_pck(pck, tdx)?;
             if (tdx) {
-                last report = quote.report_body();
+                last report = signed_quote.report_body();
                 last platform_status = platform_tcb(platform, pck_tcb, words.slice(report, 0, 16), at)?;
                 check_status(platform_status, allowed)?;
                 last module_status = tdx_module_tcb(platform, report, at)?;
@@ -802,67 +807,69 @@ export let DcapCollateral = module (
             return check_status(platform_tcb(platform, pck_tcb, new, at)?, allowed);
         };
 
-        export let.override to_string = func -> string => "DcapCollateral.Collateral";
+        export override let to_string = func -> string => "DcapCollateral.Collateral";
     );
 
     /// @brief Validates SGX v3 collateral for Dcap.verify. This profile supports
     /// standard SGX PCKs, TCB Info v3 of type zero, QE Identity v2 and full root and issuer CRLs.
-    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    #[Final, Since("0.3.0")]
-    export let SgxCollateralVerifier = class implements dcap.CollateralVerifier (
+    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+    .[Since("0.3.0")]
+    export const SgxCollateralVerifier = class implements dcap.CollateralVerifier (
         last collateral: Collateral;
 
         /// @brief Copies the exact collateral bytes. The default policy accepts only UpToDate. An explicit
         /// allowlist applies to each selected TCB status. Revocation always fails.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list]) {
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>) {
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, new([TcbStatus.UpToDate]));
-        } or func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list],
-            statuses: TcbStatus[list]) {
+        } or func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>,
+            statuses: List<TcbStatus>) {
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, statuses);
         };
 
-        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #[NoDiscard, Since("0.3.0")]
-        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify. The quote is
+        /// read again from its original bytes.
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .[NoDiscard, Since("0.3.0")]
+        export const verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>,
             at: instant.Instant) -> Result<Unit> => collateral.verify(quote, pck_der, trusted_root_der, at, dcap.Platform.Sgx);
 
         /// @brief The verifier type without the collateral bytes.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export override const to_string = func -> string => "DcapCollateral.SgxCollateralVerifier";
     );
 
     /// @brief Validates TDX v4 collateral for Dcap.verify. This profile supports
     /// scalable PCKs, TDX TCB Info v3 of type zero, TD_QE Identity v2 and full root and issuer CRLs.
     /// It checks the selected SEAM module signer, attributes and security version.
-    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-    #[Final, Since("0.3.0")]
-    export let TdxCollateralVerifier = class implements dcap.CollateralVerifier (
+    /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+    .[Since("0.3.0")]
+    export const TdxCollateralVerifier = class implements dcap.CollateralVerifier (
         last collateral: Collateral;
 
         /// @brief Copies the exact collateral bytes. The default policy accepts only UpToDate. An explicit
         /// allowlist applies to each selected TCB status. Revocation always fails.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list]) {
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export const init = func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>) {
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, new([TcbStatus.UpToDate]));
-        } or func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: uint8[list],
-            statuses: TcbStatus[list]) {
+        } or func(tcb_info: SignedJson, qe_identity: SignedJson, issuer_der, root_list, pck_list: List<uint8>,
+            statuses: List<TcbStatus>) {
             collateral = new Collateral(tcb_info, qe_identity, issuer_der, root_list, pck_list, statuses);
         };
 
-        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #[NoDiscard, Since("0.3.0")]
-        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list],
+        /// @brief Validates collateral for the quote and PCK previously authenticated by Dcap.verify. The quote is
+        /// read again from its original bytes.
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .[NoDiscard, Since("0.3.0")]
+        export const verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>,
             at: instant.Instant) -> Result<Unit> => collateral.verify(quote, pck_der, trusted_root_der, at, dcap.Platform.Tdx);
 
         /// @brief The verifier type without the collateral bytes.
-        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
-        #Since("0.3.0")
-        export let.override to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
+        /// @see [Std.Crypto.Enclave.DcapCollateral](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-DcapCollateral)
+        .Since("0.3.0")
+        export override const to_string = func -> string => "DcapCollateral.TdxCollateralVerifier";
     );
 );

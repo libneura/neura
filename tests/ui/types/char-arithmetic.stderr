@@ -1,0 +1,7 @@
+error[E0413]: operator '+' is not defined for char
+ --> $DIR/char-arithmetic.nra:2:11
+  |
+2 | let sum = 'A' + 'B';
+  |           ^^^^^^^^^
+
+For more information about this error, try `neura explain E0413`.

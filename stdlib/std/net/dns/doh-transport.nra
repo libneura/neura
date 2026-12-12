@@ -1,10 +1,11 @@
-let base64 = import:Std.Encoding.Base64;
-let errors = import:Std.Core.Error;
-let http = import:Std.Net.Http;
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let transports = import:Std.Net.Dns.DnsTransport;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Net.Dns.Message as messages;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Time.Duration as durations;
 
 /// @brief DNS over HTTPS (RFC 8484) over `Std.Net.Http.Client`.
 ///
@@ -12,68 +13,88 @@ let transports = import:Std.Net.Dns.DnsTransport;
 /// `Content-Type: application/dns-message`, or as a GET whose `dns` parameter is the message in base64url without
 /// padding (section 4.1); both send `Accept: application/dns-message`. A response must be a 2xx status with that
 /// content type (section 4.2) and decode as a DNS message; its ID is then set back to the query's own ID so the
-/// resolver's matching works. The request building, encoding and response checks are real and tested with an
-/// injected `Std.Net.Http.Transport`; the client's default transport is the host's `neura.http.fetch`, a stub until
-/// the A4 runtime lane provides it (`Std.Net.Http.host_fetch`).
-/// @see [Std.Net.Dns.DohTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DohTransport)
-#Since("0.3.0")
+/// resolver's matching works. It can use an injected `Std.Net.Http.Transport` or the client's default
+/// `neura.http.fetch` transport. The default needs the HTTP client capability and HTTPS support in the host.
+///
+/// Each request carries one deadline for the whole exchange (`ClientRequest.set_deadline`): `limit` when one is
+/// given, otherwise none, which `neura.http.fetch` reads as 30 seconds. The default transport enforces it in the
+/// host over name resolution, connect, TLS, the request, redirects and the complete response, so a server that
+/// sends its answer a byte at a time cannot extend the wait; the exchange fails with TimedOut. An injected
+/// transport receives the deadline on the request and is responsible for keeping it.
+/// @see [Std.Net.Dns.DohTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DohTransport)
+.Since("0.3.0")
 export let DohTransport = module (
     /// @brief The media type of DNS messages over HTTP (RFC 8484 section 6).
     export const MediaType = "application/dns-message";
 
     /// @brief A DoH transport: an HTTP client, the endpoint URL (for example "https://dns.example/dns-query"), and
     /// the method.
-    #[Final, NotThreadSafe]
-    export let DohTransport = class implements transports.DnsTransport (
+    .[NotThreadSafe]
+    export const DohTransport = class implements transports.DnsTransport (
         /// @brief The HTTP client.
         last client: http.Client;
         /// @brief The endpoint URL without the `dns` parameter.
         export last url: string;
         /// @brief Whether GET is used instead of POST.
         export last use_get: bool;
+        /// @brief The deadline of each exchange; zero leaves the transport's default (30 seconds for the host's).
+        .Since("0.3.1")
+        export last limit: durations.Duration;
 
         /// @brief A transport over `carrier` to `endpoint`, with GET when `get` is true.
-        export let init = func(carrier: http.Client, endpoint: string, get: bool) {
+        export const init = func(carrier: http.Client, endpoint: string, get: bool) {
             client = carrier;
             url = endpoint;
             use_get = get;
+            limit = durations.of_nanos(0);
+        }
+        /// @brief As the other form, with `budget` as the deadline of each exchange (a negative one traps with
+        /// "invalid argument: negative deadline" at the first exchange).
+        or func(carrier: http.Client, endpoint: string, get: bool, budget: durations.Duration) {
+            client = carrier;
+            url = endpoint;
+            use_get = get;
+            limit = budget;
         };
 
         /// @brief A stream transport (HTTP responses are never truncated for size).
-        export let is_stream = func -> bool => true;
+        export const is_stream = func -> bool => true;
 
         /// @brief One DoH exchange.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
-            last request = use_get ? get_request(url, query)? : post_request(url, query)?;
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
+            last request = if (use_get) get_request(url, query)? else post_request(url, query)?;
+            if (limit.to_nanos() != 0) {
+                request.set_deadline(limit);
+            }
             last response = decode_response(client.send(request)?)?;
             response.header.id = query.header.id;
             return Result<messages.Message>.Ok(response);
         };
 
         /// @brief Text such as "DohTransport(POST https://dns.example/dns-query)".
-        export let.override to_string = func -> string =>
-            "DohTransport(" .. (use_get ? "GET " : "POST ") .. url .. ")";
+        export override const to_string = func -> string =>
+            "DohTransport(" + (if (use_get) "GET " else "POST ") + url + ")";
     );
 
     /// @brief The query's wire form with DNS ID 0 (RFC 8484 section 4.1).
-    #NoDiscard
-    export let wire_query = func(query: messages.Message) -> Result<uint8[list]> {
+    .NoDiscard
+    export let wire_query = func(query: messages.Message) -> Result<List<uint8>> {
         last bytes = messages.encode(query)?;
         bytes[0] = 0;
         bytes[1] = 0;
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief The GET URL: `endpoint` plus `?dns=` (or `&dns=` when it has a query) and the base64url text.
-    #NoDiscard
+    .NoDiscard
     export let get_url = func(endpoint: string, query: messages.Message) -> Result<string> {
         last text = base64.encode_url_unpadded(wire_query(query)?);
-        last separator = strings.contains(endpoint, "?") ? "&" : "?";
-        return Result<string>.Ok(endpoint .. separator .. "dns=" .. text);
+        last separator = if (strings.contains(endpoint, "?")) "&" else "?";
+        return Result<string>.Ok(endpoint + separator + "dns=" + text);
     };
 
     /// @brief The GET request.
-    #NoDiscard
+    .NoDiscard
     export let get_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest> {
         last request = new http.ClientRequest("GET", get_url(endpoint, query)?);
         request.headers.set("Accept", MediaType);
@@ -81,7 +102,7 @@ export let DohTransport = module (
     };
 
     /// @brief The POST request.
-    #NoDiscard
+    .NoDiscard
     export let post_request = func(endpoint: string, query: messages.Message) -> Result<http.ClientRequest> {
         last request = new http.ClientRequest("POST", endpoint);
         request.headers.set("Accept", MediaType);
@@ -92,16 +113,16 @@ export let DohTransport = module (
 
     /// @brief The DNS message of a DoH response. Err (Custom `dns.doh_status`) for a status outside 200-299,
     /// (`dns.doh_media_type`) for another content type, or the decode error.
-    #NoDiscard
+    .NoDiscard
     export let decode_response = func(response: http.Response) -> Result<messages.Message> {
         if (response.status < 200 || response.status > 299) {
             return Result<messages.Message>.Err(errors.custom("dns.doh_status", "DoH server answered status "
-                .. response.status.to_string()));
+                + response.status.to_string()));
         }
         last kind = strings.to_ascii_lower(strings.trim(content_type(response)));
-        if (kind != MediaType && not strings.starts_with(kind, MediaType .. ";")) {
+        if (kind != MediaType && !strings.starts_with(kind, MediaType + ";")) {
             return Result<messages.Message>.Err(errors.custom("dns.doh_media_type", "DoH response is not "
-                .. MediaType));
+                + MediaType));
         }
         return messages.decode(response.body());
     };

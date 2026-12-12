@@ -1,0 +1,24 @@
+// Accepted: a callback literal given to with_read or with_mut borrows the
+// other owners it names, so they keep their owner after the call.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func -> int64 {
+    let first = make();
+    let second = make();
+    first.with_mut(func(point: Point) {
+        point.x = second.with_read<int64>(func(other: Point) -> int64 => other.x);
+    });
+    let x = first.with_read<int64>(func(point: Point) -> int64 => second.with_read<int64>(func(other: Point) -> int64 => other.x + point.x));
+    return take(second) + take(first) + x;
+};

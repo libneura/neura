@@ -1,13 +1,13 @@
-let map = import:Std.Collections.Map;
-let optional = import:Std.Core.Optional;
+import Std.Collections.MapView as map;
+import Std.Core.Optional as optional;
 
 /// @brief Mutation operations for maps. Replacing an existing key's value preserves iterator validity.
 /// Member callbacks must leave the map structure unchanged.
-/// @see [Std.Collections.MutableMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableMap)
-#Since("0.1.0")
+/// @see [Std.Collections.MutableMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-MutableMap)
+.Since("0.1.0")
 export let MutableMap = module (
     /// @brief An association whose entries can be inserted, replaced, or removed. Replacing the value of an existing key preserves its position and iterator validity.
-    export let MutableMap = interface<K, V>:map.Map<K, V> (
+    export let MutableMap = interface<K, V>:map.MapView<K, V> (
         /// @brief Stores the value for `key`. Replacing an existing value preserves the key and iterator validity.
         let set = func(key: K, value: V);
         /// @brief Removes the entry for `key`. Returns true if an entry was present.
@@ -15,9 +15,9 @@ export let MutableMap = module (
         /// @brief Removes all entries.
         let clear = func;
         /// @brief Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-        let put = func(key: K, value: V) -> optional.Optional<V>;
+        let put = func(key: K, value: V) -> V?;
         /// @brief Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-        let remove = func(key: K) -> optional.Optional<V>;
+        let remove = func(key: K) -> V?;
         /// @brief Calls `drop` once per entry in iteration order and removes the matches.
         /// @pre The predicate leaves the map structure unchanged.
         /// @return The number of removed entries.
@@ -31,6 +31,6 @@ export let MutableMap = module (
         /// @brief Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`.
         /// @pre The callback leaves the map structure unchanged.
         /// @return The result of the callback.
-        let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>;
+        let compute = func(key: K, f: func(K, V?) -> V?) -> V?;
     );
 );

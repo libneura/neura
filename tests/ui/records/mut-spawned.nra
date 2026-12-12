@@ -1,0 +1,5 @@
+// A spawned call saves its receiver, so a 'mut' method's call is not spawned.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+const f = func() { let p = P(1, 2); scope { spawn p.bump(); } };

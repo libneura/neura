@@ -1,7 +1,7 @@
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
-let groups = import:Std.Concurrent.WorkerGroup;
-let test = import:Std.Test;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Test as test;
 
 // Std.Concurrent.WorkerGroup: every job runs once, submit parks on a full queue, try_submit sheds load,
 // close_and_drain finishes the queue, and cancellation stops the workers with jobs left unprocessed.
@@ -13,8 +13,8 @@ let WorkerGroupTests = module (
         export let bump = func { count += 1; };
     );
 
-    let drain = func(source: channels.Receiver<int>) -> int[list] {
-        let seen: int[list] = new;
+    let drain = func(source: channels.Receiver<int>) -> List<int> {
+        let seen: List<int> = new;
         let more = true;
         while (more) {
             match (source.try_receive()) {
@@ -25,7 +25,7 @@ let WorkerGroupTests = module (
         return seen;
     };
 
-    let sum = func(values: int[list]) -> int {
+    let sum = func(values: List<int>) -> int {
         let total = 0;
         for (let value: int in values) {
             total += value;
@@ -41,7 +41,7 @@ let WorkerGroupTests = module (
     };
 
     export let test_every_job_runs_exactly_once = func() -> void {
-        let [processed, results, closer] = channels.open<int>(64);
+        let (processed, results, closer) = channels.open<int>(64);
         groups.with_workers<int>(3, 4, recording(processed), func(group: groups.WorkerGroup<int>) -> void {
             for (let job: int = 1; job <= 20; job++) {
                 test.assert(group.submit(job) == groups.SubmitOutcome.Submitted);
@@ -61,7 +61,7 @@ let WorkerGroupTests = module (
     };
 
     export let test_close_and_drain_finishes_every_queued_job = func() -> void {
-        let [processed, results, closer] = channels.open<int>(64);
+        let (processed, results, closer) = channels.open<int>(64);
         let after_drain = new Tally();
         groups.with_workers<int>(2, 8, recording(processed), func(group: groups.WorkerGroup<int>) -> void {
             for (let job: int = 1; job <= 8; job++) {
@@ -76,7 +76,7 @@ let WorkerGroupTests = module (
     };
 
     export let test_submissions_after_the_close_report_closed = func() -> void {
-        let [processed, results, closer] = channels.open<int>(8);
+        let (processed, results, closer) = channels.open<int>(8);
         groups.with_workers<int>(1, 2, recording(processed), func(group: groups.WorkerGroup<int>) -> void {
             group.submit(1);
             group.close_and_drain();
@@ -92,7 +92,7 @@ let WorkerGroupTests = module (
 
     // The queue holds two jobs and the workers have not run yet, so the third and later jobs are shed.
     export let test_try_submit_reports_full_and_never_waits = func() -> void {
-        let [processed, results, closer] = channels.open<int>(64);
+        let (processed, results, closer) = channels.open<int>(64);
         let accepted = new Tally();
         let shed = new Tally();
         groups.with_workers<int>(2, 2, recording(processed), func(group: groups.WorkerGroup<int>) -> void {
@@ -115,7 +115,7 @@ let WorkerGroupTests = module (
 
     // The group is a transferable handle: tasks other than the body's can submit through it.
     export let test_the_group_can_be_given_to_tasks = func() -> void {
-        let [processed, results, closer] = channels.open<int>(8);
+        let (processed, results, closer) = channels.open<int>(8);
         let outcomes = new Tally();
         groups.with_workers<int>(2, 4, recording(processed), func(group: groups.WorkerGroup<int>) -> void {
             scope {
@@ -143,8 +143,8 @@ let WorkerGroupTests = module (
 
     // submit waits while the queue is full and goes on when a worker takes a job.
     export let test_submit_waits_while_the_queue_is_full = func() -> void {
-        let [open_gate, gate, gate_closer] = channels.open<int>(8);
-        let [processed, results, closer] = channels.open<int>(64);
+        let (open_gate, gate, gate_closer) = channels.open<int>(8);
+        let (processed, results, closer) = channels.open<int>(64);
         let submitted_after_wait = new Tally();
         groups.with_workers<int>(1, 1, gated(gate, processed), func(group: groups.WorkerGroup<int>) -> void {
             // The queue holds one job. Submitting job 1 fills it; job 2 waits until the worker, which starts when
@@ -171,8 +171,8 @@ let WorkerGroupTests = module (
     // The service fixture of the specification in miniature: overload is shed by the full queue, accepted jobs are
     // drained on shutdown.
     export let test_a_busy_group_sheds_load_and_drains_the_rest = func() -> void {
-        let [open_gate, gate, gate_closer] = channels.open<int>(64);
-        let [processed, results, closer] = channels.open<int>(64);
+        let (open_gate, gate, gate_closer) = channels.open<int>(64);
+        let (processed, results, closer) = channels.open<int>(64);
         let accepted = new Tally();
         let shed = new Tally();
         groups.with_workers<int>(2, 3, gated(gate, processed), func(group: groups.WorkerGroup<int>) -> void {
@@ -214,9 +214,9 @@ let WorkerGroupTests = module (
     };
 
     export let test_cancellation_stops_the_workers_and_leaves_queued_jobs = func() -> void {
-        let [open_gate, gate, gate_closer] = channels.open<int>(0);
-        let [processed, results, closer] = channels.open<int>(64);
-        let [started, began, began_closer] = channels.open<int>(64);
+        let (open_gate, gate, gate_closer) = channels.open<int>(0);
+        let (processed, results, closer) = channels.open<int>(64);
+        let (started, began, began_closer) = channels.open<int>(64);
         let queued = 0;
         scope (outer) {
             let service = spawn run_cancelled_group(gate, processed, started);

@@ -1,0 +1,33 @@
+error[E0284]: 'scope' is a reserved word
+ --> $DIR/import-reserved-names.nra:5:26
+  |
+5 | import Std.Io.Console as scope;
+  |                          ^^^^^ a reserved word names only a member
+  |
+  = help: an import alias is a name of the file or module; choose another alias, with 'as'
+
+error[E0284]: 'select' is a reserved word
+ --> $DIR/import-reserved-names.nra:6:10
+  |
+6 | import { select, with as copy, measure as loop } from App.Tools;
+  |          ^^^^^^ this would bind 'select' as a name
+  |
+  = help: bind it under another name, as in 'select as name', or reach it through the module's alias
+
+error[E0284]: 'loop' is a reserved word
+ --> $DIR/import-reserved-names.nra:6:43
+  |
+6 | import { select, with as copy, measure as loop } from App.Tools;
+  |                                           ^^^^ an import alias is a name
+  |
+  = help: a reserved word names only a member; choose another alias
+
+error[E0284]: 'using' is a reserved word
+ --> $DIR/import-reserved-names.nra:8:5
+  |
+8 | let using = class (
+  |     ^^^^^ a reserved word names only a member
+  |
+  = help: a class, record, interface, enum, type alias or module never takes a reserved word, even as a member; choose another name
+
+For more information about this error, try `neura explain E0284`.

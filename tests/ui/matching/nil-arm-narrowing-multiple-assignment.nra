@@ -1,0 +1,17 @@
+// An arm after `nil` reads the subject as present until a multiple
+// assignment stores to it (CoreLanguage.md, Multiple assignment): the read
+// after `c, k = nil, 1;` is a read through an optional.
+let Box = class ( export let size: int = 1; );
+const f = func(b: Box?) -> int {
+    let c = b;
+    let k = 0;
+    match (c) {
+        nil => {
+            return 0;
+        },
+        _ => {
+            c, k = nil, 1;
+            return c.size + k;
+        },
+    }
+};

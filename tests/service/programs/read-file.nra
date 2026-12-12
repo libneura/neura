@@ -1,14 +1,14 @@
 // Prints the text of the file named by the first argument, or why it could
 // not be read.
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ReadFile = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (fs.read_text(path.of(args[0]))) {
             result.Result.Ok(text) => {
                 console.print(text);

@@ -1,15 +1,15 @@
 // sizes: 10000 20000
 // scaling: 2.2
 // Builds a text of about n bytes, then splits, joins, replaces, and searches it.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 export let StringsBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let text = builders.create();
         let count = 0;

@@ -1,0 +1,26 @@
+// A condition is a bool or an optional class or interface reference,
+// which stands for its presence and narrows as `x != nil` does
+// (CoreLanguage.md, Conditions).
+let Node = class (
+    export let value: int = 0;
+    export let next: Node? = nil;
+);
+
+const sum = func(first: Node?) -> int {
+    let total = 0;
+    let node = first;
+    while (node) {
+        total += node.value;
+        node = node.next;
+    }
+    return total;
+};
+
+const head = func(first: Node?) -> int {
+    if (!first) {
+        return -1;
+    }
+    return first.value;
+};
+
+const either = func(first: Node?) -> int => if (first) first.value else 0;

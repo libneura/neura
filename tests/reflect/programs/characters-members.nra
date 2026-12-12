@@ -1,0 +1,47 @@
+// A class's `char` and `char?` members through the JSON bridge and its schema
+// (docs/lang/Types.md, Deriving a JSON codec): the member of a `char` without a
+// default is required, missing or null; a default fills a missing member; a
+// `char?` member is nil when missing or null and is left out when absent. A
+// member whose class converts to `string` through `Convertible` is written as
+// the object it is: the codec reads fields and never calls `convert`, so the
+// string the conversion gives is refused where that object is expected.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
+
+let Celsius = class implements Convertible<string> (
+    export let degrees: int = 0;
+    export let convert = func() -> string => "converted";
+);
+
+let Glyph = class (export mark: char = 'm', export code: char, export hint: char? = 'h', export note: char?,
+                   export unit: Celsius);
+
+const outcome = func(text: string) -> string => match (bridge.decode(text, types.of<Glyph>())) {
+    result.Result.Ok(value) => "ok " + bridge.encode(value),
+    result.Result.Err(problem) => problem.to_string(),
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let unit = new Celsius();
+        unit.degrees = 21;
+        console.print_line(bridge.encode(variants.of(new Glyph(code: 'c', note: nil, unit: unit))));
+        console.print_line(bridge.encode(variants.of(new Glyph(mark: '\u{E9}', code: '\n', hint: nil, note: '\u{1F600}', unit: unit))));
+        console.print_line(outcome("{\"code\":\"c\",\"unit\":{\"degrees\":3}}"));
+        console.print_line(outcome("{\"code\":\"c\",\"hint\":null,\"note\":null,\"unit\":{}}"));
+        console.print_line(outcome("{\"unit\":{\"degrees\":3}}"));
+        console.print_line(outcome("{\"code\":null,\"unit\":{\"degrees\":3}}"));
+        console.print_line(outcome("{\"mark\":null,\"code\":\"c\",\"unit\":{\"degrees\":3}}"));
+        console.print_line(outcome("{\"code\":\"c\",\"note\":\"ab\",\"unit\":{\"degrees\":3}}"));
+        console.print_line(outcome("{\"code\":\"c\",\"unit\":\"converted\"}"));
+        console.print_line(unit as string);
+        console.print_line(schemas.json_schema_text(types.of<Glyph>()));
+        return program.ExitCode.Ok;
+    };
+);

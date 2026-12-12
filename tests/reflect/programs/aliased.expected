@@ -1,0 +1,2 @@
+{"frost_suite":{"variant":"Ed25519Sha512"},"oprf_suite":{"variant":"P384Sha384"},"value":{"variant":"Map","payload":[[[{"variant":"Text","payload":["n"]},{"variant":"Array","payload":[[{"variant":"Integer","payload":[7]},{"variant":"Null"}]]}]]]},"key":{"variant":"Integer","payload":[3]}}
+{"frost_suite":{"variant":"Ed25519Sha512"},"oprf_suite":{"variant":"P384Sha384"},"value":{"variant":"Map","payload":[[[{"variant":"Text","payload":["n"]},{"variant":"Array","payload":[[{"variant":"Integer","payload":[7]},{"variant":"Null"}]]}]]]},"key":{"variant":"Integer","payload":[3]}}

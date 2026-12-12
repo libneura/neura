@@ -1,0 +1,16 @@
+// E0293: a '&' on an assignment that binds no reference, a write through a
+// bound '&T' field or an ordinary assignment, stores the value; check --fix
+// removes it.
+let Holder = class (
+    let backing: int = 5;
+    export let alias: &int;
+    export let init = func(seed: &int) {
+        alias = &seed;
+        alias = &backing;
+    };
+);
+const run = func {
+    let count = 1;
+    let other = 2;
+    other = &count;
+};

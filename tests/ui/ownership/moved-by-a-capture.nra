@@ -1,0 +1,19 @@
+// E0460: a closure that captures an owner moves it, even to borrow it inside.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func -> int64 {
+    let owner = make();
+    let peek = new func() -> int64 => owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+    return take(owner) + peek();
+};

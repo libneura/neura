@@ -1,0 +1,25 @@
+// A recursive enum with twelve payloads of itself and no frame storage
+// lives across a `yield` and in a `using` result (E0477 and E0473 do not
+// apply). Whether a type holds frame storage is answered once per enum, not
+// by following each payload to a fixed depth, which took minutes here.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+const Wide = enum (Leaf, Node(Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide, Wide));
+
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+const leaves = iterator() -> int {
+    let tree = Wide.Leaf;
+    yield 1;
+    yield 2;
+};
+
+const read = func() -> Result<Wide> {
+    using (const source = new Resource()) {
+        return Result<Wide>.Ok(Wide.Leaf);
+    }
+};

@@ -1,0 +1,12 @@
+error[E0477]: the UniquePointer 'owner' cannot live across a 'yield'
+  --> $DIR/generator-local.nra:17:5
+   |
+16 |     let owner = make();
+   |     ------------------- 'owner' has type 'UniquePointer<Point>'
+17 |     yield 1;
+   |     ^^^^^
+   |
+   = note: a generator keeps such a local in its state, where the compiler cannot follow an owner
+   = help: end the owner's block before the 'yield', or move it into a field of an object first
+
+For more information about this error, try `neura explain E0477`.

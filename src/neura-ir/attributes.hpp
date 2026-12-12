@@ -46,7 +46,7 @@ inline constexpr std::uint32_t on_declarations =
     symbol_kind_bit(SymbolKind::Parameter) | symbol_kind_bit(SymbolKind::Local) |
     symbol_kind_bit(SymbolKind::Global) | symbol_kind_bit(SymbolKind::TypeParameter) |
     symbol_kind_bit(SymbolKind::Enum) | symbol_kind_bit(SymbolKind::Variant) |
-    symbol_kind_bit(SymbolKind::Interface);
+    symbol_kind_bit(SymbolKind::Interface) | symbol_kind_bit(SymbolKind::Law);
 
 struct AttributeInfo {
     AttributeId id;
@@ -64,6 +64,10 @@ const AttributeInfo* find_attribute_info(std::uint16_t id);
 const AttributeInfo& attribute_info(AttributeId id);
 
 // Payload values.
+const IrAttributeValue* literal_parameter_default(const IrProgram& program, SymbolId parameter);
+bool has_nil_parameter_default(const IrProgram& program, SymbolId parameter);
+void set_nil_parameter_default(IrSymbol& parameter);
+
 IrAttributeValue attribute_bool(bool value);
 IrAttributeValue attribute_signed(std::int64_t value);
 IrAttributeValue attribute_unsigned(std::uint64_t value);

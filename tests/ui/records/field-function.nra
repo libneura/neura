@@ -1,2 +1,4 @@
-// A function has no value equality (edge case 19).
-let P = record (f: func() -> int);
+// A function has no value equality, so `==` does not compare it.
+const P = record (f: func() -> int);
+const one = func() -> int => 1;
+let same = P(one) == P(one);

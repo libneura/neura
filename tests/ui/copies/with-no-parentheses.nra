@@ -1,0 +1,5 @@
+// The source of 'with(source) { ... }' is written in parentheses (edge case
+// 45, Types.md, Records): 'with' always begins a copy.
+let User = record (id: int64, name: string, active: bool);
+let user = User(7, "Ada", true);
+let copy = with user { name: "G" };

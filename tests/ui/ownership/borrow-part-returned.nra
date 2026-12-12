@@ -1,0 +1,16 @@
+// E0462: a part of the borrowed target that can refer to objects is
+// returned.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let label: string = "";
+    export let next: Point? = nil;
+);
+
+const run = func(owner: UniquePointer<Point>) -> Point {
+    return owner.with_read<Point>(func(point: Point) -> Point {
+        let alias = point;
+        return alias.next as Point;
+    });
+};

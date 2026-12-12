@@ -1,13 +1,13 @@
 // test-options: --gpu=off --max-steps 20000000000
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:EcxVectors;
-let x25519 = import:Std.Crypto.Asymmetric.X25519;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import EcxVectors as vectors;
+import Std.Crypto.Asymmetric.X25519 as x25519;
 
 // X25519 against RFC 7748 sections 5.2 and 6.1 and a Wycheproof subset (support/ecx-vectors.nra,
 // scripts/crypto-vectors/gen-asymmetric-ecx.py).
 let X25519Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_rfc7748_function = func {
         last rows = vectors.x_function;

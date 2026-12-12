@@ -1,9 +1,9 @@
-error[E0497]: '?' outside a function that returns a Result
- --> $DIR/propagate-int-function.nra:7:23
+error[E0497]: '?' outside a function that returns a Result or an optional
+ --> $DIR/propagate-int-function.nra:8:23
   |
-6 | let read = func(text: string) -> int {
-  |                                  --- declared here
-7 |     return parse(text)?;
+7 | const read = func(text: string) -> int {
+  |                                    --- declared here
+8 |     return parse(text)?;
   |                       ^ the enclosing function returns int32
   |
   = help: handle the result with 'match'

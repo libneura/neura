@@ -2,19 +2,19 @@
 // can run, so the scheduler ends its turn while a deadline is armed and the
 // clock is read (Concurrency.md section 10.2). The number of steps depends on
 // the clock, so only the output is checked.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
 
-let spin_until_cancelled = func -> bool {
+const spin_until_cancelled = func -> bool {
     while (!cancellation.requested()) { }
     return true;
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope (request) {
             match (request.cancel_after(durations.of_millis(5))) {
                 result.Result.Ok(_) => { },

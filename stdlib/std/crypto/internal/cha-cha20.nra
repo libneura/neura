@@ -1,11 +1,11 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The ChaCha20 block function and HChaCha20 (RFC 8439, section 2.3; draft-irtf-cfrg-xchacha-03,
 /// section 2.2). Internal: Std.Crypto.Symmetric and Std.Crypto.Random build on it.
-#Since("0.3.0")
+.Since("0.3.0")
 export let ChaCha20 = module (
     /// @brief The quarter round on state words a, b, c, d.
-    let quarter = func(s: uint32[list], a: int, b: int, c: int, d: int) {
+    let quarter = func(s: List<uint32>, a: int, b: int, c: int, d: int) {
         s[a] = words.add32(s[a], s[b]);
         let t = s[d] ^ s[a];
         s[d] = (t << 16) | (t >> 16);
@@ -21,8 +21,8 @@ export let ChaCha20 = module (
     };
 
     /// @brief The initial state: constants, the 32-byte key, then four words from `tail` (16 bytes).
-    let initial = func(key: uint8[list], tail: uint8[list]) -> uint32[list] {
-        let s: uint32[list] = new([1634760805, 857760878, 2036477234, 1797285236]);
+    let initial = func(key: List<uint8>, tail: List<uint8>) -> List<uint32> {
+        let s: List<uint32> = new([1634760805, 857760878, 2036477234, 1797285236]);
         for (let i in 0 .. 8) {
             s.append(words.load32_le(key, 4 * i));
         }
@@ -32,7 +32,7 @@ export let ChaCha20 = module (
         return s;
     };
 
-    let rounds = func(s: uint32[list]) {
+    let rounds = func(s: List<uint32>) {
         for (let i in 0 .. 10) {
             quarter(s, 0, 4, 8, 12);
             quarter(s, 1, 5, 9, 13);
@@ -46,17 +46,17 @@ export let ChaCha20 = module (
     };
 
     /// @brief The 64-byte keystream block for a 32-byte key, a 32-bit block counter and a 12-byte nonce.
-    export let block = func(key: uint8[list], counter: uint32, nonce: uint8[list]) -> uint8[list] {
-        let tail: uint8[list] = new;
+    export let block = func(key: List<uint8>, counter: uint32, nonce: List<uint8>) -> List<uint8> {
+        let tail: List<uint8> = new;
         words.append32_le(tail, counter);
         words.append_all(tail, nonce);
         last start = initial(key, tail);
-        let s: uint32[list] = new;
+        let s: List<uint32> = new;
         for (let w in start) {
             s.append(w);
         }
         rounds(s);
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i in 0 .. 16) {
             words.append32_le(out, words.add32(s[i], start[i]));
         }
@@ -65,8 +65,8 @@ export let ChaCha20 = module (
 
     /// @brief XORs the keystream that starts at block `counter` into the bytes and returns the result. Traps
     /// with "invalid argument: ChaCha20 block counter overflow" if the counter would pass 2^32 - 1.
-    export let xor_stream = func(key: uint8[list], counter: uint32, nonce: uint8[list], bytes: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let xor_stream = func(key: List<uint8>, counter: uint32, nonce: List<uint8>, bytes: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new;
         let block_counter = counter as uint64;
         for (let start = 0; start < bytes.length; start += 64) {
             if (block_counter > 4294967295) {
@@ -83,10 +83,10 @@ export let ChaCha20 = module (
 
     /// @brief HChaCha20: the first and last rows of the state after 20 rounds, without the final addition,
     /// for a 32-byte key and a 16-byte nonce.
-    export let hchacha20 = func(key: uint8[list], nonce: uint8[list]) -> uint8[list] {
+    export let hchacha20 = func(key: List<uint8>, nonce: List<uint8>) -> List<uint8> {
         let s = initial(key, nonce);
         rounds(s);
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i in 0 .. 4) {
             words.append32_le(out, s[i]);
         }

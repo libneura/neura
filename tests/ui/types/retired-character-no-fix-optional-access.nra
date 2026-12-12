@@ -1,0 +1,6 @@
+// The fix of E0587 is withheld, with the reason, for a binding read with ?..
+import Std.Core.Character as character;
+const shown = func() -> string {
+    let a: character.Character = character.of(65);
+    return a?.to_string() ?? "none";
+};

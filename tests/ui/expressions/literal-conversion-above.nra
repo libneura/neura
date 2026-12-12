@@ -1,0 +1,3 @@
+// A literal converted with `as` to an integer type whose range does not
+// hold it is an error at the literal (E0424), with a type that holds it.
+let above = 256 as uint8;

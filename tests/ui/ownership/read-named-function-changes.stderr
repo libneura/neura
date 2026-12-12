@@ -1,0 +1,13 @@
+error[E0467]: 'point' is lent to this with_read callback, which cannot change it
+  --> $DIR/read-named-function-changes.nra:15:5
+   |
+15 |     point.x = 0;
+   |     ^^^^^^^ changed here, by 'reset'
+...
+20 |     return owner.with_read<int64>(reset);
+   |            ----- this owner lends its target for reading
+   |
+   = note: with_read lends the target for reading only, and other with_read calls of the same owner may read it at the same time
+   = help: use with_mut to change the target
+
+For more information about this error, try `neura explain E0467`.

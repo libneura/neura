@@ -184,7 +184,6 @@ bool hidden(const Declaration& declaration) {
 
 std::string_view kind_name(const Declaration& declaration, bool variant) {
     if (variant) return "variant";
-    if (declaration.cast_target) return "cast";
     if (declaration.singleton) return "singleton";
     if (declaration.record) return "record";
     switch (declaration.kind) {
@@ -194,6 +193,8 @@ std::string_view kind_name(const Declaration& declaration, bool variant) {
     case DeclKind::Module: return "module";
     case DeclKind::Enum: return "enum";
     case DeclKind::Interface: return "interface";
+    case DeclKind::Law: return "law";
+    case DeclKind::LawProof: return "proof";
     }
     return {};
 }
@@ -212,7 +213,7 @@ private:
     }
 
     std::string type_text(const TypeSyntax& type) const {
-        if (type.name == "void" && type.collections.empty() && !type.reference) return "void";
+        if (type.name == "void" && type.suffixes.empty() && !type.reference) return "void";
         if (type.name == "[variadic argument]") return {};
         if (!has_anonymous_class(type)) return std::string(source_.substr(type.span.offset, type.span.length));
         // An anonymous class is summarized by its fields, as diagnostics
@@ -232,7 +233,7 @@ private:
             result += '(';
             bool first = true;
             for (const auto& member : body.members) {
-                if (member.kind != DeclKind::Binding || member.static_member || member.cast_target) continue;
+                if (member.kind != DeclKind::Binding || member.static_member) continue;
                 result += std::string(first ? "" : ", ") +
                           (member.last ? "last " : member.constant ? "const " : "") + member.name;
                 if (member.type) result += ": " + type_text(*member.type);
@@ -241,9 +242,10 @@ private:
             }
             result += ')';
         } else if (type.name == "[tuple]") {
-            result += '[';
+            // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+            result += '(';
             list(type.arguments, type.arguments.size());
-            result += ']';
+            result += type.arguments.size() == 1 ? ",)" : ")";
         } else if (type.name == "[function]") {
             result += "func(";
             list(type.arguments, type.arguments.size() - 1);
@@ -258,8 +260,7 @@ private:
             list(type.arguments, type.arguments.size());
             result += '>';
         }
-        for (const auto suffix : type.collections) result += suffix == CollectionKind::Array ? "[]" : "[list]";
-        return result;
+        return with_suffixes(type, std::move(result));
     }
 
     // A field's accessor clauses (Types.md, Accessors), getter first.
@@ -273,13 +274,14 @@ private:
     }
 
     std::string signature(const Declaration& declaration, std::string_view kind) const {
+        if (declaration.kind == DeclKind::Law && declaration.law) {
+            const auto& close = declaration.law->close;
+            const auto start = declaration.span.offset;
+            return std::string(source_.substr(start, close.offset + close.length - start)) + ";";
+        }
         std::string result;
         if (kind == "variant") {
             result = declaration.name;
-        } else if (kind == "cast") {
-            result = "let.as ";
-            result += type_text(*declaration.cast_target);
-            result += " = func";
         } else if (declaration.kind == DeclKind::Binding) {
             result = declaration.last ? "last " : declaration.constant ? "const " : "let ";
             result += declaration.name;
@@ -307,13 +309,13 @@ private:
             return declaration.name + " = derive " + derivation_text(*declaration.derive);
         } else if (declaration.record) {
             // A record shows its components, as written (docs/design/Records030.md, Tooling).
-            result = declaration.name + " = record";
+            result = declaration.name + " = record (" + components(declaration) + ")";
             if (!declaration.interfaces.empty()) {
                 result += " implements ";
                 for (std::size_t i = 0; i < declaration.interfaces.size(); ++i)
                     result += (i == 0 ? "" : ", ") + type_text(declaration.interfaces[i]);
             }
-            return result + " (" + components(declaration) + ")";
+            return result;
         } else {
             // A static function, including an interface's static requirement.
             if (declaration.kind == DeclKind::Function && declaration.static_member) result = "static ";
@@ -398,14 +400,8 @@ private:
         const DocComment none{declaration.documentation->span, {}};
         const auto& selection = declaration.name_span ? *declaration.name_span : declaration.span;
         if (declaration.record) {
-            std::string parameters;
-            for (const auto& member : declaration.members) {
-                if (member.kind != DeclKind::Function || member.name != "init") continue;
-                for (std::size_t i = 0; i < member.parameters.size(); ++i)
-                    parameters += (i == 0 ? "" : ", ") + member.parameters[i].name + ": " +
-                                  type_text(member.parameters[i].type);
-            }
-            symbol("init", "function", "init = func(" + parameters + ") => set", declaration.span, selection, none);
+            const auto parameters = components(declaration);
+            symbol("init", "function", "init = func(" + parameters + ")", declaration.span, selection, none);
         }
         if (declaration.derive && declaration.derive->arguments.size() == 1) {
             const auto root = type_text(declaration.derive->arguments.front());
@@ -449,7 +445,7 @@ private:
 
     void declaration(const Declaration& declaration, bool variant = false) {
         // #Hidden leaves the declaration and everything in it out.
-        if (hidden(declaration)) return;
+        if (hidden(declaration) || declaration.kind == DeclKind::LawProof) return;
         if (declaration.documentation && declaration.name_span && declaration.name != "_") {
             const auto kind = kind_name(declaration, variant);
             symbol(declaration.name, kind, signature(declaration, kind), declaration.span,
@@ -485,12 +481,15 @@ private:
                 const auto& binding = statement.bindings[i];
                 if (binding.text == "_") continue;
                 const auto kind = statement.constant_bindings ? "constant" : "binding";
-                const auto prefix = statement.constant_bindings ? "const " : "let ";
-                // A typed destructuring declaration gives each name its element type.
+                const auto prefix = statement.last_bindings ? "last " : statement.constant_bindings ? "const " : "let ";
+                // A typed destructuring declaration gives each name its element
+                // type, and a multiple declaration the type written for it.
                 const auto& annotation = statement.binding_type;
-                const auto typed = annotation && i < annotation->arguments.size();
+                const TypeSyntax* written = annotation && i < annotation->arguments.size() ? &annotation->arguments[i]
+                    : i < statement.binding_types.size() && statement.binding_types[i] ? &*statement.binding_types[i]
+                                                                                       : nullptr;
                 symbol(binding.text, kind,
-                       prefix + binding.text + (typed ? ": " + type_text(annotation->arguments[i]) : std::string()),
+                       prefix + binding.text + (written ? ": " + type_text(*written) : std::string()),
                        statement.span, binding.span, *statement.documentation);
             }
         }
@@ -536,6 +535,9 @@ std::string doxygen_type(const TypeSyntax& type) {
     } else if (type.name == "class" || type.anonymous) {
         // An anonymous class has no name to give Doxygen.
         result = "NeuraObject";
+    } else if (type.record_fields) {
+        // Nor has an anonymous record; it is a value.
+        result = "NeuraValue";
     } else {
         for (const auto character : type.name) {
             if (character == '.') result += "::";
@@ -545,8 +547,9 @@ std::string doxygen_type(const TypeSyntax& type) {
             result += '<' + doxygen_types(type.arguments, type.arguments.size()) + '>';
         }
     }
-    for (const auto suffix : type.collections) {
-        result = (suffix == CollectionKind::Array ? "NeuraArray<" : "NeuraList<") + result + '>';
+    for (const auto suffix : type.suffixes) {
+        result = (suffix == TypeSuffix::Array ? "NeuraArray<" : suffix == TypeSuffix::List ? "NeuraList<" : "Optional<") +
+                 result + '>';
     }
     if (type.reference) result += '&';
     return result;
@@ -627,7 +630,8 @@ private:
     }
 
     void declaration(const Declaration& decl, bool in_class = false, std::string_view enumeration = {}) {
-        if (decl.name == "_" || (decl.initializer && decl.initializer->kind == Expr::Kind::Import)) return;
+        if (decl.name == "_" || decl.kind == DeclKind::LawProof ||
+            (decl.initializer && decl.initializer->kind == Expr::Kind::Import)) return;
         // An overload's syntax span starts after `or`, which can be on
         // its own line. Put its stub at the connector so the docs stay adjacent.
         const auto line = decl.documentation
@@ -647,6 +651,10 @@ private:
             append(line, stub + ';');
             return;
         }
+        if (decl.kind == DeclKind::Law) {
+            append(line, stub + "struct " + decl.name + ";");
+            return;
+        }
         if (decl.kind == DeclKind::Binding) {
             if (decl.static_member) stub += "static ";
             if (decl.constant) stub += "const ";
@@ -656,11 +664,7 @@ private:
         }
         if (decl.kind == DeclKind::Function) {
             if (decl.static_member) stub += "static ";
-            if (decl.cast_target) {
-                stub += "operator " + doxygen_type(*decl.cast_target);
-            } else {
-                stub += doxygen_type(*decl.type) + ' ' + decl.name;
-            }
+            stub += doxygen_type(*decl.type) + ' ' + decl.name;
             append(line, stub + doxygen_parameters(decl) + ';');
             for (const auto& overload : decl.overloads) declaration(overload, in_class);
             return;

@@ -1,0 +1,2 @@
+// A generic record that holds itself whatever its type argument is refused at its declaration, though nothing uses it.
+const R = record <T> (v: T, r: R<T>?);

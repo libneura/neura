@@ -1,8 +1,8 @@
-error[E0808]: generic specialization does not terminate: the type arguments of 'Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<int32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>' nest deeper than 32 levels
+error[E0808]: generic specialization does not terminate: the type arguments of 'Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<B...' nest deeper than 32 levels
   --> $DIR/inference-limit.nra:13:17
    |
 13 |     return wrap(new Box<T>(value), depth - 1);
-   |                 ^^^^^^^^^^^^^^^^^ instantiates 'Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<int32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>'
+   |                 ^^^^^^^^^^^^^^^^^ instantiates 'Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<B...'
 ...
 19 |         wrap(1, 3);
    |         ---------- in this instantiation of 'wrap<int32>'

@@ -1,0 +1,26 @@
+error[E0491]: unreachable match arm
+ --> $DIR/unreachable-fallback-enum.nra:9:5
+  |
+7 |     Light.Red => 1,
+  |     --------- the arms from here on cover every value it matches
+8 |     Light.Green => 2,
+9 |     _ => 3,
+  |     ^ no value reaches this arm
+  |
+  = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-enum.nra:11:103
+   |
+11 | ...ape: Shape) -> int => match (shape) { Shape.Circle(r) => r, Shape.Square(x) => x, _ => 0, };
+   |                                                                                      ^ no value reaches this arm
+   |                                          --------------- the arms from here on cover every value it matches
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+   |
+11 | ...ape: Shape) -> int => match (shape) { Shape.Circle(r) => r, Shape.Square(x) => x, _ => 0, };
+   |                                                                                      --------
+
+For more information about this error, try `neura explain E0491`.

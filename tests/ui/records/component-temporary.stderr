@@ -1,0 +1,10 @@
+error[E0402]: a record's component is assigned through a writable place, and this is a value, not a place
+ --> $DIR/component-temporary.nra:4:20
+  |
+4 | const f = func() { make().x = 2; };
+  |                    ^^^^^^^^
+  |                    ------ a temporary record
+  |
+  = help: hold the record in a 'let' binding, change it there, and store it back
+
+For more information about this error, try `neura explain E0402`.

@@ -1,0 +1,9 @@
+error[E0424]: 256 is outside the range of uint8
+ --> $DIR/literal-conversion-above.nra:3:13
+  |
+3 | let above = 256 as uint8;
+  |             ^^^
+  |
+  = help: uint16 holds 256
+
+For more information about this error, try `neura explain E0424`.

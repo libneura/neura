@@ -1,0 +1,121 @@
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:32:18
+   |
+32 |     let a = wide(near);
+   |                  ^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+32 |     let a = wide(near as int64);
+   |                      +++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:33:18
+   |
+33 |     let b = wide(new Meters(3));
+   |                  ^^^^^^^^^^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+33 |     let b = wide(new Meters(3) as int64);
+   |                               +++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:34:28
+   |
+34 |     let c = wide(if (flag) near else far);
+   |                            ^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+34 |     let c = wide(if (flag) near as int64 else far);
+   |                                +++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:34:38
+   |
+34 |     let c = wide(if (flag) near else far);
+   |                                      ^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+34 |     let c = wide(if (flag) near else far as int64);
+   |                                         +++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:36:18
+   |
+36 |     let g = wide(spare ?? far);
+   |                  ^^^^^^^^^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+36 |     let g = wide((spare ?? far) as int64);
+   |                  +            ++++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as string'
+  --> $DIR/implicit-conversion.nra:37:24
+   |
+37 |     let d = both(text: far, count: near);
+   |                        ^^^ converts to string only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as string'
+   |
+37 |     let d = both(text: far as string, count: near);
+   |                           ++++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:37:36
+   |
+37 |     let d = both(text: far, count: near);
+   |                                    ^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+37 |     let d = both(text: far, count: near as int64);
+   |                                        +++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:38:23
+   |
+38 |     let box = new Box(near);
+   |                       ^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+38 |     let box = new Box(near as int64);
+   |                           +++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as string'
+  --> $DIR/implicit-conversion.nra:39:21
+   |
+39 |     let e = box.put(far);
+   |                     ^^^ converts to string only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as string'
+   |
+39 |     let e = box.put(far as string);
+   |                        ++++++++++
+
+error[E0584]: an argument is not converted implicitly; write 'as int64'
+  --> $DIR/implicit-conversion.nra:40:18
+   |
+40 |     let f = pick(near);
+   |                  ^^^^ converts to int64 only through its Convertible conformance
+   |
+   = note: 'as T' converts a value whose type conforms to 'Convertible<T>'; an argument is converted only where it is written
+help: write 'as int64'
+   |
+40 |     let f = pick(near as int64);
+   |                      +++++++++
+
+For more information about this error, try `neura explain E0584`.

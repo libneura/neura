@@ -1,7 +1,12 @@
-let error = import:Std.Core.Error;
-let spiffe = import:Std.Net.Tls.Spiffe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+// test-options: --gpu=off --deny-all --max-steps 1000000000
+import Std.Time.FixedClock as fixed;
+import Std.Time.Instant as instant;
+import SpiffeVectors as vectors;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Core.Error as error;
+import Std.Net.Tls.Spiffe as spiffe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Std.Net.Tls.Spiffe: SPIFFE ID parsing per SPIFFE-ID.md section 2 (examples from sections 2 and 2.2).
 let SpiffeTests = module (
@@ -82,5 +87,109 @@ let SpiffeTests = module (
         test.assert_equal<int>(2048, longest.byte_length);
         test.assert_ok<spiffe.SpiffeId>(spiffe.parse(longest));
         rejected(longest + "a", error.ParseErrorKind.OutOfRange, 2048);
+    };
+
+    let code = func(failure: error.Error) -> string => match (failure) {
+        error.Error.Custom(detail) => detail.code(),
+        _ => "",
+    };
+
+    let assert_empty_trust_domain = func(failure: error.Error) {
+        match (failure) {
+            error.Error.Parse { kind, offset, message } => {
+                test.assert(kind == error.ParseErrorKind.Empty);
+                test.assert_equal<int>(0, offset);
+                test.assert_equal_string("the trust domain is empty", message);
+            },
+            _ => {
+                test.fail("expected the empty trust domain parse error");
+            },
+        }
+    };
+
+    export let test_x509_svid_trust_and_uri = func {
+        last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
+        last id = test.assert_ok<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.Leaf, vectors.Root, "example.test", clock));
+        test.assert_equal_string("spiffe://example.test/workload", id.to_string());
+        last mismatch = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.Leaf, vectors.Root, "other.test", clock));
+        test.assert_equal_string("spiffe.identity", code(mismatch));
+        last multiple = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.DoubleUri, vectors.Root, "example.test", clock));
+        test.assert_equal_string("spiffe.certificate", code(multiple));
+        last empty = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.Leaf, "", "example.test", clock));
+        test.assert_equal_string("pki.no_path", code(empty));
+        last expired_clock = fixed.of(instant.of_epoch_seconds(2100000000, 0));
+        last expired = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.Leaf, vectors.Root, "example.test", expired_clock));
+        test.assert_equal_string("pki.validity", code(expired));
+    };
+
+    export let test_x509_svid_rejects_invalid_identity_material = func {
+        last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
+        last copy = test.assert_ok<List<uint8>>(pem.decode(vectors.Leaf, "CERTIFICATE"));
+        copy[copy.length - 1] ^= 1;
+        last forged = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(pem.encode("CERTIFICATE", copy),
+            vectors.Root, "example.test", clock));
+        test.assert_equal_string("pki.signature", code(forged));
+        last wrong_root = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.Leaf, vectors.WrongRoot,
+            "example.test", clock));
+        test.assert_equal_string("pki.no_path", code(wrong_root));
+        last ca = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.CaLeaf, vectors.WrongRoot,
+            "example.test", clock));
+        test.assert_equal_string("spiffe.certificate", code(ca));
+        last server_only = test.assert_err<spiffe.SpiffeId>(spiffe.verify_x509_svid(vectors.ServerOnly, vectors.WrongRoot,
+            "example.test", clock));
+        test.assert_equal_string("spiffe.certificate", code(server_only));
+        assert_empty_trust_domain(test.assert_err<spiffe.SpiffeId>(
+            spiffe.verify_x509_svid(vectors.Leaf, vectors.Root, "", clock)));
+    };
+
+    export let test_jwt_svid_requires_an_asymmetric_algorithm_and_domain = func {
+        last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
+        last payload = ".eyJzdWIiOiJzcGlmZmU6Ly9leGFtcGxlLnRlc3Qvd29ya2xvYWQiLCJhdWQiOiJ0ZXN0LWF1ZGllbmNlIiwiZXhwIjoxNzQwMDAwMDAwfQ.";
+        last tokens: string[] = ["eyJhbGciOiJub25lIn0" + payload, "eyJhbGciOiJIUzI1NiJ9" + payload + "AA"];
+        for (let token in tokens) {
+            last rejected = test.assert_err<spiffe.SpiffeId>(spiffe.verify_jwt_svid(token, vectors.Jwks,
+                "test-audience", "example.test", clock));
+            test.assert_equal_string("spiffe.token", code(rejected));
+        }
+        assert_empty_trust_domain(test.assert_err<spiffe.SpiffeId>(
+            spiffe.verify_jwt_svid(vectors.Jwt, vectors.Jwks, "test-audience", "", clock)));
+    };
+
+    export let test_jwt_svid_key_and_claims = func {
+        last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
+        last id = test.assert_ok<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.Jwt, vectors.Jwks, "test-audience", "example.test", clock));
+        test.assert_equal_string("spiffe://example.test/workload", id.to_string());
+        last no_key = test.assert_ok<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.NoKeyIdJwt, vectors.Jwks, "test-audience", "example.test", clock));
+        test.assert(id.equals(no_key));
+        last audience = test.assert_err<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.Jwt, vectors.Jwks, "other-audience", "example.test", clock));
+        test.assert_equal_string("spiffe.claims", code(audience));
+        last no_expiry = test.assert_err<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.NoExpiryJwt, vectors.Jwks, "test-audience", "example.test", clock));
+        test.assert_equal_string("spiffe.claims", code(no_expiry));
+        last wrong_use = test.assert_err<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.Jwt, vectors.WrongUseJwks, "test-audience", "example.test", clock));
+        test.assert_equal_string("spiffe.bundle", code(wrong_use));
+        clock.set(instant.of_epoch_seconds(1800000000, 0));
+        last expired = test.assert_err<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.Jwt, vectors.Jwks, "test-audience", "example.test", clock));
+        test.assert_equal_string("jwt.expired", code(expired));
+    };
+
+    export let test_jwt_svid_rejects_tampering_and_trust_domain_mismatch = func {
+        last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
+        last token = vectors.Jwt;
+        last signature_start = strings.last_index_of(token, ".") + 1;
+        // Change only the first base64url digit of the signature.
+        last digit = if (token.byte_at(signature_start) == 65) "B" else "A";
+        last tampered = token.slice(0, signature_start) + digit + token.slice(signature_start + 1, token.byte_length);
+        last invalid_signature = test.assert_err<spiffe.SpiffeId>(
+            spiffe.verify_jwt_svid(tampered, vectors.Jwks, "test-audience", "example.test", clock));
+        test.assert_equal_string("jws.signature", code(invalid_signature));
+        last mismatch = test.assert_err<spiffe.SpiffeId>(
+            spiffe.verify_jwt_svid(token, vectors.Jwks, "test-audience", "other.test", clock));
+        test.assert_equal_string("spiffe.identity", code(mismatch));
+    };
+
+    export let test_jwt_svid_ml_dsa = func {
+        last clock = fixed.of(instant.of_epoch_seconds(1735689600, 0));
+        last id = test.assert_ok<spiffe.SpiffeId>(spiffe.verify_jwt_svid(vectors.MlDsaJwt, vectors.MlDsaBundle, "test-audience", "example.test", clock));
+        test.assert_equal_string("spiffe://example.test/workload", id.to_string());
     };
 );

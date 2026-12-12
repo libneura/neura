@@ -1,0 +1,192 @@
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.Instant as instant;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Quic.SessionTicket as ticket;
+import Std.Net.Tls.TlsConfig as tls;
+
+// What the pinned OpenSSL 4.1 QUIC stack cannot honour fails with Unsupported
+// in the library, before any host call: `QuicConfig.create` refuses it, so no
+// configuration is accepted and refused only by connect or bind. The client
+// configurations have no server name, which the provider refuses with
+// InvalidInput, so a check that reached the host would answer that instead.
+let LimitsTests = module (
+    let attempt = func(server: bool, bidirectional: int64, datagrams: uint64, congestion: config.CongestionAlgorithm,
+        early: bool) -> result.Result<config.QuicConfig> {
+        last builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["h3"]));
+        if (server) {
+            builder.set_certificate("server.pem", "server.key");
+        }
+        last built = result.expect<tls.TlsConfig>(if (server) builder.build_server() else builder.build_client(), "tls");
+        return config.create(built, bidirectional, connections.StackStreamLimit, datagrams, duration.of_seconds(30), 1200,
+            congestion, early);
+    };
+
+    let settings = func(server: bool, bidirectional: int64, datagrams: uint64, congestion: config.CongestionAlgorithm,
+        early: bool) -> config.QuicConfig =>
+            result.expect<config.QuicConfig>(attempt(server, bidirectional, datagrams, congestion, early), "config");
+
+    let create_failure = func(server: bool, bidirectional: int64, datagrams: uint64,
+        congestion: config.CongestionAlgorithm, early: bool) -> string =>
+            error.message(test.assert_err<config.QuicConfig>(attempt(server, bidirectional, datagrams, congestion, early)));
+
+    let target = func -> socket_addr.SocketAddr =>
+        result.expect<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:443"), "address");
+
+    let connect_failure = func(quic: config.QuicConfig, early_bytes: List<uint8>) -> string =>
+        error.message(test.assert_err<connections.QuicConnection>(connections.connect(target(), quic,
+            optional.Optional<ticket.SessionTicket>.None, early_bytes)));
+
+    export let test_unsupported_settings_are_refused_by_create = func {
+        last limit = connections.StackStreamLimit;
+        last messages: List<string> = new;
+        for (let server in [false, true]) {
+            messages.append(create_failure(server, limit, 65535, config.CongestionAlgorithm.NewReno, false));
+            messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.Cubic, false));
+            messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.Ledbat, false));
+            messages.append(create_failure(server, limit, 0, config.CongestionAlgorithm.NewReno, true));
+            messages.append(create_failure(server, 10, 0, config.CongestionAlgorithm.NewReno, false));
+        }
+        // Early bytes passed to connect with a configuration create accepted.
+        messages.append(connect_failure(settings(false, limit, 0, config.CongestionAlgorithm.NewReno, false),
+            strings.to_bytes("early")));
+        last each = "Unsupported: RFC 9221 datagrams are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+            + "Unsupported: congestion controller Cubic are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+            + "Unsupported: congestion controller Ledbat are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+            + "Unsupported: 0-RTT early data are limited by the pinned QUIC stack (OpenSSL 4.1)|"
+            + "Unsupported: stream limits other than 100 are limited by the pinned QUIC stack (OpenSSL 4.1)|";
+        test.assert_equal_string(each + each
+            + "Unsupported: 0-RTT early data are limited by the pinned QUIC stack (OpenSSL 4.1)",
+            strings.join(messages, "|"));
+        // A configuration create returned passes the connection's own check.
+        let _ = test.assert_ok(connections.check_limits(settings(false, limit, 0, config.CongestionAlgorithm.NewReno, false)));
+    };
+
+    export let test_kernel_offload_is_not_applicable = func {
+        last builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["h3"]));
+        builder.set_kernel_offload(true);
+        last offload = result.expect<tls.TlsConfig>(builder.build_client(), "tls");
+        last limit = connections.StackStreamLimit;
+        test.assert_equal_string("Unsupported: kernel TLS offload is not applicable to QUIC, which encrypts its own "
+            + "packets", error.message(test.assert_err<config.QuicConfig>(config.create(offload, limit, limit, 0,
+                duration.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false))));
+    };
+
+    export let test_idle_timeout_datagram_size_and_client_certificates_reach_the_host = func {
+        // Settings that were refused before 0.3.1's A1 now travel to the provider, which refuses only the
+        // missing server name.
+        last builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["h3"]));
+        builder.set_certificate("client.pem", "client.key");
+        last mutual = result.expect<tls.TlsConfig>(builder.build_client(), "tls");
+        last limit = connections.StackStreamLimit;
+        last text = connect_failure(result.expect<config.QuicConfig>(config.create(mutual, limit, limit, 0,
+            duration.of_seconds(10), 1350, config.CongestionAlgorithm.NewReno, false, duration.of_seconds(2)),
+            "config"), new);
+        test.assert_with(text == "InvalidInput: QUIC connect failed (127.0.0.1:443)"
+            || text == "Unsupported: QUIC connect failed (127.0.0.1:443)", text);
+    };
+
+    export let test_resource_limits_have_defaults_and_bounds = func {
+        last quic = settings(false, connections.StackStreamLimit, 0, config.CongestionAlgorithm.NewReno, false);
+        test.assert_equal_string("100000 1024 64 8", quic.stream_lifetime.to_string() + " "
+            + quic.max_open_streams.to_string() + " " + quic.max_handshakes.to_string() + " "
+            + quic.max_handshakes_per_source.to_string());
+        last refused: List<string> = new;
+        for (let limit in [0 as int64, 0 - 1, 65537]) {
+            refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_open_streams(limit))));
+        }
+        for (let pair in [(0 as int64, 1 as int64), (1025, 8), (64, 0), (8, 9)]) {
+            let (total, per_source) = pair;
+            refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_handshake_limits(total,
+                per_source))));
+        }
+        refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_stream_lifetime(0))));
+        refused.append(error.message(test.assert_err<config.QuicConfig>(quic.with_stream_lifetime(
+            config.MaxStreamLifetime + 1))));
+        last open = "the open-stream limit must be 1 through 65536";
+        last total = "the handshake limit must be 1 through 1024";
+        last source = "the handshake limit per source must be 1 through the handshake limit";
+        last lifetime = "the stream lifetime limit must be 1 through 2^60";
+        test.assert_equal_string(strings.join(new([open, open, open, total, total, source, source, lifetime,
+            lifetime]), "|"), strings.join(refused, "|"));
+        // The bounds themselves are accepted, and each setter keeps the others' values.
+        last open_widest = result.expect<config.QuicConfig>(quic.with_open_streams(config.MaxOpenStreams), "open");
+        last handshakes_widest = result.expect<config.QuicConfig>(open_widest.with_handshake_limits(
+            config.MaxHandshakes, config.MaxHandshakes), "handshakes");
+        last widest = result.expect<config.QuicConfig>(handshakes_widest.with_stream_lifetime(config.MaxStreamLifetime),
+            "lifetime");
+        test.assert_equal_string("1152921504606846976 65536 1024 1024", widest.stream_lifetime.to_string() + " "
+            + widest.max_open_streams.to_string() + " " + widest.max_handshakes.to_string() + " "
+            + widest.max_handshakes_per_source.to_string());
+        last narrowest = result.expect<config.QuicConfig>(result.expect<config.QuicConfig>(
+            quic.with_handshake_limits(1, 1), "handshakes").with_open_streams(1), "open");
+        test.assert_equal_string("100000 1 1 1", narrowest.stream_lifetime.to_string() + " "
+            + narrowest.max_open_streams.to_string() + " " + narrowest.max_handshakes.to_string() + " "
+            + narrowest.max_handshakes_per_source.to_string());
+    };
+
+    export let test_read_timeout_is_checked = func {
+        last builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["h3"]));
+        last plain = result.expect<tls.TlsConfig>(builder.build_client(), "tls");
+        last limit = connections.StackStreamLimit;
+        test.assert_equal_string("the read timeout is negative", error.message(test.assert_err<config.QuicConfig>(
+            config.create(plain, limit, limit, 0, duration.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno,
+                false, duration.of_seconds(0 - 1)))));
+        last defaulted = result.expect<config.QuicConfig>(config.create(plain, limit, limit, 0, duration.of_seconds(30),
+            1200, config.CongestionAlgorithm.NewReno, false), "config");
+        test.assert_equal_int64(0, defaulted.read_timeout.to_nanos());
+    };
+
+    export let test_a_ticket_for_another_server_name_fails_before_the_host = func {
+        last limit = connections.StackStreamLimit;
+        last builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["h3"]));
+        builder.set_server_name("other.test");
+        last named = result.expect<tls.TlsConfig>(builder.build_client(), "tls");
+        last quic = result.expect<config.QuicConfig>(config.create(named, limit, limit, 0, duration.of_seconds(30),
+            1200, config.CongestionAlgorithm.NewReno, false), "config");
+        last held = result.expect<ticket.SessionTicket>(ticket.create(strings.to_bytes("ticket"), "example.test", "h3",
+            instant.Epoch, 3600, 0, 0 - 1), "ticket");
+        last refused = test.assert_err<connections.QuicConnection>(connections.connect(target(), quic,
+            optional.Optional<ticket.SessionTicket>.Some(held), new));
+        test.assert_equal_string("the ticket was issued for example.test, not other.test", error.message(refused));
+        // The same through a name: the check comes before any resolution.
+        test.assert_equal_string("the ticket was issued for example.test, not other.test", error.message(
+            test.assert_err<connections.QuicConnection>(connections.connect("other.test", 443, quic,
+                optional.Optional<ticket.SessionTicket>.Some(held), new))));
+    };
+
+    export let test_early_bytes_to_a_name_fail_before_it_is_resolved = func {
+        // No resolver call happens: the name does not exist, and the early bytes fail first.
+        test.assert_equal_string("Unsupported: 0-RTT early data are limited by the pinned QUIC stack (OpenSSL 4.1)",
+            error.message(test.assert_err<connections.QuicConnection>(connections.connect("no-such-host.invalid", 443,
+                settings(false, connections.StackStreamLimit, 0, config.CongestionAlgorithm.NewReno, false),
+                optional.Optional<ticket.SessionTicket>.None, strings.to_bytes("early")))));
+    };
+
+    export let test_a_supported_configuration_reaches_the_host = func {
+        // The provider refuses the missing server name without opening a socket.
+        last denied = test.assert_err<connections.QuicConnection>(connections.connect(target(),
+            settings(false, connections.StackStreamLimit, 0, config.CongestionAlgorithm.NewReno, false),
+            optional.Optional<ticket.SessionTicket>.None, new));
+        // A build without the TLS provider has no QUIC and answers Unsupported there instead.
+        last text = error.message(denied);
+        test.assert_with(text == "InvalidInput: QUIC connect failed (127.0.0.1:443)"
+            || text == "Unsupported: QUIC connect failed (127.0.0.1:443)", text);
+    };
+);

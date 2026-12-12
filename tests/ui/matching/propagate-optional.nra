@@ -1,10 +1,11 @@
 // Edge case 91: '?' on an Optional.
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
-let parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
-let lookup = func(key: string) -> Optional<int> => Optional<int>.None;
-let read = func(key: string) -> Result<int> {
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+const parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
+const lookup = func(key: string) -> Optional<int> => Optional<int>.None;
+const read = func(key: string) -> Result<int> {
     let value = lookup(key)?;
     return Result<int>.Ok(value);
 };

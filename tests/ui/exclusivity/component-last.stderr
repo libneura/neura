@@ -1,0 +1,13 @@
+error[E0402]: 'inner' is a 'last' component, so the record it holds cannot be changed in place
+ --> $DIR/component-last.nra:8:11
+  |
+4 | const P = record (let x: int, inner: Q);
+  |                               ----- declared here
+...
+8 |     bump(&p.inner.n);
+  |           ^^^^^^^^^
+  |           ------- 'inner' is reached here
+  |
+  = help: build a changed copy with 'with(p) { inner: ... }'
+
+For more information about this error, try `neura explain E0402`.

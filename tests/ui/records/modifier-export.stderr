@@ -1,9 +1,0 @@
-error[E0570]: invalid record declaration
- --> $DIR/modifier-export.nra:2:17
-  |
-2 | let P = record (export x: int);
-  |                 ^^^^^^ a record component takes no 'export'
-  |
-  = help: remove it, or declare a class instead of a record
-
-For more information about this error, try `neura explain E0570`.

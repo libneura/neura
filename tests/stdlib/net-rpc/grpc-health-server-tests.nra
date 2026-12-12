@@ -1,0 +1,106 @@
+// test-options: --allow-net
+// host-dependent-counts: the client and the server exchange bytes over a real loopback socket
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Rpc.Health as health;
+import Std.Net.Rpc.HealthServer as health_server;
+import Std.Net.TcpListener as listeners;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Rpc.Status as statuses;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+
+// Std.Net.Rpc.HealthServer: a health registry that tasks share, its subscribers, and one registry captured by a
+// GrpcServer.serve_on factory, so that each connection's server answers Check from it.
+let GrpcHealthServerTests = module (
+    let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
+
+    let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
+
+    // The next status on `from`, as its number, or -1 when there is none.
+    let next_status = func(from: channels.Receiver<health.ServingStatus>) -> int => match (from.try_receive()) {
+        channels.TryReceived.Value(value) => health.number(value),
+        _ => -1,
+    };
+
+    export let test_registry_and_subscribers = func() -> void {
+        last registry = new health_server.HealthRegistry();
+        test.assert_equal<int>(1, health.number(test.assert_ok<health.ServingStatus>(registry.check(""))));
+        test.assert_equal<int>(5, code_of(test.assert_err<health.ServingStatus>(registry.check("db"))));
+        const (sender, receiver, closer) = channels.open<health.ServingStatus>(8);
+        last id = registry.subscribe("db", sender);
+        test.assert_equal<int>(3, next_status(receiver));
+        registry.set_status("db", health.ServingStatus.Serving);
+        test.assert_equal<int>(1, next_status(receiver));
+        // An unchanged status sends nothing.
+        registry.set_status("db", health.ServingStatus.Serving);
+        test.assert_equal<int>(-1, next_status(receiver));
+        registry.shutdown();
+        test.assert_equal<int>(2, next_status(receiver));
+        test.assert_equal<int>(2, health.number(test.assert_ok<health.ServingStatus>(registry.check(""))));
+        registry.clear_status("db");
+        test.assert_equal<int>(3, next_status(receiver));
+        test.assert_equal<int>(5, code_of(test.assert_err<health.ServingStatus>(registry.check("db"))));
+        test.assert(registry.unsubscribe(id));
+        test.assert(!registry.unsubscribe(id));
+        registry.set_status("db", health.ServingStatus.Serving);
+        test.assert_equal<int>(-1, next_status(receiver));
+        // A subscriber whose channel is closed is dropped at the next change it would get.
+        const (other, other_receiver, other_closer) = channels.open<health.ServingStatus>(1);
+        last other_id = registry.subscribe("db", other);
+        other_closer.close();
+        registry.set_status("db", health.ServingStatus.NotServing);
+        test.assert(!registry.unsubscribe(other_id));
+        closer.close();
+    };
+
+    // Checks `service` over a new connection to `port`: the status number, or the error's code + 100.
+    let check_over = func(port: int, service: string) -> int {
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+            result.Result.Ok(channel) => {
+                last answer = health.check_remote(channel, service, none());
+                let _ = channel.close();
+                return match (answer) {
+                    result.Result.Ok(value) => health.number(value),
+                    result.Result.Err(problem) => 100 + code_of(problem),
+                };
+            },
+            result.Result.Err(_) => {
+                return -1;
+            },
+        }
+    };
+
+    // Two connections, each in a task of its own with its own server; between them this task, a third one,
+    // changes the shared registry.
+    let client = func(port: int, registry: health_server.HealthRegistry) -> string {
+        last first = check_over(port, "db");
+        registry.set_status("db", health.ServingStatus.NotServing);
+        last second = check_over(port, "db");
+        return first.to_string() + "," + second.to_string();
+    };
+
+    export let test_registry_shared_by_connection_tasks = func() -> void {
+        last registry = new health_server.HealthRegistry();
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last checks = spawn client(listener.local_port, registry);
+            last make_server = new func -> grpc.GrpcServer {
+                last server = new grpc.GrpcServer(65536);
+                health_server.register(registry, server);
+                return server;
+            };
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_server, new serving.ServeSettings(), 2));
+            outcome = checks.join();
+        }
+        let _ = listener.close();
+        // NOT_FOUND (5) before the status is set, NOT_SERVING (2) after.
+        test.assert_equal_string("105,2", outcome);
+        test.assert_equal<int>(2, health.number(test.assert_ok<health.ServingStatus>(registry.check("db"))));
+    };
+);

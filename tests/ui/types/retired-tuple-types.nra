@@ -1,0 +1,21 @@
+// A tuple type in square brackets is retired (E0276), with the fix that
+// writes parentheses, or '(A,)' for one element. Each position has a
+// comment and a line break inside its brackets.
+let id = func<T>(value: T) -> T => value;
+
+// A parameter, a result and a function type.
+let swap = func(pair: [int32,
+                       // the label
+                       string]) -> [string, int32] => (pair[1], pair[0]);
+let apply: func([int32, string]) -> [string, int32] = swap;
+
+// Before the suffix [] and inside List<T>, and a one-tuple.
+let rows: [int32, string][] = [(1, "a")];
+let more: List<[int32,
+           string]> = new;
+let one: [int32] = (1,);
+
+// A generic argument and a nested tuple.
+let nested = id<[int32, [bool,
+                         // the flag
+                         string]]>((1, (true, "x")));

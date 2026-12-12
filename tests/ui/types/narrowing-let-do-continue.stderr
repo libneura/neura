@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/narrowing-let-do-continue.nra:9:18
+  |
+9 |         total += x.v;
+  |                  ^^^
+  |                  - this has type Box?, which may be absent
+  |
+  = help: test it first: inside 'if (x != nil) { ... }' it is a Box
+help: unwrap it, which traps when it is absent
+  |
+9 |         total += (x as Box).v;
+  |                  + ++++++++
+
+For more information about this error, try `neura explain E0592`.

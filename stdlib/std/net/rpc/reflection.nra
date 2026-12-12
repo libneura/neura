@@ -1,9 +1,13 @@
-let calls = import:Std.Net.Rpc.Call;
-let hashing = import:Std.Core.Hash;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let.promote _ = import:Std.Core.Result;
-let sorting = import:Std.Collections.Sorting;
-let strings = import:Std.Text.Strings;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import * from Std.Core.Result;
+import Std.Collections.Sorting as sorting;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief gRPC server reflection (`grpc.reflection.v1.ServerReflection`; grpc/grpc-proto
 /// grpc/reflection/v1/reflection.proto, fetched to std-net/rfc/grpc-reflection-v1.proto): a registry of
@@ -11,18 +15,26 @@ let strings = import:Std.Text.Strings;
 ///
 /// The `list_services` answer is real: `list_services` returns the registered names in sorted order and
 /// `encode_list_services_response` builds the `ServerReflectionResponse` with field 6 `ListServiceResponse {
-/// repeated ServiceResponse service = 1; }`, each `ServiceResponse { string name = 1; }`. The file-descriptor
-/// answers (`file_by_filename`, `file_containing_symbol`) are stubs: without a schema compiler there are no
+/// repeated ServiceResponse service = 1; }`, each `ServiceResponse { string name = 1; }`. `register` (0.3.1) serves
+/// the bidirectional `ServerReflectionInfo` of v1 and v1alpha on a `GrpcServer`, one answer per request. The
+/// file-descriptor and extension requests are typed UNIMPLEMENTED errors: without a schema compiler there are no
 /// `FileDescriptorProto`s to send.
-/// @see [Std.Net.Rpc.Reflection](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Rpc-Reflection)
-#Since("0.3.0")
+/// @see [Std.Net.Rpc.Reflection](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-Reflection)
+.Since("0.3.0")
 export let Reflection = module (
     /// @brief The service name of the protocol.
     export const ServiceName: string = "grpc.reflection.v1.ServerReflection";
 
+    /// @brief The service name of the earlier protocol version, which many tools still call.
+    .Since("0.3.1")
+    export const AlphaServiceName: string = "grpc.reflection.v1alpha.ServerReflection";
+
+    /// @brief Why descriptor requests fail in this release.
+    .Since("0.3.1")
+    export const NoDescriptors: string = "file descriptors are not available: Neura has no protobuf schema compiler";
+
     /// @brief One method of a service: its name, message types and streaming kind.
-    #Final
-    export let MethodDescriptor = class (
+    export const MethodDescriptor = class (
         /// @brief The method name, such as `Check`.
         export last name: string;
         /// @brief The fully qualified request message type.
@@ -35,7 +47,7 @@ export let Reflection = module (
         export last server_streaming: bool;
 
         /// @brief A descriptor with every part given.
-        export let init = func(method_name: string, input: string, output: string, client_streams: bool,
+        export const init = func(method_name: string, input: string, output: string, client_streams: bool,
             server_streams: bool) {
             name = method_name;
             input_type = input;
@@ -45,8 +57,8 @@ export let Reflection = module (
         };
 
         /// @brief Equal when every part is.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: MethodDescriptor) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: MethodDescriptor) {
                 return false;
             }
             return name == that.name && input_type == that.input_type && output_type == that.output_type
@@ -54,29 +66,29 @@ export let Reflection = module (
         };
 
         /// @brief Combines the parts.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             strings.hash(name), strings.hash(input_type)), strings.hash(output_type)),
-            (client_streaming ? 2 : 0) + (server_streaming ? 1 : 0));
+            (if (client_streaming) 2 else 0) + (if (server_streaming) 1 else 0));
 
         /// @brief `name(input) returns (output)` with `stream` markers, as in a `.proto` file.
-        export let.override to_string = func -> string => name .. "(" .. (client_streaming ? "stream " : "")
-            .. input_type .. ") returns (" .. (server_streaming ? "stream " : "") .. output_type .. ")";
+        export override const to_string = func -> string => name + "(" + (if (client_streaming) "stream " else "")
+            + input_type + ") returns (" + (if (server_streaming) "stream " else "") + output_type + ")";
     );
 
     /// @brief Registered services and their methods.
-    #[Final, NotThreadSafe]
-    export let ReflectionRegistry = class (
+    .[NotThreadSafe]
+    export const ReflectionRegistry = class (
         /// @brief Service names, parallel to `methods`.
-        last services: string[list] = new;
+        last services: List<string> = new;
         /// @brief The methods of each service.
-        last methods: MethodDescriptor[list][list] = new;
+        last methods: List<List<MethodDescriptor>> = new;
 
         /// @brief An empty registry.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Registers a service with its methods, replacing an earlier registration of the name.
-        export let add_service = func(name: string, service_methods: MethodDescriptor[list]) {
+        export const add_service = func(name: string, service_methods: List<MethodDescriptor>) {
             for (let i = 0; i < services.length; i++) {
                 if (services[i] == name) {
                     methods[i] = service_methods;
@@ -88,9 +100,9 @@ export let Reflection = module (
         };
 
         /// @brief The registered service names, sorted.
-        #NoDiscard
-        export let list_services = func -> string[list] {
-            last out: string[list] = new;
+        .NoDiscard
+        export const list_services = func -> List<string> {
+            last out: List<string> = new;
             for (let s in services) {
                 out.append(s);
             }
@@ -99,8 +111,8 @@ export let Reflection = module (
         };
 
         /// @brief The methods of `service`, empty when unknown.
-        #NoDiscard
-        export let methods_of = func(service: string) -> MethodDescriptor[list] {
+        .NoDiscard
+        export const methods_of = func(service: string) -> List<MethodDescriptor> {
             for (let i = 0; i < services.length; i++) {
                 if (services[i] == service) {
                     return methods[i];
@@ -110,9 +122,9 @@ export let Reflection = module (
         };
 
         /// @brief The method paths of every registered method.
-        #NoDiscard
-        export let method_paths = func -> calls.MethodPath[list] {
-            last out: calls.MethodPath[list] = new;
+        .NoDiscard
+        export const method_paths = func -> List<calls.MethodPath> {
+            last out: List<calls.MethodPath> = new;
             for (let i = 0; i < services.length; i++) {
                 for (let m in methods[i]) {
                     out.append(new calls.MethodPath(services[i], m.name));
@@ -121,29 +133,29 @@ export let Reflection = module (
             return out;
         };
 
-        /// @brief The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies.
-        /// @stub no protobuf file descriptors without a schema compiler
-        #NoDiscard
-        export let file_by_filename = func(filename: string) -> Result<uint8[list][list]> {
-            trap_with_message("unsupported: Std.Net.Rpc.Reflection.ReflectionRegistry.file_by_filename is not implemented in Neura 0.3.0 (no protobuf file descriptors without a schema compiler)");
-        };
+        /// @brief The serialized `FileDescriptorProto`s of the file named `filename` and its dependencies; in this
+        /// release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0).
+        /// @stub the library holds no FileDescriptorProto descriptors
+        .NoDiscard
+        export const file_by_filename = func(filename: string) -> Result<List<List<uint8>>> =>
+            Result<List<List<uint8>>>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
-        /// @brief The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies.
-        /// @stub no protobuf file descriptors without a schema compiler
-        #NoDiscard
-        export let file_containing_symbol = func(symbol: string) -> Result<uint8[list][list]> {
-            trap_with_message("unsupported: Std.Net.Rpc.Reflection.ReflectionRegistry.file_containing_symbol is not implemented in Neura 0.3.0 (no protobuf file descriptors without a schema compiler)");
-        };
+        /// @brief The serialized `FileDescriptorProto`s of the file defining `symbol` and its dependencies; in this
+        /// release always the UNIMPLEMENTED status error `NoDescriptors` (it trapped in 0.3.0).
+        /// @stub the library holds no FileDescriptorProto descriptors
+        .NoDiscard
+        export const file_containing_symbol = func(symbol: string) -> Result<List<List<uint8>>> =>
+            Result<List<List<uint8>>>.Err(statuses.error(statuses.Code.Unimplemented, NoDescriptors));
 
         /// @brief The number of services.
-        export let.override to_string = func -> string =>
-            "ReflectionRegistry(" .. services.length.to_string() .. " services)";
+        export override const to_string = func -> string =>
+            "ReflectionRegistry(" + services.length.to_string() + " services)";
     );
 
     /// @brief The `ServerReflectionResponse` answering a `list_services` request: field 6 holding a
     /// `ListServiceResponse` with one `ServiceResponse` per name, in the order given.
-    #NoDiscard
-    export let encode_list_services_response = func(names: string[list]) -> uint8[list] {
+    .NoDiscard
+    export let encode_list_services_response = func(names: List<string>) -> List<uint8> {
         last list = proto.writer();
         for (let name in names) {
             last entry = proto.writer();
@@ -157,9 +169,9 @@ export let Reflection = module (
 
     /// @brief The service names of a `ServerReflectionResponse` holding a `ListServiceResponse`; unknown fields
     /// are skipped.
-    #NoDiscard
-    export let decode_list_services_response = func(bytes: uint8[list]) -> Result<string[list]> {
-        last names: string[list] = new;
+    .NoDiscard
+    export let decode_list_services_response = func(bytes: List<uint8>) -> Result<List<string>> {
+        last names: List<string> = new;
         last r = proto.reader(bytes);
         while (r.has_next()) {
             last key = r.read_key()?;
@@ -185,6 +197,106 @@ export let Reflection = module (
                 r.skip(key.wire_type)?;
             }
         }
-        return Result<string[list]>.Ok(names);
+        return Result<List<string>>.Ok(names);
+    };
+
+    /// @brief Serves `ServerReflectionInfo` of v1 and v1alpha on `server`: each `ServerReflectionRequest` gets one
+    /// `ServerReflectionResponse` with `valid_host` and `original_request`. `list_services` lists the services
+    /// `server` serves and those `registry` holds, sorted; the file-descriptor and extension requests get an
+    /// `error_response` with UNIMPLEMENTED (`NoDescriptors`), and a request with none of them one with
+    /// INVALID_ARGUMENT. The stream goes on after an error response.
+    .Since("0.3.1")
+    export let register = func(registry: ReflectionRegistry, server: grpc.GrpcServer) {
+        last handler = new grpc.FunctionStreamHandler(new func(stream: grpc.ServerStream) -> Result<Unit> =>
+            answer_stream(registry, server, stream));
+        server.add_streaming(new calls.MethodPath(ServiceName, "ServerReflectionInfo"), handler);
+        server.add_streaming(new calls.MethodPath(AlphaServiceName, "ServerReflectionInfo"), handler);
+    };
+
+    /// @brief Answers each request of one `ServerReflectionInfo` call.
+    let answer_stream = func(registry: ReflectionRegistry, server: grpc.GrpcServer, stream: grpc.ServerStream)
+        -> Result<Unit> {
+        while (true) {
+            match (stream.receive()) {
+                optional.Optional.Some(request) => {
+                    stream.send(answer(registry, server, request)?);
+                },
+                optional.Optional.None => {
+                    return Result<Unit>.Ok(Unit.Value);
+                },
+            }
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief The `ServerReflectionResponse` of one `ServerReflectionRequest` (host = 1, file_by_filename = 3,
+    /// file_containing_symbol = 4, file_containing_extension = 5, all_extension_numbers_of_type = 6,
+    /// list_services = 7). A request that does not parse is INVALID_ARGUMENT for the whole call.
+    let answer = func(registry: ReflectionRegistry, server: grpc.GrpcServer, request: List<uint8>)
+        -> Result<List<uint8>> {
+        let host = "";
+        let kind = 0;
+        last r = proto.reader(request);
+        while (r.has_next()) {
+            last key = parsed<proto.FieldKey>(r.read_key())?;
+            if (key.field == 1 && key.wire_type == proto.LengthDelimited) {
+                host = parsed<string>(r.read_string())?;
+            } else {
+                if (key.field >= 3 && key.field <= 7) {
+                    kind = key.field;
+                }
+                parsed<Unit>(r.skip(key.wire_type))?;
+            }
+        }
+        last response = proto.writer();
+        response.write_string(1, host);
+        response.write_bytes(2, request);
+        if (kind == 7) {
+            // `encode_list_services_response` is a response holding only field 6: its bytes follow the others.
+            last out = response.to_bytes();
+            for (let b in encode_list_services_response(served_services(registry, server))) {
+                out.append(b);
+            }
+            return Result<List<uint8>>.Ok(out);
+        }
+        last error = proto.writer();
+        error.write_int32(1, if (kind == 0) 3 else 12);
+        error.write_string(2, if (kind == 0) "the request asks for nothing" else NoDescriptors);
+        response.write_message(7, error);
+        return Result<List<uint8>>.Ok(response.to_bytes());
+    };
+
+    /// @brief The services `server` serves and `registry` holds, each once, sorted.
+    let served_services = func(registry: ReflectionRegistry, server: grpc.GrpcServer) -> List<string> {
+        last names: List<string> = new;
+        for (let name in registry.list_services()) {
+            names.append(name);
+        }
+        for (let path in server.methods()) {
+            last parsed_path = calls.parse_path(path);
+            match (parsed_path) {
+                Result.Ok(method) => {
+                    let seen = false;
+                    for (let name in names) {
+                        if (name == method.service) {
+                            seen = true;
+                        }
+                    }
+                    if (!seen) {
+                        names.append(method.service);
+                    }
+                },
+                Result.Err(_) => {},
+            }
+        }
+        sorting.sort<string>(names, strings.compare);
+        return names;
+    };
+
+    /// @brief A parse result, or INVALID_ARGUMENT for a request that does not parse.
+    let parsed = func<T>(value: Result<T>) -> Result<T> => match (value) {
+        Result.Ok(found) => Result<T>.Ok(found),
+        Result.Err(_) => Result<T>.Err(statuses.error(statuses.Code.InvalidArgument,
+            "error parsing the reflection request")),
     };
 );

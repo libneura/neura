@@ -2,7 +2,7 @@
 // blocks at file level and in a module, a block after a line break or a
 // comment, a lambda's return, loop control inside a loop, the unchanged uses
 // of `static` and `scope`, and a library with no entry point.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 static scope { }
 
@@ -38,9 +38,9 @@ let Holder = class (
     export static let scope: int32 = 1;
 );
 
-let tasks = func() -> void {
-    let scope: int32 = Holder.scope;
+const tasks = func() -> void {
+    let scope_: int32 = Holder.scope;
     scope {
-        console.print_line(scope.to_string());
+        console.print_line(scope_.to_string());
     }
 };

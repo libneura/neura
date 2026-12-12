@@ -1,9 +1,9 @@
 <!-- Generated from docs/runtime/Service.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # The runtime service
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-`neurad` is an optional, per-user service that runs images on request. A command opts in with `neura run --runtime=auto` or `--runtime=required`; without that option `neura run`, `neura test`, `neura debug` and the editor run directly, as before, and never look for the service. The [design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Service030.md) holds the rules, the protocol and the edge cases; this page describes the service as it is built.
+`neurad` is an optional, per-user service that runs images on request. A command opts in with `neura run --runtime=auto` or `--runtime=required`; without that option `neura run`, `neura test`, `neura debug` and the editor run directly, as before, and never look for the service. The [design note](https://github.com/libneura/neura/blob/main/docs/design/Service030.md) holds the rules, the protocol and the edge cases; this page describes the service as it is built.
 
 The service changes no compiler stage and no image. It is a way to launch an image: an image runs under it as it runs directly, with the same output, status, traps, step counts and trace events. It is not a sandbox and has no network listener. Linux is qualified. Windows x86-64 has a native service and separate Windows CI checks. The macOS implementation uses `launchctl` for login start and a thread to watch the supervisor where Linux uses a parent-death signal. macOS service qualification remains open.
 
@@ -19,7 +19,7 @@ neura runtime stop <id>
 
 `--runtime=auto` starts the service when it is not running, and runs directly, with one line `neura: runtime: running directly: <reason>` on standard error, when it is not installed, cannot start, refuses the launch, or does not support an option of the command. `--runtime=required` never runs directly: it exits with status 5 instead. `--detach` prints the application's ID and exits once the launch is committed; it never runs directly. `--runtime-report=FILE` writes one JSON object about the launch in every mode: `schema` 1, the `path` taken (`direct`, `service-warm`, `service-fresh`, `direct-fallback`), the `reason` of a fallback or refusal, the `application` ID, the terminal `state`, the `status`, and the `times` of the launch's phases in nanoseconds from the client's start.
 
-The service does not support `--each`, `--record`, `--replay` or a graph device in 0.3.0. A build with GPU support may use a graph device for any run that does not say `--gpu=off`, `--no-gpu` or `NEURA_GPU=off`, so on such a build a launch through the service needs one of them; without it `auto` runs directly and `required` exits with status 5, naming the option. `neura test --runtime=...` is a usage error, and a debug launch whose `runtime` setting is not `off` is refused before anything starts: tests and debugging are direct.
+The service does not support `--each`, `--record`, `--replay` or a graph device in 0.3.1. A build with GPU support may use a graph device for any run that does not say `--gpu=off`, `--no-gpu` or `NEURA_GPU=off`, so on such a build a launch through the service needs one of them; without it `auto` runs directly and `required` exits with status 5, naming the option. `neura test --runtime=...` is a usage error, and a debug launch whose `runtime` setting is not `off` is refused before anything starts: tests and debugging are direct.
 
 | Command | Does |
 | --- | --- |
@@ -82,7 +82,7 @@ Terminal states: `exited`, `trapped`, `load-failed`, `stopped`, `client-lost` (t
 
 `<id>` is 16 hexadecimal digits of the SHA-256 of the real path of the install root, or of a source build's `bin` directory, whose generation is `dev`. No record holds an argument, an environment value or program output, and nothing mutable is written under the install root. The image cache is in the supervisor's memory: at most 256 MiB, an image in use is never evicted, and a worker validates the bytes every time.
 
-On Windows, the owner-only socket directory is under `%LOCALAPPDATA%\Neura\run`, with a short path under `%TEMP%` as a fallback if the socket address exceeds 107 bytes. Service state lives under `%LOCALAPPDATA%\Neura\state`. Login starts through `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. See [the Windows service design](https://github.com/Kayyo321/neura/blob/main/docs/design/Windows030.md#w29-neurad).
+On Windows, the owner-only socket directory is under `%LOCALAPPDATA%\Neura\run`, with a short path under `%TEMP%` as a fallback if the socket address exceeds 107 bytes. Service state lives under `%LOCALAPPDATA%\Neura\state`. Login starts through `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. See [the Windows service design](https://github.com/libneura/neura/blob/main/docs/design/Windows030.md#w29-neurad).
 
 ## Limits
 
@@ -90,7 +90,7 @@ The baseline's: one ready worker, 64 applications, 16 prepared launches, 256 MiB
 
 ## Measurements
 
-`scripts/bench-launch.py` measures each launch end to end from outside the command, and the phases of a warm launch from `--runtime-report`. On the machine of the milestone's measurements ([Service030.md](https://github.com/Kayyo321/neura/blob/main/docs/design/Service030.md#measurements)), a direct run of hello-world takes 0.92 ms (p50), a warm launch through the service 1.32 ms, and a launch that starts the service on demand 6.75 ms; a 4.4 MB image is about 14 ms slower warm than directly, because the client hashes it. A warm launch is not faster than a direct run there: the service is for process management (detached applications, `ps`, `stop`, shutdown, login start), not for speed. An idle supervisor holds about 6 MiB and a ready worker about 4 MiB, and neither wakes up while idle. These are the figures of one machine and the budgets of later changes, not promises.
+`scripts/bench-launch.py` measures each launch end to end from outside the command, and the phases of a warm launch from `--runtime-report`. On the machine of the milestone's measurements ([Service030.md](https://github.com/libneura/neura/blob/main/docs/design/Service030.md#measurements)), a direct run of hello-world takes 0.92 ms (p50), a warm launch through the service 1.32 ms, and a launch that starts the service on demand 6.75 ms; a 4.4 MB image is about 14 ms slower warm than directly, because the client hashes it. A warm launch is not faster than a direct run there: the service is for process management (detached applications, `ps`, `stop`, shutdown, login start), not for speed. An idle supervisor holds about 6 MiB and a ready worker about 4 MiB, and neither wakes up while idle. These are the figures of one machine and the budgets of later changes, not promises.
 
 ## What the tests establish
 

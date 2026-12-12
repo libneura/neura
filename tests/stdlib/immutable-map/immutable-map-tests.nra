@@ -1,22 +1,22 @@
-let cell = import:Std.Core.Cell;
-let hash_map = import:Std.Collections.HashMap;
-let immutable_map = import:Std.Collections.ImmutableMap;
-let int_map = import:Std.Collections.IntMap;
-let int32 = import:Std.Core.Int32;
-let map_interface = import:Std.Collections.Map;
-let maps = import:Std.Collections.Maps;
-let random = import:Std.Random.Random;
-let test = import:Std.Test;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Core.Cell as cell;
+import Std.Collections.Map as hash_map;
+import Std.Collections.ImmutableMap as immutable_map;
+import Std.Collections.IntMap as int_map;
+import Std.Core.Int32 as int32;
+import Std.Collections.MapView as map_interface;
+import Std.Collections.Maps as maps;
+import Std.Random.Random as random;
+import Std.Test as test;
+import Std.Collections.TreeMap as tree_map;
 
 let ImmutableMapTests = module (
     let sample = func() -> immutable_map.ImmutableMap<string, int> {
-        let entries: [string, int][list] = new([["b", 2], ["a", 1], ["c", 3]]);
+        let entries: List<(string, int)> = new([("b", 2), ("a", 1), ("c", 3)]);
         return immutable_map.of<string, int>(entries);
     };
 
     export let test_members = func() -> void {
-        let empty: [string, int][list] = new;
+        let empty: List<(string, int)> = new;
         test.assert(immutable_map.of<string, int>(empty).is_empty());
         let map = sample();
         test.assert_equal_int32(3, map.size());
@@ -29,7 +29,7 @@ let ImmutableMapTests = module (
         test.assert_equal_int32(3, map.require("c"));
         test.assert_equal_string("[b, a, c]", map.keys().to_string());
         test.assert_equal_string("[2, 1, 3]", map.values().to_string());
-        test.assert_equal_string("[[b, 2], [a, 1], [c, 3]]", map.entries().to_string());
+        test.assert_equal_string("[(b, 2), (a, 1), (c, 3)]", map.entries().to_string());
         test.assert(map.contains_value(3));
         test.assert(!map.contains_value(4));
         test.assert_equal_string("{b: 2, a: 1, c: 3}", map.to_string());
@@ -39,7 +39,7 @@ let ImmutableMapTests = module (
         });
         test.assert_equal_string("b2a1c3", seen.value);
         let items = map.iterator();
-        test.assert_equal_string("[b, 2]", items.next().to_string());
+        test.assert_equal_string("(b, 2)", items.next().to_string());
         let total = 0;
         for (let entry in map) {
             total = total + entry[1];
@@ -48,9 +48,9 @@ let ImmutableMapTests = module (
     };
 
     export let test_copies_at_construction = func() -> void {
-        let entries: [int, int][list] = new([[1, 10]]);
+        let entries: List<(int, int)> = new([(1, 10)]);
         let map = immutable_map.of<int, int>(entries);
-        let extra: [int, int] = [2, 20];
+        let extra: (int, int) = (2, 20);
         entries.append(extra);
         let listed = map.entries();
         listed.append(extra);
@@ -59,20 +59,19 @@ let ImmutableMapTests = module (
 
     export let test_equals_and_hash = func() -> void {
         let a = sample();
-        let entries: [string, int][list] = new([["c", 3], ["b", 2], ["a", 1]]);
+        let entries: List<(string, int)> = new([("c", 3), ("b", 2), ("a", 1)]);
         let b = immutable_map.of<string, int>(entries);
         test.assert(a.equals(b));
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
         let expected = ((("b".hash_code() ^ 2) as uint64) + (("a".hash_code() ^ 1) as uint64)
             + (("c".hash_code() ^ 3) as uint64)) & 4294967295;
         test.assert_equal_uint64(expected, a.hash_code() as uint64);
-        let changed: [string, int][list] = new([["c", 3], ["b", 2], ["a", 4]]);
+        let changed: List<(string, int)> = new([("c", 3), ("b", 2), ("a", 4)]);
         test.assert(!a.equals(immutable_map.of<string, int>(changed)));
-        let fewer: [string, int][list] = new([["c", 3], ["b", 2]]);
+        let fewer: List<(string, int)> = new([("c", 3), ("b", 2)]);
         test.assert(!a.equals(immutable_map.of<string, int>(fewer)));
         let other: class = hash_map.create<string, int>();
         test.assert(!a.equals(other));
-        test.assert(!a.equals(nil));
     };
 
     // Maps.same_entries compares maps of different classes through the
@@ -87,7 +86,7 @@ let ImmutableMapTests = module (
         let numbered = int_map.create<string>();
         numbered.set(1, "a");
         numbered.set(2, "b");
-        let entries: [int, string][list] = new([[1, "a"], [2, "b"]]);
+        let entries: List<(int, string)> = new([(1, "a"), (2, "b")]);
         let fixed = immutable_map.of<int, string>(entries);
         test.assert(maps.same_entries<int, string>(hashed, sorted));
         test.assert(maps.same_entries<int, string>(sorted, numbered));
@@ -100,7 +99,7 @@ let ImmutableMapTests = module (
         test.assert(!maps.same_entries<int, string>(hashed, sorted));
         hashed.set(4, "c");
         test.assert(!maps.same_entries<int, string>(hashed, sorted));
-        let view: map_interface.Map<int, string> = fixed;
+        let view: map_interface.MapView<int, string> = fixed;
         test.assert_equal_int32(2, view.size());
     };
 
@@ -110,14 +109,14 @@ let ImmutableMapTests = module (
         let generator = random.seeded(71);
         let round = 0;
         while (round < 50) {
-            let entries: [int, int][list] = new;
-            let keys: int[list] = new;
-            let values: int[list] = new;
+            let entries: List<(int, int)> = new;
+            let keys: List<int> = new;
+            let values: List<int> = new;
             let length = generator.next_int_below(40);
             let next_key = generator.next_int_below(5);
             while (entries.length < length) {
                 let value = generator.next_int_below(1000);
-                let entry: [int, int] = [next_key, value];
+                let entry: (int, int) = (next_key, value);
                 entries.append(entry);
                 keys.append(next_key);
                 values.append(value);

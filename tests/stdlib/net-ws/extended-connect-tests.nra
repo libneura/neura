@@ -1,16 +1,16 @@
-let errors = import:Std.Core.Error;
-let extended = import:Std.Net.Realtime.Ws.ExtendedConnect;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let optional = import:Std.Core.Optional;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.ExtendedConnect as extended;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import Std.Core.Optional as optional;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // RFC 8441 and RFC 9220 extended CONNECT request and response shapes.
 let ExtendedConnectTests = module (
-    let protocols = func -> string[list] => new(["chat", "superchat"]);
+    let protocols = func -> List<string> => new(["chat", "superchat"]);
 
-    let render = func(headers: handshake.Header[list]) -> string {
-        last lines: string[list] = new;
+    let render = func(headers: List<handshake.Header>) -> string {
+        last lines: List<string> = new;
         for (let header in headers) {
             lines.append(header.name + " = " + header.value);
         }
@@ -41,9 +41,9 @@ let ExtendedConnectTests = module (
         test.assert_equal<int>(6, plain.length);
     };
 
-    let with_field = func(name: string, value: string) -> handshake.Header[list] {
+    let with_field = func(name: string, value: string) -> List<handshake.Header> {
         last headers = extended.request_headers(true, "h", "/p", protocols(), "", "");
-        last changed: handshake.Header[list] = new;
+        last changed: List<handshake.Header> = new;
         let replaced = false;
         for (let header in headers) {
             if (header.name == name) {
@@ -59,7 +59,7 @@ let ExtendedConnectTests = module (
         return changed;
     };
 
-    let rejected = func(headers: handshake.Header[list], fragment: string) {
+    let rejected = func(headers: List<handshake.Header>, fragment: string) {
         last message = errors.message(test.assert_err<handshake.ClientOffer>(extended.validate_request(headers)));
         test.assert_with(strings.contains(message, fragment), "message was: " + message);
     };
@@ -77,7 +77,7 @@ let ExtendedConnectTests = module (
     };
 
     export let test_response_rules_and_setting = func {
-        last bad_status: handshake.Header[list] = new;
+        last bad_status: List<handshake.Header> = new;
         bad_status.append(new handshake.Header(":status", "404"));
         test.assert_err<handshake.ServerAcceptance>(extended.validate_response(protocols(), "", bad_status));
         test.assert_err<handshake.ServerAcceptance>(extended.validate_response(protocols(), "",

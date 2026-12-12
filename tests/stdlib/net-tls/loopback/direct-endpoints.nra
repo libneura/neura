@@ -1,0 +1,92 @@
+import Std.Crypto.Pki.Pem as pem;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.Spiffe as spiffe;
+import Std.Net.Socket.StreamSocket as stream_socket;
+import Std.Text.Strings as strings;
+import Std.Net.Tls.TlsAcceptor as tls_acceptor;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import Std.Net.Tls.TlsStream as tls_stream;
+
+// Executed by host.tls_public_endpoints_verify_live_svid. Both endpoints use
+// the public wrappers with TLS 1.3 only and required client authentication.
+export let DirectEndpoints = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(result.expect<string>(exercise(args), "direct TLS endpoint"));
+        return program.ExitCode.Ok;
+    };
+
+    let exercise = func(args: string[]) -> result.Result<string> {
+        last builder = config.builder();
+        builder.set_certificate(args[2], args[3]);
+        builder.set_versions(config.TlsVersion.Tls13, config.TlsVersion.Tls13);
+        builder.set_handshake_timeout(duration.of_seconds(3));
+        last address = socket_addr.parse(args[1])?;
+        last stream: tls_stream.TlsStream;
+        if (args[0] == "server") {
+            builder.set_client_ca_file(args[4]);
+            last listener = tls_acceptor.bind(address, builder.build_server()?)?;
+            last accepted = listener.accept();
+            let _ = listener.close();
+            stream = accepted?;
+        } else {
+            builder.set_ca_file(args[4]);
+            builder.set_server_name("localhost");
+            stream = new tls_connector.TlsConnector(address, builder.build_client()?).connect()?;
+        }
+        stream.set_read_timeout(duration.of_seconds(2));
+        stream.set_write_timeout(duration.of_seconds(3));
+        last outcome = inspect(stream, args[0] == "server", args[4]);
+        let _ = stream.close();
+        return outcome;
+    };
+
+    let inspect = func(stream: tls_stream.TlsStream, server: bool, ca_path: string) -> result.Result<string> {
+        // Rejecting Read must leave the stream usable.
+        match (stream.shutdown(stream_socket.Shutdown.Read)) {
+            result.Result.Err(errors.Error.Io { kind, message, path }) => {
+                if (kind != errors.IoErrorKind.Unsupported) {
+                    return result.Result<string>.Err(errors.custom("test.tls.shutdown", "expected Unsupported"));
+                }
+            },
+            _ => {
+                return result.Result<string>.Err(errors.custom("test.tls.shutdown", "read shutdown must fail"));
+            },
+        }
+        last chain = stream.peer_certificate_chain()?;
+        if (chain.length == 0) {
+            return result.Result<string>.Err(errors.custom("test.tls.chain", "expected verified peer chain"));
+        }
+        if (server) {
+            let chain_pem = "";
+            for (let der in chain) {
+                chain_pem += pem.encode("CERTIFICATE", der);
+            }
+            last bundle = fs.read_text(path.of(ca_path))?;
+            last identity = spiffe.verify_x509_svid(chain_pem, bundle, "example.test")?;
+            match (spiffe.verify_x509_svid(chain_pem, bundle, "other.test")) {
+                result.Result.Err(_) => {},
+                result.Result.Ok(_) => {
+                    return result.Result<string>.Err(errors.custom("test.tls.domain", "wrong trust domain accepted"));
+                },
+            }
+            last ping = strings.from_bytes(stream.read(4)?)?;
+            if (ping != "ping") {
+                return result.Result<string>.Err(errors.custom("test.tls.payload", "expected ping"));
+            }
+            stream.write(strings.to_bytes("pong"))?;
+            return result.Result<string>.Ok(identity.to_string());
+        }
+        stream.write(strings.to_bytes("ping"))?;
+        last pong = strings.from_bytes(stream.read(4)?)?;
+        stream.shutdown(stream_socket.Shutdown.Write)?;
+        return result.Result<string>.Ok(pong);
+    };
+);

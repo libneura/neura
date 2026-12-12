@@ -1,0 +1,10 @@
+error[E0289]: a block arm of an 'if' expression is not available yet
+ --> $DIR/if-expression-block-arm.nra:2:42
+  |
+2 | let f = func(c: bool) -> int32 => if (c) { 1 } else 2;
+  |                                          ^ an arm is an expression
+  |
+  = note: arms written as blocks that yield a value need the lifetime milestone's 'yield'; they are specified and pending
+  = help: write the value, or a braced range in parentheses: 'if (c) ({0 .. n}) else ...'
+
+For more information about this error, try `neura explain E0289`.

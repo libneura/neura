@@ -1,0 +1,3 @@
+// A generic function takes its type arguments in a call, or infers them.
+const identity = func<T>(value: T) -> T => value;
+const IntIdentity = identity<int>;

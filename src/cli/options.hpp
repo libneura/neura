@@ -29,7 +29,7 @@ namespace fs = std::filesystem;
 using neura::tool::usage;
 
 enum class Command {
-    Check, Docs, EmitIr, Build, Inspect, Run, Test, Disassemble, Assemble, Decompile, CBindings,
+    Check, Prove, Docs, EmitIr, Build, Inspect, Run, Test, Disassemble, Assemble, Decompile, CBindings,
     Version, Help, Doctor, Update, Uninstall, Explain, Tags
 };
 
@@ -56,6 +56,18 @@ neura::nvm::Capabilities granted_capabilities();
 struct Options {
     Command command = Command::Check;
     bool optimize = true;
+    // emit-ir --equality-sites: print the program's equality sites for the
+    // equality migration instead of the listing (neura-ir/equality_sites.hpp).
+    bool equality_sites = false;
+    // emit-ir --equality-sites-library: the same, with the library's sites.
+    bool equality_sites_library = false;
+    // emit-ir --equality-sites-0.3.0: the same, typed as check
+    // --swap-equality types (neura::type_equality_as_030).
+    bool equality_sites_030 = false;
+    // check --swap-equality: the one-shot migration of class `==` and `===`
+    // to 0.3.1 (docs/lang/Neura0.3.1.md, Equality).
+    bool swap_equality = false;
+    bool elide_nil_checks = true;
     bool source_map = true;
     // build: emit the optional LIFT section (--no-lift-hints omits it).
     bool lift_hints = true;
@@ -75,10 +87,26 @@ struct Options {
     bool task_safety = false;
     // run and test: --sql-pool <name>=<url> (docs/runtime/Sql.md).
     std::vector<std::string> sql_pools;
+    // run and test: --sql-memory-bytes <n>, the bound on SQLite's memory.
+    std::optional<std::string> sql_memory_bytes;
     // check --show-derived[=Name]: print the derived codec modules (empty: all of them).
     std::optional<std::string> show_derived;
     // check --fix: apply machine-applicable suggestions in place.
     bool fix = false;
+    // check --fix --dry-run: report the edits instead of writing them.
+    bool fix_dry_run = false;
+    // check --fix-only=CODE,...: apply only the suggestions of these codes.
+    std::vector<std::string> fix_only;
+    // check --fix-library: allow edits to the working tree's own stdlib/.
+    bool fix_library = false;
+    // check --fix --syntax-only --stdin-filepath NAME: fix a fragment read
+    // from standard input with the lexer's and the parser's fixes only.
+    bool syntax_only = false;
+    std::optional<std::string> stdin_filepath;
+    // --max-errors was given.
+    bool max_errors_set = false;
+    // prove: deterministic normalization steps allowed per law.
+    std::optional<std::size_t> proof_fuel;
     // Editor test discovery and execution. Human terminal output is the default.
     bool list_tests = false;
     bool test_format_json = false;

@@ -1,0 +1,3 @@
+// 'let.promote' without an import (E0273) has no fix: 'import * from M;'
+// promotes a module's exports.
+let.promote x = 3;

@@ -3,10 +3,10 @@
 // Interface-property reads in a hot loop (docs/design/Records030.md, Gate
 // and acceptance): a read-only requirement satisfied by a field, through a
 // field adapter, and by a getter, read through the interface.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Sized = interface (
     let size: int;
@@ -31,9 +31,9 @@ let Doubled = class implements Sized (
 );
 
 let PropertyReads = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int>(int32s.parse(args[0]), 0);
-        let items: Sized[list] = new;
+        let items: List<Sized> = new;
         items.append(new Box(1));
         items.append(new Doubled(1));
         let total = 0;

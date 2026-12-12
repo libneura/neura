@@ -1,0 +1,51 @@
+error[E0273]: the dot modifier 'get.virtual' is retired; write 'virtual get'
+ --> $DIR/retired-clause-dots.nra:5:11
+  |
+5 |         | get.virtual: label;
+  |           ^^^^^^^^^^^ retired modifier form
+  |
+  = note: a dispatch word stands before 'get' or 'set'
+help: write 'virtual' before 'get'
+  |
+5 |         | virtual get: label;
+  |           ++++++++
+
+error[E0273]: the dot modifier 'set.virtual' is retired; write 'virtual set'
+ --> $DIR/retired-clause-dots.nra:6:11
+  |
+6 |         | set.virtual: label = value;
+  |           ^^^^^^^^^^^ retired modifier form
+  |
+  = note: a dispatch word stands before 'get' or 'set'
+help: write 'virtual' before 'set'
+  |
+6 |         | virtual set: label = value;
+  |           ++++++++
+
+error[E0273]: the dot modifier 'get.override' is retired; write 'override get'
+  --> $DIR/retired-clause-dots.nra:10:11
+   |
+10 |         | get.override: "ring, " + label;
+   |           ^^^^^^^^^^^^ retired modifier form
+   |
+   = note: a dispatch word stands before 'get' or 'set'
+help: write 'override' before 'get'
+   |
+10 |         | override get: "ring, " + label;
+   |           +++++++++
+
+error[E0273]: the dot modifier 'get.virtual' is retired; write 'virtual get'
+  --> $DIR/retired-clause-dots.nra:15:11
+   |
+15 |         | get .
+   |           ^^^^^... retired modifier form
+   |
+   = note: a dispatch word stands before 'get' or 'set'
+help: write 'virtual' before 'get'
+   |
+15 |         | virtual get
+   |           ++++++++
+17 |             virtual: name;
+   |             -------
+
+For more information about this error, try `neura explain E0273`.

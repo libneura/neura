@@ -1,0 +1,9 @@
+// A record's components are 'last' unless written 'let', so they are not
+// places (E0402).
+const Point = record (x: int, y: int);
+
+const f = func() -> int {
+    let p = Point(1, 2);
+    p.x, p.y = p.y, p.x;
+    return p.x;
+};

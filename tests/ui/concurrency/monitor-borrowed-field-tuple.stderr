@@ -1,0 +1,14 @@
+error[E0602]: a value of type (Counter, int32) is not transferable, so it cannot be given to a spawned task
+  --> $DIR/monitor-borrowed-field-tuple.nra:20:24
+   |
+11 |         bump(&count);
+   |               ----- 'Counter' is not shareable: its field 'count' is borrowed with '&' here, and tasks cannot share a borrowed field
+...
+20 |         spawn use_pair((counter, 1));
+   |                        ^^^^^^^^^^^^ not transferable
+   |
+   = note: a value of type (Counter, int32) holds a value of type Counter
+   = note: tasks may share an instance of a monitor: a class whose exported methods are all 'synchronized', whose fields are transferable, and whose state only its own methods reach through their receiver
+   = help: copy the field to a local, pass '&' of the local, and assign the local back to the field in the same method: let value = count; f(&value); count = value;
+
+For more information about this error, try `neura explain E0602`.

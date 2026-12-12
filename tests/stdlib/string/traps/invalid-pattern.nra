@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid regular expression
-let program = import:Std.Program;
-let text = import:Std.Core.String;
+import Std.Program as program;
+import Std.Core.String as text;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = text.matches("", "[");
         return program.ExitCode.Ok;
     };

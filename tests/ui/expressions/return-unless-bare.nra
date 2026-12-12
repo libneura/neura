@@ -1,6 +1,7 @@
-// A bare `return` takes no guard (docs/design/Expressions030.md, Return
-// forms, edge case 51): `return unless g;` returns a binding named `unless`
-// and then meets `g`, the existing expected-';' error.
+// `unless` is reserved, so after `return` it always begins the guard of
+// `return unless (c) v;` (CoreLanguage.md, Return forms): `return unless g;`
+// without the parentheses is the expected-'(' error, and never returns a
+// binding named `unless`.
 let unless = 1;
 let g = true;
 let pick = func -> int {

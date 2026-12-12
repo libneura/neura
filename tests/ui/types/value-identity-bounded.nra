@@ -1,0 +1,4 @@
+// '===' on a type parameter bounded by a class is E0597 too: the fix
+// writes '.equals()', which calls the class's 'equals' as '===' did.
+let Box = class ( );
+const same = func<T: Box>(a: T, b: T) -> bool => a === b;

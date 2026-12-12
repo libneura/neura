@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  The front page of the Neura website, https://kayyo321.github.io/neura/.
+  The front page of the Neura website, https://libneura.github.io/neura/.
   The build replaces each `include` comment with a partial from site/partials/
   and each `markdown` comment with that section of the named document, so the
   words here come from the repository's own documents. docs/Site.md explains
@@ -63,11 +63,11 @@
     <section class="section" id="example">
       <div class="listing">
         <p class="listing-name"><a href="source/examples/hello-world/hello-world.nra.html">examples/hello-world/hello-world.nra</a> <span>Neura</span></p>
-        <pre data-source="examples/hello-world/hello-world.nra"><code><span class="k">let</span> console <span class="o">=</span> <span class="k">import</span>:<span class="ty">Std</span>.<span class="ty">Io</span>.<span class="ty">Console</span>;
-<span class="k">let</span> program <span class="o">=</span> <span class="k">import</span>:<span class="ty">Std</span>.<span class="ty">Program</span>;
+        <pre data-source="examples/hello-world/hello-world.nra"><code><span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Io</span>.<span class="ty">Console</span> <span class="kc">as</span> console;
+<span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Program</span> <span class="kc">as</span> program;
 
 <span class="k">let</span> <span class="ty">HelloWorld</span> <span class="o">=</span> <span class="k">module</span>:program.<span class="ty">Entry</span> ( <span class="c">// HelloWorld inherits Std.Program.Entry (main)</span>
-    <span class="k">export</span> <span class="k">let</span>.<span class="k">override</span> <span class="f">main</span> <span class="o">=</span> <span class="k">func</span>(args: <span class="ty">string</span>[]) <span class="o">-&gt;</span> program.<span class="ty">ExitCode</span> {
+    <span class="k">export</span> <span class="k">override</span> <span class="k">let</span> <span class="f">main</span> <span class="o">=</span> <span class="k">func</span>(args: <span class="ty">string</span>[]) <span class="o">-&gt;</span> program.<span class="ty">ExitCode</span> {
         console.<span class="f">print_line</span>(<span class="s">"Hello, World!"</span>);
         <span class="kc">return</span> program.<span class="ty">ExitCode</span>.<span class="ty">Ok</span>; <span class="c">// Enum ExitCode</span>
     };
@@ -151,15 +151,15 @@
           <h2>Elsewhere</h2>
           <ul>
             <li><a href="docs/">Reading Room</a></li>
-            <li><a href="https://github.com/Kayyo321/neura">Source</a></li>
-            <li><a href="https://github.com/Kayyo321/neura/issues">Issues</a></li>
-            <li><a href="https://github.com/Kayyo321/neura/wiki">Wiki</a></li>
+            <li><a href="https://github.com/libneura/neura">Source</a></li>
+            <li><a href="https://github.com/libneura/neura/issues">Issues</a></li>
+            <li><a href="https://github.com/libneura/neura/wiki">Wiki</a></li>
           </ul>
         </nav>
       </div>
       <div class="baseline">
-        <a href="https://github.com/Kayyo321/neura">Open source</a>
-        <a href="https://github.com/Kayyo321/neura/blob/main/LICENSE">Apache License 2.0</a>
+        <a href="https://github.com/libneura/neura">Open source</a>
+        <a href="https://github.com/libneura/neura/blob/main/LICENSE">Apache License 2.0</a>
         <span></span>
         <a href="docs/Site.html">About this site</a>
       </div>

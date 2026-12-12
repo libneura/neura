@@ -1,0 +1,5 @@
+// A class member declares one name (E0202).
+let Point = class (
+    export let x: int = 0;
+    let y, z: int = 1, 2;
+);

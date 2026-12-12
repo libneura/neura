@@ -11,8 +11,8 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let classify = func(value: Shape) {
-    let result = match.is (value) {
+const classify = func(value: Shape) {
+    let result = match (value) {
         Circle => 1,
         _ => "other",
     };

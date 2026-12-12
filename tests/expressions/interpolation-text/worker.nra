@@ -1,0 +1,33 @@
+// An interpolation with holes of scalars, strings, value types and a class
+// that overrides to_string with a computation of its fields runs in the
+// worker of a parallel map: it is the text of its pieces, joined.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+const Light = enum (Red, Green);
+
+const label = func(n: int) -> string {
+    last ratio: float64 = n as float64 / 4.0;
+    last size = new Size(n * 2);
+    return $"item {n}: {ratio} {n > 1} {Light.Green} {(n, "x")} {size}";
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let starts: int[] = [1, 2, 3];
+        last labels = parallel.map<int, string>(starts, label, parallel.limits(100000000, 100000));
+        for (let i = 0; i < labels.length; i++) {
+            console.print_line(labels[i]);
+        }
+        return program.ExitCode.Ok;
+    };
+);

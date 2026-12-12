@@ -1,0 +1,191 @@
+// LockedPointer, AtomicPointer and SoftPointer shared between tasks, under
+// schedule exploration in both builds: updates under the lock are exact,
+// every value an AtomicPointer hands out is a live target, and the owner and
+// soft claims of one target stay exact while tasks fetch and release them.
+import Std.Test as test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Pointer;
+
+let PointerTests = module (
+    .Immutable
+    let Version = class (
+        export last number: int;
+
+        export let init = func(value: int) {
+            number = value;
+        };
+    );
+
+    let Box = class (
+        export let count: int = 0;
+        export let spins: int = 0;
+    );
+
+    let bump = func(counter: LockedPointer<int64>, rounds: int) {
+        for (let i: int = 0; i < rounds; i++) {
+            counter.update(func(value: int64) -> int64 => value + 1);
+        }
+    };
+
+    let fill = func(state: LockedPointer<Box>, rounds: int) {
+        for (let i: int = 0; i < rounds; i++) {
+            state.with<int>(func(box: Box) -> int {
+                let before = box.count;
+                for (let j: int = 0; j < 3; j++) {
+                    box.spins += 1;
+                }
+                box.count = before + 1;
+                return 0;
+            });
+        }
+    };
+
+    let publish = func(slot: AtomicPointer<Version>, first: int) {
+        for (let i: int = 0; i < 5; i++) {
+            last next: SharedPointer<Version> = new(new Version(first + i));
+            slot.store(next);
+            next.release();
+        }
+    };
+
+    let watch = func(slot: AtomicPointer<Version>) -> bool {
+        let valid = true;
+        for (let i: int = 0; i < 10; i++) {
+            last seen = slot.load();
+            valid = valid && seen.read().number >= 0;
+            seen.release();
+        }
+        return valid;
+    };
+
+    // Fetches the cached target `rounds` times, releasing each claim, and
+    // counts the hits.
+    let hits = func(cache: SoftPointer<Version>, rounds: int) -> int {
+        let found = 0;
+        for (let i: int = 0; i < rounds; i++) {
+            match (cache.fetch()) {
+                optional.Optional.Some(strong) => {
+                    found += strong.read().number;
+                    strong.release();
+                },
+                optional.Optional.None => {},
+            }
+        }
+        return found;
+    };
+
+    // Tries to replace `expected` by a new target of number `mine`.
+    let race = func(slot: AtomicPointer<Version>, expected: SharedPointer<Version>, mine: int) -> int {
+        last desired: SharedPointer<Version> = new(new Version(mine));
+        last won = slot.compare_exchange(expected, desired);
+        desired.release();
+        if (won) {
+            return 1;
+        }
+        return 0;
+    };
+
+    // Swaps in a new target of number `mine` and returns the number of the one it replaced.
+    let trade = func(slot: AtomicPointer<Version>, mine: int) -> int {
+        last next: SharedPointer<Version> = new(new Version(mine));
+        last previous = slot.swap(next);
+        last number = previous.read().number;
+        previous.release();
+        next.release();
+        return number;
+    };
+
+    export let test_soft_claims_stay_exact = func() -> void {
+        let strong: SharedPointer<Version> = new(new Version(1));
+        let first: SoftPointer<Version> = new(strong);
+        let second: SoftPointer<Version> = new(strong);
+        let weak = strong.downgrade();
+        strong.release();
+        let total = 0;
+        scope {
+            last a = spawn hits(first, 6);
+            last b = spawn hits(second, 6);
+            total = a.join() + b.join();
+        }
+        test.assert_equal_int32(12, total);
+        test.assert(weak.is_alive());
+        first.clear();
+        test.assert(second.is_available() && weak.is_alive());
+        second.clear();
+        test.assert(!weak.is_alive());
+    };
+
+    export let test_locked_updates_are_exact = func() -> void {
+        let counter: LockedPointer<int64> = new(0);
+        scope {
+            spawn bump(counter, 10);
+            spawn bump(counter, 10);
+            spawn bump(counter, 10);
+        }
+        test.assert_equal_int64(30, counter.read());
+    };
+
+    export let test_locked_mutable_state_is_exclusive = func() -> void {
+        let state = locked<Box>(func -> Box => new Box());
+        scope {
+            spawn fill(state, 4);
+            spawn fill(state, 4);
+        }
+        test.assert_equal_int32(8, state.with<int>(func(box: Box) -> int => box.count));
+    };
+
+    export let test_atomic_loads_are_live = func() -> void {
+        let first: SharedPointer<Version> = new(new Version(0));
+        let slot: AtomicPointer<Version> = new(first);
+        first.release();
+        let valid = false;
+        scope {
+            spawn publish(slot, 100);
+            spawn publish(slot, 200);
+            last watcher = spawn watch(slot);
+            valid = watcher.join();
+        }
+        last last_seen = slot.load();
+        test.assert(valid);
+        test.assert(last_seen.read().number == 104 || last_seen.read().number == 204);
+    };
+
+    // Four tasks compare-exchange from the same expected target: exactly one succeeds, and the slot then holds
+    // that task's target.
+    export let test_compare_exchange_has_one_winner = func() -> void {
+        let first: SharedPointer<Version> = new(new Version(0));
+        let slot: AtomicPointer<Version> = new(first);
+        let wins = 0;
+        scope {
+            last a = spawn race(slot, first, 1);
+            last b = spawn race(slot, first, 2);
+            last c = spawn race(slot, first, 4);
+            last d = spawn race(slot, first, 8);
+            wins = a.join() + b.join() + c.join() + d.join();
+        }
+        last now = slot.load();
+        test.assert_equal_int32(1, wins);
+        test.assert(now.read().number == 1 || now.read().number == 2 || now.read().number == 4
+                    || now.read().number == 8);
+        now.release();
+        first.release();
+    };
+
+    // Three tasks swap new targets into one slot: each replaced target goes to exactly one caller, so what the
+    // callers got back and what the slot holds at the end are the four distinct numbers.
+    export let test_swap_hands_each_target_to_one_caller = func() -> void {
+        let first: SharedPointer<Version> = new(new Version(1));
+        let slot: AtomicPointer<Version> = new(first);
+        first.release();
+        let returned = 0;
+        scope {
+            last a = spawn trade(slot, 2);
+            last b = spawn trade(slot, 4);
+            last c = spawn trade(slot, 8);
+            returned = a.join() + b.join() + c.join();
+        }
+        last now = slot.load();
+        test.assert_equal_int32(15, returned + now.read().number);
+        now.release();
+    };
+);

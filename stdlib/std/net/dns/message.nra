@@ -1,14 +1,14 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Core.Ipv4Addr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let.promote _ = import:Std.Net.Core.Ipv6Addr;
-let ipv6 = import:Std.Net.Core.Ipv6Addr;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Dns.Wire;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Core.Ipv4Addr;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import * from Std.Net.Core.Ipv6Addr;
+import Std.Net.Core.Ipv6Addr as ipv6;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Dns.Wire as wire;
 
 /// @brief DNS messages (RFC 1035 section 4): the header, questions, resource records, and the codec.
 ///
@@ -21,8 +21,8 @@ let wire = import:Std.Net.Dns.Wire;
 /// accepted wherever a name appears in a known type. Classes and TTLs are kept raw (class as 16 bits, TTL as an
 /// unsigned 32-bit value in an `int64`), so mDNS can use the top class bit. Each record's rdata must use exactly
 /// its RDLENGTH; any violation is a `Parse` error with the offset, never a trap.
-/// @see [Std.Net.Dns.Message](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Message)
-#Since("0.3.0")
+/// @see [Std.Net.Dns.Message](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Message)
+.Since("0.3.0")
 export let Message = module (
     /// @brief Type A, an IPv4 address.
     export const TypeA: int = 1;
@@ -70,15 +70,14 @@ export let Message = module (
     export const HeaderLength: int = 12;
 
     /// @brief One EDNS option: a code and its bytes (RFC 6891 section 6.1.2).
-    #Final
-    export let EdnsOption = class (
+    export const EdnsOption = class (
         /// @brief The option code.
         export last code: int;
         /// @brief The option data.
-        export last data: uint8[list];
+        export last data: List<uint8>;
 
         /// @brief An option; a code outside 0-65535 traps with "invalid argument: option code".
-        export let init = func(option_code: int, option_data: uint8[list]) {
+        export const init = func(option_code: int, option_data: List<uint8>) {
             if (option_code < 0 || option_code > 65535) {
                 trap_with_message("invalid argument: option code");
             }
@@ -87,24 +86,23 @@ export let Message = module (
         };
 
         /// @brief Equal when code and bytes are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: EdnsOption) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: EdnsOption) {
                 return false;
             }
             return code == that.code && same_bytes(data, that.data);
         };
 
         /// @brief Combines the code and the bytes.
-        export let.override hash_code = func -> uint32 => hash_bytes(hashing.combine(41, code as uint32), data);
+        export override const hash_code = func -> uint32 => hash_bytes(hashing.combine(41, code as uint32), data);
 
         /// @brief Text such as "EdnsOption(10, 8 bytes)".
-        export let.override to_string = func -> string =>
-            "EdnsOption(" .. code.to_string() .. ", " .. data.length.to_string() .. " bytes)";
+        export override const to_string = func -> string =>
+            "EdnsOption(" + code.to_string() + ", " + data.length.to_string() + " bytes)";
     );
 
     /// @brief The EDNS(0) parameters an OPT record carries (RFC 6891 section 6.1.3).
-    #Final
-    export let Edns = class (
+    export const Edns = class (
         /// @brief The requester's UDP payload size (the OPT CLASS field).
         export last udp_payload_size: int;
         /// @brief The upper 8 bits of the 12-bit RCODE.
@@ -114,11 +112,11 @@ export let Message = module (
         /// @brief The DO bit (RFC 3225).
         export last dnssec_ok: bool;
         /// @brief The options.
-        export last options: EdnsOption[list];
+        export last options: List<EdnsOption>;
 
         /// @brief EDNS parameters. Fields out of range trap with "invalid argument: edns".
-        export let init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool,
-            edns_options: EdnsOption[list]) {
+        export const init = func(payload_size: int, rcode_high: int, edns_version: int, dnssec: bool,
+            edns_options: List<EdnsOption>) {
             if (payload_size < 0 || payload_size > 65535 || rcode_high < 0 || rcode_high > 255 || edns_version < 0
                 || edns_version > 255) {
                 trap_with_message("invalid argument: edns");
@@ -131,13 +129,13 @@ export let Message = module (
         };
 
         /// @brief The TTL field of the OPT record.
-        #NoDiscard
-        export let ttl_field = func -> int64 =>
-            (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (dnssec_ok ? 32768 : 0);
+        .NoDiscard
+        export const ttl_field = func -> int64 =>
+            (extended_rcode as int64) * 16777216 + (version as int64) * 65536 + (if (dnssec_ok) 32768 else 0);
 
         /// @brief Equal when every field and option is.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Edns) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Edns) {
                 return false;
             }
             if (udp_payload_size != that.udp_payload_size || extended_rcode != that.extended_rcode
@@ -145,13 +143,13 @@ export let Message = module (
                 return false;
             }
             for (let i = 0; i < options.length; i++) {
-                return false unless options[i].equals(that.options[i]);
+                return unless (options[i].equals(that.options[i])) false;
             }
             return true;
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(43, udp_payload_size as uint32);
             hash = hashing.combine(hash, (ttl_field() % 4294967296) as uint32);
             for (let option in options) {
@@ -161,23 +159,23 @@ export let Message = module (
         };
 
         /// @brief Text such as "Edns(udp 1232, version 0, do false, 0 options)".
-        export let.override to_string = func -> string => "Edns(udp " .. udp_payload_size.to_string() .. ", version "
-            .. version.to_string() .. ", do " .. dnssec_ok.to_string() .. ", " .. options.length.to_string() .. " options)";
+        export override const to_string = func -> string => "Edns(udp " + udp_payload_size.to_string() + ", version "
+            + version.to_string() + ", do " + dnssec_ok.to_string() + ", " + options.length.to_string() + " options)";
     );
 
     /// @brief EDNS(0) with a UDP payload size, version 0, no DO bit and no options.
-    #NoDiscard
+    .NoDiscard
     export let edns_of = func(payload_size: int) -> Edns => new Edns(payload_size, 0, 0, false, new);
 
     /// @brief The data of one resource record.
-    export let RecordData = enum (
+    export const RecordData = enum (
         A(Ipv4Addr),
         Aaaa(Ipv6Addr),
         Ns(names.DnsName),
         Cname(names.DnsName),
         Ptr(names.DnsName),
         Mx { preference: int, exchange: names.DnsName },
-        Txt(uint8[list][list]),
+        Txt(List<List<uint8>>),
         Soa { mname: names.DnsName, rname: names.DnsName, serial: int64, refresh: int64, retry: int64, expire: int64,
             minimum: int64 },
 
@@ -185,13 +183,12 @@ export let Message = module (
         Naptr { order: int, preference: int, flags: string, services: string, regexp: string,
             replacement: names.DnsName },
 
-        Opt(EdnsOption[list]),
-        Unknown(uint8[list])
+        Opt(List<EdnsOption>),
+        Unknown(List<uint8>)
     );
 
     /// @brief One question: a name, a QTYPE and a raw QCLASS (16 bits; mDNS uses the top bit).
-    #Final
-    export let Question = class (
+    export const Question = class (
         /// @brief The name asked about.
         export last name: names.DnsName;
         /// @brief The QTYPE.
@@ -200,7 +197,7 @@ export let Message = module (
         export last qclass: int;
 
         /// @brief A question; a type or class outside 0-65535 traps with "invalid argument: question".
-        export let init = func(asked: names.DnsName, question_type: int, question_class: int) {
+        export const init = func(asked: names.DnsName, question_type: int, question_class: int) {
             if (question_type < 0 || question_type > 65535 || question_class < 0 || question_class > 65535) {
                 trap_with_message("invalid argument: question");
             }
@@ -210,25 +207,24 @@ export let Message = module (
         };
 
         /// @brief Equal when the name (ignoring case), type and class are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Question) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Question) {
                 return false;
             }
             return qtype == that.qtype && qclass == that.qclass && name.equals(that.name);
         };
 
         /// @brief Combines the name, type and class.
-        export let.override hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(name.hash_code(), qtype as uint32), qclass as uint32);
 
         /// @brief Text such as "www.example.com. IN A".
-        export let.override to_string = func -> string =>
-            name.to_string() .. " " .. class_name(qclass) .. " " .. type_name(qtype);
+        export override const to_string = func -> string =>
+            name.to_string() + " " + class_name(qclass) + " " + type_name(qtype);
     );
 
     /// @brief One resource record: owner name, type, raw class, TTL (unsigned 32-bit) and data.
-    #Final
-    export let ResourceRecord = class (
+    export const ResourceRecord = class (
         /// @brief The owner name.
         export last name: names.DnsName;
         /// @brief The TYPE.
@@ -242,7 +238,7 @@ export let Message = module (
 
         /// @brief A record. A type or class outside 0-65535, or a TTL outside 0 to 2^32-1, traps with "invalid
         /// argument: record".
-        export let init = func(owner: names.DnsName, record_type: int, record_class: int, time_to_live: int64,
+        export const init = func(owner: names.DnsName, record_type: int, record_class: int, time_to_live: int64,
             record_data: RecordData) {
             if (record_type < 0 || record_type > 65535 || record_class < 0 || record_class > 65535 || time_to_live < 0
                 || time_to_live > 4294967295) {
@@ -256,13 +252,13 @@ export let Message = module (
         };
 
         /// @brief The same record with another TTL.
-        #NoDiscard
-        export let with_ttl = func(time_to_live: int64) -> ResourceRecord =>
+        .NoDiscard
+        export const with_ttl = func(time_to_live: int64) -> ResourceRecord =>
             new ResourceRecord(name, rtype, rclass, time_to_live, data);
 
         /// @brief Equal when owner (ignoring case), type, class, TTL and data are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: ResourceRecord) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: ResourceRecord) {
                 return false;
             }
             return rtype == that.rtype && rclass == that.rclass && ttl == that.ttl && name.equals(that.name)
@@ -270,7 +266,7 @@ export let Message = module (
         };
 
         /// @brief Combines the owner, type, class, TTL and the data's text.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(name.hash_code(), rtype as uint32);
             hash = hashing.combine(hash, rclass as uint32);
             hash = hashing.combine(hash, hashing.of_int64(ttl));
@@ -278,14 +274,14 @@ export let Message = module (
         };
 
         /// @brief Master-file-like text: "www.example.com. 300 IN A 192.0.2.1".
-        export let.override to_string = func -> string => name.to_string() .. " " .. ttl.to_string() .. " "
-            .. class_name(rclass) .. " " .. type_name(rtype) .. " " .. data_text(data);
+        export override const to_string = func -> string => name.to_string() + " " + ttl.to_string() + " "
+            + class_name(rclass) + " " + type_name(rtype) + " " + data_text(data);
     );
 
     /// @brief The header fields (RFC 1035 section 4.1.1). The section counts are filled by `decode` and
     /// recomputed by `encode`.
-    #[Final, NotThreadSafe]
-    export let Header = class (
+    .[NotThreadSafe]
+    export const Header = class (
         /// @brief The 16-bit ID.
         export let id: int = 0;
         /// @brief QR: a response.
@@ -318,23 +314,23 @@ export let Message = module (
         export let additional_count: int = 0;
 
         /// @brief A header with ID 0 and every flag clear.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The 16-bit flags word.
-        #NoDiscard
-        export let flags = func -> int {
+        .NoDiscard
+        export const flags = func -> int {
             if (opcode < 0 || opcode > 15 || rcode < 0 || rcode > 15) {
                 trap_with_message("invalid argument: opcode or rcode");
             }
             let word = opcode * 2048 + rcode;
-            word = word + (is_response ? 32768 : 0) + (authoritative ? 1024 : 0) + (truncated ? 512 : 0);
-            word = word + (recursion_desired ? 256 : 0) + (recursion_available ? 128 : 0) + (z ? 64 : 0);
-            return word + (authentic_data ? 32 : 0) + (checking_disabled ? 16 : 0);
+            word = word + (if (is_response) 32768 else 0) + (if (authoritative) 1024 else 0) + (if (truncated) 512 else 0);
+            word = word + (if (recursion_desired) 256 else 0) + (if (recursion_available) 128 else 0) + (if (z) 64 else 0);
+            return word + (if (authentic_data) 32 else 0) + (if (checking_disabled) 16 else 0);
         };
 
         /// @brief Sets every flag from a 16-bit flags word.
-        export let set_flags = func(word: int) {
+        export const set_flags = func(word: int) {
             is_response = (word / 32768) % 2 == 1;
             opcode = (word / 2048) % 16;
             authoritative = (word / 1024) % 2 == 1;
@@ -348,40 +344,40 @@ export let Message = module (
         };
 
         /// @brief Text such as "Header(id 4660, flags 0x0100)".
-        export let.override to_string = func -> string =>
-            "Header(id " .. id.to_string() .. ", flags " .. flags().to_string() .. ")";
+        export override const to_string = func -> string =>
+            "Header(id " + id.to_string() + ", flags " + flags().to_string() + ")";
     );
 
     /// @brief A whole DNS message.
-    #[Final, NotThreadSafe]
-    export let Message = class (
+    .[NotThreadSafe]
+    export const Message = class (
         /// @brief The header.
         export last header: Header = new;
         /// @brief The question section.
-        export last questions: Question[list] = new;
+        export last questions: List<Question> = new;
         /// @brief The answer section.
-        export last answers: ResourceRecord[list] = new;
+        export last answers: List<ResourceRecord> = new;
         /// @brief The authority section.
-        export last authorities: ResourceRecord[list] = new;
+        export last authorities: List<ResourceRecord> = new;
         /// @brief The additional section without the OPT record.
-        export last additionals: ResourceRecord[list] = new;
+        export last additionals: List<ResourceRecord> = new;
         /// @brief The EDNS(0) parameters, from or for the OPT record.
-        export let edns: Optional<Edns> = Optional<Edns>.None;
+        export let edns: Edns? = Optional<Edns>.None;
 
         /// @brief An empty message (ID 0, a query).
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief The full RCODE: the header's 4 bits plus EDNS's upper 8 bits.
-        #NoDiscard
-        export let rcode = func -> int => match (edns) {
+        .NoDiscard
+        export const rcode = func -> int => match (edns) {
             Optional.Some(extra) => extra.extended_rcode * 16 + header.rcode,
             Optional.None => header.rcode,
         };
 
         /// @brief The first question; traps with "invalid argument: no question" when there is none.
-        #NoDiscard
-        export let question = func -> Question {
+        .NoDiscard
+        export const question = func -> Question {
             if (questions.length == 0) {
                 trap_with_message("invalid argument: no question");
             }
@@ -389,13 +385,13 @@ export let Message = module (
         };
 
         /// @brief Text listing the header and section sizes.
-        export let.override to_string = func -> string => "Message(id " .. header.id.to_string() .. ", rcode "
-            .. rcode().to_string() .. ", " .. questions.length.to_string() .. "/" .. answers.length.to_string() .. "/"
-            .. authorities.length.to_string() .. "/" .. additionals.length.to_string() .. ")";
+        export override const to_string = func -> string => "Message(id " + header.id.to_string() + ", rcode "
+            + rcode().to_string() + ", " + questions.length.to_string() + "/" + answers.length.to_string() + "/"
+            + authorities.length.to_string() + "/" + additionals.length.to_string() + ")";
     );
 
     /// @brief A recursive query for `name` and `qtype` in class IN with `id`.
-    #NoDiscard
+    .NoDiscard
     export let query = func(id: int, name: names.DnsName, qtype: int) -> Message {
         last message = new Message();
         message.header.id = id;
@@ -405,7 +401,7 @@ export let Message = module (
     };
 
     /// @brief A response to `request`: same ID, opcode, RD and questions, QR set, the given RCODE.
-    #NoDiscard
+    .NoDiscard
     export let response_to = func(request: Message, rcode: int) -> Message {
         last message = new Message();
         message.header.id = request.header.id;
@@ -421,15 +417,15 @@ export let Message = module (
 
     /// @brief Encodes a message. Err (Custom `dns.too_large`) when it would exceed 65,535 bytes or a section
     /// exceeds 65,535 entries.
-    #NoDiscard
-    export let encode = func(message: Message) -> Result<uint8[list]> {
+    .NoDiscard
+    export let encode = func(message: Message) -> Result<List<uint8>> {
         last writer = new wire.WireWriter();
         last header = message.header;
         last has_opt = is_some<Edns>(message.edns);
-        last additional_total = message.additionals.length + (has_opt ? 1 : 0);
+        last additional_total = message.additionals.length + (if (has_opt) 1 else 0);
         if (message.questions.length > 65535 || message.answers.length > 65535 || message.authorities.length > 65535
             || additional_total > 65535) {
-            return Result<uint8[list]>.Err(errors.custom("dns.too_large", "a section has more than 65535 entries"));
+            return Result<List<uint8>>.Err(errors.custom("dns.too_large", "a section has more than 65535 entries"));
         }
         if (header.id < 0 || header.id > 65535) {
             trap_with_message("invalid argument: id");
@@ -445,14 +441,14 @@ export let Message = module (
             writer.write_u16(q.qtype);
             writer.write_u16(q.qclass);
         }
-        for (let record in message.answers) {
-            write_record(writer, record)?;
+        for (let resource_record in message.answers) {
+            write_record(writer, resource_record)?;
         }
-        for (let record in message.authorities) {
-            write_record(writer, record)?;
+        for (let resource_record in message.authorities) {
+            write_record(writer, resource_record)?;
         }
-        for (let record in message.additionals) {
-            write_record(writer, record)?;
+        for (let resource_record in message.additionals) {
+            write_record(writer, resource_record)?;
         }
         match (message.edns) {
             Optional.Some(extra) => {
@@ -462,14 +458,14 @@ export let Message = module (
             Optional.None => {
             },
         }
-        return if (writer.length() > 65535) -> Result<uint8[list]>.Err(errors.custom("dns.too_large", "message longer than 65535 bytes"))
-            else -> Result<uint8[list]>.Ok(writer.bytes());
+        return if (writer.length() > 65535) Result<List<uint8>>.Err(errors.custom("dns.too_large", "message longer than 65535 bytes"))
+            else Result<List<uint8>>.Ok(writer.bytes());
     };
 
     /// @brief Decodes a message. Err (Parse) for a truncated or malformed message, a bad name, rdata that does
     /// not use exactly RDLENGTH, more than one OPT record or trailing bytes.
-    #NoDiscard
-    export let decode = func(bytes: uint8[list]) -> Result<Message> {
+    .NoDiscard
+    export let decode = func(bytes: List<uint8>) -> Result<Message> {
         last reader = new wire.WireReader(bytes);
         last message = new Message();
         last header = message.header;
@@ -492,38 +488,38 @@ export let Message = module (
             message.authorities.append(read_record(reader)?);
         }
         for (let i = 0; i < header.additional_count; i++) {
-            last record = read_record(reader)?;
-            if (record.rtype == TypeOpt) {
+            last resource_record = read_record(reader)?;
+            if (resource_record.rtype == TypeOpt) {
                 if (is_some<Edns>(message.edns)) {
                     return Result<Message>.Err(parse_error(reader.offset(), "more than one OPT record"));
                 }
-                last options = match (record.data) {
+                last options = match (resource_record.data) {
                     RecordData.Opt(list) => list,
                     _ => new,
                 };
-                last ttl = record.ttl;
-                message.edns = Optional<Edns>.Some(new Edns(record.rclass, (ttl / 16777216) as int,
+                last ttl = resource_record.ttl;
+                message.edns = Optional<Edns>.Some(new Edns(resource_record.rclass, (ttl / 16777216) as int,
                     ((ttl / 65536) % 256) as int, (ttl / 32768) % 2 == 1, options));
             } else {
-                message.additionals.append(record);
+                message.additionals.append(resource_record);
             }
         }
-        return if (reader.remaining() != 0) -> Result<Message>.Err(parse_error(reader.offset(), "trailing bytes after the message"))
-            else -> Result<Message>.Ok(message);
+        return if (reader.remaining() != 0) Result<Message>.Err(parse_error(reader.offset(), "trailing bytes after the message"))
+            else Result<Message>.Ok(message);
     };
 
     /// @brief The record data as raw bytes, as RFC 3597 section 5 writes it for an unknown type (uncompressed).
-    #NoDiscard
-    export let rdata_bytes = func(data: RecordData) -> Result<uint8[list]> {
+    .NoDiscard
+    export let rdata_bytes = func(data: RecordData) -> Result<List<uint8>> {
         last writer = new wire.WireWriter();
         write_data(writer, data, false)?;
-        return Result<uint8[list]>.Ok(writer.bytes());
+        return Result<List<uint8>>.Ok(writer.bytes());
     };
 
     /// @brief The character-strings of TXT data as text (invalid UTF-8 replaced); empty for other data.
-    #NoDiscard
-    export let txt_strings = func(data: RecordData) -> string[list] {
-        last texts: string[list] = new;
+    .NoDiscard
+    export let txt_strings = func(data: RecordData) -> List<string> {
+        last texts: List<string> = new;
         match (data) {
             RecordData.Txt(parts) => {
                 for (let part in parts) {
@@ -537,9 +533,9 @@ export let Message = module (
     };
 
     /// @brief TXT data of text strings; a string above 255 bytes traps with "invalid argument: character-string".
-    #NoDiscard
-    export let txt_of = func(texts: string[list]) -> RecordData {
-        last parts: uint8[list][list] = new;
+    .NoDiscard
+    export let txt_of = func(texts: List<string>) -> RecordData {
+        last parts: List<List<uint8>> = new;
         for (let text in texts) {
             last bytes = strings.to_bytes(text);
             if (bytes.length > 255) {
@@ -551,7 +547,7 @@ export let Message = module (
     };
 
     /// @brief The mnemonic of a type ("A", "AAAA", ...), or "TYPEn" (RFC 3597 section 5).
-    #NoDiscard
+    .NoDiscard
     export let type_name = func(rtype: int) -> string {
         if (rtype == TypeA) {
             return "A";
@@ -578,44 +574,44 @@ export let Message = module (
         } else if (rtype == TypeAny) {
             return "ANY";
         }
-        return "TYPE" .. rtype.to_string();
+        return "TYPE" + rtype.to_string();
     };
 
     /// @brief "IN" for class 1, otherwise "CLASSn" (RFC 3597 section 5).
-    #NoDiscard
-    export let class_name = func(rclass: int) -> string => rclass == ClassIn ? "IN" : "CLASS" .. rclass.to_string();
+    .NoDiscard
+    export let class_name = func(rclass: int) -> string => if (rclass == ClassIn) "IN" else "CLASS" + rclass.to_string();
 
     /// @brief The master-file-like text of record data; unknown data as `\# length hex` (RFC 3597 section 5).
-    #NoDiscard
+    .NoDiscard
     export let data_text = func(data: RecordData) -> string => match (data) {
         RecordData.A(address) => address.to_string(),
         RecordData.Aaaa(address) => address.to_string(),
         RecordData.Ns(target) => target.to_string(),
         RecordData.Cname(target) => target.to_string(),
         RecordData.Ptr(target) => target.to_string(),
-        RecordData.Mx { preference, exchange } => preference.to_string() .. " " .. exchange.to_string(),
+        RecordData.Mx { preference, exchange } => preference.to_string() + " " + exchange.to_string(),
         RecordData.Txt(parts) => quoted(parts),
-        RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => mname.to_string() .. " "
-            .. rname.to_string() .. " " .. serial.to_string() .. " " .. refresh.to_string() .. " " .. retry.to_string() .. " "
-            .. expire.to_string() .. " " .. minimum.to_string(),
-        RecordData.Srv { priority, weight, port, target } => priority.to_string() .. " " .. weight.to_string() .. " "
-            .. port.to_string() .. " " .. target.to_string(),
-        RecordData.Naptr { order, preference, flags, services, regexp, replacement } => order.to_string() .. " "
-            .. preference.to_string() .. " \"" .. flags .. "\" \"" .. services .. "\" \"" .. regexp .. "\" "
-            .. replacement.to_string(),
-        RecordData.Opt(options) => options.length.to_string() .. " options",
-        RecordData.Unknown(bytes) => "\\# " .. bytes.length.to_string() .. " " .. hex_text(bytes),
+        RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => mname.to_string() + " "
+            + rname.to_string() + " " + serial.to_string() + " " + refresh.to_string() + " " + retry.to_string() + " "
+            + expire.to_string() + " " + minimum.to_string(),
+        RecordData.Srv { priority, weight, port, target } => priority.to_string() + " " + weight.to_string() + " "
+            + port.to_string() + " " + target.to_string(),
+        RecordData.Naptr { order, preference, flags, services, regexp, replacement } => order.to_string() + " "
+            + preference.to_string() + " \"" + flags + "\" \"" + services + "\" \"" + regexp + "\" "
+            + replacement.to_string(),
+        RecordData.Opt(options) => options.length.to_string() + " options",
+        RecordData.Unknown(bytes) => "\\# " + bytes.length.to_string() + " " + hex_text(bytes),
     };
 
     /// @brief Writes one record.
-    let write_record = func(writer: wire.WireWriter, record: ResourceRecord) -> Result<int> {
-        writer.write_name(record.name, true);
-        writer.write_u16(record.rtype);
-        writer.write_u16(record.rclass);
-        writer.write_u32(record.ttl);
+    let write_record = func(writer: wire.WireWriter, resource_record: ResourceRecord) -> Result<int> {
+        writer.write_name(resource_record.name, true);
+        writer.write_u16(resource_record.rtype);
+        writer.write_u16(resource_record.rclass);
+        writer.write_u32(resource_record.ttl);
         last length_at = writer.length();
         writer.write_u16(0);
-        write_data(writer, record.data, true)?;
+        write_data(writer, resource_record.data, true)?;
         last length = writer.length() - length_at - 2;
         if (length > 65535) {
             return Result<int>.Err(errors.custom("dns.too_large", "rdata longer than 65535 bytes"));
@@ -703,15 +699,18 @@ export let Message = module (
         last owner = reader.read_name()?;
         last rtype = reader.read_u16()?;
         last rclass = reader.read_u16()?;
-        last ttl = reader.read_u32()?;
+        last field = reader.read_u32()?;
+        // RFC 2181 section 8: a TTL with the top bit set is treated as 0. The OPT record's field holds the
+        // extended RCODE and flags instead (RFC 6891), so it is kept as sent.
+        last ttl = if (field > 2147483647 && rtype != TypeOpt) 0 else field;
         last length = reader.read_u16()?;
         last start = reader.offset();
         if (length > reader.remaining()) {
             return Result<ResourceRecord>.Err(parse_error(start, "rdata runs past the message"));
         }
         last data = read_data(reader, rtype, length)?;
-        return if (reader.offset() != start + length) -> Result<ResourceRecord>.Err(parse_error(start, type_name(rtype) .. " rdata does not match RDLENGTH"))
-            else -> Result<ResourceRecord>.Ok(new ResourceRecord(owner, rtype, rclass, ttl, data));
+        return if (reader.offset() != start + length) Result<ResourceRecord>.Err(parse_error(start, type_name(rtype) + " rdata does not match RDLENGTH"))
+            else Result<ResourceRecord>.Ok(new ResourceRecord(owner, rtype, rclass, ttl, data));
     };
 
     /// @brief Reads the data of a record of `rtype` spanning `length` bytes.
@@ -747,7 +746,7 @@ export let Message = module (
             return Result<RecordData>.Ok(RecordData.Mx { preference: preference, exchange: exchange });
         }
         if (rtype == TypeTxt) {
-            last parts: uint8[list][list] = new;
+            last parts: List<List<uint8>> = new;
             if (length == 0) {
                 return Result<RecordData>.Err(parse_error(start, "TXT rdata is empty"));
             }
@@ -786,7 +785,7 @@ export let Message = module (
                 services: services, regexp: regexp, replacement: replacement });
         }
         if (rtype == TypeOpt) {
-            last options: EdnsOption[list] = new;
+            last options: List<EdnsOption> = new;
             while (reader.offset() < end) {
                 last code = reader.read_u16()?;
                 last size = reader.read_u16()?;
@@ -834,21 +833,21 @@ export let Message = module (
     };
 
     /// @brief Character-strings in double quotes.
-    let quoted = func(parts: uint8[list][list]) -> string {
+    let quoted = func(parts: List<List<uint8>>) -> string {
         let text = "";
         for (let i = 0; i < parts.length; i++) {
             if (i > 0) {
-                text ..= " ";
+                text += " ";
             }
-            text ..= "\"" .. strings.from_bytes_lossy(parts[i]) .. "\"";
+            text += "\"" + strings.from_bytes_lossy(parts[i]) + "\"";
         }
         return text;
     };
 
     /// @brief Lowercase hexadecimal.
-    let hex_text = func(bytes: uint8[list]) -> string {
+    let hex_text = func(bytes: List<uint8>) -> string {
         last digits = "0123456789abcdef";
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(digits.byte_at((b / 16) as int));
             out.append(digits.byte_at((b % 16) as int));
@@ -857,7 +856,7 @@ export let Message = module (
     };
 
     /// @brief Whether two byte lists are equal.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -870,7 +869,7 @@ export let Message = module (
     };
 
     /// @brief Folds bytes into a hash.
-    let hash_bytes = func(seed: uint32, bytes: uint8[list]) -> uint32 {
+    let hash_bytes = func(seed: uint32, bytes: List<uint8>) -> uint32 {
         let hash = seed;
         for (let b in bytes) {
             hash = hashing.combine(hash, b as uint32);

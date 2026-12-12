@@ -1,33 +1,34 @@
 // test-options: --gpu=off --max-steps 20000000000
-let.promote _ = import:Std.Crypto.Algorithm;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let hex = import:Std.Encoding.Hex;
-let hpke = import:Std.Crypto.Asymmetric.Hpke;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_oaep = import:Std.Crypto.Asymmetric.RsaOaep;
-let rsa_pkcs1v15 = import:Std.Crypto.Asymmetric.RsaPkcs1v15;
-let rsa_pss = import:Std.Crypto.Asymmetric.RsaPss;
-let test = import:Std.Test;
-let vectors = import:RsaVectors;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Hpke as hpke;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Asymmetric.RsaOaep as rsa_oaep;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.RsaPkcs1v15 as rsa_pkcs1v15;
+import Std.Crypto.Asymmetric.RsaPss as rsa_pss;
+import Std.Test as test;
+import RsaVectors as vectors;
 
 // The conversion, parsing and digest entry points that the PKI and token packages use (round trips and
 // rejections; the known answers are in the other files).
 let ApiTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let seed = func(first: int, count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let seed = func(first: int, count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(((first + 5 * i) % 256) as uint8);
         }
         return out;
     };
 
-    let zeros = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let zeros = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(0);
         }
@@ -35,7 +36,7 @@ let ApiTests = module (
     };
 
     export let test_ec_encodings_and_digests = func {
-        last curves: ecdsa.Curve[list] = new([ecdsa.Curve.P256, ecdsa.Curve.Secp256k1]);
+        last curves: List<ecdsa.Curve> = new([ecdsa.Curve.P256, ecdsa.Curve.Secp256k1]);
         for (let curve in curves) {
             last key = test.assert_ok(ecdsa.parse_private_key(curve, seed(7, 32)));
             last public_key = key.public_key();
@@ -79,10 +80,11 @@ let ApiTests = module (
         last rows = vectors.keys;
         last key = new rsa.RsaPrivateKey(decode(rows[1]), decode(rows[2]), decode(rows[3]), decode(rows[4]), decode(rows[5]));
         last digest = sha2.sha256(new([4, 5]));
-        last pss = test.assert_ok(new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0).sign_with_salt(new([4, 5]), new));
+        last pss = test.assert_ok(new rsa_pss.RsaPssSigner(key, Algorithm.Sha256, 0,
+            new drbg.ChaCha20Drbg(seed(5, 32))).sign_with_salt(new([4, 5]), new));
         test.assert(new rsa_pss.RsaPssVerifier(key.public_key, Algorithm.Sha256, 0).verify_digest(digest, pss));
         test.assert(!new rsa_pss.RsaPssVerifier(key.public_key, Algorithm.Sha256, 32).verify_digest(digest, pss));
-        last oaep = new rsa_oaep.RsaOaep(Algorithm.Sha256);
+        last oaep = new rsa_oaep.RsaOaep(Algorithm.Sha256, new drbg.ChaCha20Drbg(seed(6, 32)));
         last most = oaep.max_message_length(key.public_key);
         test.assert_equal_int32(256 - 2 * 32 - 2, most);
         last ciphertext = oaep.encrypt_with_seed(key.public_key, seed(3, most), new, seed(4, 32));

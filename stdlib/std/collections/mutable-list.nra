@@ -1,13 +1,13 @@
-let.promote _ = import:Std.Collections.List;
-let.promote _ = import:Std.Collections.MutableCollection;
-let ordering = import:Std.Core.Ordering;
+import * from Std.Collections.ListView;
+import * from Std.Collections.MutableCollection;
+import Std.Core.Ordering as ordering;
 
 /// @brief A list that can change. `set` and `swap` are not structural changes.
-/// @see [Std.Collections.MutableList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableList)
-#Since("0.1.0")
+/// @see [Std.Collections.MutableList](https://github.com/libneura/neura/wiki/Stdlib-Collections-MutableList)
+.Since("0.1.0")
 export let MutableList = module (
     /// @brief A positional collection that supports replacing, reordering, adding, and removing elements.
-    export let MutableList = interface<T>:List<T>, MutableCollection<T> (
+    export let MutableList = interface<T>:ListView<T>, MutableCollection<T> (
         /// @brief Replaces the element at `index` without invalidating iterators.
         let set = func(index: int, value: T);
         /// @brief Inserts before the given index, or appends when the index equals the size.

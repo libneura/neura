@@ -1,0 +1,32 @@
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Result as result;
+import Std.Core.Failure as failure;
+import Std.Program as program;
+
+// The C++ test supplies generation 7, 7, 8, 8 and entropy 0x11, then 0x22.
+const repeated = func(byte: uint8) -> List<uint8> {
+    let bytes: List<uint8> = new;
+    for (let i = 0; i < 32; i++) {
+        bytes.append(byte);
+    }
+    return bytes;
+};
+
+let GenerationReseed = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last generator = result.expect<drbg.ChaCha20Drbg>(drbg.fork_safe(), "initial seed failed");
+        last reference = new drbg.ChaCha20Drbg(repeated(17));
+        if (!constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
+            failure.trap("unexpected initial stream");
+        }
+        reference.reseed(repeated(34));
+        if (!constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
+            failure.trap("generation change did not reseed");
+        }
+        if (!constant_time.ct_eq(generator.fill(19), reference.fill(19))) {
+            failure.trap("stable generation changed stream");
+        }
+        return program.ExitCode.Ok;
+    };
+);

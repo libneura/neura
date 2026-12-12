@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Comparable;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
+import * from Std.Core.Comparable;
+import Std.Core.Optional as optional;
+import * from Std.Core.Ordering;
 
 /// @brief A file system path held as normalized text (Stdlib.md section 11.2).
 ///
@@ -13,30 +13,30 @@ let.promote _ = import:Std.Core.Ordering;
 /// A leading `//` collapses like any repeated separator, so a UNC root such as `//server/share` is not modelled.
 /// Equality, hash, ordering (by UTF-8 bytes), and text use the normalized text; roots compare by their bytes, so
 /// `C:/` and `c:/` are different roots.
-/// @see [Std.Fs.Path](https://github.com/Kayyo321/neura/wiki/Stdlib-Fs-Path)
-#Since("0.1.0")
+/// @see [Std.Fs.Path](https://github.com/libneura/neura/wiki/Stdlib-Fs-Path)
+.Since("0.1.0")
 export let Path = module (
     /// @brief An immutable normalized path with lexical operations independent of the filesystem.
-    #[Final, Immutable, ThreadSafe]
-    export let Path = class implements Comparable<Path> (
+    .[Immutable, ThreadSafe]
+    export const Path = class implements Comparable<Path> (
         /// @brief The normalized slash-separated path text.
         last text: string;
 
         /// @brief Whether the path starts at a root: its text starts with `/` or with a drive root such as `C:/`.
         /// Read-only.
-        #Since("0.2.0")
+        .Since("0.2.0")
         export last is_absolute: bool;
 
         /// @brief Normalizes `raw`; Path.of is the usual spelling.
-        export let init = func(raw: string) {
+        export const init = func(raw: string) {
             text = normalize(raw);
             is_absolute = absolute_text(text);
         };
 
         /// @brief This path followed by the components of `other`; an absolute `other` (starting with `/` or a
         /// drive root) replaces it.
-        #Pure
-        export let join = func(other: string) -> Path {
+        .Pure
+        export const join = func(other: string) -> Path {
             if (absolute_text(other)) {
                 return new(other);
             }
@@ -48,13 +48,13 @@ export let Path = module (
         };
 
         /// @brief The path without its last component, or nil for a root, `.`, and a single relative component.
-        #Pure
-        export let parent = func -> Path {
+        .Pure
+        export const parent = func -> Path? {
             last parts = split(text);
             if (parts.length == 0) {
                 return nil;
             }
-            if (parts.length == 1 && not is_absolute) {
+            if (parts.length == 1 && !is_absolute) {
                 return nil;
             }
             parts.remove_at(parts.length - 1);
@@ -62,8 +62,8 @@ export let Path = module (
         };
 
         /// @brief The last component; None for a root, `.`, and a path ending in `..`.
-        #Pure
-        export let file_name = func -> optional.Optional<string> {
+        .Pure
+        export const file_name = func -> string? {
             last parts = split(text);
             if (parts.length == 0 || parts[parts.length - 1] == "..") {
                 return optional.Optional<string>.None;
@@ -72,8 +72,8 @@ export let Path = module (
         };
 
         /// @brief The file name without its extension.
-        #Pure
-        export let stem = func -> optional.Optional<string> {
+        .Pure
+        export const stem = func -> string? {
             return match (file_name()) {
                 optional.Optional.Some(name) => optional.Optional<string>.Some(name.slice(0, stem_end(name))),
                 optional.Optional.None => optional.Optional<string>.None,
@@ -82,8 +82,8 @@ export let Path = module (
 
         /// @brief The text after the last `.` of the file name, when that dot is not the name's first
         /// character.
-        #Pure
-        export let extension = func -> optional.Optional<string> {
+        .Pure
+        export const extension = func -> string? {
             match (file_name()) {
                 optional.Optional.Some(name) => {
                     last end = stem_end(name);
@@ -100,11 +100,11 @@ export let Path = module (
 
         /// @brief The components in order, starting with the root ("/", or a drive root such as "C:/") for an
         /// absolute path. The path `.` has none.
-        #Pure
-        export let components = func -> string[list] {
+        .Pure
+        export const components = func -> List<string> {
             last parts = split(text);
-            return parts unless is_absolute;
-            last all: string[list] = new([root_of(text)]);
+            return unless (is_absolute) parts;
+            last all: List<string> = new([root_of(text)]);
             for (let part in parts) {
                 all.append(part);
             }
@@ -113,14 +113,14 @@ export let Path = module (
 
         /// @brief Removes each `..` together with the component before it, without consulting the file system.
         /// `..` directly below a root is removed; leading `..` of a relative path are kept.
-        #Pure
-        export let resolve_lexically = func -> Path {
-            last kept: string[list] = new;
+        .Pure
+        export const resolve_lexically = func -> Path {
+            last kept: List<string> = new;
             for (let part in split(text)) {
                 if (part == "..") {
                     if (kept.length > 0 && kept[kept.length - 1] != "..") {
                         kept.remove_at(kept.length - 1);
-                    } else if (not is_absolute) {
+                    } else if (!is_absolute) {
                         kept.append(part);
                     }
                 } else {
@@ -132,8 +132,8 @@ export let Path = module (
 
         /// @brief True when both paths have the same root, or both are relative, and every component of `other`
         /// begins this path.
-        #Pure
-        export let starts_with = func(other: Path) -> bool {
+        .Pure
+        export const starts_with = func(other: Path) -> bool {
             last base = other.to_string();
             if (root_of(text) != root_of(base)) {
                 return false;
@@ -156,8 +156,8 @@ export let Path = module (
         /// @brief A relative path that joined to `base` names this path, or nil when the two do not have the same
         /// root (one is absolute and the other relative, or their roots differ, as `C:/` and `D:/` or `/` do) or
         /// when `base` has a `..` component after the common part.
-        #Pure
-        export let relative_to = func(base: Path) -> Path {
+        .Pure
+        export const relative_to = func(base: Path) -> Path? {
             last base_text = base.to_string();
             if (root_of(text) != root_of(base_text)) {
                 return nil;
@@ -168,7 +168,7 @@ export let Path = module (
             while (common < mine.length && common < theirs.length && mine[common] == theirs[common]) {
                 common++;
             }
-            last parts: string[list] = new;
+            last parts: List<string> = new;
             let i = common;
             while (i < theirs.length) {
                 if (theirs[i] == "..") {
@@ -186,29 +186,29 @@ export let Path = module (
         };
 
         /// @brief Orders paths lexicographically by their normalized UTF-8 bytes.
-        #Pure
-        export let compare_to = func(other: Path) -> Ordering => compare_text(text, other.to_string());
+        .Pure
+        export const compare_to = func(other: Path) -> Ordering => compare_text(text, other.to_string());
 
         /// @brief Tests equality of the normalized path text.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Path) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Path) {
                 return false;
             }
             return text == that.to_string();
         };
 
         /// @brief Hashes the normalized path text.
-        #Pure
-        export let.override hash_code = func -> uint32 => text.hash_code();
+        .Pure
+        export override const hash_code = func -> uint32 => text.hash_code();
 
         /// @brief Returns the normalized path text.
-        #Pure
-        export let.override to_string = func -> string => text;
+        .Pure
+        export override const to_string = func -> string => text;
     );
 
     /// @brief Constructs a path and normalizes its separators and dot components.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of = func(text: string) -> Path => new(text);
 
     /// @brief Tests whether the raw text begins with a root: a slash or a drive root.
@@ -236,8 +236,8 @@ export let Path = module (
     };
 
     /// @brief The components of `text` after its root, other than empty ones and `.`.
-    let split = func(text: string) -> string[list] {
-        last parts: string[list] = new;
+    let split = func(text: string) -> List<string> {
+        last parts: List<string> = new;
         let start = root_of(text).byte_length;
         let i = start;
         last count = text.byte_length;
@@ -259,9 +259,9 @@ export let Path = module (
     /// @brief Joins components with single separators after `root` ("" for a relative path) and represents an
     /// empty path as its root or dot. A relative path whose first component is a letter and a colon and that has
     /// more components starts with `./`, so that its text does not begin with a drive root.
-    let assemble = func(root: string, parts: string[list]) -> string {
+    let assemble = func(root: string, parts: List<string>) -> string {
         if (parts.length == 0) {
-            return root == "" ? "." : root;
+            return if (root == "") "." else root;
         }
         let result = root;
         if (root == "" && parts.length > 1 && parts[0].byte_length == 2 && starts_with_drive(parts[0])) {
@@ -310,6 +310,6 @@ export let Path = module (
         if (a.byte_length < b.byte_length) {
             return Ordering.Less;
         }
-        return if (a.byte_length > b.byte_length) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a.byte_length > b.byte_length) Ordering.Greater else Ordering.Equal;
     };
 );

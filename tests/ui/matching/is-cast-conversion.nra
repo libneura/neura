@@ -1,4 +1,6 @@
 // Edge case 21: a let.as conversion takes no part.
+import { Convertible } from Std.Core.Convertible;
+
 let Named = interface (
     let name = func -> string;
 );
@@ -11,11 +13,11 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let Meter = class (
+let Meter = class implements Convertible<int64> (
     export let count: int64 = 0;
-    export let.as int64 = func -> int64 => count;
+    export let convert = func -> int64 => count;
 );
-let classify = func(value: Meter) -> int => match.is (value) {
+const classify = func(value: Meter) -> int => match (value) {
     int64 => 1,
     _ => 2,
 };

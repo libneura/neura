@@ -1,0 +1,9 @@
+// A `let` field is not narrowed: it is read into a local first.
+const P = record (let x: int, let y: int);
+const bump = func(value: &int) { value += 1; };
+let Holder = class (
+    export let p: P? = nil;
+);
+const run = func(holder: Holder) {
+    bump(&holder.p.x);
+};

@@ -1,11 +1,11 @@
 {"key":{"id":18446744073709551615},"low":-9223372036854775808}
-ok
+json.codec.type $
 ok
 json.codec.duplicate $.key.id
 json.codec.duplicate $.low
-json.codec.missing $.key
 json.codec.type $.low
-json.codec.type $.note
+json.codec.type $.low
+ok
 json.codec.range $.low
 json.codec.range $.low
 json.codec.range $.key.id

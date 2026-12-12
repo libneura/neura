@@ -3,22 +3,22 @@
 /// There is no char type: a code point is a uint32 holding a Unicode scalar value, that is, a value up to
 /// 0x10FFFF that is not a surrogate. Classification and case mapping cover ASCII only; each function is a range
 /// comparison.
-/// @see [Std.Text.Scalars](https://github.com/Kayyo321/neura/wiki/Stdlib-Text-Scalars)
-#Since("0.1.0")
+/// @see [Std.Text.Scalars](https://github.com/libneura/neura/wiki/Stdlib-Text-Scalars)
+.Since("0.1.0")
 export let Scalars = module (
     /// @brief U+FFFD REPLACEMENT CHARACTER.
     export const Replacement: uint32 = 65533;
 
     /// @brief At most 0x10FFFF and outside the surrogates 0xD800 through 0xDFFF.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_valid = func(scalar: uint32) -> bool =>
         scalar <= 1114111 && (scalar < 55296 || scalar > 57343);
 
     /// @brief The number of UTF-8 bytes that encode the scalar value, 1 through 4. Traps with "invalid
     /// argument: not a Unicode scalar value" for a surrogate or a value above 0x10FFFF.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let utf8_length = func(scalar: uint32) -> int {
-        if (not is_valid(scalar)) {
+        if (!is_valid(scalar)) {
             trap_with_message("invalid argument: not a Unicode scalar value");
         }
         if (scalar < 128) {
@@ -27,72 +27,72 @@ export let Scalars = module (
         if (scalar < 2048) {
             return 2;
         }
-        return if (scalar < 65536) -> 3 else -> 4;
+        return if (scalar < 65536) 3 else 4;
     };
 
     /// @brief Tests whether a value is below U+0080.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii = func(scalar: uint32) -> bool => scalar < 128;
 
     /// @brief 0 through 9.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_digit = func(scalar: uint32) -> bool => scalar >= 48 && scalar <= 57;
 
     /// @brief 0 through 9, A through F, and a through f.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_hex_digit = func(scalar: uint32) -> bool =>
         (scalar >= 48 && scalar <= 57) || (scalar >= 65 && scalar <= 70) || (scalar >= 97 && scalar <= 102);
 
     /// @brief Tests whether the value is an ASCII letter.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_alphabetic = func(scalar: uint32) -> bool =>
         (scalar >= 65 && scalar <= 90) || (scalar >= 97 && scalar <= 122);
 
     /// @brief Tests whether the value is an ASCII letter or decimal digit.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_alphanumeric = func(scalar: uint32) -> bool =>
         (scalar >= 48 && scalar <= 57) || (scalar >= 65 && scalar <= 90) || (scalar >= 97 && scalar <= 122);
 
     /// @brief Tests whether the value is in the ASCII uppercase letter range.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_uppercase = func(scalar: uint32) -> bool => scalar >= 65 && scalar <= 90;
 
     /// @brief Tests whether the value is in the ASCII lowercase letter range.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_lowercase = func(scalar: uint32) -> bool => scalar >= 97 && scalar <= 122;
 
     /// @brief Space, tab, LF, vertical tab, form feed, and CR: the set that Strings.trim removes and that the
     /// Regex class \s matches.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_whitespace = func(scalar: uint32) -> bool =>
         scalar == 32 || (scalar >= 9 && scalar <= 13);
 
     /// @brief The 32 graphic ASCII characters that are not letters or digits.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_punctuation = func(scalar: uint32) -> bool {
         return (scalar >= 33 && scalar <= 47) || (scalar >= 58 && scalar <= 64) || (scalar >= 91 && scalar <= 96)
             || (scalar >= 123 && scalar <= 126);
     };
 
     /// @brief U+0000 through U+001F and U+007F.
-    #[Inline, Pure, ThreadSafe]
+    .[Inline, Pure, ThreadSafe]
     export let is_ascii_control = func(scalar: uint32) -> bool => scalar < 32 || scalar == 127;
 
     /// @brief a through z become A through Z; every other value is returned as is.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_ascii_upper = func(scalar: uint32) -> uint32 =>
-        scalar >= 97 && scalar <= 122 ? scalar - 32 : scalar;
+        if (scalar >= 97 && scalar <= 122) scalar - 32 else scalar;
 
     /// @brief A through Z become a through z; every other value is returned as is.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_ascii_lower = func(scalar: uint32) -> uint32 =>
-        scalar >= 65 && scalar <= 90 ? scalar + 32 : scalar;
+        if (scalar >= 65 && scalar <= 90) scalar + 32 else scalar;
 
     /// @brief The digit's value in the radix, letters in either case, or -1 when the scalar is not a digit of
     /// the radix.
     ///
     /// A radix outside 2 through 36 traps with "invalid argument: radix outside 2 through 36".
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let digit_value = func(scalar: uint32, radix: int) -> int {
         check_radix(radix);
         let value = 36;
@@ -103,18 +103,18 @@ export let Scalars = module (
         } else if (scalar >= 65 && scalar <= 90) {
             value = (scalar - 55) as int;
         }
-        return value < radix ? value : -1;
+        return if (value < radix) value else -1;
     };
 
     /// @brief The lowercase digit for a value from 0 through radix - 1. A radix outside 2 through 36 traps as
     /// in digit_value; a value outside the radix traps with "invalid argument: digit out of range".
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let from_digit = func(value: int, radix: int) -> uint32 {
         check_radix(radix);
         if (value < 0 || value >= radix) {
             trap_with_message("invalid argument: digit out of range");
         }
-        return if (value < 10) -> (value + 48) as uint32 else -> (value + 87) as uint32;
+        return if (value < 10) (value + 48) as uint32 else (value + 87) as uint32;
     };
 
     /// @brief Traps unless the radix is between 2 and 36 inclusive.

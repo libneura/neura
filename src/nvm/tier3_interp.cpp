@@ -168,6 +168,15 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
 }
 
 bool append_inline(Context& context, std::uint64_t entry, std::uint64_t value, bool* failed) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+    // This writes a list's count and its new element itself; the heap's append
+    // keeps the sanitizer's annotation of the buffer in step with the count.
+    static_cast<void>(context);
+    static_cast<void>(entry);
+    static_cast<void>(value);
+    static_cast<void>(failed);
+    return false;
+#endif
     if (context.fast_allocation == 0) return false;
     const auto live = *context.live_cells;
     const auto next = *context.next_collection;

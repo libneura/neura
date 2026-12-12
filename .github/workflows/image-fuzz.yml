@@ -1,0 +1,114 @@
+name: Image fuzz
+
+# A campaign of the NVR image fuzzer (tests/fuzz/README.md) under the address
+# and undefined-behavior sanitizers, with tier 3 as machine code: the part of
+# the memory-safety case that only Linux x86-64 can reach
+# (docs/design/MemorySafety031.md, gaps 1 and 5). Started by hand only; it
+# holds no secrets and its token can only read the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Hours of fuzzing, shared by the focus modes (at most 5)"
+        required: true
+        default: "4"
+      seed:
+        description: "First campaign seed (each focus adds its position)"
+        required: true
+        default: "1"
+      focus:
+        description: "One focus, or all of them in turn"
+        required: true
+        default: all
+        type: choice
+        options: [all, none, append-run, results, kernels, hooks]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  campaign:
+    name: Image fuzz campaign (Linux x86-64, ASan and UBSan, native tier 3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=0
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      HOURS: ${{ inputs.hours }}
+      SEED: ${{ inputs.seed }}
+      FOCUS: ${{ inputs.focus }}
+    steps:
+      - name: Check the inputs
+        run: |
+          python3 -c "import os,sys; h=float(os.environ['HOURS']); s=int(os.environ['SEED']); sys.exit(0 if 0 < h <= 5 and s >= 0 else 'hours must be in (0, 5] and the seed a whole number')"
+
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-14 g++-14 libffi-dev
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DNEURA_STATIC_LAUNCHER=OFF
+          -DNEURA_STATIC_DISPATCHER=OFF
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
+          "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address,undefined"
+
+      - name: Build the fuzzer and neura
+        run: cmake --build build --parallel "$(nproc)" --target neura_image_fuzz neura 2>&1 | tee build/build.log
+
+      - name: Make the seeds
+        run: python3 tests/fuzz/make-seeds.py --neura build/neura --out fuzz-seeds
+
+      # The campaigns run one after another. Each prints its executions and
+      # findings, never the product's speed. A finding fails the job after
+      # every campaign has run.
+      - name: Fuzz
+        run: |
+          if [ "$FOCUS" = all ]; then focuses="none append-run results kernels hooks"; else focuses="$FOCUS"; fi
+          count=$(echo $focuses | wc -w)
+          share=$(python3 -c "print($HOURS / $count)")
+          index=0
+          for focus in $focuses; do
+            build/neura_image_fuzz run --seeds fuzz-seeds --out "campaigns/$focus" \
+              --seed $((SEED + index)) --hours "$share" --focus "$focus" --native | tee "campaigns-$focus.log"
+            index=$((index + 1))
+          done
+          mkdir -p campaigns
+          mv campaigns-*.log campaigns/
+          found=$(find campaigns -path '*/findings/*.nvr' | wc -l)
+          echo "findings: $found"
+          test "$found" -eq 0
+
+      - name: Upload the campaigns
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-fuzz-${{ inputs.seed }}
+          path: |
+            campaigns/*.log
+            campaigns/*/rejections.txt
+            campaigns/*/findings/
+            campaigns/*/interesting/
+            build/build.log
+          if-no-files-found: warn
+          retention-days: 30

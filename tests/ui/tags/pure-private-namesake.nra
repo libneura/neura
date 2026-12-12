@@ -1,0 +1,34 @@
+// A call of a private method runs that method (docs/lang/Polymorphism.md,
+// "Private members"): a subclass's namesake that writes a module binding, or
+// is marked .NotThreadSafe, is another member. The .Pure method that calls
+// its class's pure helper is pure, and a spawned call that reaches it is
+// task-safe.
+let calls: int64 = 0;
+
+let Base = class (
+    export let size: int64 = 1;
+
+    let helper = func() -> int64 => size * 2;
+
+    .Pure
+    export let measure = func() -> int64 => helper();
+);
+
+let Derived = class : Base (
+    .NotThreadSafe
+    let helper = func() -> int64 {
+        calls = calls + 1;
+        return calls;
+    };
+);
+
+const work = func() -> int64 {
+    let item: Base = new Derived();
+    return item.measure();
+};
+
+const run = func() {
+    scope {
+        spawn work();
+    }
+};

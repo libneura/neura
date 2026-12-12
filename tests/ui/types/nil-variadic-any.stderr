@@ -1,0 +1,9 @@
+error[E0425]: nil requires an optional type
+ --> $DIR/nil-variadic-any.nra:4:24
+  |
+4 | let counted = count(1, nil);
+  |                        ^^^ an any is never absent
+  |
+  = help: expect 'any?' where the value may be absent
+
+For more information about this error, try `neura explain E0425`.

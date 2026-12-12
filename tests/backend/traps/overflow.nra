@@ -1,14 +1,14 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) in function [0-9]+ block [0-9]+ at overflow\.nra:8:16
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Overflow = module:program.Entry (
     let increment = func(value: int8) -> int8 {
         return ++value;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before overflow");
         if (increment(127) > 0) {
             console.print_line("unreachable");

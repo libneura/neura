@@ -1,0 +1,11 @@
+// Code outside a class cannot call a subclass's private namesake of a base's
+// private method (E0305) (docs/lang/Polymorphism.md, "Private members").
+let Base = class (
+    let helper = func() -> int => 1;
+);
+
+let Derived = class : Base (
+    let helper = func() -> int => 2;
+);
+
+const through_derived = func(item: Derived) -> int => item.helper();

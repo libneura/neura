@@ -49,12 +49,17 @@ let FoldDeclines = module (
         return 1 % 0;
     };
 
+    // A literal converted with `as` is checked when the program compiles
+    // (E0424), so the constant reaches the conversion through a local, which
+    // the optimizer propagates; it must still leave the conversion in place.
     export let conversion_out_of_range = func() -> uint8 {
-        return 300 as uint8;
+        let value = 300;
+        return value as uint8;
     };
 
     export let negative_to_unsigned = func() -> uint32 {
-        return -1 as uint32;
+        let value = -1;
+        return value as uint32;
     };
 
     export let floating_point = func() -> float64 {

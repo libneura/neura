@@ -1,0 +1,29 @@
+// A test of a captured binding inside a lambda narrows the lambda's copy,
+// across calls; an absent copy takes the other branch.
+import Std.Program as program;
+import Std.Io.Console as console;
+
+let Box = class (export let v: int = 3;);
+
+const call = func(g: func() -> int) -> int => g();
+const note = func(text: string) { console.print_line(text); };
+
+const reader = func(b: Box?) -> func() -> int {
+    let x: Box? = b;
+    return new func() -> int {
+        if (x != nil) {
+            note("present");
+            return x.v + call(func() -> int => if (x != nil) x.v else 0);
+        }
+        note("absent");
+        return 0;
+    };
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(call(reader(new Box())).to_string());
+        console.print_line(call(reader(nil)).to_string());
+        return program.ExitCode.Ok;
+    };
+);

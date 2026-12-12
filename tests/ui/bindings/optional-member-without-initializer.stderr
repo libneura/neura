@@ -1,0 +1,12 @@
+error[E0404]: binding requires an initializer
+ --> $DIR/optional-member-without-initializer.nra:5:5
+  |
+5 |     export let count: int?;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write '= nil'
+  |
+5 |     export let count: int? = nil;
+  |                           ++++++
+
+For more information about this error, try `neura explain E0404`.

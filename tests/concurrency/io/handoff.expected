@@ -1,0 +1,11 @@
+at the limit: net.unadopted_limit
+racer adopted and served 7 bytes
+racer refused: net.adopted
+adopting again: Closed
+second adopted and served 7 bytes
+third adopted and served 7 bytes
+adopting after close: Closed
+closed the fourth connection
+closing again: Closed
+3 clients heard their echo, 1 was closed by the server
+all done

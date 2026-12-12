@@ -1,0 +1,4 @@
+call: true 1
+index: true 1
+getter: true 1
+propagate: true 1

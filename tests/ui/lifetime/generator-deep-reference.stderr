@@ -1,0 +1,9 @@
+error[E0477]: a generator's parameter cannot have type 'E1'
+  --> $DIR/generator-deep-reference.nra:14:33
+   |
+14 | const numbers = iterator(chain: E1) -> int {
+   |                                 ^^ this storage belongs to the frame that calls the generator, which a 'yield' outlives
+   |
+   = help: use a list, which the generator's state can hold
+
+For more information about this error, try `neura explain E0477`.

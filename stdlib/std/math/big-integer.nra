@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let integer_text = import:Std.Core.Internal.IntegerText;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let rounding = import:Std.Math.Internal.FloatRounding;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.IntegerText as integer_text;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import Std.Math.Internal.FloatRounding as rounding;
 
 /// @brief An immutable arbitrary-precision integer (Stdlib.md section 10.2).
 ///
@@ -13,8 +13,8 @@ let rounding = import:Std.Math.Internal.FloatRounding;
 /// fields. No operation changes a list after a BigInteger owns it, so results share limb lists freely. Every
 /// intermediate is a uint64 by the limb row of Stdlib.md section 7.2. A magnitude above 2^26 limbs traps with
 /// `invalid argument: magnitude too large`.
-/// @see [Std.Math.BigInteger](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-BigInteger)
-#Since("0.1.0")
+/// @see [Std.Math.BigInteger](https://github.com/libneura/neura/wiki/Stdlib-Math-BigInteger)
+.Since("0.1.0")
 export let BigInteger = module (
     /// @brief The maximum number of limbs in a magnitude.
     const MaxLimbs: int = 67108864;
@@ -26,19 +26,19 @@ export let BigInteger = module (
     const KaratsubaLimbs: int = 48;
 
     /// @brief An immutable signed integer with a normalized little-endian magnitude.
-    #[Final, NoDiscard]
-    export let BigInteger = class implements Comparable<BigInteger> (
+    .[NoDiscard]
+    export const BigInteger = class implements Comparable<BigInteger> (
         /// @brief The normalized sign, which is minus one, zero, or one.
         last signum: int;
         /// @brief The magnitude in base 2^32 with no high zero limbs.
-        last magnitude: uint32[list];
+        last magnitude: List<uint32>;
 
         /// @brief The value sign * limbs, limbs least significant first.
         ///
         /// Zero limbs at the top are dropped, and a zero magnitude has sign 0 whatever `sign` says; otherwise
         /// only the sign of `sign` matters. The new value owns `limbs`: the caller must not change the list
         /// afterwards.
-        export let init = func(sign: int, limbs: uint32[list]) {
+        export const init = func(sign: int, limbs: List<uint32>) {
             while (limbs.length > 0 && limbs[limbs.length - 1] == 0) {
                 limbs.remove_at(limbs.length - 1);
             }
@@ -57,34 +57,34 @@ export let BigInteger = module (
         };
 
         /// @brief Returns minus one, zero, or one according to the sign.
-        #Pure
-        export let sign = func -> int => signum;
+        .Pure
+        export const sign = func -> int => signum;
 
         /// @brief Reports whether this integer is zero.
-        #Pure
-        export let is_zero = func -> bool => signum == 0;
+        .Pure
+        export const is_zero = func -> bool => signum == 0;
 
         /// @brief Tests divisibility by two, including zero.
-        #Pure
-        export let is_even = func -> bool => signum == 0 || (magnitude[0] & 1) == 0;
+        .Pure
+        export const is_even = func -> bool => signum == 0 || (magnitude[0] & 1) == 0;
 
         /// @brief Returns the value with its sign reversed.
-        export let negate = func -> BigInteger => new(-signum, magnitude);
+        export const negate = func -> BigInteger => new(-signum, magnitude);
 
         /// @brief Returns the nonnegative magnitude.
-        export let abs = func -> BigInteger => new(signum * signum, magnitude);
+        export const abs = func -> BigInteger => new(signum * signum, magnitude);
 
         /// @brief Returns the exact sum, subject to the limb limit.
-        export let add = func(other: BigInteger) -> BigInteger =>
+        export const add = func(other: BigInteger) -> BigInteger =>
             signed_sum(signum, magnitude, other.signum, other.magnitude);
 
         /// @brief Returns the exact difference, subject to the limb limit.
-        export let subtract = func(other: BigInteger) -> BigInteger =>
+        export const subtract = func(other: BigInteger) -> BigInteger =>
             signed_sum(signum, magnitude, -other.signum, other.magnitude);
 
         /// @brief Schoolbook with uint64 partial products; Karatsuba when both operands have at least 48 limbs.
-        #Pure
-        export let multiply = func(other: BigInteger) -> BigInteger {
+        .Pure
+        export const multiply = func(other: BigInteger) -> BigInteger {
             if (signum == 0 || other.signum == 0) {
                 return new(0, new);
             }
@@ -93,34 +93,34 @@ export let BigInteger = module (
 
         /// @brief The quotient truncated toward zero and the remainder with the dividend's sign, from one
         /// division. A zero divisor traps (reason 1) in the division by the divisor's sign.
-        export let divide_and_remainder = func(other: BigInteger) -> [BigInteger, BigInteger] {
+        export const divide_and_remainder = func(other: BigInteger) -> (BigInteger, BigInteger) {
             let _ = signum / other.signum;
-            let [quotient, rest] = divide_magnitudes(magnitude, other.magnitude);
-            return [new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest)];
+            let (quotient, rest) = divide_magnitudes(magnitude, other.magnitude);
+            return (new BigInteger(signum * other.signum, quotient), new BigInteger(signum, rest));
         };
 
         /// @brief Returns the quotient truncated toward zero. A zero divisor traps.
-        export let divide = func(other: BigInteger) -> BigInteger {
-            let [quotient, rest] = divide_and_remainder(other);
+        export const divide = func(other: BigInteger) -> BigInteger {
+            let (quotient, rest) = divide_and_remainder(other);
             return quotient;
         };
 
         /// @brief Returns the remainder from truncating division. A zero divisor traps.
-        export let remainder = func(other: BigInteger) -> BigInteger {
-            let [quotient, rest] = divide_and_remainder(other);
+        export const remainder = func(other: BigInteger) -> BigInteger {
+            let (quotient, rest) = divide_and_remainder(other);
             return rest;
         };
 
         /// @brief The remainder with the modulus's sign: non-negative for a positive modulus. A zero modulus
         /// traps (reason 1).
-        export let floor_mod = func(m: BigInteger) -> BigInteger {
+        export const floor_mod = func(m: BigInteger) -> BigInteger {
             last rest = remainder(m);
-            return if (rest.signum != 0 && rest.signum != m.signum) -> rest.add(m) else -> rest;
+            return if (rest.signum != 0 && rest.signum != m.signum) rest.add(m) else rest;
         };
 
         /// @brief Square and multiply. pow(0) is 1; a negative exponent traps.
-        #Pure
-        export let pow = func(exponent: int) -> BigInteger {
+        .Pure
+        export const pow = func(exponent: int) -> BigInteger {
             if (exponent < 0) {
                 trap_with_message("invalid argument: negative exponent");
             }
@@ -135,7 +135,7 @@ export let BigInteger = module (
             if ((bits - 1) * (exponent as int64) + 1 > (MaxLimbs as int64) * 32) {
                 trap_with_message("invalid argument: magnitude too large");
             }
-            let power: uint32[list] = new([1]);
+            let power: List<uint32> = new([1]);
             let base = magnitude;
             let e = exponent;
             while (e > 0) {
@@ -155,11 +155,11 @@ export let BigInteger = module (
         };
 
         /// @brief Euclid's algorithm with remainders; the result is non-negative and gcd(0, 0) is 0.
-        export let gcd = func(other: BigInteger) -> BigInteger {
+        export const gcd = func(other: BigInteger) -> BigInteger {
             let a = magnitude;
             let b = other.magnitude;
             while (b.length > 0) {
-                let [quotient, rest] = divide_magnitudes(a, b);
+                let (quotient, rest) = divide_magnitudes(a, b);
                 a = b;
                 b = rest;
             }
@@ -168,7 +168,7 @@ export let BigInteger = module (
 
         /// @brief this^exponent mod modulus, in 0 through modulus - 1: left-to-right binary exponentiation
         /// reducing after each step. A negative exponent or a modulus that is not positive traps.
-        export let mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger {
+        export const mod_pow = func(exponent: BigInteger, modulus: BigInteger) -> BigInteger {
             if (modulus.signum <= 0) {
                 trap_with_message("invalid argument: modulus not positive");
             }
@@ -177,12 +177,12 @@ export let BigInteger = module (
             }
             last m = modulus.magnitude;
             last base = floor_mod(modulus).magnitude;
-            let [unit_quotient, power] = divide_magnitudes(new([1]), m);
+            let (unit_quotient, power) = divide_magnitudes(new([1]), m);
             for (let bit = exponent.bit_length() - 1; bit >= 0; bit--) {
-                let [square_quotient, square] = divide_magnitudes(multiply_magnitudes(power, power), m);
+                let (square_quotient, square) = divide_magnitudes(multiply_magnitudes(power, power), m);
                 power = square;
                 if (exponent.test_bit(bit)) {
-                    let [product_quotient, product] = divide_magnitudes(multiply_magnitudes(power, base), m);
+                    let (product_quotient, product) = divide_magnitudes(multiply_magnitudes(power, base), m);
                     power = product;
                 }
             }
@@ -191,7 +191,7 @@ export let BigInteger = module (
 
         /// @brief The x in 0 through modulus - 1 with this * x = 1 (mod modulus), by extended Euclid, or nil
         /// when gcd(this, modulus) is not 1. A modulus that is not positive traps.
-        export let mod_inverse = func(modulus: BigInteger) -> BigInteger {
+        export const mod_inverse = func(modulus: BigInteger) -> BigInteger? {
             if (modulus.signum <= 0) {
                 trap_with_message("invalid argument: modulus not positive");
             }
@@ -200,7 +200,7 @@ export let BigInteger = module (
             let old_s = new BigInteger(1, new([1]));
             let s = new BigInteger(0, new);
             while (r.signum != 0) {
-                let [quotient, rest] = old_r.divide_and_remainder(r);
+                let (quotient, rest) = old_r.divide_and_remainder(r);
                 old_r = r;
                 r = rest;
                 last next_s = old_s.subtract(quotient.multiply(s));
@@ -214,21 +214,21 @@ export let BigInteger = module (
         };
 
         /// @brief this * 2^n. A negative n traps.
-        #Pure
-        export let shift_left = func(n: int) -> BigInteger {
+        .Pure
+        export const shift_left = func(n: int) -> BigInteger {
             if (n < 0) {
                 trap_with_message("invalid argument: negative shift count");
             }
-            return if (signum == 0) -> new(0, new) else -> new(signum, shift_left_magnitude(magnitude, n));
+            return if (signum == 0) new(0, new) else new(signum, shift_left_magnitude(magnitude, n));
         };
 
         /// @brief floor(this / 2^n): rounds toward negative infinity. A negative n traps.
-        #Pure
-        export let shift_right = func(n: int) -> BigInteger {
+        .Pure
+        export const shift_right = func(n: int) -> BigInteger {
             if (n < 0) {
                 trap_with_message("invalid argument: negative shift count");
             }
-            let [shifted, lost] = shift_right_magnitude(magnitude, n);
+            let (shifted, lost) = shift_right_magnitude(magnitude, n);
             if (signum < 0 && lost) {
                 shifted = add_magnitudes(shifted, new([1]));
             }
@@ -236,8 +236,8 @@ export let BigInteger = module (
         };
 
         /// @brief The number of bits of the magnitude; 0 for zero.
-        #Pure
-        export let bit_length = func -> int {
+        .Pure
+        export const bit_length = func -> int {
             if (signum == 0) {
                 return 0;
             }
@@ -246,51 +246,51 @@ export let BigInteger = module (
         };
 
         /// @brief Bit n of the magnitude. A negative n traps.
-        #Pure
-        export let test_bit = func(n: int) -> bool {
+        .Pure
+        export const test_bit = func(n: int) -> bool {
             if (n < 0) {
                 trap_with_message("invalid argument: negative bit index");
             }
             last limb = n / 32;
-            return if (limb >= magnitude.length) -> false else -> ((magnitude[limb] >> (n % 32)) & 1) != 0;
+            return if (limb >= magnitude.length) false else ((magnitude[limb] >> (n % 32)) & 1) != 0;
         };
 
         /// @brief Compares signed values by sign and then magnitude.
-        #Pure
-        export let compare_to = func(other: BigInteger) -> Ordering {
+        .Pure
+        export const compare_to = func(other: BigInteger) -> Ordering {
             if (signum != other.signum) {
-                return if (signum < other.signum) -> Ordering.Less else -> Ordering.Greater;
+                return if (signum < other.signum) Ordering.Less else Ordering.Greater;
             }
             last c = compare_magnitudes(magnitude, other.magnitude) * signum;
             if (c < 0) {
                 return Ordering.Less;
             }
-            return if (c > 0) -> Ordering.Greater else -> Ordering.Equal;
+            return if (c > 0) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests whether another BigInteger has the same sign and magnitude.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not value: BigInteger) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is value: BigInteger) {
                 return false;
             }
-            return signum == value.signum && magnitude === value.magnitude;
+            return signum == value.signum && magnitude.equals(value.magnitude);
         };
 
         /// @brief Starts at 0, combines each limb from most to least significant, then negates (wrapping) for a
         /// negative value.
-        #Pure
-        export let.override hash_code = func -> uint32 {
+        .Pure
+        export override const hash_code = func -> uint32 {
             let h: uint32 = 0;
             for (let i = magnitude.length - 1; i >= 0; i--) {
                 h = hashing.combine(h, magnitude[i]);
             }
-            return if (signum < 0 && h != 0) -> (Base - (h as uint64)) as uint32 else -> h;
+            return if (signum < 0 && h != 0) (Base - (h as uint64)) as uint32 else h;
         };
 
         /// @brief Returns Some when the value fits in int64, or None otherwise.
-        #[NoDiscard, Pure]
-        export let to_int64 = func -> Optional<int64> {
+        .[NoDiscard, Pure]
+        export const to_int64 = func -> int64? {
             if (magnitude.length > 2) {
                 return Optional<int64>.None;
             }
@@ -317,8 +317,8 @@ export let BigInteger = module (
         };
 
         /// @brief The nearest float64, ties to even; an infinity beyond the range.
-        #Pure
-        export let to_float64 = func -> float64 {
+        .Pure
+        export const to_float64 = func -> float64 {
             if (magnitude.length <= 2) {
                 let value: uint64 = 0;
                 if (magnitude.length > 0) {
@@ -331,18 +331,18 @@ export let BigInteger = module (
             }
             // Keep the top 64 bits; any lower one bit is sticky.
             last shift = (magnitude.length - 2) * 32 - leading_zeros(magnitude[magnitude.length - 1]);
-            let [top, lost] = shift_right_magnitude(magnitude, shift);
+            let (top, lost) = shift_right_magnitude(magnitude, shift);
             last value = (top[0] as uint64) | ((top[1] as uint64) << 32);
             return rounding.compose(signum < 0, value, shift, lost);
         };
 
         /// @brief Decimal, by repeated division by 10^9 and nine-digit groups.
-        #Pure
-        export let.override to_string = func -> string => magnitude_text(signum, magnitude, 10);
+        .Pure
+        export override const to_string = func -> string => magnitude_text(signum, magnitude, 10);
 
         /// @brief Lowercase digits. A radix outside 2 through 36 traps.
-        #Pure
-        export let to_string_radix = func(radix: int) -> string {
+        .Pure
+        export const to_string_radix = func(radix: int) -> string {
             integer_text.check_radix(radix);
             return magnitude_text(signum, magnitude, radix);
         };
@@ -358,7 +358,7 @@ export let BigInteger = module (
     export const Ten: BigInteger = new BigInteger(1, new([10]));
 
     /// @brief Constructs a BigInteger from any int64, including the minimum signed value.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_int64 = func(value: int64) -> BigInteger {
         if (value >= 0) {
             return of_uint64(value as uint64);
@@ -369,16 +369,16 @@ export let BigInteger = module (
     };
 
     /// @brief Constructs a nonnegative BigInteger from an unsigned 64-bit value.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_uint64 = func(value: uint64) -> BigInteger => new(1, limbs_of(value));
 
     /// @brief Parses base-10 integer text or returns a parse error.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Result<BigInteger> => parse_radix(text, 10);
 
     /// @brief An optional `+` or `-`, then one or more digits of the radix in either case (Stdlib.md section
     /// 7.1), with no range failure. A radix outside 2 through 36 traps.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<BigInteger> {
         integer_text.check_radix(radix);
         match (integer_text.syntax_error(text, radix)) {
@@ -392,8 +392,8 @@ export let BigInteger = module (
         if (text.byte_at(0) == 45) {
             value_sign = -1;
         }
-        let [chunk_digits, chunk] = radix_chunk(radix);
-        last limbs: uint32[list] = new;
+        let (chunk_digits, chunk) = radix_chunk(radix);
+        last limbs: List<uint32> = new;
         last length = text.byte_length;
         let i = start;
         while (i < length) {
@@ -425,8 +425,8 @@ export let BigInteger = module (
     };
 
     /// @brief Splits an unsigned 64-bit value into little-endian 32-bit limbs.
-    let limbs_of = func(value: uint64) -> uint32[list] {
-        last limbs: uint32[list] = new;
+    let limbs_of = func(value: uint64) -> List<uint32> {
+        last limbs: List<uint32> = new;
         if (value != 0) {
             limbs.append((value & Mask) as uint32);
             if ((value >> 32) != 0) {
@@ -437,8 +437,8 @@ export let BigInteger = module (
     };
 
     /// @brief Creates a zero-filled limb list of the requested length.
-    let zeros = func(count: int) -> uint32[list] {
-        last limbs: uint32[list] = new;
+    let zeros = func(count: int) -> List<uint32> {
+        last limbs: List<uint32> = new;
         for (let i = 0; i < count; i++) {
             limbs.append(0);
         }
@@ -446,8 +446,8 @@ export let BigInteger = module (
     };
 
     /// @brief Copies a limb list into independent storage.
-    let copy_limbs = func(a: uint32[list]) -> uint32[list] {
-        last limbs: uint32[list] = new;
+    let copy_limbs = func(a: List<uint32>) -> List<uint32> {
+        last limbs: List<uint32> = new;
         for (let i = 0; i < a.length; i++) {
             limbs.append(a[i]);
         }
@@ -455,7 +455,7 @@ export let BigInteger = module (
     };
 
     /// @brief Drops zero limbs at the top of a list this module just built.
-    let trim = func(limbs: uint32[list]) -> uint32[list] {
+    let trim = func(limbs: List<uint32>) -> List<uint32> {
         while (limbs.length > 0 && limbs[limbs.length - 1] == 0) {
             limbs.remove_at(limbs.length - 1);
         }
@@ -463,8 +463,8 @@ export let BigInteger = module (
     };
 
     /// @brief Limbs from..to-1 of a, trimmed.
-    let slice_limbs = func(a: uint32[list], from: int, to: int) -> uint32[list] {
-        last limbs: uint32[list] = new;
+    let slice_limbs = func(a: List<uint32>, from: int, to: int) -> List<uint32> {
+        last limbs: List<uint32> = new;
         if (to > a.length) {
             to = a.length;
         }
@@ -488,27 +488,27 @@ export let BigInteger = module (
     };
 
     /// @brief -1, 0, or 1 as a is below, equal to, or above b.
-    let compare_magnitudes = func(a: uint32[list], b: uint32[list]) -> int {
+    let compare_magnitudes = func(a: List<uint32>, b: List<uint32>) -> int {
         if (a.length != b.length) {
-            return if (a.length < b.length) -> -1 else -> 1;
+            return if (a.length < b.length) -1 else 1;
         }
         for (let i = a.length - 1; i >= 0; i--) {
             if (a[i] != b[i]) {
-                return if (a[i] < b[i]) -> -1 else -> 1;
+                return if (a[i] < b[i]) -1 else 1;
             }
         }
         return 0;
     };
 
     /// @brief Adds magnitudes in base 2^32 and propagates the carry.
-    let add_magnitudes = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+    let add_magnitudes = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
         if (a.length < b.length) {
             last swap = a;
             a = b;
             b = swap;
         }
         check_limbs(a.length);
-        last sum: uint32[list] = new;
+        last sum: List<uint32> = new;
         let carry: uint64 = 0;
         for (let i = 0; i < a.length; i++) {
             let t = (a[i] as uint64) + carry;
@@ -525,8 +525,8 @@ export let BigInteger = module (
     };
 
     /// @brief a - b for a >= b.
-    let subtract_magnitudes = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
-        last difference: uint32[list] = new;
+    let subtract_magnitudes = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
+        last difference: List<uint32> = new;
         let borrow: uint64 = 0;
         for (let i = 0; i < a.length; i++) {
             last x = a[i] as uint64;
@@ -546,7 +546,7 @@ export let BigInteger = module (
     };
 
     /// @brief sa * a + sb * b.
-    let signed_sum = func(sa: int, a: uint32[list], sb: int, b: uint32[list]) -> BigInteger {
+    let signed_sum = func(sa: int, a: List<uint32>, sb: int, b: List<uint32>) -> BigInteger {
         if (sb == 0) {
             return new(sa, a);
         }
@@ -560,12 +560,12 @@ export let BigInteger = module (
         if (c == 0) {
             return new(0, new);
         }
-        return if (c > 0) -> new(sa, subtract_magnitudes(a, b)) else -> new(sb, subtract_magnitudes(b, a));
+        return if (c > 0) new(sa, subtract_magnitudes(a, b)) else new(sb, subtract_magnitudes(b, a));
     };
 
     /// @brief Dispatches to the schoolbook or Karatsuba multiplication algorithm.
-    let multiply_magnitudes = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
-        last empty: uint32[list] = new;
+    let multiply_magnitudes = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
+        last empty: List<uint32> = new;
         if (a.length == 0 || b.length == 0) {
             return empty;
         }
@@ -579,7 +579,7 @@ export let BigInteger = module (
     };
 
     /// @brief Multiplies magnitudes using the schoolbook algorithm.
-    let schoolbook = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+    let schoolbook = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
         last product = zeros(a.length + b.length);
         for (let i = 0; i < a.length; i++) {
             last ai = a[i] as uint64;
@@ -598,7 +598,7 @@ export let BigInteger = module (
 
     /// @brief Splits both operands at half of the larger length: (a1 B + a0)(b1 B + b0) = z2 B^2 + z1 B + z0
     /// with z1 = (a0 + a1)(b0 + b1) - z0 - z2.
-    let karatsuba = func(a: uint32[list], b: uint32[list]) -> uint32[list] {
+    let karatsuba = func(a: List<uint32>, b: List<uint32>) -> List<uint32> {
         let half = a.length;
         if (b.length > half) {
             half = b.length;
@@ -620,7 +620,7 @@ export let BigInteger = module (
     };
 
     /// @brief target += source * B^offset, in place on a list built here; target is long enough for the sum.
-    let add_into = func(target: uint32[list], source: uint32[list], offset: int) {
+    let add_into = func(target: List<uint32>, source: List<uint32>, offset: int) {
         let carry: uint64 = 0;
         let i = 0;
         while (i < source.length || carry != 0) {
@@ -635,7 +635,7 @@ export let BigInteger = module (
     };
 
     /// @brief limbs = limbs * factor + addend, in place on a list built here.
-    let multiply_add_in_place = func(limbs: uint32[list], factor: uint32, addend: uint32) {
+    let multiply_add_in_place = func(limbs: List<uint32>, factor: uint32, addend: uint32) {
         let carry = addend as uint64;
         last f = factor as uint64;
         for (let i = 0; i < limbs.length; i++) {
@@ -650,7 +650,7 @@ export let BigInteger = module (
     };
 
     /// @brief Shifts an unsigned magnitude left by a nonnegative bit count.
-    let shift_left_magnitude = func(a: uint32[list], n: int) -> uint32[list] {
+    let shift_left_magnitude = func(a: List<uint32>, n: int) -> List<uint32> {
         last limb_shift = n / 32;
         last bit_shift = n % 32;
         if (a.length + limb_shift > MaxLimbs) {
@@ -675,12 +675,12 @@ export let BigInteger = module (
     };
 
     /// @brief [floor(a / 2^n), whether a one bit was shifted out].
-    let shift_right_magnitude = func(a: uint32[list], n: int) -> [uint32[list], bool] {
+    let shift_right_magnitude = func(a: List<uint32>, n: int) -> (List<uint32>, bool) {
         last limb_shift = n / 32;
         last bit_shift = n % 32;
-        last shifted: uint32[list] = new;
+        last shifted: List<uint32> = new;
         if (limb_shift >= a.length) {
-            return [shifted, a.length > 0];
+            return (shifted, a.length > 0);
         }
         let lost = false;
         for (let i = 0; i < limb_shift; i++) {
@@ -692,7 +692,7 @@ export let BigInteger = module (
             for (let i = limb_shift; i < a.length; i++) {
                 shifted.append(a[i]);
             }
-            return [shifted, lost];
+            return (shifted, lost);
         }
         last low_mask = ((1 as uint32) << bit_shift) - 1;
         if ((a[limb_shift] & low_mask) != 0) {
@@ -705,11 +705,11 @@ export let BigInteger = module (
             }
             shifted.append(limb);
         }
-        return [trim(shifted), lost];
+        return (trim(shifted), lost);
     };
 
     /// @brief Short division by one nonzero limb: [quotient, remainder].
-    let divide_by_limb = func(a: uint32[list], divisor: uint32) -> [uint32[list], uint32] {
+    let divide_by_limb = func(a: List<uint32>, divisor: uint32) -> (List<uint32>, uint32) {
         last quotient = zeros(a.length);
         last d = divisor as uint64;
         let rest: uint64 = 0;
@@ -718,12 +718,12 @@ export let BigInteger = module (
             quotient[i] = (current / d) as uint32;
             rest = current % d;
         }
-        return [trim(quotient), rest as uint32];
+        return (trim(quotient), rest as uint32);
     };
 
     /// @brief limbs = limbs / divisor in place on a list built here, dropping zero limbs at the top; returns
     /// the remainder.
-    let divide_in_place = func(limbs: uint32[list], divisor: uint32) -> uint32 {
+    let divide_in_place = func(limbs: List<uint32>, divisor: uint32) -> uint32 {
         last d = divisor as uint64;
         let rest: uint64 = 0;
         for (let i = limbs.length - 1; i >= 0; i--) {
@@ -736,8 +736,8 @@ export let BigInteger = module (
     };
 
     /// @brief [a / b, a % b] for b nonzero.
-    let divide_magnitudes = func(a: uint32[list], b: uint32[list]) -> [uint32[list], uint32[list]] {
-        last empty: uint32[list] = new;
+    let divide_magnitudes = func(a: List<uint32>, b: List<uint32>) -> (List<uint32>, List<uint32>) {
+        last empty: List<uint32> = new;
         if (b.length == 0) {
             // Unreachable from the public members, which divide by the
             // divisor's sign first; this division traps the same way.
@@ -745,21 +745,21 @@ export let BigInteger = module (
         }
         last c = compare_magnitudes(a, b);
         if (c < 0) {
-            return [empty, a];
+            return (empty, a);
         }
         if (c == 0) {
-            last unit: uint32[list] = new([1]);
-            return [unit, empty];
+            last unit: List<uint32> = new([1]);
+            return (unit, empty);
         }
         if (b.length == 1) {
-            let [quotient, rest] = divide_by_limb(a, b[0]);
-            return [quotient, limbs_of(rest as uint64)];
+            let (quotient, rest) = divide_by_limb(a, b[0]);
+            return (quotient, limbs_of(rest as uint64));
         }
         return knuth_divide(a, b);
     };
 
     /// @brief Knuth's Algorithm D (TAOCP volume 2, 4.3.1) in base 2^32 for b.length >= 2 and a >= b.
-    let knuth_divide = func(a: uint32[list], b: uint32[list]) -> [uint32[list], uint32[list]] {
+    let knuth_divide = func(a: List<uint32>, b: List<uint32>) -> (List<uint32>, List<uint32>) {
         last n = b.length;
         last m = a.length - n;
         // D1: normalize so the divisor's top limb has its high bit set.
@@ -823,20 +823,20 @@ export let BigInteger = module (
             quotient[j] = qhat as uint32;
         }
         // D8: the remainder is u[0 .. n-1] shifted back.
-        let [rest, lost] = shift_right_magnitude(slice_limbs(u, 0, n), s);
-        return [trim(quotient), rest];
+        let (rest, lost) = shift_right_magnitude(slice_limbs(u, 0, n), s);
+        return (trim(quotient), rest);
     };
 
     /// @brief The text of sign * magnitude in a radix from 2 through 36: repeated division by the largest power
     /// of the radix below 2^32 (10^9 for decimal), each chunk giving that many digits, least significant first;
     /// the top chunk has no leading zeros.
-    let magnitude_text = func(sign: int, magnitude: uint32[list], radix: int) -> string {
+    let magnitude_text = func(sign: int, magnitude: List<uint32>, radix: int) -> string {
         if (sign == 0) {
             return "0";
         }
-        let [chunk_digits, chunk] = radix_chunk(radix);
+        let (chunk_digits, chunk) = radix_chunk(radix);
         last base = radix as uint32;
-        last reversed: uint8[list] = new;
+        last reversed: List<uint8> = new;
         last rest = copy_limbs(magnitude);
         while (rest.length > 0) {
             let value = divide_in_place(rest, chunk);
@@ -857,7 +857,7 @@ export let BigInteger = module (
     };
 
     /// @brief [k, radix^k] for the largest k with radix^k below 2^32.
-    let radix_chunk = func(radix: int) -> [int, uint32] {
+    let radix_chunk = func(radix: int) -> (int, uint32) {
         last r = radix as uint64;
         let power: uint64 = r;
         let digits = 1;
@@ -865,6 +865,6 @@ export let BigInteger = module (
             power *= r;
             digits++;
         }
-        return [digits, power as uint32];
+        return (digits, power as uint32);
     };
 );

@@ -1,6 +1,6 @@
 # The `neura` command line
 
-One executable compiles, runs, tests, packages, and decompiles Neura programs. Specification: [Tooling](https://github.com/Kayyo321/neura/blob/main/docs/lang/Tooling.md) and [Install](https://github.com/Kayyo321/neura/blob/main/docs/Install.md). `neura help` prints the full usage.
+One executable compiles, runs, tests, packages, and decompiles Neura programs. Specification: [Tooling](https://github.com/libneura/neura/blob/main/docs/lang/Tooling.md) and [Install](https://github.com/libneura/neura/blob/main/docs/Install.md). `neura help` prints the full usage.
 
 ## Contents
 
@@ -20,7 +20,7 @@ One executable compiles, runs, tests, packages, and decompiles Neura programs. S
 ## Install and check the tool
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Kayyo321/neura/releases/latest/download/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/libneura/neura/releases/latest/download/install.sh | sh
 neura --version        # neura 0.2.0 (x86_64-linux-gnu, commit ...)
 neura doctor           # ok / warn / FAIL for the install and optional tools
 neura update --check   # status 4 when a newer release exists
@@ -101,7 +101,7 @@ Everything a program does outside itself is a host service. `run`, `test`, and t
 | Environment variables | `--deny-env` | `--allow-env` |
 | Clocks and sleeping (`Std.Time.SystemClock`, timers) | `--deny-clock` | `--allow-clock` |
 | Entropy (`Random.from_entropy`) | `--deny-entropy` | `--allow-entropy` |
-| Native code (`Std.DynamicForeign`, `import:c`) | `--deny-native` | `--allow-native` |
+| Native code (`Std.DynamicForeign`, `import c(...)`) | `--deny-native` | `--allow-native` |
 | All of the above | `--deny-all` | |
 
 Options apply left to right: `neura run --deny-all --allow-fs=data app.nvr` grants only files below `data`. Run untrusted images with `--deny-all` plus what they need.

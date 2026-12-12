@@ -1,0 +1,13 @@
+// A closure stored and called later cannot assign the local it captures (E0402).
+let Box = class (export let v: int = 1;);
+
+let Holder = class (export let g: func() -> int = func() -> int => 0;);
+const f = func(b: Box?, h: Holder) -> int {
+    let x: Box? = b;
+    if (x != nil) {
+        h.g = new func() -> int { x = nil; return 1; };
+        let n = h.g();
+        return x.v + n;
+    }
+    return 0;
+};

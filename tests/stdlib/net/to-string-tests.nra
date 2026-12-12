@@ -1,26 +1,60 @@
 // test-options: --allow-net
-let duration = import:Std.Time.Duration;
-let unit = import:Std.Core.Unit;
-let strings = import:Std.Text.Strings;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Time.Duration as duration;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
 
 // Part 4 of the 0.3.0 stdlib pass: TcpListener and TcpStream describe themselves, on loopback sockets.
 let ToStringTests = module (
     export let test_listener_and_stream_text = func {
         last listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
         last port = listener.local_port;
-        test.assert_equal_string("TcpListener(port " .. port.to_string() .. ", open)", listener.to_string());
+        test.assert_equal_string("TcpListener(port " + port.to_string() + ", open)", listener.to_string());
         last client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)));
-        test.assert_equal_string("TcpStream(127.0.0.1:" .. port.to_string() .. ", open)", client.to_string());
+        test.assert_equal_string("TcpStream(127.0.0.1:" + port.to_string() + ", open)", client.to_string());
         last server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
-        test.assert(strings.starts_with(server.to_string(), "TcpStream("));
+        // An accepted stream names its peer, the client's address and its own port.
+        test.assert(strings.starts_with(server.to_string(), "TcpStream(127.0.0.1:"));
+        test.assert(server.to_string() != ("TcpStream(127.0.0.1:" + port.to_string() + ", open)"));
         test.assert(strings.ends_with(server.to_string(), ", open)"));
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_equal_string("TcpStream(127.0.0.1:" .. port.to_string() .. ", closed)", client.to_string());
+        test.assert_equal_string("TcpStream(127.0.0.1:" + port.to_string() + ", closed)", client.to_string());
         test.assert_ok<unit.Unit>(server.close());
         test.assert_ok<unit.Unit>(listener.close());
-        test.assert_equal_string("TcpListener(port " .. port.to_string() .. ", closed)", listener.to_string());
+        test.assert_equal_string("TcpListener(port " + port.to_string() + ", closed)", listener.to_string());
+    };
+
+    // accept_handle keeps the peer in the connection's label, and the adopted stream names it.
+    export let test_handed_off_stream_names_its_peer = func {
+        last listener = test.assert_ok<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0));
+        last client = test.assert_ok<tcp_stream.TcpStream>(
+            tcp_stream.connect("127.0.0.1", listener.local_port, duration.of_seconds(5)));
+        last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+        test.assert(strings.starts_with(connection.label, "127.0.0.1:"));
+        last served = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.adopt(connection));
+        test.assert_equal_string("TcpStream(" + connection.label + ", open)", served.to_string());
+        test.assert_ok<unit.Unit>(served.close());
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // An IPv6 peer is bracketed. A host without IPv6 loopback skips the test.
+    export let test_ipv6_peer_is_bracketed = func {
+        match (tcp_listener.bind("::1", 0)) {
+            result.Result.Ok(listener) => {
+                last client = test.assert_ok<tcp_stream.TcpStream>(
+                    tcp_stream.connect("::1", listener.local_port, duration.of_seconds(5)));
+                last server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
+                test.assert(strings.starts_with(server.to_string(), "TcpStream([::1]:"));
+                test.assert_ok<unit.Unit>(server.close());
+                test.assert_ok<unit.Unit>(client.close());
+                test.assert_ok<unit.Unit>(listener.close());
+            },
+            result.Result.Err(_) => {},
+        }
     };
 );

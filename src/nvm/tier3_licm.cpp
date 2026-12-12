@@ -1,5 +1,6 @@
 #include "tier3_passes.hpp"
 
+#include "heap.hpp"
 #include "lift/evaluate.hpp"
 
 #include <algorithm>
@@ -202,6 +203,14 @@ std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
     return id;
 }
 
+bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops) {
+    if (checked_loops.empty()) return false;
+    const auto state = head_state(f, loop);
+    if (state == none) return false;
+    const auto& header = f.states[state];
+    return std::ranges::find(checked_loops, LoopSite{header.function, header.block}) != checked_loops.end();
+}
+
 namespace {
 
 const char* heap_kind_name(Op op) {
@@ -231,7 +240,8 @@ bool hoistable_pure(const Inst& in) {
     }
 }
 
-bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
+bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop& loop, Counts& counts,
+               std::span<const LoopSite> checked_loops) {
     const Places places(f);
     const auto n = f.blocks.size();
     const bool has_state = head_state(f, loop) != none;
@@ -286,11 +296,17 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
     // helper, call or state call may free, collect, grow or write anything).
     bool safepoint = false;
     bool widens = false;
+    bool stable_for_preflight = !loop_preflight_disabled(f, loop, checked_loops);
+    bool has_list_bounds = false;
     std::vector<std::uint64_t> fields;
     std::vector<std::uint64_t> globals;
     for (const auto b : loop.body) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
+            if (is_effect(in) && in.op != Op::StoreElement) stable_for_preflight = false;
+            if (in.op == Op::CheckIndex && in.operands[1] != none && f.insts[in.operands[1]].op == Op::LoadLength) {
+                has_list_bounds = true;
+            }
             if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
                 in.op == Op::Append) {
                 safepoint = true;
@@ -303,21 +319,63 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
     const auto written = [](const std::vector<std::uint64_t>& list, std::uint64_t index) {
         return std::find(list.begin(), list.end(), index) != list.end();
     };
-    // Entries whose kind and type a check before the loop, or one that
-    // leaves it, has fixed: a field or version may be read from them.
+    // A check that reaches the preheader proves the entry's kind. For field
+    // reads, every layout it accepts must also contain the field at the
+    // offset the generated load will use.
     std::vector<std::uint8_t> kind_checked(f.insts.size(), 0);
+    std::multimap<std::uint32_t, std::uint32_t> object_checks;
+    const auto note_kind_check = [&](const Inst& in) {
+        const auto entry = in.operands[0];
+        kind_checked[entry] = 1;
+        const auto& lookup = f.insts[entry];
+        const auto& test = f.type_tests[in.imm];
+        if (lookup.op == Op::Lookup && lookup.imm == 0 && test.kind == static_cast<std::uint8_t>(EntryKind::Object) &&
+            !test.any_type && !test.types.empty()) {
+            object_checks.emplace(entry, in.imm);
+        }
+    };
+    const auto layout_contains = [&](const Inst& read) {
+        const auto [first, last] = object_checks.equal_range(read.operands[0]);
+        return std::any_of(first, last, [&](const auto& check) {
+            const auto& test = f.type_tests[check.second];
+            return (read.aux == none || read.aux == test.words) &&
+                   std::ranges::all_of(test.types, [&](std::uint32_t layout) {
+                       return read.imm < image.layouts[layout].fields.size();
+                   });
+        });
+    };
     for (std::uint32_t id = 0; id < f.insts.size(); ++id) {
         const auto& in = f.insts[id];
         const auto b = places.block[id];
         if (in.op == Op::CheckKind && b != none && !loop.in_body[b] && cfg.dominates(b, loop.header)) {
-            kind_checked[in.operands[0]] = 1;
+            note_kind_check(in);
         }
     }
     struct Move {
         std::uint32_t id;
         bool check;
+        bool preflight = false;
     };
     std::vector<Move> plan;
+    const char* first_refusal = nullptr;
+    const auto refuse = [&](const char* reason) {
+        if (!first_refusal) first_refusal = reason;
+    };
+    const auto check_refusal = [&](const Inst& in, bool on_every_path, bool effect_seen) -> const char* {
+        if (!has_state) return "header has no reconstructible frame state";
+        // Fixed-width element stores keep field flags, handles, lengths and
+        // backing storage stable, including through aliases. The speculative
+        // checks can fail only by resuming at the original header, before
+        // any of the loop's steps or effects. A zero-trip loop then skips
+        // its original checks, as does any path that never reaches a use.
+        const bool preflight = stable_for_preflight && has_list_bounds && !safepoint && !widens &&
+                               (in.op == Op::CheckNotNil || in.op == Op::Lookup || in.op == Op::CheckKind ||
+                                in.op == Op::CheckInit || in.op == Op::CheckIndex);
+        if (!preflight && !on_every_path) return "check does not execute on every back edge";
+        if (!preflight && effect_seen) return "check follows a possible effect";
+        if (in.guard != none) return "check depends on a guard";
+        return nullptr;
+    };
     for (const auto b : cfg.rpo) {
         if (!loop.in_body[b]) continue;
         bool effect_seen = tainted[b] != 0;
@@ -355,17 +413,25 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
                 // global's flag, while nothing in the loop frees or
                 // collects.
                 const bool of_values = in.op == Op::CheckNotNil || in.op == Op::CheckIndex;
-                if (has_state && on_every_path && !effect_seen && in.guard == none && (of_values || !safepoint)) {
+                if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
+                    refuse(reason);
+                } else if (!of_values && safepoint) {
+                    refuse("loop may invalidate a heap check");
+                } else {
                     take_constants();
                     if (in.op == Op::Lookup) outside[id] = 1;
-                    if (in.op == Op::CheckKind) kind_checked[in.operands[0]] = 1;
-                    plan.push_back({id, true});
+                    if (in.op == Op::CheckKind) note_kind_check(in);
+                    plan.push_back({id, true, !on_every_path || effect_seen});
                 }
-            } else if (is_heap_read(in.op) && in.op != Op::LoadElement && !safepoint) {
+            } else if (is_heap_read(in.op) && in.op != Op::LoadElement) {
+                if (safepoint) {
+                    refuse("loop may invalidate a heap read");
+                    continue;
+                }
                 bool moves = true;
                 switch (in.op) {
-                case Op::LoadField:
-                case Op::LoadVersion: moves = kind_checked[in.operands[0]] != 0 && !(in.op == Op::LoadField && written(fields, in.imm)); break;
+                case Op::LoadField: moves = !written(fields, in.imm) && layout_contains(in); break;
+                case Op::LoadVersion: moves = kind_checked[in.operands[0]] != 0; break;
                 case Op::LoadData:
                 case Op::LoadStorage: moves = !widens; break;
                 case Op::LoadGlobal: moves = !written(globals, in.imm); break;
@@ -376,19 +442,27 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
                     outside[id] = 1;
                     plan.push_back({id, false});
                     ++counts["licm.read"];
+                } else {
+                    refuse("heap read depends on mutable or unchecked storage");
                 }
-            } else if (in.op == Op::Lift && (in.flags & Checked) != 0 && in.guard == none && has_state && on_every_path &&
-                       !effect_seen &&
+            } else if (in.op == Op::Lift && (in.flags & Checked) != 0 &&
                        !lift::float_opcode(in.lifted.op)) {
-                take_constants();
-                outside[id] = 1;
-                plan.push_back({id, true});
+                if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
+                    refuse(reason);
+                } else {
+                    take_constants();
+                    outside[id] = 1;
+                    plan.push_back({id, true});
+                }
             }
         }
     }
-    if (plan.empty() && invariant_phis.empty()) return false;
     // A preheader only when something moves; the phis alone are not worth one.
-    if (plan.empty()) return false;
+    if (plan.empty()) {
+        if (!first_refusal) first_refusal = invariant_phis.empty() ? "no movable invariant operation" : "only invariant phis";
+        ++counts[std::string("licm.skip.") + first_refusal];
+        return false;
+    }
     const auto preheader = make_preheader(f, loop);
     Replacements repl(f.insts.size());
     for (const auto id : invariant_phis) repl.set(id, entry_operand(f, loop, id));
@@ -403,6 +477,7 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
         header.insts = std::move(kept);
     }
     std::uint32_t state = none;
+    std::uint32_t preflight_state = none;
     std::vector<std::uint8_t> moving(f.insts.size(), 0);
     for (const auto& m : plan) moving[m.id] = 1;
     for (auto& block : f.blocks) {
@@ -418,8 +493,12 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
     auto& target = f.blocks[preheader].insts;
     for (const auto& m : plan) {
         if (m.check) {
-            if (state == none) state = preheader_state(f, loop, preheader);
-            f.insts[m.id].state = state;
+            auto& resume = m.preflight ? preflight_state : state;
+            if (resume == none) {
+                resume = preheader_state(f, loop, preheader);
+                f.states[resume].loop_preflight = m.preflight;
+            }
+            f.insts[m.id].state = resume;
             ++counts[is_heap_check(f.insts[m.id].op) ? std::string("licm.") + heap_kind_name(f.insts[m.id].op) : std::string("licm.check")];
         } else if (is_heap_read(f.insts[m.id].op)) {
         } else if (f.insts[m.id].op != Op::Const) {
@@ -432,7 +511,7 @@ bool hoist_one(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
 
 } // namespace
 
-bool hoist_invariants(Function& f, Counts& counts) {
+bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
     std::vector<std::uint32_t> headers;
     {
         const Cfg cfg(f);
@@ -444,7 +523,7 @@ bool hoist_invariants(Function& f, Counts& counts) {
         const auto loops = find_loops(f, cfg);
         const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
         if (found == loops.end()) continue;
-        any |= hoist_one(f, cfg, *found, counts);
+        any |= hoist_one(image, f, cfg, *found, counts, checked_loops);
     }
     return any;
 }

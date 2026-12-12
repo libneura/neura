@@ -1,5 +1,5 @@
-let mp = import:Std.Crypto.Internal.Mp;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The X25519 and X448 functions of RFC 7748 over the Montgomery ladder. Internal: the public classes are
 /// Std.Crypto.Asymmetric.X25519 and X448.
@@ -7,7 +7,7 @@ let words = import:Std.Crypto.Internal.Words;
 /// The ladder runs the same steps for every scalar and swaps with masks, as RFC 7748, section 5 describes; it
 /// is branch-free in source, and the runtime does not guarantee constant time. The prime fields come from
 /// scripts/crypto-vectors/gen-asymmetric-constants.py.
-#Since("0.3.0")
+.Since("0.3.0")
 export let Montgomery = module (
     /// @brief The field of curve25519, p = 2^255 - 19.
     export let field25519 = func -> mp.Modulus =>
@@ -20,7 +20,7 @@ export let Montgomery = module (
 
     /// @brief X25519(k, u) of RFC 7748, section 5: both 32 bytes; the scalar is clamped and the top bit of u is
     /// ignored, and a u at or above p is reduced. Other lengths trap.
-    export let x25519 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list] {
+    export let x25519 = func(scalar: List<uint8>, u: List<uint8>) -> List<uint8> {
         if (scalar.length != 32 || u.length != 32) {
             trap_with_message("invalid argument: X25519 scalar and u-coordinate must be 32 bytes");
         }
@@ -34,7 +34,7 @@ export let Montgomery = module (
 
     /// @brief X448(k, u) of RFC 7748, section 5: both 56 bytes; the scalar is clamped and a u at or above p is
     /// reduced. Other lengths trap.
-    export let x448 = func(scalar: uint8[list], u: uint8[list]) -> uint8[list] {
+    export let x448 = func(scalar: List<uint8>, u: List<uint8>) -> List<uint8> {
         if (scalar.length != 56 || u.length != 56) {
             trap_with_message("invalid argument: X448 scalar and u-coordinate must be 56 bytes");
         }
@@ -46,8 +46,8 @@ export let Montgomery = module (
 
     /// @brief The ladder of RFC 7748, section 5, over `bits` scalar bits, with a24 = (A - 2) / 4 (the RFC's
     /// formula z_2 = E (AA + a24 E)).
-    let ladder = func(f: mp.Modulus, a24_value: uint32, k: uint8[list], u: uint8[list], bits: int, length: int)
-        -> uint8[list] {
+    let ladder = func(f: mp.Modulus, a24_value: uint32, k: List<uint8>, u: List<uint8>, bits: int, length: int)
+        -> List<uint8> {
         last n = f.n;
         last x1 = f.to_mont(mp.from_bytes_le(u, n));
         last a24 = f.to_mont(mp.small(a24_value, n));

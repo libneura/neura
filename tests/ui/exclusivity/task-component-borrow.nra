@@ -1,0 +1,12 @@
+// E0452: a spawned call is not given a component's borrow, so no task holds
+// one while another writes the record's holder.
+const P = record (let x: int, let y: int);
+let G: P = P(1, 2);
+const hold = func(a: &int) {
+    a += 1;
+};
+const f = func() {
+    scope {
+        spawn hold(&G.x);
+    }
+};

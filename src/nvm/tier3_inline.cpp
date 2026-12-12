@@ -37,7 +37,9 @@
 // have their calls inlined, and a chain of class tests, one per recorded tag
 // in recording order, jumps to the exit's code before the generic Dispatch,
 // which every other tag reaches as before: a miss never deoptimizes. A table
-// with exactly one entry has its call inlined without records or tests.
+// with exactly one entry can use the direct-call limit. It still selects
+// the inlined call through the original dispatch. Wider calls and callees
+// with outlined helpers also pay separate caller and program growth limits.
 #include "tier3.hpp"
 
 #include "tier3_passes.hpp"
@@ -87,11 +89,14 @@ constexpr std::uint64_t max_dispatch_blocks = 8;
 constexpr std::size_t max_class_exits = 6;
 constexpr std::uint64_t max_total_ops = 20000;
 constexpr std::uint64_t max_growth = 8;
+constexpr std::uint64_t max_extended_caller_cost = 6000;
+constexpr std::uint64_t max_extended_program_cost = 12000;
 
 // A function program's size in the units of the limits.
 struct Size {
     std::uint64_t blocks = 0;
     std::uint64_t ops = 0;
+    std::uint64_t extended = 0;
 };
 
 Size size_of(const tier2::Region& program) { return {program.blocks.size(), program.code.size()}; }
@@ -147,6 +152,12 @@ void replace_pred(Block& block, std::uint32_t from, std::uint32_t to) {
 struct Callee {
     std::shared_ptr<const Function> ir;
     Size size;
+    bool outlines_helper = false;
+};
+
+struct PreparedCallee {
+    std::optional<Callee> callee;
+    const char* refusal = nullptr;
 };
 
 // Where a Call sits in its block: the write-back before it, the counter
@@ -163,10 +174,37 @@ struct CallSite {
     std::vector<std::uint32_t> words;
 };
 
-std::optional<CallSite> call_site(const Function& f, std::uint32_t block) {
+struct Growth {
+    std::uint64_t caller = 0;
+    std::uint64_t program = 0;
+};
+
+std::uint64_t frame_cost(const Function& f, std::uint32_t state) {
+    std::uint64_t words = 0;
+    while (state != none) {
+        const auto& frame = f.states[state];
+        words += 2 + frame.slots.size() + frame.flags.size();
+        state = frame.caller;
+    }
+    return words;
+}
+
+// Estimate extra native work before cloning. A single frame state can have
+// several machine stubs with different locations, so count it at each use.
+std::uint64_t clone_cost(const Function& caller, const CallSite& site, const Function& ir) {
+    const auto caller_frame = frame_cost(caller, caller.insts[site.call].state);
+    std::uint64_t cost = 8 + 2 * ir.blocks.size() + ir.insts.size() + ir.extras.size();
+    for (const auto& inst : ir.insts) {
+        if (inst.state != none) cost += caller_frame + frame_cost(ir, inst.state);
+    }
+    return cost;
+}
+
+std::optional<CallSite> call_site(const Function& f, std::uint32_t block, bool* has_call = nullptr) {
     const auto& insts = f.blocks[block].insts;
     for (std::size_t k = 0; k < insts.size(); ++k) {
         if (f.insts[insts[k]].op != Op::Call) continue;
+        if (has_call) *has_call = true;
         // The builder's shape: write-back, call, constants (the result's
         // flag), counter reload, kernel step reload (with inline kernels),
         // jump.
@@ -214,11 +252,20 @@ public:
     }
 
 private:
+    void refuse(const char* reason) { ++source_.refusals[reason]; }
+
+    // Keep original call-block indices while choosing sites. A caller with no
+    // local kernel needs its K built in SSA only if an accepted callee uses it.
+    struct Plan {
+        std::vector<std::pair<std::uint32_t, std::shared_ptr<const Function>>> calls;
+        using ClassTests = std::vector<std::pair<std::uint64_t, std::uint32_t>>;
+        std::vector<std::pair<std::uint32_t, ClassTests>> dispatches;
+    };
+
     // Inlines what the rules allow into `f`, at `level` below the root, with
     // the functions of `chain` (f's included) above it. Returns f's size
     // after its own inlining, starting from `own`.
     Size inline_into(Function& f, std::vector<std::uint32_t>& chain, std::uint32_t level, Size own) {
-        if (level >= max_depth) return own;
         // The blocks that are exits of a Dispatch, and the Dispatch blocks.
         std::vector<std::uint8_t> dispatch_exit(f.blocks.size(), 0);
         std::vector<std::uint32_t> dispatches;
@@ -231,47 +278,112 @@ private:
             }
         }
         for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
-            if (!dispatch_exit[b] && call_site(f, b)) calls.push_back(b);
+            if (dispatch_exit[b]) continue;
+            bool has_call = false;
+            if (call_site(f, b, &has_call)) calls.push_back(b);
+            else if (has_call) refuse("unsupported call sequence");
         }
-        // The root keeps within the total; a callee within its own limits.
-        const auto room = [&](const Size& add) {
-            if (level == 0) return total_ + add.ops <= limit_;
-            return own.ops + add.ops <= max_callee_ops && own.blocks + add.blocks <= max_callee_blocks;
+        if (level >= max_depth) {
+            const auto sites = calls.size() + dispatches.size();
+            if (sites != 0) source_.refusals["inline depth limit"] += sites;
+            return own;
+        }
+        // Keep existing limits and bound the expansion enabled by the wider
+        // dispatch rule or outline. Cloning a prepared callee charges again,
+        // including its nested expansion, in each native program using it.
+        Plan plan;
+        const auto initial = own;
+        const auto initial_total = total_;
+        std::uint64_t caller_growth = 0;
+        const auto room = [&](const Size& add, const Growth& growth) {
+            const bool fits_legacy = level == 0 ? total_ + add.ops <= limit_
+                                               : own.ops + add.ops <= max_callee_ops &&
+                                                     own.blocks + add.blocks <= max_callee_blocks;
+            if (!fits_legacy) {
+                refuse("caller growth limit");
+                return false;
+            }
+            if (caller_growth + growth.caller > max_extended_caller_cost) {
+                refuse("extended caller growth limit");
+                return false;
+            }
+            if (own.extended + growth.program > max_extended_program_cost) {
+                refuse("extended program growth limit");
+                return false;
+            }
+            return true;
         };
-        const auto grow = [&](const Size& add) {
+        const auto grow = [&](const Size& add, const Growth& growth) {
             own.ops += add.ops;
             own.blocks += add.blocks;
+            own.extended += growth.program;
+            caller_growth += growth.caller;
             if (level == 0) total_ += add.ops;
         };
         for (const auto b : calls) {
             const auto site = *call_site(f, b);
             const auto& call = f.insts[site.call];
             const auto callee = prepare(static_cast<std::uint32_t>(call.imm), chain, level + 1, max_callee_blocks);
-            if (!callee || !room(callee->size) || !compatible(f, site, *callee->ir)) continue;
-            splice(f, site, *callee->ir);
-            grow(callee->size);
+            if (!callee) continue;
+            const auto cost = callee->outlines_helper || callee->size.extended != 0
+                                  ? clone_cost(f, site, *callee->ir) : 0;
+            const Growth growth{callee->outlines_helper ? cost : 0, cost};
+            if (!room(callee->size, growth)) continue;
+            if (!compatible(f, site, *callee->ir)) {
+                refuse("arguments or results do not fit");
+                continue;
+            }
+            plan.calls.emplace_back(b, callee->ir);
+            grow(callee->size, growth);
         }
-        for (const auto d : dispatches) inline_dispatch(f, d, chain, level, room, grow);
+        for (const auto d : dispatches) plan_dispatch(f, d, chain, level, room, grow, plan);
+        if (!f.inline_kernels && std::ranges::any_of(plan.calls, [](const auto& call) {
+                return call.second->inline_kernels;
+            })) {
+            // Use the same SSA builder as a caller with a local square root.
+            // It threads K from every entry through phis, budgets, frame
+            // states, calls and their reloads. The underlying CFG is identical.
+            auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, true)
+                                      : build_inline_callee(image_, *f.region, true);
+            if (!rebuilt.program) {
+                refuse("caller kernel counter could not be lowered");
+                total_ = initial_total;
+                return initial;
+            }
+            rebuilt.program->ir.variant = f.variant;
+            if (level != 0) restrict_to_function_entry(rebuilt.program->ir);
+            f = std::move(rebuilt.program->ir);
+            ++f.pass_counts["inline.kernel_counter"];
+        }
+        for (const auto& [block, callee] : plan.calls) splice(f, call_site(f, block).value(), *callee);
+        for (const auto& [dispatch, tests] : plan.dispatches) {
+            class_tests(f, dispatch, tests);
+            ++f.class_tested_dispatches;
+        }
         return own;
     }
 
     template <typename Room, typename Grow>
-    void inline_dispatch(Function& f, std::uint32_t d, std::vector<std::uint32_t>& chain, std::uint32_t level,
-                         const Room& room, const Grow& grow) {
+    void plan_dispatch(const Function& f, std::uint32_t d, std::vector<std::uint32_t>& chain, std::uint32_t level,
+                         const Room& room, const Grow& grow, Plan& plan) {
         const auto dispatch = f.blocks[d].insts.back();
         const auto table_index = static_cast<std::uint32_t>(f.insts[dispatch].imm);
-        if (table_index >= f.dispatch_tables.size() || table_index >= f.dispatch_origins.size()) return;
+        if (table_index >= f.dispatch_tables.size() || table_index >= f.dispatch_origins.size()) {
+            return refuse("missing dispatch table");
+        }
         const auto table = f.dispatch_tables[table_index];
         // The exits to inline, and the class tests (tag, exit) to make.
         std::vector<std::uint32_t> exits;
         std::vector<std::pair<std::uint64_t, std::uint32_t>> tests;
-        if (table.exits.size() == 1) {
+        const bool monomorphic = table.exits.size() == 1;
+        if (monomorphic) {
             exits.push_back(table.exits.front().second);
         } else {
             const auto [program, index] = f.dispatch_origins[table_index];
             const auto* record = source_.record ? source_.record(*f.programs[program], index) : nullptr;
             std::vector<std::uint64_t> tags;
-            if (record == nullptr || !record->read(tags)) return;
+            if (record == nullptr) return refuse("no dispatch profile");
+            if (!record->read(tags)) return refuse("too many receiver classes");
             for (const auto tag : tags) {
                 const auto found = std::lower_bound(table.exits.begin(), table.exits.end(), tag,
                                                     [](const auto& entry, std::uint64_t key) { return entry.first < key; });
@@ -279,32 +391,63 @@ private:
                 tests.emplace_back(tag, found->second);
                 if (std::find(exits.begin(), exits.end(), found->second) == exits.end()) exits.push_back(found->second);
             }
-            if (exits.size() > max_class_exits) return;
+            if (exits.size() > max_class_exits) return refuse("too many dispatch exits");
         }
-        if (exits.empty()) return;
+        if (exits.empty()) return refuse("no profiled dispatch target");
         // Every exit's callee must pass, or nothing is inlined here.
         std::vector<std::pair<CallSite, Callee>> chosen;
         Size added;
+        bool extends_caller = false;
+        bool extends_program = false;
+        const auto block_limit = monomorphic ? max_callee_blocks : max_dispatch_blocks;
         for (const auto exit : exits) {
-            if (exit == table.fallback || exit >= f.blocks[d].succs.size()) return;
+            if (exit == table.fallback || exit >= f.blocks[d].succs.size()) {
+                return refuse("unsupported dispatch exit");
+            }
             const auto block = f.blocks[d].succs[exit];
             const auto site = call_site(f, block);
-            if (!site || f.blocks[block].preds.size() != 1 || f.insts[f.blocks[block].insts.front()].op == Op::Phi) return;
+            if (!site || f.blocks[block].preds.size() != 1 || f.insts[f.blocks[block].insts.front()].op == Op::Phi) {
+                return refuse("unsupported dispatch exit");
+            }
             const auto callee =
-                prepare(static_cast<std::uint32_t>(f.insts[site->call].imm), chain, level + 1, max_dispatch_blocks);
-            if (!callee || !compatible(f, *site, *callee->ir)) return;
+                prepare(static_cast<std::uint32_t>(f.insts[site->call].imm), chain, level + 1, block_limit);
+            if (!callee) return;
+            if (!compatible(f, *site, *callee->ir)) return refuse("arguments or results do not fit");
             added.ops += callee->size.ops;
             added.blocks += callee->size.blocks;
+            extends_caller |= callee->outlines_helper || callee->size.blocks > max_dispatch_blocks;
+            extends_program |= callee->size.extended != 0;
             chosen.emplace_back(*site, *callee);
         }
-        if (!room(added)) return;
-        for (const auto& [site, callee] : chosen) {
-            splice(f, site, *callee.ir);
-            grow(callee.size);
+        // A dispatch is accepted as a group. If an extension enables one
+        // arm, charge the whole group and its additional class tests.
+        Growth growth;
+        if (extends_caller || extends_program) {
+            growth.program = 4 + 4 * tests.size();
+            for (const auto& [site, callee] : chosen) growth.program += clone_cost(f, site, *callee.ir);
+            if (extends_caller) growth.caller = growth.program;
         }
-        if (!tests.empty()) {
-            class_tests(f, d, tests);
-            ++f.class_tested_dispatches;
+        if (!room(added, growth)) return;
+        for (const auto& [site, callee] : chosen) plan.calls.emplace_back(site.block, callee.ir);
+        grow(added, growth);
+        if (!tests.empty()) plan.dispatches.emplace_back(d, std::move(tests));
+    }
+
+    static void restrict_to_function_entry(Function& ir) {
+        // An inlined call always starts at entry 0. Discard the
+        // other entries before counting or admitting new clones.
+        ir.entries.resize(1);
+        detail::remove_unreachable(ir);
+        detail::compact(ir);
+        ir.outlined_helper_exits = static_cast<std::uint64_t>(
+            std::ranges::count_if(ir.insts, [](const Inst& inst) {
+                return inst.op == Op::Deopt && (inst.flags & Checked) != 0;
+            }));
+        if (ir.outlined_helper_exits != 0) {
+            // After entry pruning, loop phis can be aliases of
+            // arguments already held in the reconstructed frame.
+            detail::copy_phis(ir, ir.pass_counts);
+            detail::compact(ir);
         }
     }
 
@@ -312,42 +455,60 @@ private:
     // passes the rules; `max_blocks` is the most blocks it may have.
     std::optional<Callee> prepare(std::uint32_t function, std::vector<std::uint32_t>& chain, std::uint32_t level,
                                   std::uint64_t max_blocks) {
-        if (level > max_depth) return std::nullopt;
-        // No recursion on the current chain.
-        if (std::find(chain.begin(), chain.end(), function) != chain.end()) return std::nullopt;
-        const auto* program = source_.program ? source_.program(function) : nullptr;
-        if (program == nullptr || !program->program || program->entries.empty() ||
-            program->entries.front().block != 0) {
+        const auto reject = [&](const char* reason) -> std::optional<Callee> {
+            refuse(reason);
             return std::nullopt;
+        };
+        // No recursion on the current chain.
+        if (std::find(chain.begin(), chain.end(), function) != chain.end()) return reject("recursive call");
+        const auto found_program = source_.program ? source_.program(function) : InlineSource::CalleeProgram{};
+        if (!found_program.settled) return reject("callee program not settled");
+        const auto* program = found_program.region;
+        if (program == nullptr) return reject("callee has no function program");
+        if (!program->program || program->entries.empty() || program->entries.front().block != 0) {
+            return reject("callee has no function entry");
         }
         for (const auto slot : program->entries.front().reads) {
-            if (slot >= program->parameter_count) return std::nullopt;
+            if (slot >= program->parameter_count) return reject("callee entry reads non-parameters");
         }
-        if (uses_storage_regions(image_.functions.at(function))) return std::nullopt;
+        if (uses_storage_regions(image_.functions.at(function))) return reject("callee uses storage regions");
         const auto base = size_of(*program);
-        if (base.blocks > max_blocks || base.ops > max_callee_ops) return std::nullopt;
+        if (base.blocks > max_blocks) return reject("callee block limit");
+        if (base.ops > max_callee_ops) return reject("callee operation limit");
         auto key = chain;
         key.push_back(function);
         key.push_back(level);
-        if (const auto found = prepared_.find(key); found != prepared_.end()) {
-            if (!found->second || found->second->size.blocks > max_blocks) return std::nullopt;
-            return found->second;
+        const auto [found, inserted] = prepared_.try_emplace(std::move(key));
+        auto& prepared = found->second;
+        if (inserted) {
+            auto built = build_inline_callee(image_, *program);
+            if (!built.program) {
+                prepared.refusal = "callee could not be lowered";
+            } else {
+                auto& ir = built.program->ir;
+                restrict_to_function_entry(ir);
+                const bool outlines_helper = ir.outlined_helper_exits != 0;
+                chain.push_back(function);
+                const auto own = inline_into(ir, chain, level, base);
+                chain.pop_back();
+                prepared.refusal = inlining_refusal(ir, own);
+                if (!prepared.refusal) {
+                    detail::remove_unreachable(ir);
+                    detail::compact(ir);
+                    prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), own, outlines_helper};
+                }
+            }
         }
-        auto& slot = prepared_[key];
-        auto built = build(image_, *program, false);
-        if (!built.program) return std::nullopt;
-        auto& ir = built.program->ir;
-        chain.push_back(function);
-        const auto own = inline_into(ir, chain, level, base);
-        chain.pop_back();
-        if (own.blocks > max_callee_blocks || own.ops > max_callee_ops || !inlinable(ir)) return std::nullopt;
-        // Only entry 0 is ever entered in a caller.
-        ir.entries.resize(1);
-        detail::remove_unreachable(ir);
-        detail::compact(ir);
-        slot = Callee{std::make_shared<const Function>(std::move(ir)), own};
-        if (slot->size.blocks > max_blocks) return std::nullopt;
-        return slot;
+        if (prepared.refusal) return reject(prepared.refusal);
+        if (prepared.callee->size.blocks > max_blocks) return reject("callee block limit after nested inlining");
+        return prepared.callee;
+    }
+
+    static const char* inlining_refusal(const Function& f, const Size& size) {
+        if (size.blocks > max_callee_blocks) return "callee block limit after nested inlining";
+        if (size.ops > max_callee_ops) return "callee operation limit after nested inlining";
+        if (!inlinable(f)) return "callee requires a frame or helper";
+        return nullptr;
     }
 
     // Whether a function has a storage region operation (NVR 1.7) in any
@@ -393,11 +554,9 @@ private:
     }
 
     // The call's arguments fit the callee's parameters and its returned
-    // values fit the call's result; a callee with inline kernels goes only
-    // into a caller that has them (whose K is an SSA value).
+    // values fit the call's result.
     static bool compatible(const Function& f, const CallSite& site, const Function& g) {
         const auto& call = f.insts[site.call];
-        if (g.inline_kernels && !f.inline_kernels) return false;
         if (call.count != g.parameter_count || g.parameter_count > g.slot_types.size()) return false;
         for (std::uint32_t i = 0; i < call.count; ++i) {
             const auto& argument = f.insts[f.extras[call.extra + i]];
@@ -409,8 +568,9 @@ private:
             const auto& last = g.insts[block.insts.back()];
             if (last.op != Op::Return) continue;
             if (!has_result) continue;
-            if (last.operands[1] == none ||
-                !(fits(g.insts[last.operands[1]].type, call.type) || constant_fits(g.insts[last.operands[1]], call.type))) {
+            if (last.operands[1] == none) return false;
+            const auto& first = g.insts[last.operands[1]];
+            if (!fits(first.type, call.type) && !result_constant_fits(first, call.type)) {
                 return false;
             }
             // Each word after the first fits the slot it lands in.
@@ -418,7 +578,7 @@ private:
             for (std::uint32_t w = 0; w < last.count; ++w) {
                 const auto& word = g.insts[g.extras[last.extra + w]];
                 const auto slot = f.insts[site.words[w]].type;
-                if (!fits(word.type, slot) && !constant_fits(word, slot)) return false;
+                if (!fits(word.type, slot) && !result_constant_fits(word, slot)) return false;
             }
         }
         return true;
@@ -429,6 +589,13 @@ private:
     static bool constant_fits(const Inst& argument, ValueType slot) {
         return argument.op == Op::Const && argument.type.type == Type::Int &&
                (slot.type == Type::F32 || slot.type == Type::F64) && argument.type.width <= slot.width;
+    }
+
+    // A zero word in a reference result slot is the nil handle. The splice
+    // retypes the constant before merging it with the other return values.
+    static bool result_constant_fits(const Inst& word, ValueType slot) {
+        return constant_fits(word, slot) ||
+               (slot.type == Type::Ref && word.op == Op::Const && word.type.type == Type::Int && word.imm == 0);
     }
 
     std::uint32_t add_inst(Function& f, Inst in) {
@@ -448,6 +615,7 @@ private:
 
     // Copies `g` into `f` in place of the call at `site`.
     void splice(Function& f, const CallSite& site, const Function& g) {
+        f.outlined_helper_exits += g.outlined_helper_exits;
         const auto x = site.block;
         const auto resume = f.blocks[x].succs.front();
         const auto call_state = f.insts[site.call].state;
@@ -622,7 +790,7 @@ private:
             jump.origin_block = f.insts[ret].origin_block;
             jump.origin_function = f.insts[ret].origin_function;
             jump.origin_seq = f.insts[ret].origin_seq;
-            // A constant that is a float word's bits, in the slot's type.
+            // Retype float bit patterns and nil reference words to their result slots.
             std::vector<std::uint32_t> made_here;
             const auto typed = [&](std::uint32_t v, ValueType slot) {
                 if (v == none || f.insts[v].op != Op::Const || fits(f.insts[v].type, slot)) return v;
@@ -633,6 +801,7 @@ private:
                 constant.origin_block = f.insts[ret].origin_block;
                 constant.origin_function = f.insts[ret].origin_function;
                 constant.origin_seq = f.insts[ret].origin_seq;
+                if (slot.type == Type::Ref) ++f.pass_counts["inline.result_nil"];
                 made_here.push_back(add_inst(f, std::move(constant)));
                 return made_here.back();
             };
@@ -727,6 +896,9 @@ private:
         f.max_inline_depth = std::max(f.max_inline_depth, g.max_inline_depth + 1);
         f.uses_float = f.uses_float || g.uses_float;
         f.inlined_calls += 1 + g.inlined_calls;
+        if (const auto inherited = g.pass_counts.find("inline.result_nil"); inherited != g.pass_counts.end()) {
+            f.pass_counts["inline.result_nil"] += inherited->second;
+        }
         f.class_tested_dispatches += g.class_tested_dispatches;
     }
 
@@ -825,17 +997,18 @@ private:
     std::uint64_t limit_ = 0;
     std::uint64_t total_ = 0;
     // Callees prepared so far, by inline chain, function and level.
-    std::map<std::vector<std::uint32_t>, std::optional<Callee>> prepared_;
+    std::map<std::vector<std::uint32_t>, PreparedCallee> prepared_;
 };
 
 } // namespace
 
-void inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify) {
-    if (function.region == nullptr) return;
+std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify) {
+    if (function.region == nullptr) return {};
     Inliner(image, source).run(function);
-    if (!verify) return;
+    if (!verify && function.inlined_calls == 0) return {};
     const auto violations = tier3::verify(image, function);
-    if (violations.empty()) return;
+    if (violations.empty()) return {};
+    if (!verify) return violations.front();
     std::fprintf(stderr, "neura: NEURA_TIER3_VERIFY: the IR of function %u is not well formed after inlining:\n",
                  function.function);
     for (const auto& violation : violations) std::fprintf(stderr, "  %s\n", violation.c_str());

@@ -1,5 +1,5 @@
-// Each arm of a `return if` is `-> value` (docs/design/Expressions030.md,
-// Return forms, edge case 49): E0264 at the value without `->`.
+// An arm after the first of `return if (c) a else b` is an expression, so
+// an arrow there is E0204 at the `->`.
 let pick = func(c: bool) -> int {
     return if (c) 1 else -> 2;
 };

@@ -1,0 +1,14 @@
+// A function whose owned closure keeps its '&int' parameter retains it: a borrow
+// of a local passed to it is E0452 at the call, while a global may be kept.
+const escape = func(x: &int) -> func() -> int {
+    return new func() -> int {
+        x += 1;
+        return x;
+    };
+};
+let g: int = 1;
+const kept = escape(&g);
+const f = func() {
+    let m = 1;
+    const l = escape(&m);
+};

@@ -1,0 +1,10 @@
+error[E0293]: '&' marks a value that is not bound as a reference
+ --> $DIR/reference-mark-assigned-computed.nra:6:13
+  |
+6 |     other = &(count + 1);
+  |             ^ not bound as a reference here
+  |
+  = note: '&' is written where a '&T' parameter, a '&T' binding or field, or a function that returns '&T' takes the place
+  = note: a reference reaches a variable or a field, not a computed value
+
+For more information about this error, try `neura explain E0293`.

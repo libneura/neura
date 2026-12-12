@@ -1,15 +1,15 @@
-let digest_sha256 = import:Std.Digest.Sha256;
-let hex = import:Std.Encoding.Hex;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let test = import:Std.Test;
-let vectors = import:HashVectors;
+import Std.Digest.Sha256 as digest_sha256;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Hash.Sha2 as sha2;
+import * from Std.Crypto.StreamingDigest;
+import Std.Test as test;
+import HashVectors as vectors;
 
 // SHA-2 against hashlib (support/hash-vectors.nra, scripts/crypto-vectors/gen-hash.py).
 let Sha2Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let digest_of = func(name: string, message: uint8[list]) -> uint8[list] {
+    let digest_of = func(name: string, message: List<uint8>) -> List<uint8> {
         if (name == "sha224") {
             return sha2.sha224(message);
         }
@@ -26,10 +26,10 @@ let Sha2Tests = module (
     };
 
     // The same digest through a generic function, fed in pieces of `piece` bytes.
-    let pieces = func<D: StreamingDigest<D>>(message: uint8[list], piece: int) -> uint8[list] {
+    let pieces = func<D: StreamingDigest<D>>(message: List<uint8>, piece: int) -> List<uint8> {
         let digest = D.create();
         for (let start = 0; start < message.length; start += piece) {
-            let part: uint8[list] = new;
+            let part: List<uint8> = new;
             for (let i = start; i < start + piece && i < message.length; i++) {
                 part.append(message[i]);
             }
@@ -78,7 +78,7 @@ let Sha2Tests = module (
     };
 
     export let test_sha256_shares_std_digest = func {
-        last message: uint8[list] = new([97, 98, 99]);
+        last message: List<uint8> = new([97, 98, 99]);
         test.assert_equal_string(hex.encode(digest_sha256.of(message)), hex.encode(sha2.sha256(message)));
     };
 

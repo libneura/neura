@@ -2,11 +2,11 @@
 // iteration with the length failure of the built range
 // (docs/lang/CoreLanguage.md, Loops; docs/design/Expressions030.md, edge
 // case 32).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let top: int64 = 9223372036854775807;
         for (let value in -top - 1 ..= top) {

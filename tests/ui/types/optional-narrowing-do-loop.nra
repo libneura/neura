@@ -1,0 +1,11 @@
+// The body of a `do` loop that assigns a binding reads it as optional.
+const f = func(x: int?) -> int {
+    let y = x;
+    let total = 0;
+    if (y == nil) { return 0; }
+    do {
+        total += y;
+        y = nil;
+    } while (total < 3);
+    return total;
+};

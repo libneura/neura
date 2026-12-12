@@ -1,0 +1,3 @@
+// An anonymous class with a field that is not exported is a class of its own:
+// retired (E0298) without a fix.
+let point: class (let x: int = 0;) = new;

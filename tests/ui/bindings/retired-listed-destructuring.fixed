@@ -1,0 +1,23 @@
+// Names in parentheses with one value each are retired (E0224); the fix
+// writes the names without parentheses and moves the annotation's types
+// after them, one type for a run of names written alike. A comment between
+// the names stays, and two anonymous record types written alike are one run.
+let Counter = class (
+    export let count: int = 0;
+);
+
+let width, height = 640, 480;
+const low: int, high: int64 = 1, 9;
+
+const f = func() -> int {
+    let a, b = 1, 2;
+    const c, d: Counter, e: int = new, new, 3;
+    let p, q: int = 4, 5;
+    let g, // the first
+         h = 6, 7;
+    let u, v: record (n: int) = record { n: 1 }, record { n: 1 };
+    if (let r, s = 1, 2; r < s) {
+        return r;
+    }
+    return a + b + c.count + d.count + e + p + q + g + h + u.n + v.n + width + height;
+};

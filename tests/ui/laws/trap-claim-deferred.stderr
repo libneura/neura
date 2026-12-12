@@ -1,0 +1,7 @@
+error[E1421]: trap and outcome claims are deferred to Phase 2
+ --> $DIR/trap-claim-deferred.nra:3:9
+  |
+3 |         no_trap: true;
+  |         ^^^^^^^
+
+For more information about this error, try `neura explain E1421`.

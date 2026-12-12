@@ -1,7 +1,9 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificates;
+import * from Std.Crypto.Pki.GeneralName;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief Matching a server's identity against a certificate, as RFC 9525 says (Stdlib.md section 21.10).
 ///
@@ -12,21 +14,34 @@ let utf8 = import:Std.Encoding.Utf8;
 /// have the preferred name syntax (letters, digits and hyphens, labels of 1 to 63 characters); a dNSName or
 /// reference outside it matches nothing. An IP reference matches an iPAddress entry with the same bytes. No
 /// public-suffix list is consulted.
-/// @see [Std.Crypto.Pki.HostName](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-HostName)
-#Since("0.3.0")
+/// @see [Std.Crypto.Pki.HostName](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-HostName)
+.Since("0.3.0")
 export let HostName = module (
     /// @brief Whether the certificate's subjectAltName has a dNSName matching the host name. A trailing dot on
-    /// the reference is removed first.
-    #[NoDiscard, Since("0.3.0")]
+    /// the reference is removed first. The names are read from the certificate's encoding (`der_bytes`); an
+    /// encoding that does not parse matches nothing.
+    .[NoDiscard, Since("0.3.0")]
     export let matches_dns = func(certificate: Certificate, host: string) -> bool {
-        if (not ascii(host)) {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return dns_in(parsed, host);
+            },
+            Result.Err(_) => {},
+        }
+        return false;
+    };
+
+    /// @brief `matches_dns` for a certificate the caller has just parsed from its encoding.
+    .[Internal, NoDiscard]
+    export let dns_in = func(certificate: Certificate, host: string) -> bool {
+        if (!ascii(host)) {
             return false;
         }
         let reference = lower(host);
         if (reference.byte_length > 0 && reference.byte_at(reference.byte_length - 1) == 46) {
             reference = reference.slice(0, reference.byte_length - 1);
         }
-        if (not is_dns_name(reference, false)) {
+        if (!is_dns_name(reference, false)) {
             return false;
         }
         match (certificate.subject_alt_names) {
@@ -42,9 +57,22 @@ export let HostName = module (
         return false;
     };
 
-    /// @brief Whether the certificate's subjectAltName has an iPAddress equal to the address (4 or 16 bytes).
-    #[NoDiscard, Since("0.3.0")]
-    export let matches_ip = func(certificate: Certificate, address: uint8[list]) -> bool {
+    /// @brief Whether the certificate's subjectAltName has an iPAddress equal to the address (4 or 16 bytes). The
+    /// names are read from the certificate's encoding; an encoding that does not parse matches nothing.
+    .[NoDiscard, Since("0.3.0")]
+    export let matches_ip = func(certificate: Certificate, address: List<uint8>) -> bool {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return ip_in(parsed, address);
+            },
+            Result.Err(_) => {},
+        }
+        return false;
+    };
+
+    /// @brief `matches_ip` for a certificate the caller has just parsed from its encoding.
+    .[Internal, NoDiscard]
+    export let ip_in = func(certificate: Certificate, address: List<uint8>) -> bool {
         match (certificate.subject_alt_names) {
             Optional.Some(names) => {
                 for (let n in names) {
@@ -59,11 +87,24 @@ export let HostName = module (
     };
 
     /// @brief Whether the certificate's subjectAltName has an rfc822Name equal to the address (the local part
-    /// compared exactly, the domain ignoring ASCII case).
-    #[NoDiscard, Since("0.3.0")]
+    /// compared exactly, the domain ignoring ASCII case). The names are read from the certificate's encoding; an
+    /// encoding that does not parse matches nothing.
+    .[NoDiscard, Since("0.3.0")]
     export let matches_email = func(certificate: Certificate, address: string) -> bool {
+        match (certificates.from_encoding(certificate)) {
+            Result.Ok(parsed) => {
+                return email_in(parsed, address);
+            },
+            Result.Err(_) => {},
+        }
+        return false;
+    };
+
+    /// @brief `matches_email` for a certificate the caller has just parsed from its encoding.
+    .[Internal, NoDiscard]
+    export let email_in = func(certificate: Certificate, address: string) -> bool {
         last at = last_at(address);
-        if (at <= 0 || not ascii(address)) {
+        if (at <= 0 || !ascii(address)) {
             return false;
         }
         match (certificate.subject_alt_names) {
@@ -105,7 +146,7 @@ export let HostName = module (
     let dns_matches = func(presented: string, reference: string) -> bool {
         if (presented.byte_length > 2 && presented.byte_at(0) == 42 && presented.byte_at(1) == 46) {
             last suffix = presented.slice(1, presented.byte_length);
-            if (not is_dns_name(presented.slice(2, presented.byte_length), false) || labels(suffix) < 2) {
+            if (!is_dns_name(presented.slice(2, presented.byte_length), false) || labels(suffix) < 2) {
                 return false;
             }
             // One whole label before the suffix.
@@ -114,7 +155,7 @@ export let HostName = module (
             }
             last head = reference.slice(0, reference.byte_length - suffix.byte_length);
             return reference.slice(reference.byte_length - suffix.byte_length, reference.byte_length) == suffix
-                && head.byte_length > 0 && not contains_dot(head);
+                && head.byte_length > 0 && !contains_dot(head);
         }
         return is_dns_name(presented, false) && presented == reference;
     };
@@ -133,7 +174,7 @@ export let HostName = module (
 
     /// @brief The preferred name syntax: labels of letters, digits and hyphens, not starting or ending with a
     /// hyphen, 1 to 63 bytes, the whole at most 253 bytes. With `allow_wildcard`, the first label may be "*".
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let is_dns_name = func(name: string, allow_wildcard: bool) -> bool {
         last n = name.byte_length;
         if (n == 0 || n > 253) {
@@ -154,7 +195,7 @@ export let HostName = module (
                     last c = name.byte_at(j);
                     last letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
                     last digit = c >= 48 && c <= 57;
-                    if (not (letter || digit || (c == 45 && j != start && j != i - 1))) {
+                    if (!(letter || digit || (c == 45 && j != start && j != i - 1))) {
                         return false;
                     }
                 }
@@ -167,8 +208,8 @@ export let HostName = module (
     /// @brief The 4 or 16 bytes of an IPv4 address in dotted-decimal (four decimal parts of at most 255,
     /// no leading zeros) or an IPv6 address in RFC 4291 text (with "::" and an optional dotted IPv4 tail),
     /// or None.
-    #[NoDiscard, Since("0.3.0")]
-    export let parse_ip = func(text: string) -> Optional<uint8[list]> {
+    .[NoDiscard, Since("0.3.0")]
+    export let parse_ip = func(text: string) -> List<uint8>? {
         for (let i = 0; i < text.byte_length; i++) {
             if (text.byte_at(i) == 58) {
                 return parse_ipv6(text);
@@ -177,15 +218,15 @@ export let HostName = module (
         return parse_ipv4(text);
     };
 
-    let parse_ipv4 = func(text: string) -> Optional<uint8[list]> {
-        let out: uint8[list] = new;
+    let parse_ipv4 = func(text: string) -> List<uint8>? {
+        let out: List<uint8> = new;
         let value = 0;
         let digits = 0;
         let leading_zero = false;
         for (let i = 0; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 46) {
                 if (digits == 0 || (leading_zero && digits > 1) || value > 255) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 out.append(value as uint8);
                 value = 0;
@@ -195,7 +236,7 @@ export let HostName = module (
             }
             last c = text.byte_at(i);
             if (c < 48 || c > 57 || digits >= 3) {
-                return Optional<uint8[list]>.None;
+                return Optional<List<uint8>>.None;
             }
             if (digits == 0 && c == 48) {
                 leading_zero = true;
@@ -204,26 +245,26 @@ export let HostName = module (
             digits++;
         }
         if (out.length != 4) {
-            return Optional<uint8[list]>.None;
+            return Optional<List<uint8>>.None;
         }
-        return Optional<uint8[list]>.Some(out);
+        return Optional<List<uint8>>.Some(out);
     };
 
-    let parse_ipv6 = func(text: string) -> Optional<uint8[list]> {
+    let parse_ipv6 = func(text: string) -> List<uint8>? {
         // Split at "::" into a head and a tail of 16-bit groups.
-        let head: int[list] = new;
-        let tail: int[list] = new;
+        let head: List<int> = new;
+        let tail: List<int> = new;
         let seen_gap = false;
         let i = 0;
         last n = text.byte_length;
         if (n >= 2 && text.byte_at(0) == 58) {
             if (text.byte_at(1) != 58) {
-                return Optional<uint8[list]>.None;
+                return Optional<List<uint8>>.None;
             }
             seen_gap = true;
             i = 2;
         }
-        let v4: uint8[list] = new;
+        let v4: List<uint8> = new;
         while (i < n) {
             let j = i;
             while (j < n && text.byte_at(j) != 58) {
@@ -238,19 +279,19 @@ export let HostName = module (
             }
             if (is_v4) {
                 if (j != n) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 match (parse_ipv4(part)) {
                     Optional.Some(bytes) => {
                         v4 = bytes;
                     },
                     Optional.None => {
-                        return Optional<uint8[list]>.None;
+                        return Optional<List<uint8>>.None;
                     },
                 }
             } else {
                 if (part.byte_length < 1 || part.byte_length > 4) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 let value = 0;
                 for (let k = 0; k < part.byte_length; k++) {
@@ -264,7 +305,7 @@ export let HostName = module (
                         d = (c - 55) as int;
                     }
                     if (d < 0) {
-                        return Optional<uint8[list]>.None;
+                        return Optional<List<uint8>>.None;
                     }
                     value = value * 16 + d;
                 }
@@ -280,22 +321,22 @@ export let HostName = module (
             // At a ':'; "::" opens the gap once.
             if (j + 1 < n && text.byte_at(j + 1) == 58) {
                 if (seen_gap) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 seen_gap = true;
                 i = j + 2;
             } else {
                 if (j + 1 == n) {
-                    return Optional<uint8[list]>.None;
+                    return Optional<List<uint8>>.None;
                 }
                 i = j + 1;
             }
         }
         last groups = head.length + tail.length + v4.length / 2;
-        if ((seen_gap && groups > 7) || (not seen_gap && groups != 8)) {
-            return Optional<uint8[list]>.None;
+        if ((seen_gap && groups > 7) || (!seen_gap && groups != 8)) {
+            return Optional<List<uint8>>.None;
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let g in head) {
             out.append((g >> 8) as uint8);
             out.append((g & 255) as uint8);
@@ -311,20 +352,20 @@ export let HostName = module (
         for (let b in v4) {
             out.append(b);
         }
-        return Optional<uint8[list]>.Some(out);
+        return Optional<List<uint8>>.Some(out);
     };
 
     /// @brief ASCII lowercase, byte by byte (other bytes unchanged).
     let lower = func(text: string) -> string {
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            out.append(c >= 65 && c <= 90 ? c + 32 : c);
+            out.append(if (c >= 65 && c <= 90) c + 32 else c);
         }
         return utf8.decode_lossy(out);
     };
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }

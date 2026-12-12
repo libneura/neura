@@ -1,0 +1,11 @@
+// A derived class that lists a further Convertible<T> declares its
+// conversion: the ones it inherits cover only their own types.
+import { Convertible } from Std.Core.Convertible;
+
+let Number = class implements Convertible<int64> (
+    export let convert = func() -> int64 => 1;
+);
+
+let Named = class:Number implements Convertible<string> (
+    export override let convert = func() -> int64 => 2;
+);

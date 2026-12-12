@@ -4,7 +4,8 @@
 
 namespace neura::testing {
 
-// Makes the Nth global allocation of the calling thread throw std::bad_alloc.
+// Makes the Nth global allocation of the calling thread fail: it runs the
+// installed new handler, or throws std::bad_alloc when there is none.
 // The test binary replaces the global allocation functions with versions that
 // only look at a thread-local counter, so a scope that is not armed costs one
 // branch per allocation and behaves like malloc. Only the allocations of the

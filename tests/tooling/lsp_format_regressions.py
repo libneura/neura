@@ -21,8 +21,8 @@ class EditorFormattingTests(unittest.TestCase):
         self.client.close()
         self.directory.cleanup()
 
-    def formatting(self, path, method):
-        request = {**params(path), 'options': {'tabSize': 4, 'insertSpaces': True}}
+    def formatting(self, path, method, **options):
+        request = {**params(path), 'options': {'tabSize': 4, 'insertSpaces': True, **options}}
         if method == 'textDocument/rangeFormatting':
             request['range'] = {'start': {'line': 0, 'character': 0},
                                 'end': {'line': 0, 'character': 1}}
@@ -33,8 +33,8 @@ class EditorFormattingTests(unittest.TestCase):
             'let Example = class',
             'let Example = interface',
             'let Example = module (\n    let.',
-            'let run = func(',
-            'let run = func {\n    let value = 1;',
+            'const run = func(',
+            'const run = func {\n    let value = 1;',
             'let value = 1',
             'let value = "unterminated',
         ]
@@ -52,15 +52,31 @@ class EditorFormattingTests(unittest.TestCase):
                            and notification['params']['uri'] == path.as_uri()]
                 self.assertTrue(reports[-1])
 
-    def test_valid_shorthand_and_anonymous_class_still_format(self):
+    def test_valid_shorthand_and_anonymous_record_still_format(self):
         path = self.root / 'valid.nra'
-        source = ('let run=func->int=>1;'
-                  'let value:class(export let count:int=1;)=new;')
+        source = ('const run=func->int=>1;'
+                  'let value:record(count:int)=record{count:1};')
         self.client.open(path, source)
         edits = self.formatting(path, 'textDocument/formatting')
         self.assertEqual(len(edits), 1)
         self.assertIn('func -> int => 1;', edits[0]['newText'])
-        self.assertIn(') = new;', edits[0]['newText'])
+        self.assertIn('let value: record (count: int) = record { count: 1 };', edits[0]['newText'])
+
+    def test_dot_tags_format_and_the_retired_hash_sigil_is_left_alone(self):
+        path = self.root / 'tags.nra'
+        dot = '.Note("one")\r\nlet one = 1;\r\n.Note("two")\r\nlet two = 2;\r\n'
+        self.client.open(path, dot)
+        full = 'textDocument/formatting'
+        self.assertEqual(self.formatting(path, full), [])
+        # '#' before a tag is E0272; the formatter makes no edit, and the
+        # former tagStyle option converts nothing.
+        hashed = dot.replace('.Note', '#Note')
+        self.client.notify('textDocument/didChange', {
+            'textDocument': {'uri': path.as_uri(), 'version': 2},
+            'contentChanges': [{'text': hashed}],
+        })
+        self.assertEqual(self.formatting(path, full), [])
+        self.assertEqual(self.formatting(path, full, tagStyle='dot'), [])
 
     def test_next_valid_snapshot_formats_after_incomplete_source(self):
         path = self.root / 'recover.nra'

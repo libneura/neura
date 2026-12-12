@@ -1,11 +1,11 @@
-// A match.is binding that would convert a scope-bound subject to class.
-let.promote _ = import:Std.Core.Optional;
+// A match binding that would convert a scope-bound subject to class.
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let work = func() -> int => 1;
-let run = func() {
+const work = func() -> int => 1;
+const run = func() {
     scope {
         let task = spawn work();
-        let n = match.is (task) {
+        let n = match (task) {
             c: class => 1,
             _ => 0,
         };

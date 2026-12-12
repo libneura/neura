@@ -35,17 +35,29 @@ void AllocationFault::disarm() { state.armed = false; }
 // from its nothrow `new` (which std::stable_sort uses) must not reach the
 // `free` in this file's `delete`. Aligned allocations keep the default
 // implementation, whose `new` and `delete` match each other.
+//
+// A failure, injected or real, goes through the new handler as the standard
+// form does: with one installed (platform::end_process_when_host_memory_runs_out)
+// the handler runs, and only without one does the call throw.
 void* operator new(std::size_t size) {
+    bool fail = false;
     if (state.armed) {
         ++state.count;
         if (state.countdown != 0 && --state.countdown == 0) {
             state.armed = false;
             state.fired = true;
-            throw std::bad_alloc();
+            fail = true;
         }
     }
-    if (void* memory = std::malloc(size == 0 ? 1 : size)) return memory;
-    throw std::bad_alloc();
+    for (;;) {
+        if (!fail) {
+            if (void* memory = std::malloc(size == 0 ? 1 : size)) return memory;
+        }
+        fail = false;
+        const std::new_handler handler = std::get_new_handler();
+        if (handler == nullptr) throw std::bad_alloc();
+        handler();
+    }
 }
 
 void operator delete(void* memory) noexcept { std::free(memory); }

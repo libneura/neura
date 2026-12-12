@@ -1,0 +1,7 @@
+error[E0403]: expected int8, got uint32
+ --> $DIR/literal-suffix-other-type.nra:4:5
+  |
+4 |     10u32 => 1,
+  |     ^^^^^ expected int8, found uint32
+
+For more information about this error, try `neura explain E0403`.

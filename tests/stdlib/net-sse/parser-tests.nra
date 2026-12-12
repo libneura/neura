@@ -1,30 +1,30 @@
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let parser = import:Std.Net.Realtime.Sse.Parser;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Net.Realtime.Sse.Parser as parser;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The event-stream parser. The example streams marked "WHATWG" are copied from WHATWG HTML, section 9.2
 // ("Server-sent events"; sections 9.2.1 and 9.2.6), Living Standard fetched 2026-11-17.
 let ParserTests = module (
-    let parse_bytes = func(bytes: uint8[list]) -> sse_event.SseEvent[list] {
+    let parse_bytes = func(bytes: List<uint8>) -> List<sse_event.SseEvent> {
         last p = parser.create();
-        last events = test.assert_ok<sse_event.SseEvent[list]>(p.feed(bytes));
+        last events = test.assert_ok<List<sse_event.SseEvent>>(p.feed(bytes));
         p.finish();
         return events;
     };
 
     // The UTF-8 byte order mark 0xEF 0xBB 0xBF followed by the text.
-    let with_bom = func(text: string) -> uint8[list] {
-        last bytes: uint8[list] = new([239, 187, 191]);
+    let with_bom = func(text: string) -> List<uint8> {
+        last bytes: List<uint8> = new([239, 187, 191]);
         for (let b in strings.to_bytes(text)) {
             bytes.append(b);
         }
         return bytes;
     };
 
-    let parse = func(text: string) -> sse_event.SseEvent[list] => parse_bytes(strings.to_bytes(text));
+    let parse = func(text: string) -> List<sse_event.SseEvent> => parse_bytes(strings.to_bytes(text));
 
     let expect = func(event: sse_event.SseEvent, kind: string, data: string, id: string) {
         test.assert_equal_string(kind, event.event_type);
@@ -102,8 +102,8 @@ let ParserTests = module (
         expect(whole[1], "message", "été", "7");
         test.assert_none<int64>(whole[1].retry);
         for (let cut = 0; cut <= bytes.length; cut++) {
-            last first: uint8[list] = new;
-            last second: uint8[list] = new;
+            last first: List<uint8> = new;
+            last second: List<uint8> = new;
             for (let i = 0; i < bytes.length; i++) {
                 if (i < cut) {
                     first.append(bytes[i]);
@@ -112,8 +112,8 @@ let ParserTests = module (
                 }
             }
             last p = parser.create();
-            last events = test.assert_ok<sse_event.SseEvent[list]>(p.feed(first));
-            for (let e in test.assert_ok<sse_event.SseEvent[list]>(p.feed(second))) {
+            last events = test.assert_ok<List<sse_event.SseEvent>>(p.feed(first));
+            for (let e in test.assert_ok<List<sse_event.SseEvent>>(p.feed(second))) {
                 events.append(e);
             }
             test.assert_equal<int>(2, events.length);
@@ -125,11 +125,11 @@ let ParserTests = module (
     export let test_byte_at_a_time = func {
         last bytes = with_bom("data: a\r\n\r\ndata: b\r\r");
         last p = parser.create();
-        last events: sse_event.SseEvent[list] = new;
+        last events: List<sse_event.SseEvent> = new;
         for (let b in bytes) {
-            last single: uint8[list] = new;
+            last single: List<uint8> = new;
             single.append(b);
-            for (let e in test.assert_ok<sse_event.SseEvent[list]>(p.feed(single))) {
+            for (let e in test.assert_ok<List<sse_event.SseEvent>>(p.feed(single))) {
                 events.append(e);
             }
         }
@@ -153,7 +153,7 @@ let ParserTests = module (
         }
         test.assert_equal_string(strings.from_bytes_lossy(with_bom("y")), parse_bytes(later)[0].data);
         // A partial BOM is not stripped.
-        last partial: uint8[list] = new([239, 187]);
+        last partial: List<uint8> = new([239, 187]);
         for (let b in strings.to_bytes("data: x\n\n")) {
             partial.append(b);
         }
@@ -184,10 +184,10 @@ let ParserTests = module (
         test.assert_equal_string("", events[3].id);
         // A block with an id but no data dispatches nothing yet sets the last event ID.
         last p = parser.create();
-        test.assert_equal<int>(0, test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("id: 42\n\n"))).length);
+        test.assert_equal<int>(0, test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("id: 42\n\n"))).length);
         test.assert_equal_string("42", p.last_event_id);
         // An id in an undispatched block does not move the cursor.
-        test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("id: 43\ndata: q\n")));
+        test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("id: 43\ndata: q\n")));
         test.assert_equal_string("42", p.last_event_id);
         p.finish();
         test.assert_equal_string("42", parse_resumed("42", "data: r\n\n").id);
@@ -195,7 +195,7 @@ let ParserTests = module (
 
     let parse_resumed = func(id: string, text: string) -> sse_event.SseEvent {
         last p = parser.resuming(id);
-        return test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes(text)))[0];
+        return test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes(text)))[0];
     };
 
     export let test_retry_rules = func {
@@ -211,7 +211,7 @@ let ParserTests = module (
             test.assert_some<int64>(parser.parse_retry("99999999999999999999999999999999999999")));
         test.assert_equal<int64>(parser.MaxRetryMillis, test.assert_some<int64>(parser.parse_retry("1000000000001")));
         last p = parser.create();
-        test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("retry: 250\n\nretry: soon\n\n")));
+        test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("retry: 250\n\nretry: soon\n\n")));
         test.assert_equal<int64>(250, test.assert_some<int64>(p.reconnection_time));
     };
 
@@ -229,20 +229,20 @@ let ParserTests = module (
 
     export let test_incomplete_event_is_discarded = func {
         last p = parser.create();
-        test.assert_equal<int>(0, test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("data: half\n"))).length);
+        test.assert_equal<int>(0, test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("data: half\n"))).length);
         p.finish();
-        last events = test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("data: next\n\n")));
+        last events = test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("data: next\n\n")));
         test.assert_equal<int>(1, events.length);
         test.assert_equal_string("next", events[0].data);
     };
 
     export let test_limits = func {
         last p = new parser.EventStreamParser("", 8, 10);
-        test.assert_ok<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("data: 12\n")));
-        last long_line = test.assert_err<sse_event.SseEvent[list]>(p.feed(strings.to_bytes("data: 123\n")));
+        test.assert_ok<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("data: 12\n")));
+        last long_line = test.assert_err<List<sse_event.SseEvent>>(p.feed(strings.to_bytes("data: 123\n")));
         test.assert(strings.contains(errors.message(long_line), "line longer than 8 bytes"));
         last q = new parser.EventStreamParser("", 100, 10);
-        last big = test.assert_err<sse_event.SseEvent[list]>(q.feed(strings.to_bytes("data: 12345\ndata: 12345\n\n")));
+        last big = test.assert_err<List<sse_event.SseEvent>>(q.feed(strings.to_bytes("data: 12345\ndata: 12345\n\n")));
         test.assert(strings.contains(errors.message(big), "event data longer than 10 bytes"));
     };
 

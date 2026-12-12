@@ -1,0 +1,15 @@
+(1, a) (7,)
+(int32, string) (int32, string)
+(int32,) (int32,)
+(1, a) (7,) (3,)
+    (1, 2)|(3,)
+[(1, b), (2, c)] (int32, string)[]
+[(4,), (5,)] (int32,)[]
+((1, true), (x,)) ((int32, bool), (string,))
+List<(int32,)>
+Box<(int32, string)> Box<(int32,)>
+(int32,)? (4,)
+One((5,)) Two((6, z))
+func((int32, string)) -> (string, int32)
+(int32, bool) (int32,)
+(int32, string) (int32,)

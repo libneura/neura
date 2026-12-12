@@ -1,12 +1,12 @@
-let clock = import:Std.Time.Clock;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let stopwatch = import:Std.Time.Stopwatch;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Time.Clock as clock;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import Std.Time.Stopwatch as stopwatch;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 let ClockTests = module (
     // A clock whose readings fail until `working` is set.

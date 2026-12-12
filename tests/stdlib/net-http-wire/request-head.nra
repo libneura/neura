@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Core.Error as errors;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Request heads: the request-line, field lines, Host, framing fields and
 // the head limits of Std.Net.Http.Wire (RFC 9112 sections 2.2 to 6.3).
@@ -42,6 +42,24 @@ let RequestHeadTests = module (
         test.assert_equal_string("www.example.com:80",
             ok("CONNECT www.example.com:80 HTTP/1.1\r\nHost: www.example.com\r\n\r\n").target);
         test.assert_equal_string("*", ok("OPTIONS * HTTP/1.1\r\nHost: www.example.org:8001\r\n\r\n").target);
+    };
+
+    // RFC 9112 section 3.2: the asterisk form only for OPTIONS, the authority form only for CONNECT, no fragment,
+    // and an absolute-form target names the Host field's authority (it would otherwise win over Host, section
+    // 3.2.2), without userinfo; each refusal is 400.
+    export let test_request_target_rules = func {
+        last host = "\r\nHost: www.example.org\r\n\r\n";
+        for (let line in ["GET * HTTP/1.1", "POST * HTTP/1.1", "GET /a#b HTTP/1.1", "GET x HTTP/1.1",
+            "GET www.example.org:80 HTTP/1.1", "GET http://evil.example/admin HTTP/1.1",
+            "GET http://www.example.org.evil.example/ HTTP/1.1", "GET http://user@www.example.org/ HTTP/1.1",
+            "GET http:///x HTTP/1.1", "GET ftp://www.example.org/ HTTP/1.1", "GET ws://www.example.org/ HTTP/1.1",
+            "CONNECT www.example.org/x HTTP/1.1"]) {
+            test.assert_equal<int>(400, status_of(line + host));
+        }
+        test.assert_equal_string("HTTPS://WWW.example.org?q", ok("GET HTTPS://WWW.example.org?q HTTP/1.1" + host).target);
+        test.assert_equal_string("http://www.example.org", ok("GET http://www.example.org HTTP/1.1" + host).target);
+        test.assert_equal<int>(400, status_of("GET http://www.example.org:8080/ HTTP/1.1" + host));
+        test.assert_equal_string("/", ok("GET / HTTP/1.1\r\nHost: any.example\r\n\r\n").target);
     };
 
     // RFC 9112 section 2.2: empty lines before the request-line are ignored;

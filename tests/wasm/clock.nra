@@ -1,12 +1,12 @@
-let console = import:Std.Io.Console;
-let duration = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Time.Instant as instant;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
 
 export let Clock = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let clock = system_clock.create();
         console.print_line(args[0]);
         console.print_line(result.expect<instant.Instant>(clock.now(), "wall").to_string());

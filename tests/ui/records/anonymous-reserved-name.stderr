@@ -1,0 +1,9 @@
+error[E0570]: invalid record declaration
+ --> $DIR/anonymous-reserved-name.nra:1:35
+  |
+1 | const named = func(value: record (equals: bool)) -> bool => true;
+  |                                   ^^^^^^ a record field cannot be named 'equals'
+  |
+  = help: rename the field
+
+For more information about this error, try `neura explain E0570`.

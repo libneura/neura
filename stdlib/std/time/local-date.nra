@@ -1,18 +1,18 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let weekdays = import:Std.Time.DayOfWeek;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.DayOfWeek as weekdays;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A date in the proleptic Gregorian calendar, years -999,999 through 999,999 (Stdlib.md section 12.1).
 /// Day counts are days since 1970-01-01.
-/// @see [Std.Time.LocalDate](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-LocalDate)
-#Since("0.1.0")
+/// @see [Std.Time.LocalDate](https://github.com/libneura/neura/wiki/Stdlib-Time-LocalDate)
+.Since("0.1.0")
 export let LocalDate = module (
     /// @brief An immutable Gregorian date within the supported year range.
-    #[Final, NoDiscard, Immutable, ThreadSafe]
-    export let LocalDate = class implements Comparable<LocalDate> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const LocalDate = class implements Comparable<LocalDate> (
         /// @brief The Gregorian year, using astronomical year numbering: -999,999 through 999,999.
         export last year: int;
         /// @brief The month of the year, 1 through 12.
@@ -21,26 +21,26 @@ export let LocalDate = module (
         export last day: int;
 
         /// @brief Stores the supplied Gregorian date components.
-        export let init = func(year: int, month: int, day: int) {
+        export const init = func(year: int, month: int, day: int) {
             instance.year = year;
             instance.month = month;
             instance.day = day;
         };
 
         /// @brief Returns the signed number of days since 1970-01-01.
-        #Pure
-        export let to_epoch_day = func -> int64 {
+        .Pure
+        export const to_epoch_day = func -> int64 {
             return calendar.epoch_day_of(year as int64, month, day);
         };
 
         /// @brief These trap with "invalid argument: date out of range" when the result's year is outside
         /// -999,999 through 999,999.
-        #Pure
-        export let plus_days = func(days: int64) -> LocalDate => of_epoch_day(to_epoch_day() + days);
+        .Pure
+        export const plus_days = func(days: int64) -> LocalDate => of_epoch_day(to_epoch_day() + days);
 
         /// @brief Month and year changes clamp the day to the end of the target month.
-        #Pure
-        export let plus_months = func(months: int64) -> LocalDate {
+        .Pure
+        export const plus_months = func(months: int64) -> LocalDate {
             last total = (year as int64) * 12 + ((month - 1) as int64) + months;
             last target_month = (calendar.floor_mod(total, 12) + 1) as int;
             return clamped(calendar.floor_div(total, 12), target_month, day);
@@ -48,97 +48,97 @@ export let LocalDate = module (
 
         /// @brief Adds whole calendar years and clamps the day to the last day of the target month when
         /// necessary.
-        #Pure
-        export let plus_years = func(years: int64) -> LocalDate {
+        .Pure
+        export const plus_years = func(years: int64) -> LocalDate {
             return clamped((year as int64) + years, month, day);
         };
 
         /// @brief other's epoch day minus this one's.
-        #Pure
-        export let days_until = func(other: LocalDate) -> int64 => other.to_epoch_day() - to_epoch_day();
+        .Pure
+        export const days_until = func(other: LocalDate) -> int64 => other.to_epoch_day() - to_epoch_day();
 
         /// @brief Returns the weekday of this date in ISO order.
-        #Pure
-        export let day_of_week = func -> weekdays.DayOfWeek {
+        .Pure
+        export const day_of_week = func -> weekdays.DayOfWeek {
             // Epoch day 0 is a Thursday, ordinal 3.
             return weekdays.of_ordinal(calendar.floor_mod(to_epoch_day() + 3, 7) as int);
         };
 
         /// @brief 1 through 366.
-        #Pure
-        export let day_of_year = func -> int {
+        .Pure
+        export const day_of_year = func -> int {
             last first = calendar.epoch_day_of(year as int64, 1, 1);
             return (to_epoch_day() - first + 1) as int;
         };
 
         /// @brief Reports whether this date falls in a Gregorian leap year.
-        #Pure
-        export let is_leap_year = func -> bool => calendar.is_leap(year as int64);
+        .Pure
+        export const is_leap_year = func -> bool => calendar.is_leap(year as int64);
 
         /// @brief Returns the number of days in this date's month.
-        #Pure
-        export let length_of_month = func -> int => calendar.month_length(year as int64, month);
+        .Pure
+        export const length_of_month = func -> int => calendar.month_length(year as int64, month);
 
         /// @brief Orders dates by year, month, and then day.
-        #Pure
-        export let compare_to = func(other: LocalDate) -> Ordering {
+        .Pure
+        export const compare_to = func(other: LocalDate) -> Ordering {
             if (year != other.year) {
                 return order(year < other.year);
             }
             if (month != other.month) {
                 return order(month < other.month);
             }
-            return if (day != other.day) -> order(day < other.day) else -> Ordering.Equal;
+            return if (day != other.day) order(day < other.day) else Ordering.Equal;
         };
 
         /// @brief Tests whether the year, month, and day all agree.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not date: LocalDate) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is date: LocalDate) {
                 return false;
             }
             return year == date.year && month == date.month && day == date.day;
         };
 
         /// @brief Combines the hashes of the year, month, and day.
-        #Pure
-        export let.override hash_code = func -> uint32 {
+        .Pure
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, year.hash_code());
             hash = hashing.combine(hash, month.hash_code());
             return hashing.combine(hash, day.hash_code());
         };
 
         /// @brief YYYY-MM-DD; a year outside 0000 through 9999 has a sign and at least four digits.
-        #Pure
-        export let.override to_string = func -> string {
+        .Pure
+        export override const to_string = func -> string {
             return calendar.date_text(year as int64, month, day);
         };
     );
 
     /// @brief Traps with "invalid argument: invalid date" for a year outside -999,999 through 999,999, a month
     /// outside 1 through 12, or a day outside the month.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of = func(year: int, month: int, day: int) -> LocalDate {
-        if (not valid(year, month, day)) {
+        if (!valid(year, month, day)) {
             trap_with_message("invalid argument: invalid date");
         }
         return new(year, month, day);
     };
 
     /// @brief nil for invalid components.
-    #[Pure, ThreadSafe]
-    export let try_of = func(year: int, month: int, day: int) -> LocalDate {
-        return nil unless valid(year, month, day);
+    .[Pure, ThreadSafe]
+    export let try_of = func(year: int, month: int, day: int) -> LocalDate? {
+        return unless (valid(year, month, day)) nil;
         return new(year, month, day);
     };
 
     /// @brief Traps with "invalid argument: date out of range" outside -999999-01-01 through 999999-12-31.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_epoch_day = func(epoch_day: int64) -> LocalDate {
         if (epoch_day < calendar.MinEpochDay || epoch_day > calendar.MaxEpochDay) {
             trap_with_message("invalid argument: date out of range");
         }
-        let [year, month, day] = calendar.civil_of(epoch_day);
+        let (year, month, day) = calendar.civil_of(epoch_day);
         return new(year as int, month, day);
     };
 
@@ -146,12 +146,12 @@ export let LocalDate = module (
     ///
     /// Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at the
     /// first byte of a year beyond 999,999, a month outside 1 through 12, or a day outside the month.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<LocalDate> {
         last scan = new calendar.Scanner(text);
-        let [year, month, day] = calendar.read_date(scan);
+        let (year, month, day) = calendar.read_date(scan);
         scan.finish();
-        return result.Result<LocalDate>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<LocalDate>.Err(scan.failure());
         return result.Result<LocalDate>.Ok(new LocalDate(year as int, month, day));
     };
 
@@ -169,9 +169,9 @@ export let LocalDate = module (
             trap_with_message("invalid argument: date out of range");
         }
         last length = calendar.month_length(year, month);
-        return if (day > length) -> new(year as int, month, length) else -> new(year as int, month, day);
+        return if (day > length) new(year as int, month, length) else new(year as int, month, day);
     };
 
     /// @brief Converts an unequal comparison to Less or Greater.
-    let order = func(less: bool) -> Ordering => less ? Ordering.Less : Ordering.Greater;
+    let order = func(less: bool) -> Ordering => if (less) Ordering.Less else Ordering.Greater;
 );

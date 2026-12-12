@@ -1,0 +1,10 @@
+error[E0403]: expected record (x: int64, y: int64), got record (x: int32, y: int32)
+ --> $DIR/anonymous-field-mismatch.nra:5:17
+  |
+1 | const wide = func(point: record (x: int64, y: int64)) -> int64 => point.x;
+  |                   ----- parameter 'point' is declared here
+...
+5 |     return wide(point);
+  |                 ^^^^^ expected record (x: int64, y: int64), found record (x: int32, y: int32)
+
+For more information about this error, try `neura explain E0403`.

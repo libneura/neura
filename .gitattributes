@@ -29,3 +29,8 @@
 # written before tasks existed, and source text with control characters.
 tests/backend/nir-versions/before-tasks/* binary
 tests/ui/expressions/character-control.nra binary
+
+# Cap'n Proto reference messages (tests/stdlib/net-rpc/data/capnproto/PROVENANCE.md): bytes, never converted.
+tests/stdlib/net-rpc/data/capnproto/binary binary
+tests/stdlib/net-rpc/data/capnproto/flat binary
+tests/stdlib/net-rpc/data/capnproto/segmented binary

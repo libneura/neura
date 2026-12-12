@@ -1,46 +1,50 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.MemorySegment;
-let native = import:Std.DynamicForeign.Internal.Native;
-let scopes = import:Std.DynamicForeign.Internal.Scope;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.MemorySegment;
+import Std.DynamicForeign.Internal.Native as native;
+import Std.DynamicForeign.Internal.Scope as scopes;
 
 /// @brief Finds the addresses of native symbols (ForeignInterop.md), the counterpart of Java's SymbolLookup.
 ///
 /// A library loaded through an arena stays loaded until the arena closes; finding a symbol after that traps.
 /// Needs the native capability.
-/// @see [Std.DynamicForeign.SymbolLookup](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-SymbolLookup)
-#Since("0.1.0")
+/// @see [Std.DynamicForeign.SymbolLookup](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-SymbolLookup)
+.Since("0.1.0")
 export let SymbolLookup = module (
     /// @brief A loaded library, the process's default lookup, or the image's embedded library.
-    #[Final, NotThreadSafe]
-    export let SymbolLookup = class (
+    .[NotThreadSafe]
+    export const SymbolLookup = class (
         /// @brief The provider's library identifier.
         last library: int64;
         /// @brief The scope that keeps the library loaded.
         last owner: scopes.Scope;
         /// @brief The lookup tried when this library has no match, or nil.
-        let fallback: SymbolLookup = nil;
+        let fallback: SymbolLookup? = nil;
 
         /// @brief Use library_lookup, Linker.default_lookup, or embedded.
-        export let init = func(library_id: int64, scope: scopes.Scope) {
+        .Internal
+        export const init = func(library_id: int64, memory_scope: scopes.Scope) {
             library = library_id;
-            owner = scope;
+            owner = memory_scope;
         };
 
         /// @brief The address of `name` as a segment of size 0, or None when the library has no such symbol.
-        export let find = func(name: string) -> Optional<MemorySegment> {
+        export const find = func(name: string) -> MemorySegment? {
             owner.check_alive();
             last address = native.find_symbol(library, name);
             if (address == 0) {
-                return (fallback == nil) ? Optional<MemorySegment>.None : fallback.find(name);
+                if (let next_lookup = fallback; next_lookup) {
+                    return next_lookup.find(name);
+                }
+                return Optional<MemorySegment>.None;
             }
             return Optional<MemorySegment>.Some(new MemorySegment(address, 0, owner));
         };
 
         /// @brief The address of `name`. Traps with "invalid argument: no symbol <name>" when it is missing.
-        export let find_or_trap = func(name: string) -> MemorySegment {
+        export const find_or_trap = func(name: string) -> MemorySegment {
             return match (find(name)) {
                 Optional.Some(symbol) => symbol,
                 Optional.None => missing(name),
@@ -48,20 +52,24 @@ export let SymbolLookup = module (
         };
 
         /// @brief Traps for a missing symbol and satisfies the result type.
-        let missing = func(name: string) -> MemorySegment {
-            trap_with_message("invalid argument: no symbol " .. name);
+        const missing = func(name: string) -> MemorySegment {
+            trap_with_message("invalid argument: no symbol " + name);
         };
 
         /// @brief A lookup that tries this one, then `other` (Java's SymbolLookup.or).
-        #Pure
-        export let or_else = func(other: SymbolLookup) -> SymbolLookup {
+        .Pure
+        export const or_else = func(other: SymbolLookup) -> SymbolLookup {
             last chained: SymbolLookup = new(library, owner);
-            chained.fallback = (fallback == nil) ? other : fallback.or_else(other);
+            if (let next_lookup = fallback; next_lookup) {
+                chained.fallback = next_lookup.or_else(other);
+            } else {
+                chained.fallback = other;
+            }
             return chained;
         };
 
         /// @brief Names the lookup and its library identifier.
-        export let.override to_string = func -> string => "SymbolLookup(library " .. library.to_string() .. ")";
+        export override const to_string = func -> string => "SymbolLookup(library " + library.to_string() + ")";
     );
 
     /// @brief Loads the library at `path`, or by name through the platform's search when `path` has no slash
@@ -71,8 +79,8 @@ export let SymbolLookup = module (
     /// file; any other name (such as "ucrtbase.dll") is searched in the application's directory, in `System32`
     /// and then in each `PATH` directory, never in the current directory. Any file extension is accepted.
     export let library_lookup = func(path: string, arena: Arena) -> Result<SymbolLookup> {
-        last scope = arena.scope();
-        last id = native.open_library(scope.id(), path);
+        last memory_scope = arena.scope();
+        last id = native.open_library(memory_scope.id(), path);
         if (id == 0) {
             return Result<SymbolLookup>.Err(Error.Io {
                 kind: IoErrorKind.NotFound,
@@ -80,7 +88,7 @@ export let SymbolLookup = module (
                 path: path,
             });
         }
-        return Result<SymbolLookup>.Ok(new SymbolLookup(id, scope));
+        return Result<SymbolLookup>.Ok(new SymbolLookup(id, memory_scope));
     };
 
     /// @brief The libraries already loaded into the process, including the C library.

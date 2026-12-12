@@ -1,0 +1,154 @@
+// test-options: --gpu=off --deny-all --max-steps 40000000
+import * from Std.Core.Result;
+import * from Std.Crypto.AeadCipher;
+import * from Std.Crypto.SymmetricKey;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Symmetric.AesGcm as aes_gcm;
+import Std.Crypto.Symmetric.AesGcmSiv as aes_gcm_siv;
+import Std.Crypto.Symmetric.AesSiv as aes_siv;
+import Std.Crypto.Symmetric.ChaCha20Poly1305 as chacha20_poly1305;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Symmetric.OnlineCipher as online;
+import Std.Test as test;
+import Std.Crypto.Symmetric.XChaCha20Poly1305 as xchacha20_poly1305;
+
+// Mutation fuzzing of the symmetric sealed formats: a sealed AEAD message (ciphertext and tag) of each AEAD, and
+// a STREAM container (the keyed form's header, then its segments). Every truncation, two single-byte changes per
+// byte and a seeded pass of random edits (bytes changed, items dropped, repeated, swapped or cut) must give a
+// Result, never a trap, within the file's step limit, and only the unchanged input may open.
+let ContainerFuzzTests = module (
+    let pattern = func(length: int, start: int) -> List<uint8> {
+        let out: List<uint8> = new;
+        for (let i = 0; i < length; i++) {
+            out.append(((start + 7 * i) % 256) as uint8);
+        }
+        return out;
+    };
+
+    let copy = func(bytes: List<uint8>, end: int) -> List<uint8> {
+        let out: List<uint8> = new;
+        for (let i = 0; i < end; i++) {
+            out.append(bytes[i]);
+        }
+        return out;
+    };
+
+    let copy_items = func(items: List<List<uint8>>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
+        for (let item in items) {
+            out.append(copy(item, item.length));
+        }
+        return out;
+    };
+
+    let flipped = func(bytes: List<uint8>, at: int, mask: uint8) -> List<uint8> {
+        let out = copy(bytes, bytes.length);
+        out[at] = out[at] ^ mask;
+        return out;
+    };
+
+    let sealed_message = func<K>(cipher: AeadCipher<K, List<uint8>, List<uint8>>) {
+        last nonce = pattern(cipher.nonce_length(), 3);
+        last data = pattern(5, 9);
+        last message = pattern(21, 1);
+        last sealed_bytes = cipher.seal(nonce, message, data);
+        test.assert_equal_string(hex.encode(message), hex.encode(test.assert_ok(cipher.open(nonce, sealed_bytes, data))));
+        for (let n = 0; n < sealed_bytes.length; n++) {
+            let _ = test.assert_err(cipher.open(nonce, copy(sealed_bytes, n), data));
+        }
+        for (let i = 0; i < sealed_bytes.length; i++) {
+            let _ = test.assert_err(cipher.open(nonce, flipped(sealed_bytes, i, 1), data));
+            let _ = test.assert_err(cipher.open(nonce, flipped(sealed_bytes, i, 128), data));
+        }
+        let longer = copy(sealed_bytes, sealed_bytes.length);
+        longer.append(0);
+        let _ = test.assert_err(cipher.open(nonce, longer, data));
+    };
+
+    export let test_sealed_messages = func {
+        sealed_message<SymmetricKey<aes_gcm.AesGcm>>(new aes_gcm.AesGcm(pattern(16, 11)));
+        sealed_message<SymmetricKey<aes_gcm_siv.AesGcmSiv>>(new aes_gcm_siv.AesGcmSiv(pattern(32, 12)));
+        sealed_message<SymmetricKey<aes_siv.AesSiv>>(new aes_siv.AesSiv(pattern(32, 13)));
+        sealed_message<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(new chacha20_poly1305.ChaCha20Poly1305(
+            pattern(32, 14)));
+        sealed_message<SymmetricKey<xchacha20_poly1305.XChaCha20Poly1305>>(new xchacha20_poly1305.XChaCha20Poly1305(
+            pattern(32, 15)));
+    };
+
+    let make = func(k: List<uint8>) -> AeadCipher<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>, List<uint8>,
+        List<uint8>> => new chacha20_poly1305.ChaCha20Poly1305(k);
+
+    let opens = func(key: List<uint8>, data: List<uint8>, items: List<List<uint8>>) -> bool => match (
+        online.open_segments_keyed<SymmetricKey<chacha20_poly1305.ChaCha20Poly1305>>(key, make, data, items)) {
+        Result.Ok(_) => true,
+        Result.Err(_) => false,
+    };
+
+    let stream = func -> List<List<uint8>> => online.seal_segments_keyed<SymmetricKey<
+        chacha20_poly1305.ChaCha20Poly1305>>(pattern(32, 21), make, pattern(3, 5), pattern(40, 2), 16,
+        new drbg.ChaCha20Drbg(pattern(32, 40)));
+
+    export let test_keyed_stream_truncations_and_bit_flips = func {
+        last key = pattern(32, 21);
+        last data = pattern(3, 5);
+        last items = stream();
+        test.assert_equal_int32(4, items.length);
+        test.assert(opens(key, data, items));
+        for (let item = 0; item < items.length; item++) {
+            for (let n = 0; n < items[item].length; n++) {
+                let changed = copy_items(items);
+                changed[item] = copy(items[item], n);
+                test.assert(!opens(key, data, changed));
+            }
+            for (let i = 0; i < items[item].length; i++) {
+                for (let mask in [1 as uint8, 128 as uint8]) {
+                    let changed = copy_items(items);
+                    changed[item] = flipped(items[item], i, mask);
+                    test.assert(!opens(key, data, changed));
+                }
+            }
+        }
+        for (let count = 0; count < items.length; count++) {
+            let prefix: List<List<uint8>> = new;
+            for (let i = 0; i < count; i++) {
+                prefix.append(items[i]);
+            }
+            test.assert(!opens(key, data, prefix));
+        }
+    };
+
+    export let test_keyed_stream_seeded_random_edits = func {
+        last key = pattern(32, 21);
+        last data = pattern(3, 5);
+        last items = stream();
+        last random = new drbg.ChaCha20Drbg(pattern(32, 99));
+        for (let round = 0; round < 150; round++) {
+            let changed = copy_items(items);
+            last edits = 1 + random.next_below(2);
+            for (let e = 0; e < edits; e++) {
+                last kind = random.next_below(5);
+                last at = random.next_below(changed.length);
+                if (kind == 0 && changed[at].length > 0) {
+                    last position = random.next_below(changed[at].length);
+                    changed[at][position] = changed[at][position] ^ ((1 + random.next_below(255)) as uint8);
+                } else if (kind == 1 && changed.length > 1) {
+                    changed.remove_at(at);
+                } else if (kind == 2) {
+                    changed.append(copy(changed[at], changed[at].length));
+                } else if (kind == 3) {
+                    last other = random.next_below(changed.length);
+                    last held = changed[at];
+                    changed[at] = changed[other];
+                    changed[other] = held;
+                } else {
+                    changed[at] = copy(changed[at], random.next_below(changed[at].length + 1));
+                }
+            }
+            let unchanged = changed.length == items.length;
+            for (let i = 0; unchanged && i < items.length; i++) {
+                unchanged = hex.encode(changed[i]) == hex.encode(items[i]);
+            }
+            test.assert_with(opens(key, data, changed) == unchanged, round.to_string());
+        }
+    };
+);

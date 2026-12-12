@@ -1,0 +1,9 @@
+error[E0403]: cannot pack int32? as a variadic argument
+ --> $DIR/variadic-optional-value.nra:4:43
+  |
+4 | const use = func(n: int?) -> int => count(n);
+  |                                           ^ this has type int32?, which may be absent
+  |
+  = help: give a value for absence with '??', or test it first so that it is present
+
+For more information about this error, try `neura explain E0403`.

@@ -10,8 +10,15 @@
 #include "sql/sql_providers.hpp"
 
 #ifdef NEURA_SQL_POSTGRES
+#include "platform/socket.hpp"
 #include <libpq-fe.h>
-#include <poll.h>
+#endif
+
+#include <cstdlib>
+#include <string>
+#include <vector>
+#if defined(NEURA_SQL_POSTGRES) && !defined(_WIN32)
+extern char** environ;
 #endif
 
 #include <charconv>
@@ -27,13 +34,47 @@ namespace neura::sql {
 
 namespace host_error = nvm::host_error;
 
+Status classify_postgres_error(const PostgresError& error) {
+    const auto& state = error.state;
+    const auto& message = error.message;
+    if (state.starts_with("23")) {
+        return Status::failure(host_error::constraint_violation, error.constraint.empty() ? message : error.constraint);
+    }
+    if (state == "40001" || state == "40P01") return Status::failure(host_error::serialization, message);
+    if (state == "57014") return Status::failure(host_error::cancelled, message);
+    if (state == "25P02") {
+        return Status::failure(host_error::invalid_input, "a statement of the transaction failed; roll it back");
+    }
+    if (state == "08P01") return Status::failure(host_error::invalid_input, message);
+    if (state.starts_with("08") || state == "57P01" || state == "57P02" || state == "57P03") {
+        return Status::failure(host_error::connection_reset, message);
+    }
+    if (state.starts_with("53")) return Status::failure(host_error::busy, message);
+    if (state.starts_with("28") || state == "42501") return Status::failure(host_error::permission_denied, message);
+    if (state.starts_with("22")) {
+        // A data exception's message quotes the value that failed, such as
+        // `invalid input syntax for type uuid: "..."`: the detail is the
+        // SQLSTATE and a fixed text, with the column when the server names
+        // one, and never the value (docs/runtime/Sql.md, "Errors").
+        std::string detail = "invalid data value";
+        if (!error.column.empty()) detail += " for column " + error.column;
+        return Status::failure(host_error::invalid_input, detail + " (SQLSTATE " + state + ")");
+    }
+    if (state.starts_with("42") || state.starts_with("0A") || state.starts_with("2")) {
+        return Status::failure(host_error::invalid_input, message);
+    }
+    return Status::failure(host_error::other, message);
+}
+
 #ifndef NEURA_SQL_POSTGRES
 
 #ifdef _WIN32
-constexpr auto postgres_unavailable = "the PostgreSQL provider is unavailable on Windows in Neura 0.3.0";
+constexpr auto postgres_unavailable = "this build has no PostgreSQL adapter (a Windows limit of 0.3.1)";
 #endif
 
 bool postgres_available() { return false; }
+
+void forget_postgres_environment() {}
 
 Status check_postgres_url(const PoolConfig& config) {
     if (config.url.starts_with("postgresql://") || config.url.starts_with("postgres://") ||
@@ -60,10 +101,55 @@ Status open_postgres(const PoolConfig&, const Wait&, std::unique_ptr<Connection>
 
 bool postgres_available() { return true; }
 
+// Connection parameters come from the pool's URL only. libpq fills every
+// parameter the URL leaves out from a PG* environment variable (PGHOST,
+// PGHOSTADDR, PGPORT, PGSERVICE, PGSSLMODE, PGSSLROOTCERT, PGSSLCERT,
+// PGSSLKEY, PGPASSFILE, PGOPTIONS, ...), reads PGREQUIRESSL, finds service
+// files through PGSERVICEFILE and PGSYSCONFDIR, and sends PGDATESTYLE, PGTZ
+// and PGGEQO to the server at startup. The provider removes the variables
+// instead of passing each parameter explicitly, because libpq takes an empty
+// value as "not given" and falls back to the environment: a parameter
+// without a compiled default (hostaddr, service, passfile, sslcert, sslkey,
+// sslrootcert, options, ...) cannot be held unset by an explicit value.
+// Every variable whose name starts with PG is removed, so one that a later
+// libpq reads is covered as well. The engine does this when it is built,
+// which neura run, neura test and the server host do before the program
+// runs and before they start threads that serve it, since changing the
+// environment while another thread reads it is a data race. A
+// password_env setting is read before that. The program's env service, and
+// any process the host starts afterwards, no longer see those variables.
+// libpq still reads the files it finds through the home directory
+// (~/.pgpass, ~/.postgresql/, ~/.pg_service.conf) unless the URL names
+// others: they are the host user's own configuration, not the environment.
+// open_postgres refuses to connect if one has come back.
+void forget_postgres_environment() {
+    std::vector<std::string> names;
+#ifdef _WIN32
+    char** entries = _environ;
+#else
+    char** entries = environ;
+#endif
+    for (char** entry = entries; entry && *entry; ++entry) {
+        const std::string_view text(*entry);
+        if (!text.starts_with("PG")) continue;
+        names.emplace_back(text.substr(0, text.find('=')));
+    }
+    for (const auto& name : names) {
+#ifdef _WIN32
+        _putenv_s(name.c_str(), "");
+#else
+        unsetenv(name.c_str());
+#endif
+    }
+}
+
+
 namespace {
 
+// A loopback address or a Unix socket directory. An empty entry is not:
+// libpq fills it from PGHOST or a service file, which may name any host.
 bool loopback(std::string_view host) {
-    return host.empty() || host == "localhost" || host == "127.0.0.1" || host == "::1" || host.starts_with('/');
+    return host == "localhost" || host == "127.0.0.1" || host == "::1" || host.starts_with('/');
 }
 
 struct ParsedOptions {
@@ -86,11 +172,15 @@ Status parse_url(const std::string& url, ParsedOptions& parsed) {
     return Status::success();
 }
 
-// Every host of a comma-separated list is a loopback address.
+// Whether the URL itself names only loopback hosts: a host or hostaddr list
+// whose every entry is a loopback address or a socket directory. A URL that
+// names none is not, since the environment or a service file then decides.
 bool all_loopback(const ParsedOptions& parsed) {
+    bool named = false;
     for (const auto* key : {"host", "hostaddr"}) {
         const auto found = parsed.values.find(key);
         if (found == parsed.values.end()) continue;
+        named = true;
         std::string_view rest = found->second;
         while (true) {
             const auto comma = rest.find(',');
@@ -99,21 +189,24 @@ bool all_loopback(const ParsedOptions& parsed) {
             rest.remove_prefix(comma + 1);
         }
     }
-    return true;
+    return named;
 }
 
 // Waits for the connection's socket: 1 ready, 0 when the wait ended, -1 on
 // an error. Polls in slices so that a cancel request is seen.
-int wait_socket(PGconn* connection, bool write, const Wait& wait) {
-    const int socket = PQsocket(connection);
-    if (socket < 0) return -1;
+int wait_socket(PGconn* connection, short events, const Wait& wait) {
+    // PQsocket exposes an int, with -1 for no socket. On Windows this is the
+    // same conversion to SOCKET that libpq's own FD_SET uses in PQsocketPoll.
+    const auto socket = static_cast<platform::native_socket>(PQsocket(connection));
+    if (socket == platform::invalid_socket) return -1;
+    platform::PollItem entry{socket, events, 0};
     for (;;) {
-        if (wait.expired() || wait.cancel_requested()) return 0;
+        if (wait.cancel_requested()) return 0;
         const int left = milliseconds_left(wait);
-        pollfd entry{socket, static_cast<short>(POLLIN | (write ? POLLOUT : 0)), 0};
-        const int ready = ::poll(&entry, 1, std::min(left, 50));
-        if (ready > 0) return 1;
-        if (ready < 0 && errno != EINTR) return -1;
+        if (left == 0) return 0;
+        const int ready = platform::poll(std::span(&entry, 1), std::min(left, 50));
+        if (ready > 0) return (entry.revents & platform::poll_invalid) ? -1 : 1;
+        if (ready < 0 && !platform::last_socket_error().interrupted()) return -1;
     }
 }
 
@@ -255,15 +348,24 @@ private:
 
 class PostgresConnection final : public Connection {
 public:
-    explicit PostgresConnection(PGconn* connection) : connection_(connection) {}
+    PostgresConnection(PGconn* connection, std::size_t max_value_bytes)
+        : connection_(connection), max_value_bytes_(max_value_bytes) {}
     ~PostgresConnection() override { PQfinish(connection_); }
 
     Status execute(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
                    std::int64_t& affected) override {
-        if (auto status = send(sql, parameters, wait, false); !status.ok()) return status;
+        // Row by row even here: the rows of a query are dropped as they
+        // come instead of being held whole by libpq.
+        if (auto status = send(sql, parameters, wait, true); !status.ok()) return status;
         Status status;
         affected = 0;
         while (PGresult* result = next(wait, status)) {
+            if (status.ok() && PQresultStatus(result) == PGRES_SINGLE_TUPLE) {
+                if (auto refused = refuse_row(result); !refused.ok()) {
+                    PQclear(result);
+                    return refused;
+                }
+            }
             if (status.ok()) {
                 status = check(result, wait);
                 // INSERT, UPDATE, DELETE and MERGE count their rows, with or
@@ -277,6 +379,21 @@ public:
             PQclear(result);
         }
         return status;
+    }
+
+    // libpq receives a whole row before returning it, and keeps an input
+    // buffer as large as the largest message it received until the
+    // connection closes. A row larger than the pool's bound on one value is
+    // TooLarge, and the connection is not used again, so the pool closes it
+    // and the memory is given back.
+    Status refuse_row(PGresult* row) {
+        std::size_t size = 0;
+        for (int i = 0; i < PQnfields(row); ++i) size += static_cast<std::size_t>(PQgetlength(row, 0, i));
+        if (size <= max_value_bytes_) return Status::success();
+        broken_ = true;
+        return Status::failure(host_error::too_large, "a row holds more than the pool's bound on one value, " +
+                                                          std::to_string(max_value_bytes_) +
+                                                          " bytes; the connection is closed to give back its memory");
     }
 
     Status open(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
@@ -393,7 +510,7 @@ public:
                 }
                 return result;
             }
-            const int ready = wait_socket(connection_, false, wait);
+            const int ready = wait_socket(connection_, platform::poll_in, wait);
             if (ready < 0) {
                 broken_ = true;
                 if (status.ok()) status = lost("the connection was lost").status;
@@ -440,29 +557,15 @@ public:
         default:
             break;
         }
-        const std::string state = PQresultErrorField(result, PG_DIAG_SQLSTATE) ? PQresultErrorField(result, PG_DIAG_SQLSTATE) : "";
-        const std::string message = trimmed(PQresultErrorField(result, PG_DIAG_MESSAGE_PRIMARY)
-                                                ? PQresultErrorField(result, PG_DIAG_MESSAGE_PRIMARY)
-                                                : PQresultErrorMessage(result));
-        if (state.starts_with("23")) {
-            const char* constraint = PQresultErrorField(result, PG_DIAG_CONSTRAINT_NAME);
-            return Status::failure(host_error::constraint_violation, constraint ? constraint : message);
-        }
-        if (state == "40001" || state == "40P01") return Status::failure(host_error::serialization, message);
-        if (state == "57014") return wait.interrupted();
-        if (state == "25P02") {
-            return Status::failure(host_error::invalid_input, "a statement of the transaction failed; roll it back");
-        }
-        if (state == "08P01") return Status::failure(host_error::invalid_input, message);
-        if (state.starts_with("08") || state == "57P01" || state == "57P02" || state == "57P03") {
-            return Status::failure(host_error::connection_reset, message);
-        }
-        if (state.starts_with("53")) return Status::failure(host_error::busy, message);
-        if (state.starts_with("28") || state == "42501") return Status::failure(host_error::permission_denied, message);
-        if (state.starts_with("42") || state.starts_with("22") || state.starts_with("0A") || state.starts_with("2")) {
-            return Status::failure(host_error::invalid_input, message);
-        }
-        return Status::failure(host_error::other, message);
+        const auto field = [result](int code) -> const char* { return PQresultErrorField(result, code); };
+        PostgresError error;
+        error.state = field(PG_DIAG_SQLSTATE) ? field(PG_DIAG_SQLSTATE) : "";
+        error.message = trimmed(field(PG_DIAG_MESSAGE_PRIMARY) ? field(PG_DIAG_MESSAGE_PRIMARY)
+                                                               : PQresultErrorMessage(result));
+        error.constraint = field(PG_DIAG_CONSTRAINT_NAME) ? field(PG_DIAG_CONSTRAINT_NAME) : "";
+        error.column = field(PG_DIAG_COLUMN_NAME) ? field(PG_DIAG_COLUMN_NAME) : "";
+        if (error.state == "57014") return wait.interrupted();
+        return classify_postgres_error(error);
     }
 
     void cursor_opened() { open_cursor_ = true; }
@@ -489,7 +592,7 @@ private:
         Status ignored;
         for (;;) {
             if (!PQisBusy(connection_)) return PQgetResult(connection_);
-            if (wait_socket(connection_, false, wait) <= 0 || !PQconsumeInput(connection_)) {
+            if (wait_socket(connection_, platform::poll_in, wait) <= 0 || !PQconsumeInput(connection_)) {
                 broken_ = true;
                 return nullptr;
             }
@@ -513,7 +616,7 @@ private:
             const int pending = PQflush(connection_);
             if (pending == 0) return true;
             if (pending < 0) return false;
-            if (wait_socket(connection_, true, wait) <= 0) return false;
+            if (wait_socket(connection_, platform::poll_in | platform::poll_out, wait) <= 0) return false;
             if (!PQconsumeInput(connection_)) return false;
         }
     }
@@ -531,6 +634,16 @@ private:
     Status send(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait, bool rows) {
         if (wait.expired() || wait.cancel_requested()) return wait.interrupted();
         if (parameters.size() > 65535) return Status::failure(host_error::invalid_input, "more than 65,535 parameters");
+        if (sql.size() > max_value_bytes_) {
+            return Status::failure(host_error::too_large, "the statement is longer than the pool's bound of " +
+                                                              std::to_string(max_value_bytes_) + " bytes");
+        }
+        for (const auto& value : parameters) {
+            if (value.bytes.size() > max_value_bytes_) {
+                return Status::failure(host_error::too_large, "a parameter is longer than the pool's bound on one value, " +
+                                                                  std::to_string(max_value_bytes_) + " bytes");
+            }
+        }
         std::vector<Oid> types(parameters.size(), 0);
         std::vector<std::string> texts(parameters.size());
         std::vector<const char*> values(parameters.size(), nullptr);
@@ -592,6 +705,7 @@ private:
     }
 
     PGconn* connection_;
+    std::size_t max_value_bytes_;
     bool broken_ = false;
     bool open_cursor_ = false;
 };
@@ -618,6 +732,33 @@ Status PostgresCursor::fetch(std::size_t max, std::size_t budget, const Wait& wa
                         : channel_bytes(nvm::sql_kind::bytes, static_cast<std::size_t>(PQgetlength(pending_, 0, i)));
         }
         if (rows > 0 && bytes + size > budget) break;
+        if (size > budget) {
+            // One row larger than a page: refused before it is converted,
+            // and skipped, so a cursor goes on with the next row, unless it
+            // is above the bound on one value.
+            if (auto refused = connection_.refuse_row(pending_); !refused.ok()) {
+                PQclear(pending_);
+                pending_ = nullptr;
+                done_ = true;
+                return refused;
+            }
+            PQclear(pending_);
+            pending_ = nullptr;
+            Status status;
+            PGresult* result = connection_.next(wait, status);
+            if (!status.ok() || !result) {
+                if (result) PQclear(result);
+                done_ = true;
+            } else if (PQresultStatus(result) == PGRES_SINGLE_TUPLE) {
+                pending_ = result;
+            } else {
+                PQclear(result);
+                connection_.drain(wait);
+                done_ = true;
+            }
+            return Status::failure(host_error::too_large, "one row holds more than " + std::to_string(budget) +
+                                                              " bytes, more than the channel carries; a cursor skips the row");
+        }
         bytes += size;
         for (int i = 0; i < fields; ++i) {
             Value value;
@@ -673,14 +814,34 @@ Status check_postgres_url(const PoolConfig& config) {
                                "host's configuration");
     }
     const auto mode = parsed.values.find("sslmode");
-    if (mode != parsed.values.end() && mode->second != "verify-full" && !all_loopback(parsed)) {
-        return Status::failure(host_error::invalid_input,
-                               "sslmode=" + mode->second + " is allowed only for a loopback host; use verify-full");
+    if (mode != parsed.values.end() && mode->second != "verify-full") {
+        if (parsed.values.contains("service")) {
+            return Status::failure(host_error::invalid_input,
+                                   "sslmode=" + mode->second + " is not allowed with service=; use verify-full");
+        }
+        if (!all_loopback(parsed)) {
+            return Status::failure(host_error::invalid_input,
+                                   "sslmode=" + mode->second +
+                                       " is allowed only when the url names only loopback hosts; use verify-full");
+        }
     }
     return Status::success();
 }
 
 Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {
+#ifdef _WIN32
+    char** entries = _environ;
+#else
+    char** entries = environ;
+#endif
+    for (char** entry = entries; entry && *entry; ++entry) {
+        if (std::string_view(*entry).starts_with("PG")) {
+            return Status::failure(host_error::connection_refused,
+                                   "cannot connect to " + config.redacted_url() +
+                                       ": a PG* environment variable was set after the pools were configured; "
+                                       "libpq would read it");
+        }
+    }
     ParsedOptions parsed;
     if (auto status = parse_url(config.url, parsed); !status.ok()) return status;
     std::vector<const char*> keywords{"dbname", "client_encoding", "application_name"};
@@ -705,7 +866,9 @@ Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr
     for (PostgresPollingStatusType polling = PGRES_POLLING_WRITING;;) {
         if (polling == PGRES_POLLING_OK) break;
         if (polling == PGRES_POLLING_FAILED) return fail(trimmed(PQerrorMessage(raw)));
-        const int ready = wait_socket(raw, polling == PGRES_POLLING_WRITING, wait);
+        // PQconnectPoll can replace the socket when moving to another address.
+        const short events = polling == PGRES_POLLING_WRITING ? platform::poll_out : platform::poll_in;
+        const int ready = wait_socket(raw, events, wait);
         if (ready == 0) return fail("the connection did not complete in time");
         if (ready < 0) return fail(trimmed(PQerrorMessage(raw)));
         polling = PQconnectPoll(raw);
@@ -714,7 +877,7 @@ Status open_postgres(const PoolConfig& config, const Wait& wait, std::unique_ptr
     // Server notices (such as "table does not exist, skipping") are not
     // errors; libpq would print them on standard error.
     PQsetNoticeProcessor(raw, [](void*, const char*) {}, nullptr);
-    connection = std::make_unique<PostgresConnection>(raw);
+    connection = std::make_unique<PostgresConnection>(raw, config.max_value_bytes);
     return Status::success();
 }
 

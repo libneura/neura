@@ -1,15 +1,15 @@
 // A return inside nested scopes inside a loop, and break and continue that
 // leave a scope: each exit waits for the tasks of every scope it leaves,
 // innermost first.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let note = func(label: string, value: int) -> int {
+const note = func(label: string, value: int) -> int {
     console.print_line(label);
     return value;
 };
 
-let find = func(limit: int) -> int {
+const find = func(limit: int) -> int {
     for (let i: int = 0; i < limit; i++) {
         scope {
             let outer = spawn note("outer " + i.to_string(), i);
@@ -28,7 +28,7 @@ let find = func(limit: int) -> int {
     return 0 - 1;
 };
 
-let escape = func -> int {
+const escape = func -> int {
     let rounds = 0;
     while (true) {
         scope {
@@ -47,7 +47,7 @@ let escape = func -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("find " + find(6).to_string());
         console.print_line("find " + find(2).to_string());
         console.print_line("escape " + escape().to_string());

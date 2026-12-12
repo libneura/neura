@@ -1,13 +1,16 @@
-let externals = import:Std.Crypto.Internal.BiscuitExternals;
-let hex = import:Std.Encoding.Hex;
-let errors = import:Std.Core.Error;
-let int64s = import:Std.Core.Int64;
-let regex = import:Std.Text.Regex;
-let strings = import:Std.Text.Strings;
-let uint64s = import:Std.Core.UInt64;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Crypto.Internal.BiscuitExternals as externals;
+import Std.Encoding.Hex as hex;
+import Std.Core.Error as errors;
+import Std.Core.Int64 as int64s;
+import Std.Text.Internal.RegexMachine as regex_machine;
+import Std.Text.Internal.RegexParser as regex_parser;
+import * from Std.Collections.StringMap;
+import Std.Collections.StringMap as string_maps;
+import Std.Text.Strings as strings;
+import Std.Core.UInt64 as uint64s;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief Bounded typed Datalog values and expression evaluation for Biscuit. Internal.
 export let BiscuitExpr = module (
@@ -16,43 +19,135 @@ export let BiscuitExpr = module (
     export const MaxOps: int = 64;
     export const MaxTextBytes: int = 1024;
     const MaxExternalNodes: int = 1024;
+    /// @brief The most bytes of a regular expression in a Biscuit expression.
+    export const MaxPatternBytes: int = 128;
+    /// @brief The most instructions a Biscuit regular expression may compile to: far beyond any pattern a policy
+    /// writes, and well below the 10,000 of Std.Text.Regex, so that one match costs at most
+    /// MaxTextBytes x MaxPatternInstructions machine steps.
+    export const MaxPatternInstructions: int = 512;
+    /// @brief The machine steps (input positions times instructions) one work unit pays for in a match. Each
+    /// SlotsPerCell capture slots of the pattern add one more cell, since threads carry their captures.
+    const MatchCellsPerUnit: int = 4;
+    const SlotsPerCell: int = 16;
+    /// @brief The text bytes one work unit pays for in a text operation.
+    const BytesPerUnit: int = 32;
 
     export let fail = func<T>(code: string, message: string) -> Result<T> =>
         Result<T>.Err(errors.custom(code, message));
 
-    export let Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
+    export const Kind = enum (Variable, Text, Integer, Date, Boolean, Bytes, Set, Null, Array, Map);
+
+    /// @brief The work budget of one authorization, and the regular expressions it compiled. One unit is about one
+    /// Datalog matching step; an operation whose cost grows with its operands is charged that cost, in units,
+    /// before it runs. Each distinct pattern is compiled once per authorization.
+    export let Meter = class (
+        last limit: int;
+        let work: int = 0;
+        let compiled: StringMap<regex_machine.Program> = string_maps.create<regex_machine.Program>();
+        let rejected: StringMap<bool> = string_maps.create<bool>();
+
+        export let init = func(max_work: int) {
+            limit = max_work;
+        };
+
+        /// @brief Spends `units` (at least 1); a charge past the limit is the `biscuit.limit` error, and so is every
+        /// charge after it.
+        export let charge = func(units: int) -> Result<Unit> {
+            if (units > limit - work) {
+                work = limit;
+                return fail<Unit>("biscuit.limit", "too many Datalog matching steps");
+            }
+            work += units;
+            return Result<Unit>.Ok(Unit.Value);
+        };
+
+        /// @brief The compiled pattern, compiled on first use: a pattern of more than MaxPatternInstructions
+        /// instructions is the `biscuit.limit` error, refused before it is compiled.
+        export let program = func(pattern: string) -> Result<regex_machine.Program> {
+            charge(1 + pattern.byte_length / BytesPerUnit)?;
+            match (compiled.get(pattern)) {
+                Optional.Some(found) => {
+                    return Result<regex_machine.Program>.Ok(found);
+                },
+                Optional.None => {},
+            }
+            if (rejected.contains_key(pattern)) {
+                return invalid<regex_machine.Program>("unsupported Biscuit regular expression");
+            }
+            last syntax: regex_parser.Parser = new(pattern);
+            syntax.parse();
+            if (syntax.failed) {
+                rejected.set(pattern, true);
+                return invalid<regex_machine.Program>("unsupported Biscuit regular expression");
+            }
+            if (syntax.size + 3 > MaxPatternInstructions) {
+                return fail<regex_machine.Program>("biscuit.limit", "Biscuit regular expression exceeds "
+                    + MaxPatternInstructions.to_string() + " instructions");
+            }
+            charge(syntax.size + 3)?;
+            last made = regex_machine.compile(syntax.root, syntax.groups, false, false, false);
+            compiled.set(pattern, made);
+            return Result<regex_machine.Program>.Ok(made);
+        };
+
+        export override let to_string = func -> string => "Biscuit Meter";
+    );
+
+    /// @brief The work units a term stands for: 1, plus one per BytesPerUnit bytes of its text, plus its items and
+    /// keys.
+    export let weight = func(term: Term?) -> int {
+        let total = 1 + (term as Term).text.byte_length / BytesPerUnit;
+        for (let item in (term as Term).items) {
+            total += weight(item);
+        }
+        for (let key in (term as Term).keys) {
+            total += weight(key);
+        }
+        return total;
+    };
+
+    let collection = func(term: Term?) -> bool => (term as Term).kind == Kind.Set || (term as Term).kind == Kind.Array || (term as Term).kind == Kind.Map;
+
+    /// @brief The work units of comparing or combining two terms: the product of their weights when either is a
+    /// collection (set and map comparisons compare every pair), else their total weight.
+    export let pair_cost = func(left: Term?, right: Term?) -> int {
+        if (collection(left) || collection(right)) {
+            return weight(left) * weight(right);
+        }
+        return weight(left) + weight(right) - 1;
+    };
 
     // Scalars retain their exact canonical text. Sets and arrays use items, and maps add parallel keys.
     export let Term = class (
         export last kind: Kind;
         export last text: string;
-        export last items: Term[list];
-        export last keys: Term[list];
+        export last items: List<Term>;
+        export last keys: List<Term>;
 
         export let init = func(category: Kind, value: string) {
             kind = category;
             text = value;
             items = new;
             keys = new;
-        } or func(category: Kind, values: Term[list], indices: Term[list]) {
+        } or func(category: Kind, values: List<Term>, indices: List<Term>) {
             kind = category;
             text = "";
             items = values;
             keys = indices;
         };
 
-        export let contains = func(value: Term) -> bool {
-            last collection = kind == Kind.Map ? keys : items;
+        export let contains = func(value: Term?) -> bool {
+            last collection = if (kind == Kind.Map) keys else items;
             for (let member in collection) {
-                if (member.equals(value)) {
+                if (member == value) {
                     return true;
                 }
             }
             return false;
         };
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not term: Term) {
+        export override let equals = func(other: class) -> bool {
+            if (other !is term: Term) {
                 return false;
             }
             if (kind != term.kind || text != term.text || items.length != term.items.length) {
@@ -60,7 +155,7 @@ export let BiscuitExpr = module (
             }
             for (let i = 0; i < items.length; i++) {
                 if (kind == Kind.Set) {
-                    if (not term.contains(items[i])) {
+                    if (!term.contains(items[i])) {
                         return false;
                     }
                 } else if (kind == Kind.Map) {
@@ -71,28 +166,28 @@ export let BiscuitExpr = module (
                             break;
                         }
                     }
-                    return false unless equal;
-                } else if (not items[i].equals(term.items[i])) {
+                    return unless (equal) false;
+                } else if (!items[i].equals(term.items[i])) {
                     return false;
                 }
             }
             return true;
         };
 
-        export let.override hash_code = func -> uint32 => text.hash_code();
-        export let.override to_string = func -> string => "Biscuit Term";
+        export override let hash_code = func -> uint32 => text.hash_code();
+        export override let to_string = func -> string => "Biscuit Term";
     );
 
-    export let OperationKind = enum (Value, Unary, Binary, Closure);
+    export const OperationKind = enum (Value, Unary, Binary, Closure);
 
     // Unary and binary codes are the assigned protocol numbers.
     export let Operation = class (
         export last kind: OperationKind;
-        export last value: Term;
+        export last value: Term?;
         export last code: int;
         export last parameter: string;
         export last external_name: string;
-        export last body: Operation[list];
+        export last body: List<Operation>;
 
         export let init = func(term: Term) {
             kind = OperationKind.Value;
@@ -108,7 +203,7 @@ export let BiscuitExpr = module (
             parameter = "";
             external_name = function_name;
             body = new;
-        } or func(binding: string, operands: Operation[list]) {
+        } or func(binding: string, operands: List<Operation>) {
             kind = OperationKind.Closure;
             value = nil;
             code = 0;
@@ -117,10 +212,10 @@ export let BiscuitExpr = module (
             body = operands;
         };
 
-        export let.override to_string = func -> string => "Biscuit Expression Operation";
+        export override let to_string = func -> string => "Biscuit Expression Operation";
     );
 
-    let contains_name = func(names: string[list], name: string) -> bool {
+    let contains_name = func(names: List<string>, name: string) -> bool {
         for (let current in names) {
             if (current == name) {
                 return true;
@@ -129,21 +224,21 @@ export let BiscuitExpr = module (
         return false;
     };
 
-    export let valid = func(operations: Operation[list], variables: string[list], depth: int = 0) -> bool {
+    export let valid = func(operations: List<Operation>, variables: List<string>, depth: int = 0) -> bool {
         if (depth == MaxDepth || operations.length == 0 || operations.length > MaxOps) {
             return false;
         }
-        let stack: Operation[list] = new;
+        let stack: List<Operation> = new;
         for (let op in operations) {
             match (op.kind) {
                 OperationKind.Value => {
-                    if (op.value.kind == Kind.Variable && not contains_name(variables, op.value.text)) {
+                    if ((op.value as Term).kind == Kind.Variable && !contains_name(variables, (op.value as Term).text)) {
                         return false;
                     }
                     stack.append(op);
                 },
                 OperationKind.Closure => {
-                    let names: string[list] = new;
+                    let names: List<string> = new;
                     for (let name in variables) {
                         names.append(name);
                     }
@@ -153,7 +248,7 @@ export let BiscuitExpr = module (
                         }
                         names.append(op.parameter);
                     }
-                    if (not valid(op.body, names, depth + 1)) {
+                    if (!valid(op.body, names, depth + 1)) {
                         return false;
                     }
                     stack.append(op);
@@ -196,9 +291,9 @@ export let BiscuitExpr = module (
     };
 
     /// @brief Rejects missing callbacks even when an expression branch would skip its call.
-    export let require_registered = func(operations: Operation[list], registry: externals.Registry) -> Result<Unit> {
+    export let require_registered = func(operations: List<Operation>, registry: externals.Registry) -> Result<Unit> {
         for (let op in operations) {
-            if (op.external_name != "" && not registry.has(op.external_name)) {
+            if (op.external_name != "" && !registry.has(op.external_name)) {
                 return externals.fail<Unit>("unregistered Biscuit external function");
             }
             if (op.kind == OperationKind.Closure) {
@@ -209,14 +304,14 @@ export let BiscuitExpr = module (
     };
 
     let invalid = func<T>(message: string) -> Result<T> => fail<T>("biscuit.expression", message);
-    let bool_term = func(value: bool) -> Term => new Term(Kind.Boolean, value ? "true" : "false");
+    let bool_term = func(value: bool) -> Term => new Term(Kind.Boolean, if (value) "true" else "false");
     let int_term = func(value: int64) -> Term => new Term(Kind.Integer, value.to_string());
 
-    export let as_bool = func(value: Term) -> Result<bool> {
-        if (value.kind != Kind.Boolean) {
+    export let as_bool = func(value: Term?) -> Result<bool> {
+        if ((value as Term).kind != Kind.Boolean) {
             return invalid<bool>("Biscuit expression requires a Boolean");
         }
-        return Result<bool>.Ok(value.text == "true");
+        return Result<bool>.Ok((value as Term).text == "true");
     };
 
     let type_name = func(kind: Kind) -> string {
@@ -255,29 +350,29 @@ export let BiscuitExpr = module (
         return "";
     };
 
-    let unary = func(code: int, value: Term) -> Result<Term> {
+    let unary = func(code: int, value: Term?) -> Result<Term> {
         if (code == 0) {
-            return Result<Term>.Ok(bool_term(not (as_bool(value)?)));
+            return Result<Term>.Ok(bool_term(!(as_bool(value)?)));
         }
         if (code == 1) {
-            return Result<Term>.Ok(value);
+            return Result<Term>.Ok(value as Term);
         }
         if (code == 3) {
-            return Result<Term>.Ok(new Term(Kind.Text, type_name(value.kind)));
+            return Result<Term>.Ok(new Term(Kind.Text, type_name((value as Term).kind)));
         }
         if (code == 2) {
-            if (value.kind == Kind.Text || value.kind == Kind.Bytes) {
-                last length = value.kind == Kind.Text ? value.text.byte_length : value.text.byte_length / 2;
+            if ((value as Term).kind == Kind.Text || (value as Term).kind == Kind.Bytes) {
+                last length = if ((value as Term).kind == Kind.Text) (value as Term).text.byte_length else (value as Term).text.byte_length / 2;
                 return Result<Term>.Ok(int_term(length as int64));
             }
-            if (value.kind == Kind.Set || value.kind == Kind.Array || value.kind == Kind.Map) {
-                return Result<Term>.Ok(int_term(value.items.length as int64));
+            if ((value as Term).kind == Kind.Set || (value as Term).kind == Kind.Array || (value as Term).kind == Kind.Map) {
+                return Result<Term>.Ok(int_term((value as Term).items.length as int64));
             }
         }
         return invalid<Term>("invalid Biscuit unary operand");
     };
 
-    let checked_integer = func(value: Optional<int64>) -> Result<Term> {
+    let checked_integer = func(value: int64?) -> Result<Term> {
         match (value) {
             Optional.Some(number) => {
                 return Result<Term>.Ok(int_term(number));
@@ -290,7 +385,7 @@ export let BiscuitExpr = module (
     };
 
     let ordered = func(code: int, less: bool, equal: bool) -> Result<Term> {
-        last condition = code == 0 ? less : (code == 1 ? (not less && not equal) : (code == 2 ? (less || equal) : not less));
+        last condition = if (code == 0) less else (if (code == 1) (!less && !equal) else (if (code == 2) (less || equal) else !less));
         return Result<Term>.Ok(bool_term(condition));
     };
 
@@ -322,7 +417,7 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit integer operation");
     };
 
-    let text_operation = func(code: int, left: string, right: string) -> Result<Term> {
+    let text_operation = func(code: int, left: string, right: string, meter: Meter) -> Result<Term> {
         if (code == 5) {
             return Result<Term>.Ok(bool_term(strings.contains(left, right)));
         }
@@ -333,56 +428,53 @@ export let BiscuitExpr = module (
             return Result<Term>.Ok(bool_term(strings.ends_with(left, right)));
         }
         if (code == 8) {
-            // The standard regex engine uses a bounded NFA. Limit work per expression as well.
-            if (left.byte_length > MaxTextBytes || right.byte_length > 128) {
+            // The regex machine is a bounded NFA: a match costs at most (input bytes + 1) x instructions steps, each
+            // dearer with more capture slots, which is charged before it runs.
+            if (left.byte_length > MaxTextBytes || right.byte_length > MaxPatternBytes) {
                 return fail<Term>("biscuit.limit", "Biscuit regex input exceeds the byte limit");
             }
-            match (regex.compile(right)) {
-                Result.Ok(pattern) => {
-                    return Result<Term>.Ok(bool_term(pattern.is_match(left)));
-                },
-                Result.Err(_) => {
-                    return invalid<Term>("unsupported Biscuit regular expression");
-                },
-            }
+            last program = meter.program(right)?;
+            last cells = (left.byte_length + 1) * program.insts.length * (1 + program.slot_count / SlotsPerCell);
+            meter.charge(1 + cells / MatchCellsPerUnit)?;
+            return Result<Term>.Ok(bool_term(regex_machine.search(program, left, 0, regex_machine.Earliest).length > 0));
         }
         if (code == 9) {
             if (left.byte_length + right.byte_length > MaxTextBytes) {
                 return fail<Term>("biscuit.limit", "Biscuit concatenation exceeds the byte limit");
             }
-            return Result<Term>.Ok(new Term(Kind.Text, left .. right));
+            return Result<Term>.Ok(new Term(Kind.Text, left + right));
         }
         return invalid<Term>("invalid Biscuit text operation");
     };
 
-    let set_operation = func(code: int, left: Term, right: Term) -> Result<Term> {
-        if (code == 5 && right.kind != Kind.Set) {
-            if (right.kind == Kind.Null || right.kind == Kind.Array || right.kind == Kind.Map) {
+    let set_operation = func(code: int, left: Term?, right: Term?) -> Result<Term> {
+        if (code == 5 && (right as Term).kind != Kind.Set) {
+            if ((right as Term).kind == Kind.Null || (right as Term).kind == Kind.Array || (right as Term).kind == Kind.Map) {
                 return invalid<Term>("invalid Biscuit set member type");
             }
-            return Result<Term>.Ok(bool_term(left.contains(right)));
+            return Result<Term>.Ok(bool_term((left as Term).contains(right)));
         }
-        if (right.kind != Kind.Set) {
+        if ((right as Term).kind != Kind.Set) {
             return invalid<Term>("Biscuit set operation requires another set");
         }
         if (code == 5) {
-            for (let member in right.items) {
-                if (not left.contains(member)) {
+            for (let member in (right as Term).items) {
+                if (!(left as Term).contains(member)) {
                     return Result<Term>.Ok(bool_term(false));
                 }
             }
             return Result<Term>.Ok(bool_term(true));
         }
-        let members: Term[list] = new;
+        let members: List<Term> = new;
         if (code == 15 || code == 16) {
-            for (let member in left.items) {
-                if (code == 16 || right.contains(member)) {
+            for (let member in (left as Term).items) {
+                if (code == 16 || (right as Term).contains(member)) {
                     members.append(member);
                 }
             }
             if (code == 16) {
-                for (let member in right.items) {
-                    if (not left.contains(member)) {
+                for (let member in (right as Term).items) {
+                    if (!(left as Term).contains(member)) {
                         if (members.length == MaxCollection) {
                             return fail<Term>("biscuit.limit", "Biscuit set union exceeds the collection limit");
                         }
@@ -395,31 +487,31 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit set operation");
     };
 
-    let array_starts_or_ends = func(code: int, left: Term, right: Term) -> bool {
-        if (right.items.length > left.items.length) {
+    let array_starts_or_ends = func(code: int, left: Term?, right: Term?) -> bool {
+        if ((right as Term).items.length > (left as Term).items.length) {
             return false;
         }
-        last offset = code == 6 ? 0 : left.items.length - right.items.length;
-        for (let i = 0; i < right.items.length; i++) {
-            if (not left.items[i + offset].equals(right.items[i])) {
+        last offset = if (code == 6) 0 else (left as Term).items.length - (right as Term).items.length;
+        for (let i = 0; i < (right as Term).items.length; i++) {
+            if (!(left as Term).items[i + offset].equals((right as Term).items[i])) {
                 return false;
             }
         }
         return true;
     };
 
-    let get = func(left: Term, right: Term) -> Result<Term> {
-        if (left.kind == Kind.Array && right.kind == Kind.Integer) {
-            last index = int64s.parse(right.text)?;
-            if (index >= 0 && index < left.items.length as int64) {
-                return Result<Term>.Ok(left.items[index as int]);
+    let get = func(left: Term?, right: Term?) -> Result<Term> {
+        if ((left as Term).kind == Kind.Array && (right as Term).kind == Kind.Integer) {
+            last index = int64s.parse((right as Term).text)?;
+            if (index >= 0 && index < (left as Term).items.length as int64) {
+                return Result<Term>.Ok((left as Term).items[index as int]);
             }
             return Result<Term>.Ok(new Term(Kind.Null, ""));
         }
-        if (left.kind == Kind.Map && (right.kind == Kind.Integer || right.kind == Kind.Text)) {
-            for (let i = 0; i < left.keys.length; i++) {
-                if (left.keys[i].equals(right)) {
-                    return Result<Term>.Ok(left.items[i]);
+        if ((left as Term).kind == Kind.Map && ((right as Term).kind == Kind.Integer || (right as Term).kind == Kind.Text)) {
+            for (let i = 0; i < (left as Term).keys.length; i++) {
+                if ((left as Term).keys[i] == right) {
+                    return Result<Term>.Ok((left as Term).items[i]);
                 }
             }
             return Result<Term>.Ok(new Term(Kind.Null, ""));
@@ -427,61 +519,62 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit lookup operands");
     };
 
-    let binary = func(code: int, left: Term, right: Term) -> Result<Term> {
+    let binary = func(code: int, left: Term?, right: Term?, meter: Meter) -> Result<Term> {
+        meter.charge(pair_cost(left, right))?;
         if (code == 4 || (code >= 20 && code <= 22)) {
-            if ((code == 4 || code == 20) && left.kind != right.kind) {
+            if ((code == 4 || code == 20) && (left as Term).kind != (right as Term).kind) {
                 return invalid<Term>("strict Biscuit equality requires operands of one type");
             }
-            last same = left.equals(right);
-            return Result<Term>.Ok(bool_term(code == 4 || code == 21 ? same : not same));
+            last same = (left as Term) == right;
+            return Result<Term>.Ok(bool_term(if (code == 4 || code == 21) same else !same));
         }
         if (code == 27) {
             return get(left, right);
         }
-        if (left.kind == Kind.Set) {
+        if ((left as Term).kind == Kind.Set) {
             return set_operation(code, left, right);
         }
-        if (code == 5 && (left.kind == Kind.Array || left.kind == Kind.Map)) {
-            return Result<Term>.Ok(bool_term(left.contains(right)));
+        if (code == 5 && ((left as Term).kind == Kind.Array || (left as Term).kind == Kind.Map)) {
+            return Result<Term>.Ok(bool_term((left as Term).contains(right)));
         }
-        if ((code == 6 || code == 7) && left.kind == Kind.Array && right.kind == Kind.Array) {
+        if ((code == 6 || code == 7) && (left as Term).kind == Kind.Array && (right as Term).kind == Kind.Array) {
             return Result<Term>.Ok(bool_term(array_starts_or_ends(code, left, right)));
         }
-        if (left.kind == right.kind) {
-            if (left.kind == Kind.Integer) {
-                return integer_operation(code, int64s.parse(left.text)?, int64s.parse(right.text)?);
+        if ((left as Term).kind == (right as Term).kind) {
+            if ((left as Term).kind == Kind.Integer) {
+                return integer_operation(code, int64s.parse((left as Term).text)?, int64s.parse((right as Term).text)?);
             }
-            if (left.kind == Kind.Text) {
-                return text_operation(code, left.text, right.text);
+            if ((left as Term).kind == Kind.Text) {
+                return text_operation(code, (left as Term).text, (right as Term).text, meter);
             }
-            if (left.kind == Kind.Date && code <= 3) {
-                last a = uint64s.parse(left.text)?;
-                last b = uint64s.parse(right.text)?;
+            if ((left as Term).kind == Kind.Date && code <= 3) {
+                last a = uint64s.parse((left as Term).text)?;
+                last b = uint64s.parse((right as Term).text)?;
                 return ordered(code, a < b, a == b);
             }
-            if (left.kind == Kind.Boolean && (code == 13 || code == 14)) {
+            if ((left as Term).kind == Kind.Boolean && (code == 13 || code == 14)) {
                 last a = as_bool(left)?;
                 last b = as_bool(right)?;
-                return Result<Term>.Ok(bool_term(code == 13 ? (a && b) : (a || b)));
+                return Result<Term>.Ok(bool_term(if (code == 13) (a && b) else (a || b)));
             }
         }
         return invalid<Term>("invalid Biscuit binary operands");
     };
 
-    let resolve = func(term: Term, bindings: [string, Term][list], step: func() -> Result<Unit>) -> Result<Term> {
-        if (term.kind != Kind.Variable) {
-            return Result<Term>.Ok(term);
+    let resolve = func(term: Term?, bindings: List<(string, Term)>, meter: Meter) -> Result<Term> {
+        if ((term as Term).kind != Kind.Variable) {
+            return Result<Term>.Ok(term as Term);
         }
         for (let binding in bindings) {
-            step()?;
-            if (binding[0] == term.text) {
+            meter.charge(1)?;
+            if (binding[0] == (term as Term).text) {
                 return Result<Term>.Ok(binding[1]);
             }
         }
         return invalid<Term>("unbound Biscuit expression variable");
     };
 
-    let check_external_size = func(depth: int, nodes: int[list], count: int) -> Result<Unit> {
+    let check_external_size = func(depth: int, nodes: List<int>, count: int) -> Result<Unit> {
         if (depth >= MaxDepth || nodes[0] == MaxExternalNodes || count > MaxCollection) {
             return fail<Unit>("biscuit.limit", "Biscuit external value exceeds its limits");
         }
@@ -489,44 +582,44 @@ export let BiscuitExpr = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let to_external = func(term: Term, depth: int, nodes: int[list]) -> Result<externals.ExternalValue> {
-        check_external_size(depth, nodes, term.items.length)?;
-        match (term.kind) {
+    let to_external = func(term: Term?, depth: int, nodes: List<int>) -> Result<externals.ExternalValue> {
+        check_external_size(depth, nodes, (term as Term).items.length)?;
+        match ((term as Term).kind) {
             Kind.Integer => {
-                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Integer(int64s.parse(term.text)?));
+                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Integer(int64s.parse((term as Term).text)?));
             },
             Kind.Date => {
-                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Date(uint64s.parse(term.text)?));
+                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Date(uint64s.parse((term as Term).text)?));
             },
             Kind.Boolean => {
                 return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Boolean(as_bool(term)?));
             },
             Kind.Text => {
-                if (term.text.byte_length > MaxTextBytes) {
+                if ((term as Term).text.byte_length > MaxTextBytes) {
                     return fail<externals.ExternalValue>("biscuit.limit", "Biscuit external string exceeds its byte limit");
                 }
-                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Text(term.text));
+                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Text((term as Term).text));
             },
             Kind.Bytes => {
-                if (term.text.byte_length > 2 * MaxTextBytes) {
+                if ((term as Term).text.byte_length > 2 * MaxTextBytes) {
                     return fail<externals.ExternalValue>("biscuit.limit", "Biscuit external byte array exceeds its limit");
                 }
-                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Bytes(hex.decode(term.text)?));
+                return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Bytes(hex.decode((term as Term).text)?));
             },
             Kind.Null => {
                 return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Null);
             },
             Kind.Map => {
-                let out: [externals.ExternalMapKey, externals.ExternalValue][list] = new;
-                for (let i = 0; i < term.items.length; i++) {
-                    last key = term.keys[i];
+                let out: List<(externals.ExternalMapKey, externals.ExternalValue)> = new;
+                for (let i = 0; i < (term as Term).items.length; i++) {
+                    last key = (term as Term).keys[i];
                     if (key.text.byte_length > MaxTextBytes) {
                         return fail<externals.ExternalValue>("biscuit.limit", "Biscuit external map key exceeds its byte limit");
                     }
-                    last external_key = key.kind == Kind.Integer
-                        ? externals.ExternalMapKey.Integer(int64s.parse(key.text)?)
-                        : externals.ExternalMapKey.Text(key.text);
-                    out.append([external_key, to_external(term.items[i], depth + 1, nodes)?]);
+                    last external_key = if (key.kind == Kind.Integer)
+                        externals.ExternalMapKey.Integer(int64s.parse(key.text)?)
+                        else externals.ExternalMapKey.Text(key.text);
+                    out.append((external_key, to_external((term as Term).items[i], depth + 1, nodes)?));
                 }
                 return Result<externals.ExternalValue>.Ok(externals.ExternalValue.Map(out));
             },
@@ -534,23 +627,23 @@ export let BiscuitExpr = module (
                 return invalid<externals.ExternalValue>("unbound Biscuit external argument");
             },
             _ => {
-                let out: externals.ExternalValue[list] = new;
-                for (let item in term.items) {
+                let out: List<externals.ExternalValue> = new;
+                for (let item in (term as Term).items) {
                     out.append(to_external(item, depth + 1, nodes)?);
                 }
-                return Result<externals.ExternalValue>.Ok(term.kind == Kind.Set
-                    ? externals.ExternalValue.Set(out) : externals.ExternalValue.Array(out));
+                return Result<externals.ExternalValue>.Ok(if ((term as Term).kind == Kind.Set)
+                    externals.ExternalValue.Set(out) else externals.ExternalValue.Array(out));
             },
         }
         return invalid<externals.ExternalValue>("invalid Biscuit external argument");
     };
 
-    let external_collection = func(kind: Kind, source: externals.ExternalValue[list], depth: int, nodes: int[list])
+    let external_collection = func(kind: Kind, source: List<externals.ExternalValue>, depth: int, nodes: List<int>)
         -> Result<Term> {
         if (source.length > MaxCollection) {
             return fail<Term>("biscuit.limit", "Biscuit external collection exceeds its item limit");
         }
-        let items: Term[list] = new;
+        let items: List<Term> = new;
         for (let value in source) {
             last item = from_external(value, depth + 1, nodes)?;
             if (kind == Kind.Set) {
@@ -574,7 +667,7 @@ export let BiscuitExpr = module (
         return Result<Term>.Ok(new Term(kind, items, new));
     };
 
-    let from_external = func(value: externals.ExternalValue, depth: int, nodes: int[list]) -> Result<Term> {
+    let from_external = func(value: externals.ExternalValue, depth: int, nodes: List<int>) -> Result<Term> {
         check_external_size(depth, nodes, 0)?;
         match (value) {
             externals.ExternalValue.Integer(number) => {
@@ -611,8 +704,8 @@ export let BiscuitExpr = module (
                 if (entries.length > MaxCollection) {
                     return fail<Term>("biscuit.limit", "Biscuit external map exceeds its item limit");
                 }
-                let keys: Term[list] = new;
-                let items: Term[list] = new;
+                let keys: List<Term> = new;
+                let items: List<Term> = new;
                 for (let entry in entries) {
                     last key = match (entry[0]) {
                         externals.ExternalMapKey.Integer(number) => int_term(number),
@@ -635,8 +728,8 @@ export let BiscuitExpr = module (
         return invalid<Term>("invalid Biscuit external result");
     };
 
-    let external_call = func(registry: externals.Registry, name: string, left: Term, right: Optional<Term>) -> Result<Term> {
-        let nodes: int[list] = new([0]);
+    let external_call = func(registry: externals.Registry, name: string, left: Term?, right: Term?) -> Result<Term> {
+        let nodes: List<int> = new([0]);
         last first = to_external(left, 0, nodes)?;
         let second = Optional<externals.ExternalValue>.None;
         match (right) {
@@ -663,36 +756,36 @@ export let BiscuitExpr = module (
         return invalid<Term>("Biscuit application function failed");
     };
 
-    let quantify = func(code: int, left: Term, closure: Operation, bindings: [string, Term][list],
-        step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
-        if (left.kind != Kind.Set && left.kind != Kind.Array && left.kind != Kind.Map) {
+    let quantify = func(code: int, left: Term?, closure: Operation, bindings: List<(string, Term)>,
+        meter: Meter, registry: externals.Registry) -> Result<Term> {
+        if ((left as Term).kind != Kind.Set && (left as Term).kind != Kind.Array && (left as Term).kind != Kind.Map) {
             return invalid<Term>("Biscuit quantifier requires a collection");
         }
         last unanimous = code == 25;
-        for (let i = 0; i < left.items.length; i++) {
-            step()?;
-            last item = left.kind == Kind.Map ? new Term(Kind.Array, new([left.keys[i], left.items[i]]), new) : left.items[i];
-            bindings.append([closure.parameter, item]);
-            last result = evaluate(closure.body, bindings, step, registry);
+        for (let i = 0; i < (left as Term).items.length; i++) {
+            meter.charge(1)?;
+            last item = if ((left as Term).kind == Kind.Map) new Term(Kind.Array, new([(left as Term).keys[i], (left as Term).items[i]]), new) else (left as Term).items[i];
+            bindings.append((closure.parameter, item));
+            last result = evaluate(closure.body, bindings, meter, registry);
             bindings.remove_at(bindings.length - 1);
             if ((as_bool(result?)?) != unanimous) {
-                return Result<Term>.Ok(bool_term(not unanimous));
+                return Result<Term>.Ok(bool_term(!unanimous));
             }
         }
         return Result<Term>.Ok(bool_term(unanimous));
     };
 
-    let with_closure = func(code: int, left: Operation, right: Operation, bindings: [string, Term][list],
-        step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
+    let with_closure = func(code: int, left: Operation, right: Operation, bindings: List<(string, Term)>,
+        meter: Meter, registry: externals.Registry) -> Result<Term> {
         if (code == 29) {
-            match (evaluate(left.body, bindings, step, registry)) {
+            match (evaluate(left.body, bindings, meter, registry)) {
                 Result.Ok(value) => {
                     return Result<Term>.Ok(value);
                 },
                 Result.Err(error) => {
                     match (error) {
                         errors.Error.Custom(detail) if detail.code() == "biscuit.expression" => {
-                            return Result<Term>.Ok(right.value);
+                            return Result<Term>.Ok(right.value as Term);
                         },
                         _ => {
                             return Result<Term>.Err(error);
@@ -702,24 +795,24 @@ export let BiscuitExpr = module (
             }
         }
         if (code == 25 || code == 26) {
-            return quantify(code, left.value, right, bindings, step, registry);
+            return quantify(code, left.value, right, bindings, meter, registry);
         }
         last test = as_bool(left.value)?;
-        if ((code == 23 && not test) || (code == 24 && test)) {
-            return Result<Term>.Ok(left.value);
+        if ((code == 23 && !test) || (code == 24 && test)) {
+            return Result<Term>.Ok(left.value as Term);
         }
-        return evaluate(right.body, bindings, step, registry);
+        return evaluate(right.body, bindings, meter, registry);
     };
 
     /// @brief Evaluates previously validated stack code under a shared work budget.
-    export let evaluate = func(operations: Operation[list], bindings: [string, Term][list],
-        step: func() -> Result<Unit>, registry: externals.Registry) -> Result<Term> {
-        let stack: Operation[list] = new;
+    export let evaluate = func(operations: List<Operation>, bindings: List<(string, Term)>,
+        meter: Meter, registry: externals.Registry) -> Result<Term> {
+        let stack: List<Operation> = new;
         for (let op in operations) {
-            step()?;
+            meter.charge(1)?;
             match (op.kind) {
                 OperationKind.Value => {
-                    stack.append(new Operation(resolve(op.value, bindings, step)?));
+                    stack.append(new Operation(resolve(op.value, bindings, meter)?));
                 },
                 OperationKind.Closure => {
                     stack.append(op);
@@ -727,8 +820,11 @@ export let BiscuitExpr = module (
                 OperationKind.Unary => {
                     last index = stack.length - 1;
                     last input = stack[index].value;
-                    last computed = op.external_name == "" ? unary(op.code, input)?
-                        : external_call(registry, op.external_name, input, Optional<Term>.None)?;
+                    if (op.external_name != "") {
+                        meter.charge(weight(input))?;
+                    }
+                    last computed = if (op.external_name == "") unary(op.code, input)?
+                        else external_call(registry, op.external_name, input, Optional<Term>.None)?;
                     stack[index] = new Operation(computed);
                 },
                 OperationKind.Binary => {
@@ -738,16 +834,17 @@ export let BiscuitExpr = module (
                     last left = stack[index];
                     last computed: Term;
                     if (left.kind == OperationKind.Closure || right.kind == OperationKind.Closure) {
-                        computed = with_closure(op.code, left, right, bindings, step, registry)?;
+                        computed = with_closure(op.code, left, right, bindings, meter, registry)?;
                     } else if (op.external_name != "") {
-                        computed = external_call(registry, op.external_name, left.value, Optional<Term>.Some(right.value))?;
+                        meter.charge(weight(left.value) + weight(right.value))?;
+                        computed = external_call(registry, op.external_name, left.value, right.value)?;
                     } else {
-                        computed = binary(op.code, left.value, right.value)?;
+                        computed = binary(op.code, left.value, right.value, meter)?;
                     }
                     stack[index] = new Operation(computed);
                 },
             }
         }
-        return Result<Term>.Ok(stack[0].value);
+        return Result<Term>.Ok(stack[0].value as Term);
     };
 );

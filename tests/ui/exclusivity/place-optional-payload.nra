@@ -1,0 +1,10 @@
+// An optional's payload is not a place that '&' reaches, even after narrowing (E0293):
+// a borrow never reaches inside an optional, so it has no containment rule.
+const P = record (let x: int, let y: int);
+const take = func(a: &P) { a.x += 1; };
+const f = func() {
+    let p: P? = P(1, 2);
+    if (p != nil) {
+        take(&p);
+    }
+};

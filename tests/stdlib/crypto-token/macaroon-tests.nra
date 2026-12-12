@@ -1,18 +1,18 @@
 // test-options: --gpu=off --max-steps 200000000 --deny-entropy
-let base64 = import:Std.Encoding.Base64;
-let hex = import:Std.Encoding.Hex;
-let macaroons = import:Std.Crypto.Token.Macaroon;
-let test = import:Std.Test;
-let vectors = import:MacaroonVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Macaroon as macaroons;
+import Std.Test as test;
+import MacaroonVectors as vectors;
 
 let MacaroonTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let format = func(version: string) -> macaroons.WireFormat =>
-        version == "1" ? macaroons.WireFormat.V1 : macaroons.WireFormat.V2;
+        if (version == "1") macaroons.WireFormat.V1 else macaroons.WireFormat.V2;
 
-    let checker = func(first: string, second: string, third: string) -> func(uint8[list]) -> bool {
-        return new func(predicate: uint8[list]) -> bool {
+    let checker = func(first: string, second: string, third: string) -> func(List<uint8>) -> bool {
+        return new func(predicate: List<uint8>) -> bool {
             last text = hex.encode(predicate);
             return text == first || text == second || text == third;
         };
@@ -100,8 +100,8 @@ let MacaroonTests = module (
     export let test_tampered_wire_and_order_fail_before_callbacks = func {
         last broken = vectors.malformed;
         last rows = vectors.third;
-        let calls: int[list] = new([0]);
-        last accepts = new func(predicate: uint8[list]) -> bool {
+        let calls: List<int> = new([0]);
+        last accepts = new func(predicate: List<uint8>) -> bool {
             calls[0]++;
             return true;
         };
@@ -109,7 +109,7 @@ let MacaroonTests = module (
             if (broken[i + 2] == "parse") {
                 let _ = test.assert_err(macaroons.parse(broken[i + 3]));
             } else {
-                last row = broken[i] == "1" ? 0 : 14;
+                last row = if (broken[i] == "1") 0 else 14;
                 last altered = test.assert_ok(macaroons.parse(broken[i + 3]));
                 last discharge = test.assert_ok(macaroons.parse(rows[row + 13]));
                 test.assert(!altered.verify(bytes(rows[row + 3]), new([discharge]), accepts));

@@ -1,0 +1,7 @@
+error[E0305]: a payload of H<J, M> does not support 'to_string'
+  --> $DIR/value-members-held-function.nra:19:28
+   |
+19 |         console.print_line(h.to_string());
+   |                            ^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0305`.

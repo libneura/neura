@@ -1,0 +1,234 @@
+// The hand-off of accepted connections (Concurrency.md section 8.4). The main
+// task owns the listener and accepts with accept_handle; each connection is
+// adopted and served by a task of its own, so they are served side by side.
+// The run checks the host's rules: at the listener's limit of unadopted
+// connections accept_handle fails without taking a connection; of two tasks
+// adopting one handle exactly one gets the stream; adopting a connection again
+// or after it closed fails; and close releases a connection no task serves.
+import Std.Net.AcceptedConnection as accepted;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.TcpListener as listeners;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
+import Std.Core.Unit as unit;
+
+const bytes_of = func(text: string) -> List<uint8> {
+    let out: List<uint8> = new;
+    for (let i = 0; i < text.byte_length; i++) {
+        out.append(text.byte_at(i));
+    }
+    return out;
+};
+
+const text_of = func(data: List<uint8>) -> string {
+    let (valid, text) = string.from_utf8(data);
+    return if (valid) text else "<invalid>";
+};
+
+// The Custom error's code or the I/O error's kind.
+const describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Custom(detail) => detail.code(),
+    errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
+    _ => "other",
+};
+
+// Echoes one line of `size` bytes back to the peer, then closes the stream.
+const echo = func(stream: streams.TcpStream, size: int) -> string {
+    let got: List<uint8> = new;
+    while (got.length < size) {
+        match (stream.read(64)) {
+            result.Result.Ok(chunk) => {
+                if (chunk.length == 0) {
+                    return "the peer closed early";
+                }
+                for (let b in chunk) {
+                    got.append(b);
+                }
+            },
+            result.Result.Err(failure) => {
+                return "read failed: " + describe(failure);
+            },
+        }
+    }
+    let _ = stream.write(got);
+    let _ = stream.close();
+    return "served " + got.length.to_string() + " bytes";
+};
+
+// Adopts the connection and serves it; reports what happened on `out`.
+const serve = func(name: string, connection: accepted.AcceptedConnection, out: channels.Sender<string>) {
+    match (streams.adopt(connection)) {
+        result.Result.Ok(stream) => {
+            out.send(name + " adopted and " + echo(stream, 7));
+        },
+        result.Result.Err(failure) => {
+            out.send(name + " refused: " + describe(failure));
+        },
+    }
+};
+
+// Connects, sends `line` and reads the reply; an empty reply means the server closed the connection.
+const client = func(id: int, port: int, line: string, out: channels.Sender<(int, string)>) {
+    match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
+        result.Result.Err(failure) => {
+            out.send((id, "connect failed: " + describe(failure)));
+        },
+        result.Result.Ok(stream) => {
+            let _ = stream.write(bytes_of(line));
+            let reply: List<uint8> = new;
+            let more = true;
+            while (more && reply.length < line.byte_length) {
+                match (stream.read(64)) {
+                    result.Result.Ok(chunk) => {
+                        more = chunk.length > 0;
+                        for (let b in chunk) {
+                            reply.append(b);
+                        }
+                    },
+                    result.Result.Err(failure) => {
+                        more = false;
+                    },
+                }
+            }
+            out.send((id, if (reply.length == 0) "closed by the server" else "heard " + text_of(reply)));
+            let _ = stream.close();
+        },
+    }
+};
+
+const next = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
+    channels.Received.Value(text) => text,
+    _ => "nothing",
+};
+
+const handle_or_report = func(label: string, outcome: result.Result<accepted.AcceptedConnection>)
+    -> accepted.AcceptedConnection {
+    match (outcome) {
+        result.Result.Ok(connection) => {
+            return connection;
+        },
+        result.Result.Err(failure) => {
+            console.print_line(label + " failed: " + describe(failure));
+            trap_with_message("the hand-off test cannot go on");
+        },
+    }
+};
+
+// Accepts four connections on the listener and hands them off; returns the outcome of each step.
+const run_server = func(listener: listeners.TcpListener) {
+    listener.max_unadopted = 2;
+    last port = listener.local_port;
+    let (replies, heard, _) = channels.open<(int, string)>(4);
+    let (reports, reported, _) = channels.open<string>(4);
+    let echoed = 0;
+    let closed = 0;
+    scope {
+        spawn client(0, port, "hello 0", replies);
+        spawn client(1, port, "hello 1", replies);
+        spawn client(2, port, "hello 2", replies);
+        spawn client(3, port, "hello 3", replies);
+
+        let first = handle_or_report("first accept", listener.accept_handle());
+        let second = handle_or_report("second accept", listener.accept_handle());
+        match (listener.accept_handle()) {
+            result.Result.Ok(_) => {
+                console.print_line("a third accept succeeded past the limit");
+            },
+            result.Result.Err(failure) => {
+                console.print_line("at the limit: " + describe(failure));
+            },
+        }
+
+        // Two tasks adopt copies of one handle: exactly one gets the stream.
+        spawn serve("racer", first, reports);
+        spawn serve("racer", first, reports);
+        let a = next(reported);
+        let b = next(reported);
+        let refused = "racer refused: net.adopted";
+        console.print_line(if (a == refused) b else a);
+        console.print_line(if (a == refused) a else b);
+        match (streams.adopt(first)) {
+            result.Result.Ok(_) => {
+                console.print_line("a third adoption succeeded");
+            },
+            result.Result.Err(failure) => {
+                console.print_line("adopting again: " + describe(failure));
+            },
+        }
+
+        spawn serve("second", second, reports);
+        let third = handle_or_report("third accept", listener.accept_handle());
+        spawn serve("third", third, reports);
+        let c = next(reported);
+        let d = next(reported);
+        console.print_line(if (c.starts_with("second")) c else d);
+        console.print_line(if (c.starts_with("second")) d else c);
+        match (streams.adopt(third)) {
+            result.Result.Ok(_) => {
+                console.print_line("adopting a closed connection succeeded");
+            },
+            result.Result.Err(failure) => {
+                console.print_line("adopting after close: " + describe(failure));
+            },
+        }
+
+        // No task serves the fourth connection: close releases it.
+        let fourth = handle_or_report("fourth accept", listener.accept_handle());
+        match (fourth.close()) {
+            result.Result.Ok(_) => {
+                console.print_line("closed the fourth connection");
+            },
+            result.Result.Err(failure) => {
+                console.print_line("close failed: " + describe(failure));
+            },
+        }
+        match (fourth.close()) {
+            result.Result.Ok(_) => {
+                console.print_line("closed it twice");
+            },
+            result.Result.Err(failure) => {
+                console.print_line("closing again: " + describe(failure));
+            },
+        }
+
+        // Which client was accepted fourth depends on the order the connections arrived in, so count.
+        for (let i = 0; i < 4; i++) {
+            match (heard.receive()) {
+                channels.Received.Value(reply) => {
+                    let (id, text) = reply;
+                    if (text == "heard hello " + id.to_string()) {
+                        echoed++;
+                    } else if (text == "closed by the server") {
+                        closed++;
+                    } else {
+                        console.print_line("client " + id.to_string() + ": " + text);
+                    }
+                },
+                _ => {},
+            }
+        }
+    }
+    console.print_line(echoed.to_string() + " clients heard their echo, " + closed.to_string()
+        + " was closed by the server");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (listeners.bind("127.0.0.1", 0)) {
+            result.Result.Ok(listener) => {
+                run_server(listener);
+                let _ = listener.close();
+            },
+            result.Result.Err(failure) => {
+                console.print_line("bind failed: " + describe(failure));
+                return program.ExitCode.Failure;
+            },
+        }
+        console.print_line("all done");
+        return program.ExitCode.Ok;
+    };
+);

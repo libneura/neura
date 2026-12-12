@@ -1,19 +1,19 @@
 // status: 134
 // stderr: failure during singleton startup
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let fail = func -> int {
+const fail = func -> int {
     trap_with_message("failure during singleton startup");
     return 0;
 };
 
-let unused = singleton (
+const unused = singleton (
     let value = fail();
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("entered main");
         return program.ExitCode.Ok;
     };

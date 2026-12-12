@@ -6,7 +6,7 @@
 // kernel that sorts a list in place writes that list: a function that passes
 // it a list it did not allocate is not pure, and the write blocks reuse of a
 // read of the list.
-let sorting = import:Std.Collections.Sorting;
+import Std.Collections.Sorting as sorting;
 
 let Purity = module (
     export let trace: int64 = 0;
@@ -54,8 +54,9 @@ let Purity = module (
         return first - second;
     };
 
-    // Reused: a method that nothing overrides is a fixed target, and nothing
-    // writes the box between the calls.
+    // Kept: read is pure, and a method that nothing overrides is a fixed
+    // target, but the effect analysis treats a method call on a class
+    // receiver as one of unknown effect, so neither call is reused.
     export let reuse_method_call = func(x: int8) -> int8 {
         let box = new Box();
         box.value = x;
@@ -97,7 +98,7 @@ let Purity = module (
     // kernel after reading its first element: the method writes the list of
     // its receiver, which it did not allocate, so it is not pure.
     let Bag = class (
-        export let items: int64[list] = new;
+        export let items: List<int64> = new;
 
         export let first_then_sort = func -> int64 {
             let first: int64 = items[0];
@@ -108,7 +109,7 @@ let Purity = module (
 
     // Pure: the list it sorts is one it allocated.
     export let smaller = func(a: int16, b: int16) -> int64 {
-        let items: int64[list] = new([a as int64, b as int64]);
+        let items: List<int64> = new([a as int64, b as int64]);
         sorting.sort_ascending(items);
         return items[0];
     };
@@ -133,7 +134,7 @@ let Purity = module (
 
     // Not reused: the kernel writes the list between the two reads.
     export let reread_after_kernel_write = func(a: int16, b: int16) -> int64 {
-        let items: int64[list] = new([b as int64, a as int64]);
+        let items: List<int64> = new([b as int64, a as int64]);
         let before: int64 = items[0];
         sorting.sort_ascending(items);
         let after: int64 = items[0];

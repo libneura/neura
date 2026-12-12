@@ -1,20 +1,23 @@
-let.promote _ = import:Std.Core.Result;
-let versioned = import:Std.Crypto.Enclave.VersionedKeyStore;
+import * from Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Crypto.Enclave.VersionedKeyStore as versioned;
 
 /// @brief A TPM 2.0-backed key store provider.
-/// @see [Std.Crypto.Enclave.Tpm](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Tpm)
-#Since("0.3.0")
+/// @see [Std.Crypto.Enclave.Tpm](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Tpm)
+.Since("0.3.0")
 export let Tpm = module (
     /// @brief An opaque versioned key store for this backend. String handles have meaning only to their provider.
-    /// @see [Std.Crypto.Enclave.Tpm](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Tpm)
-    #Since("0.3.0")
+    /// @see [Std.Crypto.Enclave.Tpm](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Tpm)
+    .Since("0.3.0")
     export let Provider = interface:versioned.VersionedKeyStore<string> ();
 
     /// @brief Opens this configured provider.
     /// @stub the runtime has no TPM command host service
-    /// @see [Std.Crypto.Enclave.Tpm](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Tpm)
-    #[NoDiscard, Since("0.3.0")]
+    /// @see [Std.Crypto.Enclave.Tpm](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Tpm)
+    .[NoDiscard, Since("0.3.0")]
     export let open = func(device_path: string) -> Result<Provider> {
-        trap_with_message("unsupported: Std.Crypto.Enclave.Tpm.open is not implemented in Neura 0.3.0 (the runtime has no TPM command host service)");
+        return Result<Provider>.Err(error.Error.Io {
+            kind: error.IoErrorKind.Unsupported, message: "the runtime has no TPM command host service", path: "",
+        });
     };
 );

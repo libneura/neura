@@ -1,33 +1,33 @@
 // test-options: --max-steps 400000000
-let cert_vectors = import:CertVectors;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let crlite = import:Std.Crypto.Pki.CrLite;
-let crlite_vectors = import:CrliteVectors;
-let csr = import:Std.Crypto.Pki.Csr;
-let ct_vectors = import:CtVectors;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let host_name = import:Std.Crypto.Pki.HostName;
-let instant = import:Std.Time.Instant;
-let keys = import:Std.Crypto.Pki.PrivateKeyInfo;
-let ocsp = import:Std.Crypto.Pki.Ocsp;
-let ocsp_vectors = import:OcspVectors;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let pem = import:Std.Crypto.Pki.Pem;
-let pkcs8_vectors = import:Pkcs8Vectors;
-let test = import:Std.Test;
-let transparency = import:Std.Crypto.Pki.Transparency;
-let utf8 = import:Std.Encoding.Utf8;
-let verifiers = import:TestVerifiers;
-let results = import:Std.Core.Result;
+import CertVectors as cert_vectors;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.CrLite as crlite;
+import CrliteVectors as crlite_vectors;
+import Std.Crypto.Pki.Csr as csr;
+import CtVectors as ct_vectors;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.PrivateKeyInfo as keys;
+import Std.Crypto.Pki.Ocsp as ocsp;
+import OcspVectors as ocsp_vectors;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Crypto.Pki.Pem as pem;
+import Pkcs8Vectors as pkcs8_vectors;
+import Std.Test as test;
+import Std.Crypto.Pki.Transparency as transparency;
+import Std.Encoding.Utf8 as utf8;
+import TestVerifiers as verifiers;
+import Std.Core.Result as results;
 
 // Hostile inputs for every typed parser: each truncation and two single-byte mutations per byte of a recorded
 // input must give a Result, never a trap (support/*-vectors.nra). Inputs are the recorded certificates, CSRs,
 // keys, OCSP messages, SCT lists and filter cascades.
 let ParserFuzzTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let mutated = func(bytes: uint8[list], at: int, mask: uint8) -> uint8[list] {
+    let mutated = func(bytes: List<uint8>, at: int, mask: uint8) -> List<uint8> {
         let out = der.copy_range(bytes, 0, bytes.length);
         out[at] = out[at] ^ mask;
         return out;
@@ -35,7 +35,7 @@ let ParserFuzzTests = module (
 
     /// @brief Runs the parser on every truncation (which must fail when `strict_prefix`) and on two mutations of
     /// every `stride`-th byte; returns how many mutations still parsed.
-    let fuzz = func(bytes: uint8[list], parse: func(uint8[list]) -> bool, strict_prefix: bool, stride: int) -> int {
+    let fuzz = func(bytes: List<uint8>, parse: func(List<uint8>) -> bool, strict_prefix: bool, stride: int) -> int {
         for (let n = 0; n < bytes.length; n++) {
             last ok = parse(der.copy_range(bytes, 0, n));
             if (strict_prefix) {
@@ -54,7 +54,7 @@ let ParserFuzzTests = module (
         return accepted;
     };
 
-    let certificate_der = func(name: string) -> uint8[list] {
+    let certificate_der = func(name: string) -> List<uint8> {
         last rows = cert_vectors.certificates;
         for (let i = 0; i < rows.length; i += 3) {
             if (rows[i] == name && rows[i + 1] == "der") {
@@ -65,41 +65,41 @@ let ParserFuzzTests = module (
     };
 
     export let test_certificates = func {
-        let _ = fuzz(certificate_der("inter"), func(b: uint8[list]) -> bool => results.is_ok(certificate.parse(b)), true, 1);
+        let _ = fuzz(certificate_der("inter"), func(b: List<uint8>) -> bool => results.is_ok(certificate.parse(b)), true, 1);
     };
 
     export let test_csrs_and_keys = func {
         last rows = cert_vectors.csrs;
-        let _ = fuzz(decode(rows[2]), func(b: uint8[list]) -> bool => results.is_ok(csr.parse(b)), true, 1);
+        let _ = fuzz(decode(rows[2]), func(b: List<uint8>) -> bool => results.is_ok(csr.parse(b)), true, 1);
         last private_keys = pkcs8_vectors.private_keys;
         // The P-256 key (with its public key and parameters).
         for (let i = 0; i < private_keys.length; i += 6) {
             if (private_keys[i] == "p256") {
-                let _ = fuzz(decode(private_keys[i + 1]), func(b: uint8[list]) -> bool => results.is_ok(keys.parse(b)), true, 1);
+                let _ = fuzz(decode(private_keys[i + 1]), func(b: List<uint8>) -> bool => results.is_ok(keys.parse(b)), true, 1);
             }
         }
         last encrypted = decode(pkcs8_vectors.encrypted[1]);
         // Parsing only: decryption of each mutation would cost a PBKDF2 run.
-        let _ = fuzz(encrypted, func(b: uint8[list]) -> bool => results.is_ok(keys.parse_encrypted(b)), true, 1);
+        let _ = fuzz(encrypted, func(b: List<uint8>) -> bool => results.is_ok(keys.parse_encrypted(b)), true, 1);
     };
 
     export let test_ocsp_requests = func {
         last request = decode(ocsp_vectors.requests[1]);
-        let _ = fuzz(request, func(b: uint8[list]) -> bool => results.is_ok(ocsp.parse_request(b)), true, 1);
+        let _ = fuzz(request, func(b: List<uint8>) -> bool => results.is_ok(ocsp.parse_request(b)), true, 1);
     };
 
     export let test_ocsp_responses = func {
         // Every third byte: the response embeds a certificate, and each parse reads it.
         last response = decode(ocsp_vectors.responses[7 * 2 + 1]);
-        let _ = fuzz(response, func(b: uint8[list]) -> bool => results.is_ok(ocsp.parse_response(b)), true, 3);
+        let _ = fuzz(response, func(b: List<uint8>) -> bool => results.is_ok(ocsp.parse_response(b)), true, 3);
     };
 
     export let test_sct_lists_and_cascades = func {
         last list = decode(ct_vectors.generated[1]);
-        let _ = fuzz(list, func(b: uint8[list]) -> bool => results.is_ok(transparency.parse_list(b)), true, 1);
+        let _ = fuzz(list, func(b: List<uint8>) -> bool => results.is_ok(transparency.parse_list(b)), true, 1);
         last cascade = decode(crlite_vectors.cascades[1]);
         // A cascade's bits are data, so most mutations still parse; none may trap.
-        let _ = fuzz(cascade, func(b: uint8[list]) -> bool => results.is_ok(crlite.parse(b)), false, 1);
+        let _ = fuzz(cascade, func(b: List<uint8>) -> bool => results.is_ok(crlite.parse(b)), false, 1);
     };
 
     export let test_text_inputs_with_non_ascii = func {
@@ -121,7 +121,7 @@ let ParserFuzzTests = module (
         test.assert_none(host_name.parse_ip("1.2.3.é"));
         // Every byte value as a one-line PEM body, and as explanatory text.
         for (let b = 0; b < 256; b += 7) {
-            let bytes: uint8[list] = new([65, 65, b as uint8, 61]);
+            let bytes: List<uint8> = new([65, 65, b as uint8, 61]);
             let _ = pem.decode_all("-----BEGIN X-----\n" + utf8.decode_lossy(bytes) + "\n-----END X-----\n");
             let _ = pem.decode_all(utf8.decode_lossy(bytes) + "\n");
         }

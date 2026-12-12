@@ -1,16 +1,16 @@
 // test-options: --gpu=off --deny-entropy --max-steps 3000000000
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let oprf = import:Std.Crypto.Advanced.Oprf;
-let test = import:Std.Test;
-let vectors = import:Decaf448Vectors;
-let suite_vectors = import:OprfSuitesVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Oprf as oprf;
+import Std.Test as test;
+import Decaf448Vectors as vectors;
+import OprfSuitesVectors as suite_vectors;
 
 let Decaf448Tests = module (
-    let bytes = func(value: string) -> uint8[list] => test.assert_ok(hex.decode(value));
+    let bytes = func(value: string) -> List<uint8> => test.assert_ok(hex.decode(value));
 
-    let scalar = func(value: uint8) -> uint8[list] {
-        let out: uint8[list] = new([value]);
+    let scalar = func(value: uint8) -> List<uint8> {
+        let out: List<uint8> = new([value]);
         for (let i = 1; i < 56; i++) {
             out.append(0);
         }
@@ -76,8 +76,8 @@ let Decaf448Tests = module (
         last server = test.assert_ok(oprf.generate_key_pair(oprf.Mode.Partial, random, suite));
         defer server.wipe();
         last client = new oprf.Client(oprf.Mode.Partial, server.public_key_bytes(), suite);
-        last input: uint8[list] = new([2, 3, 4]);
-        last info: uint8[list] = new([5, 6]);
+        last input: List<uint8> = new([2, 3, 4]);
+        last info: List<uint8> = new([5, 6]);
         last state = test.assert_ok(client.blind(input, info, random));
         last response = test.assert_ok(server.evaluate(state.blinded_element(), info, random));
         last result = test.assert_ok(state.finalize(response.evaluated_element(), response.encoded_proof()));

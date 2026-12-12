@@ -1,0 +1,7 @@
+// A string chain whose statement lowering leaves at an error is not E0287:
+// the types of its operands are not final there, so the statement's own
+// error stands alone.
+const f = func(a: string) -> int32 {
+    let t: int32 = (a .. a) + 1;
+    return t;
+};

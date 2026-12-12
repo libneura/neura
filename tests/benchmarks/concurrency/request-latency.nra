@@ -3,21 +3,21 @@
 // that owns a table and then doing a little work of its own. The latency of a
 // request is the time from its spawn event to its finish event in the trace
 // (--trace-events with --trace-wall-time).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Collections.Map as maps;
 
 const requests: int = 2000;
 
-let Lookup = enum (Get { key: int, reply: channels.Sender<int> });
+const Lookup = enum (Get { key: int, reply: channels.Sender<int> });
 
-let table_owner = func(incoming: channels.Receiver<Lookup>) {
+const table_owner = func(incoming: channels.Receiver<Lookup>) {
     let table = maps.create<int, int>();
     for (let key: int = 0; key < 256; key++) {
         table.set(key, key * key);
     }
-    do {
+    loop {
         match (incoming.receive()) {
             channels.Received.Value(lookup) => {
                 match (lookup) {
@@ -33,8 +33,8 @@ let table_owner = func(incoming: channels.Receiver<Lookup>) {
     }
 };
 
-let request = func(index: int, owner: channels.Sender<Lookup>, results: channels.Sender<int>) {
-    let [reply, answer, closer] = channels.open<int>(1);
+const request = func(index: int, owner: channels.Sender<Lookup>, results: channels.Sender<int>) {
+    let (reply, answer, closer) = channels.open<int>(1);
     owner.send(Lookup.Get { key: index % 256, reply: reply });
     let value = match (answer.receive()) {
         channels.Received.Value(found) => found,
@@ -48,9 +48,9 @@ let request = func(index: int, owner: channels.Sender<Lookup>, results: channels
 
 // The results channel holds every answer, so a finished request never waits
 // for the collector.
-let serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
+const serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
     let total: int64 = 0;
-    let [results, collected, results_closer] = channels.open<int>(requests);
+    let (results, collected, results_closer) = channels.open<int>(requests);
     scope {
         for (let index: int = 0; index < requests; index++) {
             spawn request(index, owner, results);
@@ -68,8 +68,8 @@ let serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let [owner, incoming, owner_closer] = channels.open<Lookup>(64);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let (owner, incoming, owner_closer) = channels.open<Lookup>(64);
         scope {
             spawn table_owner(incoming);
             console.print_line(serve_all(owner).to_string());

@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let frozen = import:Std.Collections.Frozen;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
+import Std.Core.Error as error;
+import Std.Collections.Frozen as frozen;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
 
 /// @brief The router: path patterns mapped to components, a location kept in a `ui.State`, and the
 /// document's history through the root's `ui.HistoryHost`.
@@ -11,99 +11,101 @@ let ui = import:Std.Ui;
 /// of the route its location matches, and replaces that child when the location changes. Mounted
 /// on a host that keeps history, it starts at the host's location (a deep link), `navigate` adds a
 /// history entry, and a navigation the program did not make (back, forward) moves it in a turn.
-#Since("0.3.0")
+.Since("0.3.0")
 export let Routing = module (
     /// @brief The parameter values of a matched route, by name, percent-decoded.
-    #[Final, Immutable]
-    export let Params = class (
+    .[Immutable]
+    export const Params = class (
         last names: frozen.FrozenList<string>;
         last values: frozen.FrozenList<string>;
 
-        #Internal
-        export let init = func(names: frozen.FrozenList<string>, values: frozen.FrozenList<string>) => set;
+        .Internal
+        export const init = func(names: frozen.FrozenList<string>, values: frozen.FrozenList<string>) {
+            instance.names = names;
+            instance.values = values;
+        };
 
         /// @brief The value of the parameter `name`; traps when the route has no such parameter.
-        export let get = func(name: string) -> string {
+        export const get = func(name: string) -> string {
             last at = names.index_of(name);
             if (at < 0) {
-                trap_with_message("the route has no parameter '" .. name .. "'");
+                trap_with_message("the route has no parameter '" + name + "'");
             }
             return values.get(at);
         };
 
         /// @brief Reports whether the route has a parameter `name`.
-        export let has = func(name: string) -> bool => names.index_of(name) >= 0;
+        export const has = func(name: string) -> bool => names.index_of(name) >= 0;
 
         /// @brief The number of parameters.
-        export let count = func -> int => names.length();
+        export const count = func -> int => names.length();
 
         /// @brief `{name=value, ...}` in the pattern's order.
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "{";
             for (let i = 0; i < names.length(); i++) {
                 if (i > 0) {
-                    text ..= ", ";
+                    text += ", ";
                 }
-                text ..= names.get(i) .. "=" .. values.get(i);
+                text += names.get(i) + "=" + values.get(i);
             }
-            return text .. "}";
+            return text + "}";
         };
 
         /// @brief Other parameters with equal names and values in the same order.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Params) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Params) {
                 return false;
             }
             return to_string() == that.to_string();
         };
 
         /// @brief The hash of the text.
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override const hash_code = func -> uint32 => to_string().hash_code();
     );
 
     /// @brief Where the router is: the path, the query after `?`, the pattern it matched (empty when
     /// none did) and the route's parameters.
-    #[Final, Immutable]
-    export let Location = class (
+    .[Immutable]
+    export const Location = class (
         export last path: string;
         export last query: string;
         export last route: string;
         export last params: Params;
 
-        #Internal
-        export let init = func(path: string, query: string, route: string, params: Params) => set;
+        .Internal
+        export const init = func(path: string, query: string, route: string, params: Params) {
+            instance.path = path;
+            instance.query = query;
+            instance.route = route;
+            instance.params = params;
+        };
 
         /// @brief Reports whether a route matched.
-        export let matched = func -> bool => route != "";
+        export const matched = func -> bool => route != "";
 
         /// @brief The path, with `?` and the query when there is one.
-        export let.override to_string = func -> string {
-            return if (query == "") -> path else -> path .. "?" .. query;
+        export override const to_string = func -> string {
+            return if (query == "") path else path + "?" + query;
         };
 
         /// @brief Another location with the same path, query and route.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Location) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Location) {
                 return false;
             }
             return path == that.path && query == that.query && route == that.route;
         };
 
         /// @brief Combines the hashes of the path, query and route.
-        export let.override hash_code = func -> uint32 => path.hash_code() ^ query.hash_code() ^ route.hash_code();
+        export override const hash_code = func -> uint32 => path.hash_code() ^ query.hash_code() ^ route.hash_code();
     );
 
     /// One route: its pattern, the pattern's segments, and the factory of its component.
-    #[Final, NotThreadSafe]
-    let Route = class (
-        export last pattern: string;
-        export last segments: string[list];
-        export last make: func(Params) -> ui.Component;
-
-        export let init = func(pattern: string, segments: string[list], make: func(Params) -> ui.Component) => set;
-
+    .[NotThreadSafe]
+    const Route = class (export pattern: string, export segments: List<string>, export make: func(Params) -> ui.Component) (
         /// @brief `Route(` the pattern `)`.
-        export let.override to_string = func -> string => "Route(" .. pattern .. ")";
+        export override const to_string = func -> string => "Route(" + pattern + ")";
     );
 
     let empty_view = html() {
@@ -116,24 +118,24 @@ export let Routing = module (
 
     /// @brief Paths to components, and the location that chooses one. Build it, `add` the routes,
     /// and mount `component()` (or embed it with `ui.slot`).
-    #[Final, NotThreadSafe]
-    export let Router = class (
-        let routes: Route[list] = new;
+    .[NotThreadSafe]
+    export const Router = class (
+        let routes: List<Route> = new;
         let fallback: func(string) -> ui.Component;
         let has_fallback: bool = false;
         /// @brief The current location; the router's component renders it.
         export last location: ui.State<Location>;
-        let outlet: ui.Component = nil;
-        let page: ui.Component = nil;
+        let outlet: ui.Component? = nil;
+        let page: ui.Component? = nil;
         let page_key: string = "";
         let page_made: bool = false;
-        let history: ui.HistoryHost = nil;
+        let history: ui.HistoryHost? = nil;
         // Set when `href` answered in the hash form before the router knew its host.
         let early_links: bool = false;
-        let listening: ui.Subscription = nil;
+        let listening: ui.Subscription? = nil;
 
         /// @brief A router with no routes, at `/`.
-        export let init = func {
+        export const init = func {
             location = new ui.State<Location>(new Location("/", "", "", no_params()));
             fallback = new func(path: string) -> ui.Component =>
                 ui.component<bool>(new ui.State<bool>(false), new func(unused: bool) -> ui.View => empty_view());
@@ -142,12 +144,12 @@ export let Routing = module (
         /// @brief Adds a route. `pattern` is absolute, with literal segments and `{name}` parameters
         /// of distinct names (`/`, `/parts`, `/parts/{id}`). An invalid pattern, or one with the same
         /// shape as an earlier route (`/{a}` after `/{b}`), traps. `make` is retained.
-        export let add = func(pattern: string, make: func(Params) -> ui.Component) {
+        export const add = func(pattern: string, make: func(Params) -> ui.Component) {
             last segments = pattern_segments(pattern);
             last shape = shape_of(segments);
             for (let i = 0; i < routes.length; i++) {
                 if (shape_of(routes[i].segments) == shape) {
-                    trap_with_message("route " .. pattern .. " conflicts with route " .. routes[i].pattern);
+                    trap_with_message("route " + pattern + " conflicts with route " + routes[i].pattern);
                 }
             }
             routes.append(new Route(pattern, segments, make));
@@ -156,68 +158,72 @@ export let Routing = module (
 
         /// @brief Sets the component shown when no route matches; it receives the path. The default
         /// shows an empty, hidden element. `make` is retained.
-        export let otherwise = func(make: func(string) -> ui.Component) {
+        export const otherwise = func(make: func(string) -> ui.Component) {
             fallback = make;
             has_fallback = true;
         };
 
         /// @brief The router's component, made on the first call. It embeds the component of the
         /// current route.
-        export let component = func -> ui.Component {
-            if (outlet != nil) {
-                return outlet;
+        export const component = func -> ui.Component {
+            if (let cached = outlet; cached) {
+                return cached;
             }
             last self = instance;
-            outlet = ui.component<Location>(location, new func(at: Location) -> ui.View =>
+            last created: ui.Component? = ui.component<Location>(location, new func(at: Location) -> ui.View =>
                 outlet_view(ui.slot(self.page_for(at))));
-            outlet.mount_actions.append(new func(root: ui.Root) {
+            if (!created) {
+                trap_with_message("the router did not create an outlet component");
+            }
+            outlet = created;
+            created.mount_actions.append(new func(root: ui.Root) {
                 self.attach(root);
             });
-            outlet.unmount_actions.append(new func() {
+            created.unmount_actions.append(new func() {
                 self.detach();
             });
-            return outlet;
+            return created;
         };
 
         /// @brief Goes to `path`: adds a history entry when the router is mounted on a host that keeps
         /// history, and sets the location. `path` is absolute and may end with a query; an invalid
         /// path traps.
-        export let navigate = func(path: string) {
+        export const navigate = func(path: string) {
             check_path(path);
             let current = path;
-            if (history != nil) {
-                current = history.push_location(path);
+            if (let host = history; host) {
+                current = host.push_location(path);
             }
             location.set(resolve(current));
         };
 
         /// @brief As `navigate`, but replaces the current history entry.
-        export let replace = func(path: string) {
+        export const replace = func(path: string) {
             check_path(path);
             let current = path;
-            if (history != nil) {
-                current = history.replace_location(path);
+            if (let host = history; host) {
+                current = host.replace_location(path);
             }
             location.set(resolve(current));
         };
 
         /// @brief The `href` of a link to `path`: the host's form when mounted on a host that keeps
         /// history (`#/parts/7` for hash routing), and the hash form otherwise.
-        export let link = func(path: string) -> ui.Url => ui.url(href(path));
+        export const link = func(path: string) -> ui.Url => ui.url(href(path));
 
         /// @brief The text of `link(path)`.
-        export let href = func(path: string) -> string {
+        export const href = func(path: string) -> string {
             check_path(path);
-            if (history != nil) {
-                return history.link(path);
+            if (let host = history; host) {
+                return host.link(path);
             }
             early_links = true;
-            return "#" .. path;
+            return "#" + path;
         };
 
         /// @brief A click handler that navigates to `path`; bind it with `on:click.prevent_default`
         /// on the link whose `href` is `link(path)`.
-        export let on_link = func(path: string) -> func(ui.ClickEvent) -> void {
+        export const on_link = func(path: string) -> func(ui.ClickEvent) -> void {
             check_path(path);
             last self = instance;
             return new func(event: ui.ClickEvent) {
@@ -227,7 +233,7 @@ export let Routing = module (
 
         /// @brief The location `path` resolves to with the current routes: the route that matches it,
         /// a literal segment winning over a parameter, and its parameters.
-        export let resolve = func(path: string) -> Location {
+        export const resolve = func(path: string) -> Location {
             check_path(path);
             let target = path;
             let query = "";
@@ -241,11 +247,11 @@ export let Routing = module (
                 target = target.slice(0, question);
             }
             last parts = path_segments(target);
-            let best: Route = nil;
-            let best_values: string[list] = new;
+            let best: Route? = nil;
+            let best_values: List<string> = new;
             for (let i = 0; i < routes.length; i++) {
                 last route = routes[i];
-                last values: string[list] = new;
+                last values: List<string> = new;
                 if (matches(route.segments, parts, values) && (best == nil || more_specific(route, best))) {
                     best = route;
                     best_values = values;
@@ -254,7 +260,7 @@ export let Routing = module (
             if (best == nil) {
                 return new Location(target, query, "", no_params());
             }
-            last names: string[list] = new;
+            last names: List<string> = new;
             for (let i = 0; i < best.segments.length; i++) {
                 if (is_parameter(best.segments[i])) {
                     last segment = best.segments[i];
@@ -266,41 +272,52 @@ export let Routing = module (
         };
 
         /// @brief The number of routes.
-        export let route_count = func -> int => routes.length;
+        export const route_count = func -> int => routes.length;
 
         /// @brief The component of the current route as last rendered, or nil before the first render.
-        export let current_page = func -> ui.Component => page;
+        export const current_page = func -> ui.Component? => page;
 
-        #Internal
-        export let page_for = func(at: Location) -> ui.Component {
-            last key = at.route .. " " .. at.to_string();
+        .Internal
+        export const page_for = func(at: Location) -> ui.Component {
+            last key = at.route + " " + at.to_string();
             if (page_made && key == page_key) {
-                return page;
+                last cached = page;
+                if (!cached) {
+                    trap_with_message("the router did not cache a page component");
+                }
+                return cached;
             }
+            let next: ui.Component? = nil;
             if (at.matched()) {
                 for (let i = 0; i < routes.length; i++) {
                     if (routes[i].pattern == at.route) {
                         last make = routes[i].make;
-                        page = make(at.params);
+                        next = make(at.params);
+                        break;
                     }
                 }
             } else {
                 last make = fallback;
-                page = make(at.path);
+                next = make(at.path);
             }
+            if (!next) {
+                trap_with_message("the router did not create a page component for " + at.path);
+            }
+            page = next;
             page_key = key;
             page_made = true;
-            return page;
+            return next;
         };
 
-        #Internal
-        export let attach = func(root: ui.Root) {
-            history = root.history();
-            if (history != nil) {
-                location.set(resolve(history.location()));
+        .Internal
+        export const attach = func(root: ui.Root) {
+            last host = root.history();
+            history = host;
+            if (host) {
+                location.set(resolve(host.location()));
                 // A parent that rendered its links before this router mounted wrote them in the hash form; under
                 // another routing form, the turn renders them again.
-                if (early_links && history.link("/") != "#/") {
+                if (early_links && host.link("/") != "#/") {
                     root.render_all_again();
                 }
             }
@@ -311,18 +328,18 @@ export let Routing = module (
             });
         };
 
-        #Internal
-        export let detach = func {
-            if (listening != nil) {
-                listening.close();
+        .Internal
+        export const detach = func {
+            if (let handle = listening; handle) {
+                handle.close();
                 listening = nil;
             }
             history = nil;
         };
 
         /// @brief `Router(` the number of routes `, at ` the location `)`.
-        export let.override to_string = func -> string =>
-            "Router(" .. routes.length.to_string() .. " routes, at " .. location.get().to_string() .. ")";
+        export override const to_string = func -> string =>
+            "Router(" + routes.length.to_string() + " routes, at " + location.get().to_string() + ")";
     );
 
     let no_params = func -> Params => new Params(frozen.empty<string>(), frozen.empty<string>());
@@ -331,43 +348,43 @@ export let Routing = module (
         segment.byte_length >= 2 && segment.byte_at(0) == 123 && segment.byte_at(segment.byte_length - 1) == 125;
 
     // `/` is no segment; `/parts/7` is two. A trailing slash adds none.
-    let path_segments = func(path: string) -> string[list] {
-        last parts: string[list] = new;
+    let path_segments = func(path: string) -> List<string> {
+        last parts: List<string> = new;
         if (path == "/") {
             return parts;
         }
         last pieces = strings.split(path.slice(1, path.byte_length), "/");
         for (let i = 0; i < pieces.length; i++) {
-            if (not (i == pieces.length - 1 && pieces[i] == "")) {
+            if (!(i == pieces.length - 1 && pieces[i] == "")) {
                 parts.append(pieces[i]);
             }
         }
         return parts;
     };
 
-    let pattern_segments = func(pattern: string) -> string[list] {
+    let pattern_segments = func(pattern: string) -> List<string> {
         if (pattern.byte_length == 0 || pattern.byte_at(0) != 47) {
-            trap_with_message("invalid route pattern '" .. pattern .. "': a pattern begins with '/'");
+            trap_with_message("invalid route pattern '" + pattern + "': a pattern begins with '/'");
         }
         if (pattern == "/") {
             return new;
         }
         last pieces = strings.split(pattern.slice(1, pattern.byte_length), "/");
-        last names: string[list] = new;
+        last names: List<string> = new;
         for (let i = 0; i < pieces.length; i++) {
             last piece = pieces[i];
             if (piece == "") {
-                trap_with_message("invalid route pattern '" .. pattern .. "': a segment is empty");
+                trap_with_message("invalid route pattern '" + pattern + "': a segment is empty");
             }
             if (is_parameter(piece)) {
                 last name = piece.slice(1, piece.byte_length - 1);
-                if (not is_name(name)) {
-                    trap_with_message("invalid route pattern '" .. pattern .. "': '" .. name .. "' is not a parameter name");
+                if (!is_name(name)) {
+                    trap_with_message("invalid route pattern '" + pattern + "': '" + name + "' is not a parameter name");
                 }
                 for (let j = 0; j < names.length; j++) {
                     if (names[j] == name) {
-                        trap_with_message("invalid route pattern '" .. pattern .. "': the parameter '" .. name
-                            .. "' appears twice");
+                        trap_with_message("invalid route pattern '" + pattern + "': the parameter '" + name
+                            + "' appears twice");
                     }
                 }
                 names.append(name);
@@ -376,8 +393,8 @@ export let Routing = module (
                     last byte = piece.byte_at(k);
                     if (byte <= 32 || byte == 127 || byte == 123 || byte == 125 || byte == 42 || byte == 63
                         || byte == 35 || byte == 37) {
-                        trap_with_message("invalid route pattern '" .. pattern .. "': segment '" .. piece
-                            .. "' has a character a literal segment cannot have");
+                        trap_with_message("invalid route pattern '" + pattern + "': segment '" + piece
+                            + "' has a character a literal segment cannot have");
                     }
                 }
             }
@@ -393,7 +410,7 @@ export let Routing = module (
             last byte = name.byte_at(i);
             last letter = (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
             last digit = byte >= 48 && byte <= 57;
-            if (not letter && not (digit && i > 0)) {
+            if (!letter && !(digit && i > 0)) {
                 return false;
             }
         }
@@ -401,13 +418,13 @@ export let Routing = module (
     };
 
     // The pattern with every parameter written `{}`: two routes of one shape match the same paths.
-    let shape_of = func(segments: string[list]) -> string {
+    let shape_of = func(segments: List<string>) -> string {
         let text = "";
         for (let i = 0; i < segments.length; i++) {
             if (is_parameter(segments[i])) {
-                text ..= "/{}";
+                text += "/{}";
             } else {
-                text ..= "/" .. segments[i];
+                text += "/" + segments[i];
             }
         }
         return text;
@@ -416,8 +433,8 @@ export let Routing = module (
     // A literal segment wins over a parameter at the first position where the two routes differ.
     let more_specific = func(candidate: Route, best: Route) -> bool {
         for (let i = 0; i < candidate.segments.length; i++) {
-            last literal = not is_parameter(candidate.segments[i]);
-            last other = not is_parameter(best.segments[i]);
+            last literal = !is_parameter(candidate.segments[i]);
+            last other = !is_parameter(best.segments[i]);
             if (literal != other) {
                 return literal;
             }
@@ -425,7 +442,7 @@ export let Routing = module (
         return false;
     };
 
-    let matches = func(segments: string[list], parts: string[list], values: string[list]) -> bool {
+    let matches = func(segments: List<string>, parts: List<string>, values: List<string>) -> bool {
         if (segments.length != parts.length) {
             return false;
         }
@@ -456,7 +473,7 @@ export let Routing = module (
         if (byte >= 65 && byte <= 70) {
             return (byte - 55) as int;
         }
-        return if (byte >= 97 && byte <= 102) -> (byte - 87) as int else -> -1;
+        return if (byte >= 97 && byte <= 102) (byte - 87) as int else -1;
     };
 
     // `%2F` and the other escapes become their bytes; a malformed escape or invalid UTF-8 is Err.
@@ -464,7 +481,7 @@ export let Routing = module (
         if (strings.index_of(text, "%") < 0) {
             return result.Result<string>.Ok(text);
         }
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             last byte = text.byte_at(i);
@@ -491,7 +508,7 @@ export let Routing = module (
 
     let check_path = func(path: string) {
         if (path.byte_length == 0 || path.byte_at(0) != 47) {
-            trap_with_message("invalid route path '" .. path .. "': a path begins with '/'");
+            trap_with_message("invalid route path '" + path + "': a path begins with '/'");
         }
         if (path.byte_length > 8192) {
             trap_with_message("invalid route path: a path is at most 8 KiB");

@@ -1,15 +1,15 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief Measures elapsed time with a Clock's monotonic reading (Stdlib.md section 12.1). Time accumulates
 /// across start and stop pairs until reset.
-/// @see [Std.Time.Stopwatch](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Stopwatch)
-#Since("0.1.0")
+/// @see [Std.Time.Stopwatch](https://github.com/libneura/neura/wiki/Stdlib-Time-Stopwatch)
+.Since("0.1.0")
 export let Stopwatch = module (
     /// @brief A clock-backed accumulator for one or more elapsed intervals.
-    #NotThreadSafe
+    .NotThreadSafe
     export let Stopwatch = class (
         /// @brief The clock supplying monotonic readings.
         last source: Clock;
@@ -49,7 +49,7 @@ export let Stopwatch = module (
         /// @brief Stops measuring and keeps the time so far. Traps with "invalid state: stopwatch is stopped"
         /// when it is not running; a failed clock read is returned and leaves it running.
         export let stop = func -> result.Result<Unit> {
-            if (not is_running) {
+            if (!is_running) {
                 trap_with_message("invalid state: stopwatch is stopped");
             }
             match (source.monotonic()) {
@@ -72,9 +72,9 @@ export let Stopwatch = module (
 
         /// @brief The time measured so far, including the current run. A stopped stopwatch does not read the
         /// clock.
-        #NoDiscard
+        .NoDiscard
         export let elapsed = func -> result.Result<Duration> {
-            return result.Result<Duration>.Ok(accumulated) unless is_running;
+            return unless (is_running) result.Result<Duration>.Ok(accumulated);
             return match (source.monotonic()) {
                 result.Result.Ok(reading) => result.Result<Duration>.Ok(accumulated.plus(reading.minus(started_at))),
                 result.Result.Err(failure) => result.Result<Duration>.Err(failure),
@@ -82,10 +82,10 @@ export let Stopwatch = module (
         };
 
         /// @brief Names the stopwatch and whether it runs.
-        export let.override to_string = func -> string => "Stopwatch(" .. (is_running ? "running" : "stopped") .. ")";
+        export override let to_string = func -> string => "Stopwatch(" + (if (is_running) "running" else "stopped") + ")";
     );
 
     /// @brief A stopped stopwatch over `time_source`.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let create = func(time_source: Clock) -> Stopwatch => new(time_source);
 );

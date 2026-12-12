@@ -1,16 +1,16 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief A Clock for tests (Stdlib.md section 12.1): it reads an instant that only set, advance, and sleep
 /// change, and it never fails.
-/// @see [Std.Time.FixedClock](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-FixedClock)
-#Since("0.1.0")
+/// @see [Std.Time.FixedClock](https://github.com/libneura/neura/wiki/Stdlib-Time-FixedClock)
+.Since("0.1.0")
 export let FixedClock = module (
     /// @brief A manually controlled clock with independent wall and monotonic readings.
-    #NotThreadSafe
+    .NotThreadSafe
     export let FixedClock = class implements Clock (
         /// @brief The current simulated instant.
         let current: instant.Instant;
@@ -23,11 +23,11 @@ export let FixedClock = module (
         };
 
         /// @brief Returns the current simulated wall-clock reading.
-        #[NoDiscard, Pure]
+        .[NoDiscard, Pure]
         export let now = func -> result.Result<instant.Instant> => result.Result<instant.Instant>.Ok(current);
 
         /// @brief Starts at zero and grows only with advance and sleep, so set never moves it.
-        #[NoDiscard, Pure]
+        .[NoDiscard, Pure]
         export let monotonic = func -> result.Result<Duration> => result.Result<Duration>.Ok(elapsed);
 
         /// @brief Advances by a positive duration and returns at once; a zero or negative duration does
@@ -55,10 +55,10 @@ export let FixedClock = module (
         };
 
         /// @brief Names the clock and its current reading.
-        export let.override to_string = func -> string => "FixedClock(" .. current.to_string() .. ")";
+        export override let to_string = func -> string => "FixedClock(" + current.to_string() + ")";
     );
 
     /// @brief Creates a clock starting at the supplied instant.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of = func(start: instant.Instant) -> FixedClock => new(start);
 );

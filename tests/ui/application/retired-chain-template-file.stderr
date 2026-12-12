@@ -1,0 +1,23 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/view.html:1:6
+  |
+1 | @if (count == 3 or 4) {
+  |      ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+help: write each comparison
+  |
+1 | @if (count == 3 || count == 4) {
+  |                 ~~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/view.html:2:15
+  |
+2 |     <b>{shown(count != 5 and 6)}</b>
+  |               ^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+help: write each comparison
+  |
+2 |     <b>{shown(count != 5 && count != 6)}</b>
+  |                          ~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0292`.

@@ -1,0 +1,4 @@
+// An artifact imported without a module selector has no name of its own:
+// its import statement needs 'as' (E0712). With a selector it binds the
+// selected module's name.
+import "lib/stats.nir";

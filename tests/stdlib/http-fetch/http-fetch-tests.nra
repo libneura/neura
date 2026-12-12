@@ -1,13 +1,16 @@
-let durations = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let http = import:Std.Net.Http.Fetch;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Time.Duration as durations;
+import Std.Core.Error as error;
+import Std.Net.Http.Fetch as http;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
-// Std.Net.Http.Fetch without the host: requests, responses and the classification of errors. Sending needs a
-// host that serves neura.http.fetch, which a native run does not (traps/native-send.nra); the browser cases are
-// tests/apps/web/fetch-check.py.
+// Requests, responses, error classification and the default native capability policy.
 let FetchTests = module (
+    export let test_native_fetch_is_denied_by_default = func {
+        last failure = test.assert_err<http.Response>(http.get("http://127.0.0.1:9/"));
+        test.assert(http.failure_of(failure) == http.FetchFailure.CapabilityDenied);
+    };
+
     export let test_request_defaults = func() -> void {
         let request = http.request("GET", "https://api.example.com/items");
         test.assert_equal_string("GET", request.method);
@@ -31,16 +34,16 @@ let FetchTests = module (
         test.assert_equal_string("application/json", headers[0][1]);
         test.assert_equal_string("Content-Type", headers[1][0]);
         test.assert_equal_string("text/plain", headers[1][1]);
-        test.assert_equal<uint8[list]>(strings.to_bytes("café"), changed.body);
+        test.assert_equal<List<uint8>>(strings.to_bytes("café"), changed.body);
         test.assert_equal_int64(250000000, changed.timeout.to_nanos());
         test.assert(changed.credentials == http.Credentials.Include);
     };
 
     export let test_response_members = func() -> void {
-        let pairs: [string, string][list] = new;
-        pairs.append(["content-type", "text/plain"]);
-        pairs.append(["x-count", "2"]);
-        pairs.append(["X-Count", "3"]);
+        let pairs: List<(string, string)> = new;
+        pairs.append(("content-type", "text/plain"));
+        pairs.append(("x-count", "2"));
+        pairs.append(("X-Count", "3"));
         let response = new http.Response(404, pairs, strings.to_bytes("missing"));
         test.assert(!response.ok());
         test.assert_equal_string("missing", test.assert_ok<string>(response.text()));
@@ -48,14 +51,14 @@ let FetchTests = module (
         test.assert_none<string>(response.header("etag"));
         test.assert_equal_int32(3, response.headers().length);
         test.assert_equal_string("Response(404, 7 bytes)", response.to_string());
-        let empty: [string, string][list] = new;
+        let empty: List<(string, string)> = new;
         test.assert(new http.Response(204, empty, new).ok());
     };
 
     export let test_text_of_invalid_utf8_is_an_error = func() -> void {
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         bytes.append(255);
-        let empty: [string, string][list] = new;
+        let empty: List<(string, string)> = new;
         test.assert_err<string>(new http.Response(200, empty, bytes).text());
     };
 

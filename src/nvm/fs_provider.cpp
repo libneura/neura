@@ -19,6 +19,11 @@
 #include <variant>
 #include <vector>
 #else
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -126,24 +131,13 @@ Checked check_path(const Capabilities& capabilities, const std::vector<ResolvedP
 
 #else
 
-// Checks a path argument against the capability and returns the path to
-// hand to the operating system, or an error code.
-struct Checked {
-    std::string path;
-    std::uint32_t error = 0;
-};
+// The check is shared with the other services that take a path
+// (provider_internal.hpp, check_path_at).
+using Checked = CheckedPath;
 
 Checked check_path(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
                    const std::string& path, bool follow_last) {
-    if (!capabilities.fs) return {{}, host_error::capability_denied};
-    if (!usable_text(path)) return {{}, host_error::invalid_input};
-    if (prefixes.empty()) return {path, 0};
-    const auto resolved = resolve_path(path, follow_last);
-    if (resolved.error != 0) return {{}, resolved.error};
-    for (const auto& prefix : prefixes) {
-        if (resolved.within(prefix)) return {resolved.text(), 0};
-    }
-    return {{}, host_error::capability_denied};
+    return check_path_at(capabilities, prefixes, path, follow_last);
 }
 
 #endif
@@ -653,6 +647,16 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
         if (to.error != 0) return fail(to.error);
         return completion(rename_entry(from.path, to.path));
     });
+
+    // Removing a tree through handles relative to their directory is not
+    // implemented on Windows: the service answers unsupported after the
+    // check, and Std.Fs.Fs.remove_tree then removes the tree by path, entry
+    // by entry (docs/runtime/NVM.md, "File services").
+    add(signature("neura.fs.remove_tree", {text()}, void_type()), [=](const HostRequest& request) {
+        const auto checked = check_path(*granted, *allowed, request.arguments.at(0).bytes, false);
+        if (checked.error != 0) return fail(checked.error);
+        return fail(host_error::unsupported);
+    });
 }
 
 void close_files(StandardServices::Tables& tables) {
@@ -665,14 +669,126 @@ void close_files(StandardServices::Tables& tables) {
 
 namespace {
 
-int retry_open(const char* path, int flags) {
-    for (;;) {
-        const int descriptor = ::open(path, flags | O_CLOEXEC, 0666);
-        if (descriptor >= 0 || errno != EINTR) return descriptor;
-    }
+HostCompletion errno_failure() { return fail(host_error::from_errno(errno)); }
+
+// Opens the directory `name` in `directory` for listing, without following
+// a link in its place when `restricted`.
+int open_directory(int directory, const std::string& name, bool restricted) {
+    return retry_openat(directory, name.c_str(), O_RDONLY | O_DIRECTORY | (restricted ? O_NOFOLLOW : 0));
 }
 
-HostCompletion errno_failure() { return fail(host_error::from_errno(errno)); }
+// The names in an open directory but "." and "..", sorted by their bytes.
+// Takes the descriptor; `error` is set on failure.
+std::vector<std::string> directory_names(int descriptor, int& error, DIR*& stream) {
+    std::vector<std::string> names;
+    stream = ::fdopendir(descriptor);
+    if (stream == nullptr) {
+        error = errno;
+        ::close(descriptor);
+        return names;
+    }
+    for (;;) {
+        errno = 0;
+        const auto* entry = ::readdir(stream);
+        if (entry == nullptr) break;
+        std::string name(entry->d_name);
+        if (name == "." || name == "..") continue;
+        names.push_back(std::move(name));
+    }
+    error = errno;
+    // std::string compares as unsigned bytes, which is UTF-8 byte order.
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// neura.fs.remove_tree below the checked root: depth first in sorted order,
+// through descriptors. Every directory is opened with O_NOFOLLOW from its
+// parent's descriptor, so an entry that is a link, or that became one after
+// it was seen as a directory, is removed as an entry and never descended
+// into, and no path is resolved again below the root.
+std::uint32_t remove_tree(const Checked& root, const std::string& shown) {
+    struct stat info {};
+    if (::fstatat(root.directory, root.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        return host_error::from_errno(errno);
+    }
+    const auto remove_entry = [](int directory, const std::string& name) -> std::uint32_t {
+        if (::unlinkat(directory, name.c_str(), 0) == 0) return 0;
+        const int error = errno;
+        struct stat entry {};
+        if (error == EPERM && ::fstatat(directory, name.c_str(), &entry, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISDIR(entry.st_mode)) {
+            return host_error::is_a_directory;
+        }
+        return host_error::from_errno(error);
+    };
+    if (!S_ISDIR(info.st_mode)) return remove_entry(root.directory, root.name);
+    struct Level {
+        DIR* stream = nullptr;
+        std::vector<std::string> names;
+        std::size_t next = 0;
+        std::string name; // In the parent: the level below holds the parent's descriptor.
+        std::string shown;
+    };
+    std::vector<Level> levels;
+    const auto close_all = [&levels] {
+        for (auto& level : levels) {
+            if (level.stream) ::closedir(level.stream);
+        }
+    };
+    // Opens the directory `name` in `parent` and pushes it; false when it is
+    // not a directory now, so that it is removed as an entry instead.
+    const auto descend = [&levels](int parent, const std::string& name, std::string path,
+                                   std::uint32_t& failure) -> bool {
+        if (fs_checked_hook) fs_checked_hook(path);
+        const int descriptor = open_directory(parent, name, true);
+        if (descriptor < 0) {
+            const int error = errno;
+            if (error == ELOOP || error == ENOTDIR || error == EMLINK) return false;
+            failure = host_error::from_errno(error);
+            return true;
+        }
+        Level level;
+        int error = 0;
+        level.names = directory_names(descriptor, error, level.stream);
+        if (level.stream == nullptr || error != 0) {
+            if (level.stream) ::closedir(level.stream);
+            failure = host_error::from_errno(error);
+            return true;
+        }
+        level.name = name;
+        level.shown = std::move(path);
+        levels.push_back(std::move(level));
+        return true;
+    };
+    std::uint32_t failure = 0;
+    if (!descend(root.directory, root.name, shown, failure)) return remove_entry(root.directory, root.name);
+    while (failure == 0 && !levels.empty()) {
+        auto& level = levels.back();
+        const int directory = ::dirfd(level.stream);
+        if (level.next == level.names.size()) {
+            const auto name = std::move(level.name);
+            ::closedir(level.stream);
+            levels.pop_back();
+            const int parent = levels.empty() ? root.directory : ::dirfd(levels.back().stream);
+            if (::unlinkat(parent, name.c_str(), AT_REMOVEDIR) != 0) {
+                failure = errno == EEXIST ? host_error::directory_not_empty : host_error::from_errno(errno);
+            }
+            continue;
+        }
+        const auto name = level.names[level.next++];
+        struct stat entry {};
+        if (::fstatat(directory, name.c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0) {
+            failure = host_error::from_errno(errno);
+            continue;
+        }
+        const auto path = level.shown + "/" + name;
+        if (!S_ISDIR(entry.st_mode) || !descend(directory, name, path, failure)) {
+            failure = remove_entry(directory, name);
+        }
+    }
+    close_all();
+    return failure;
+}
 
 } // namespace
 
@@ -714,8 +830,15 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
             return fail(host_error::invalid_input);
         }
         if (files->files.size() >= max_open_ids) return fail(host_error::other);
-        const int descriptor = retry_open(checked.path.c_str(), flags);
-        if (descriptor < 0) return errno_failure();
+        // Under prefixes the last component was resolved too: a link there
+        // now was put there after the check.
+        if (checked.restricted) flags |= O_NOFOLLOW;
+        const int descriptor = retry_openat(checked.directory, checked.name.c_str(), flags);
+        if (descriptor < 0) {
+            const int error = errno;
+            if (checked.restricted) return fail(nofollow_failure(checked.directory, checked.name.c_str(), error));
+            return fail(host_error::from_errno(error));
+        }
         struct stat info {};
         if (::fstat(descriptor, &info) == 0 && S_ISDIR(info.st_mode)) {
             ::close(descriptor);
@@ -787,8 +910,11 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
             const auto checked = check_path(*granted, *allowed, request.arguments.at(0).bytes, follow);
             if (checked.error != 0) return fail(checked.error);
             struct stat info {};
-            const int status = follow ? ::stat(checked.path.c_str(), &info) : ::lstat(checked.path.c_str(), &info);
-            if (status != 0) return errno_failure();
+            const int flags = follow && !checked.restricted ? 0 : AT_SYMLINK_NOFOLLOW;
+            if (::fstatat(checked.directory, checked.name.c_str(), &info, flags) != 0) return errno_failure();
+            // A link where the resolution followed none was put there after
+            // the check.
+            if (follow && checked.restricted && S_ISLNK(info.st_mode)) return fail(host_error::capability_denied);
             const auto kind = S_ISREG(info.st_mode) ? RegularFile : S_ISDIR(info.st_mode) ? Directory : OtherKind;
 #ifdef __APPLE__
             const auto modified = info.st_mtimespec;
@@ -803,26 +929,21 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
     add(signature("neura.fs.list", {text()}, text_list()), [=](const HostRequest& request) {
         const auto checked = check_path(*granted, *allowed, request.arguments.at(0).bytes, true);
         if (checked.error != 0) return fail(checked.error);
-        DIR* directory = ::opendir(checked.path.c_str());
-        if (directory == nullptr) return errno_failure();
-        std::vector<std::string> names;
-        bool invalid = false;
-        for (;;) {
-            errno = 0;
-            const auto* entry = ::readdir(directory);
-            if (entry == nullptr) break;
-            const std::string name(entry->d_name);
-            if (name == "." || name == "..") continue;
-            if (!nvr::valid_utf8(name)) invalid = true;
-            names.push_back(name);
+        const int descriptor = open_directory(checked.directory, checked.name, checked.restricted);
+        if (descriptor < 0) {
+            const int error = errno;
+            if (checked.restricted) return fail(nofollow_failure(checked.directory, checked.name.c_str(), error));
+            return fail(host_error::from_errno(error));
         }
-        const int error = errno;
-        ::closedir(directory);
+        int error = 0;
+        DIR* stream = nullptr;
+        auto names = directory_names(descriptor, error, stream);
+        if (stream) ::closedir(stream);
         if (error != 0) return fail(host_error::from_errno(error));
         // A name that is not UTF-8 cannot become a Neura string.
-        if (invalid) return fail(host_error::unsupported);
-        // std::string compares as unsigned bytes, which is UTF-8 byte order.
-        std::sort(names.begin(), names.end());
+        if (!std::all_of(names.begin(), names.end(), [](const std::string& name) { return nvr::valid_utf8(name); })) {
+            return fail(host_error::unsupported);
+        }
         HostValue list;
         for (auto& name : names) list.elements.push_back(bytes_value(std::move(name)));
         return HostCompletion::ok(std::move(list));
@@ -831,7 +952,7 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
     add(signature("neura.fs.make_directory", {text()}, void_type()), [=](const HostRequest& request) {
         const auto checked = check_path(*granted, *allowed, request.arguments.at(0).bytes, false);
         if (checked.error != 0) return fail(checked.error);
-        if (::mkdir(checked.path.c_str(), 0777) != 0) return errno_failure();
+        if (::mkdirat(checked.directory, checked.name.c_str(), 0777) != 0) return errno_failure();
         return HostCompletion::ok();
     });
 
@@ -840,26 +961,47 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
         const auto checked = check_path(*granted, *allowed, request.arguments.at(0).bytes, false);
         if (checked.error != 0) return fail(checked.error);
         if (directory) {
-            if (::rmdir(checked.path.c_str()) == 0) return HostCompletion::ok();
+            if (::unlinkat(checked.directory, checked.name.c_str(), AT_REMOVEDIR) == 0) return HostCompletion::ok();
             // Some systems report a non-empty directory as EEXIST.
             return fail(errno == EEXIST ? host_error::directory_not_empty : host_error::from_errno(errno));
         }
-        if (::unlink(checked.path.c_str()) == 0) return HostCompletion::ok();
+        if (::unlinkat(checked.directory, checked.name.c_str(), 0) == 0) return HostCompletion::ok();
         const int error = errno;
         struct stat info {};
-        if (error == EPERM && ::lstat(checked.path.c_str(), &info) == 0 && S_ISDIR(info.st_mode)) {
+        if (error == EPERM && ::fstatat(checked.directory, checked.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 &&
+            S_ISDIR(info.st_mode)) {
             return fail(host_error::is_a_directory);
         }
         return fail(host_error::from_errno(error));
     });
 
     add(signature("neura.fs.rename", {text(), text()}, void_type()), [=](const HostRequest& request) {
+        // Both paths are checked against the prefixes before either is
+        // walked, and a path outside them is reported first, so a target
+        // outside them is refused even when the source does not exist.
+        std::uint32_t first = 0;
+        for (const auto index : {0, 1}) {
+            const auto error = check_path_at(*granted, *allowed, request.arguments.at(index).bytes, false, false).error;
+            if (error == host_error::capability_denied) return fail(error);
+            if (first == 0) first = error;
+        }
+        if (first != 0) return fail(first);
         const auto from = check_path(*granted, *allowed, request.arguments.at(0).bytes, false);
         if (from.error != 0) return fail(from.error);
         const auto to = check_path(*granted, *allowed, request.arguments.at(1).bytes, false);
         if (to.error != 0) return fail(to.error);
-        if (::rename(from.path.c_str(), to.path.c_str()) == 0) return HostCompletion::ok();
+        if (::renameat(from.directory, from.name.c_str(), to.directory, to.name.c_str()) == 0) {
+            return HostCompletion::ok();
+        }
         return fail(errno == EEXIST ? host_error::directory_not_empty : host_error::from_errno(errno));
+    });
+
+    add(signature("neura.fs.remove_tree", {text()}, void_type()), [=](const HostRequest& request) {
+        const auto& path = request.arguments.at(0).bytes;
+        const auto checked = check_path(*granted, *allowed, path, false);
+        if (checked.error != 0) return fail(checked.error);
+        const auto failure = remove_tree(checked, path);
+        return failure == 0 ? HostCompletion::ok() : fail(failure);
     });
 }
 
@@ -872,3 +1014,9 @@ void close_files(StandardServices::Tables& tables) {
 #endif
 
 } // namespace neura::nvm::provider
+
+namespace neura::nvm {
+
+std::function<void(const std::string&)> fs_checked_hook;
+
+} // namespace neura::nvm

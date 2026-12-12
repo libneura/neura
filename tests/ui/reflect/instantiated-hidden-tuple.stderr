@@ -1,0 +1,13 @@
+error[E1301]: this type cannot be held dynamically
+   --> $ROOT/stdlib/std/reflect/internal/model.nra:640:89
+    |
+640 | ...<T>(value: T) -> Variant => new Variant(intrinsics.pack(value), intrinsics.ordinal(value));
+    |                                                            ^^^^^
+   ::: $DIR/instantiated-hidden-tuple.nra:13:28
+    |
+ 13 |         console.print_line(types.of_value((held, 1)).name);
+    |                            ------------------------- instantiated here
+    |
+    = note: instantiated as 'of_value<(Variant, int32)>'
+
+For more information about this error, try `neura explain E1301`.

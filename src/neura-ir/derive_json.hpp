@@ -11,7 +11,18 @@ struct CodecSlot {
     std::string name;
     std::string wire;
     std::size_t shape{};
+    // A record field of type T? (one layer) or T?? (two), whose shape is
+    // T's (Types.md, JSON codecs).
     bool optional{};
+    bool twice{};
+    // A record component with a default (field.default): a missing member
+    // takes the default as construction evaluates it (Types.md, Deriving a
+    // JSON codec).
+    bool defaulted{};
+    // An optional component whose default is not nil: an absent value is
+    // written as null, which decodes to nil, since a missing member would
+    // decode to the default.
+    bool null_when_absent{};
 };
 
 struct CodecVariant {

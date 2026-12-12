@@ -1,0 +1,18 @@
+// E0467: a reference to a field of the target, given to a
+// function that writes through it.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const bump = func(value: &int64) {
+    value = value + 1;
+};
+
+const run = func(owner: UniquePointer<Point>) -> int64 {
+    return owner.with_read<int64>(func(point: Point) -> int64 {
+        bump(&point.x);
+        return point.x;
+    });
+};

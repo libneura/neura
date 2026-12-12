@@ -1,0 +1,10 @@
+// A Phase 1 law cannot construct a record.
+const P = record (x: bool, y: bool);
+
+let RecordLaws = module (
+    export let Component = law (
+        for flag: bool;
+        claim: { P(flag, flag).x == flag : bool };
+    );
+        | proof: { {==} };
+);

@@ -1,0 +1,96 @@
+// A record gets the default members of the interfaces it implements, as a
+// class does, by specialization and with no interface value: called on the
+// record, from its own methods, on a list element, on a narrowed optional,
+// in a task, and through a type parameter bound by the interface. A more
+// specific interface's default replaces its ancestor's; a record's own
+// member replaces a default; defaults call one another and the record's
+// members; a generic interface's default works on a generic record.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = interface (
+    export let area = func() -> int;
+    export let twice = func() -> int => area() * 2;
+    export let name = func() -> string => "shape";
+);
+let Named = interface : Shape (
+    export let label = func() -> string => name() + ":" + area().to_string();
+);
+let Base = interface (
+    export let which = func() -> string => "base";
+);
+let Derived = interface : Base (
+    export let which = func() -> string => "derived";
+);
+let Holder = interface<T> (
+    export let get = func() -> T;
+    export let or_else = func(fallback: T) -> T => get();
+    export let pair = func() -> (T, T) {
+        const first = get();
+        return (first, or_else(first));
+    };
+);
+let Count = interface (
+    export let count = func() -> int;
+    export let even = func() -> bool => count() % 2 == 0 && !odd();
+    export let odd = func() -> bool => count() % 2 == 1 && !even();
+    export let describe = func() -> string {
+        let parts: List<string> = new;
+        for (let i in 0 .. count()) {
+            parts.append(i.to_string());
+        }
+        return parts.to_string() + even().to_string();
+    };
+);
+
+const Square = record (side: int) implements Shape (
+    export const area = func() -> int => side * side;
+);
+const Rect = record (w: int, h: int) implements Named (
+    export const area = func() -> int => w * h;
+    export const name = func() -> string => "rect";
+);
+const Pick = record (v: int) implements Derived;
+const PickClass = class implements Derived ();
+const Cell = record<T> (value: T, n: int) implements Holder<T>, Count (
+    export const get = func() -> T => value;
+    export const count = func() -> int => n;
+    export const both = func() -> string => describe() + " " + even().to_string();
+);
+const Plain = record (n: int) implements Count (
+    export const count = func() -> int => n;
+);
+
+const double = func<T: Shape>(x: T) -> int => x.twice();
+const labelled = func<T: Named>(x: T) -> string => x.label() + " " + x.twice().to_string();
+const through_base = func<T: Base>(x: T) -> string => x.which();
+const all = func<C: Count>(xs: List<C>) -> string {
+    let text = "";
+    for (let x in xs) {
+        text = text + x.describe() + ";";
+    }
+    return text;
+};
+const in_task = func(p: Plain) -> string => p.describe();
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let square = Square(3);
+        console.print_line(square.twice().to_string() + " " + square.name() + " " + double(square).to_string() + " " + double(Rect(2, 5)).to_string());
+        console.print_line(Rect(2, 5).label() + " " + labelled(Rect(1, 1)));
+        console.print_line(Pick(1).which() + " " + through_base(Pick(1)) + " " + new PickClass().which() + " " + through_base(new PickClass()));
+        let cell = Cell<string>("v", 3);
+        console.print_line(cell.or_else("w") + " " + cell.pair().to_string() + " " + cell.describe() + " " + cell.both() + " " + Cell<int>(1, 2).even().to_string());
+        let plains: List<Plain> = new([Plain(1), Plain(2)]);
+        console.print_line(plains[1].describe() + " " + all<Plain>(plains));
+        let maybe: Plain? = Plain(4);
+        if (maybe != nil) {
+            console.print_line(maybe.describe());
+        }
+        scope {
+            last described = spawn in_task(Plain(2));
+            console.print_line(described.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

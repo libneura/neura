@@ -1,0 +1,12 @@
+error[E0402]: a 'last' component of a record cannot be assigned
+ --> $DIR/multiple-assignment-record-field.nra:7:5
+  |
+3 | const Point = record (x: int, y: int);
+  |                       - declared here
+...
+7 |     p.x, p.y = p.y, p.x;
+  |     ^^^
+  |
+  = help: build a changed copy with 'with(p) { x: ... }'
+
+For more information about this error, try `neura explain E0402`.

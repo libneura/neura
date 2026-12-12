@@ -1,0 +1,18 @@
+// E0462: a named function given as the callback keeps its parameter.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let label: string = "";
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+const keep = func(point: Point) {
+    kept = point;
+};
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(keep);
+};

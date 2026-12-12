@@ -1,21 +1,21 @@
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
 
 // UTF-8. The vectors come from python3: UnicodeDecodeError.start and
 // .reason for decode and validate, and bytes.decode('utf-8', 'replace')
 // (Unicode's maximal subpart practice) for decode_lossy. The exhaustive and
 // grid tests compare validate with the NVM's string.from_utf8.
 let Utf8Tests = module (
-    let check = func(bytes: uint8[list], offset: int, reason: string, lossy: uint32[list]) -> void {
+    let check = func(bytes: List<uint8>, offset: int, reason: string, lossy: List<uint32>) -> void {
         test.assert_equal_int32(offset, utf8.validate(bytes));
-        test.assert_equal<uint32[list]>(lossy, strings.scalars(utf8.decode_lossy(bytes)));
+        test.assert_equal<List<uint32>>(lossy, strings.scalars(utf8.decode_lossy(bytes)));
         match (utf8.decode(bytes)) {
             result.Result.Ok(text) => {
                 test.assert_equal_int32(-1, offset);
-                test.assert_equal<uint8[list]>(bytes, utf8.encode(text));
+                test.assert_equal<List<uint8>>(bytes, utf8.encode(text));
             },
             result.Result.Err(e) => {
                 match (e) {
@@ -33,8 +33,8 @@ let Utf8Tests = module (
 
     // validate agrees with string.from_utf8, and its offset is the one
     // decode reports.
-    let agree = func(bytes: uint8[list]) -> void {
-        let [valid, _] = string.from_utf8(bytes);
+    let agree = func(bytes: List<uint8>) -> void {
+        let (valid, _) = string.from_utf8(bytes);
         let at = utf8.validate(bytes);
         test.assert_equal_bool(valid, at == -1);
         if (!valid) {
@@ -57,9 +57,9 @@ let Utf8Tests = module (
     };
 
     export let test_encode = func() -> void {
-        test.assert_equal<uint8[list]>(new, utf8.encode(""));
-        test.assert_equal<uint8[list]>(new([65, 195, 169, 240, 159, 153, 130]), utf8.encode("Aé🙂"));
-        test.assert_equal<uint8[list]>(new([226, 130, 172, 0]), utf8.encode("€" + strings.from_scalars(new([0]))));
+        test.assert_equal<List<uint8>>(new, utf8.encode(""));
+        test.assert_equal<List<uint8>>(new([65, 195, 169, 240, 159, 153, 130]), utf8.encode("Aé🙂"));
+        test.assert_equal<List<uint8>>(new([226, 130, 172, 0]), utf8.encode("€" + strings.from_scalars(new([0]))));
         test.assert_equal_string("Aé🙂", test.assert_ok<string>(utf8.decode(new([65, 195, 169, 240, 159, 153, 130]))));
         test.assert_equal_string("", test.assert_ok<string>(utf8.decode(new)));
         test.assert_equal_string("plain", utf8.decode_lossy(utf8.encode("plain")));
@@ -109,8 +109,8 @@ let Utf8Tests = module (
         for (let first = 0; first < 256; first = first + 1) {
             agree(new([first as uint8]));
             for (let second = 0; second < 256; second = second + 1) {
-                let pair: uint8[list] = new([first as uint8, second as uint8]);
-                let [valid, _] = string.from_utf8(pair);
+                let pair: List<uint8> = new([first as uint8, second as uint8]);
+                let (valid, _) = string.from_utf8(pair);
                 test.assert_equal_bool(valid, utf8.validate(pair) == -1);
             }
         }
@@ -119,8 +119,8 @@ let Utf8Tests = module (
     // Lead bytes and continuation candidates at every range boundary, alone
     // and between ASCII bytes.
     export let test_three_and_four_byte_grid = func() -> void {
-        let leads: uint8[list] = new([192, 193, 194, 223, 224, 225, 236, 237, 238, 239, 240, 241, 243, 244, 245, 247, 248, 255]);
-        let others: uint8[list] = new([0, 127, 128, 143, 144, 159, 160, 191, 192, 255]);
+        let leads: List<uint8> = new([192, 193, 194, 223, 224, 225, 236, 237, 238, 239, 240, 241, 243, 244, 245, 247, 248, 255]);
+        let others: List<uint8> = new([0, 127, 128, 143, 144, 159, 160, 191, 192, 255]);
         for (let lead in leads) {
             for (let second in others) {
                 for (let third in others) {

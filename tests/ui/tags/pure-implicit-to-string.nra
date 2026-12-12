@@ -4,13 +4,13 @@
 let calls: int64 = 0;
 
 let Tag = class (
-    export let.override to_string = func -> string {
+    export override let to_string = func -> string {
         calls = calls + 1;
         return "tag";
     };
 );
 
-#Pure
-let describe = func(tags: Tag[list]) -> string {
+.Pure
+const describe = func(tags: List<Tag>) -> string {
     return tags.to_string();
 };

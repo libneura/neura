@@ -100,6 +100,10 @@ private:
     std::map<SymbolId, std::set<SymbolId>> calls_;
     std::set<SymbolId> recursive_;
     Effects unknown_;
+    // The fields of the soft-pointer cells (std/core/pointer.nra). The
+    // runtime clears them when an allocation would exceed the heap limit
+    // (NVM.md, soft pointers), so every allocation counts as writing them.
+    std::set<SymbolId> soft_fields_;
 };
 
 // The conservative summary: anything may happen.

@@ -1,0 +1,16 @@
+let Shapes = module (
+    export let Origin = class (
+        export last x: int32;
+
+        .Internal
+        export let init = func() {
+            x = 0;
+        };
+    );
+
+    // The library's own classes without a constructor: Corner's implicit constructor is the library's use of
+    // Origin's, and Edge's uses Corner's, which is public.
+    export let Corner = class:Origin ();
+
+    export let Edge = class:Corner ();
+);

@@ -1,0 +1,22 @@
+// A specialization of a generic monitor whose method borrows a field
+// (E0602): the check runs on the specialized class.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class<T> (
+    let count: int = 0;
+
+    export let add = func(item: T) {
+        bump(&count);
+    };
+);
+
+const work = func(counter: Counter<string>) => counter.add("item");
+
+const run = func() {
+    let counter = new Counter<string>();
+    scope {
+        spawn work(counter);
+    }
+};

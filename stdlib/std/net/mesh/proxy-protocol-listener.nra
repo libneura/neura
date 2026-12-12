@@ -1,11 +1,11 @@
-let.promote _ = import:Std.Net.Connector;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let pp = import:Std.Net.Mesh.ProxyProtocol;
-let.promote _ = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.Connector;
+import * from Std.Core.Error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import Std.Net.Mesh.ProxyProtocol as pp;
+import * from Std.Core.Result;
+import Std.Net.Core.SocketAddr as sockets;
+import * from Std.Core.Unit;
 
 /// @brief PROXY protocol listeners and connectors: a `Std.Net.Listener` wrapper that reads and removes the
 /// header a load balancer sends first and reports the real client address, and a `Std.Net.Connector` wrapper that
@@ -20,24 +20,24 @@ let.promote _ = import:Std.Core.Unit;
 /// the `Custom` error `mesh.proxy_header_invalid` (the text says the receiver must abort such a connection), so an
 /// accept loop can log it and accept again; a `read` failure also closes the connection and is returned as it is.
 /// There is no read timeout here: a client that sends nothing holds `accept` until the transport's own timeout.
-/// @see [Std.Net.Mesh.ProxyProtocolListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-ProxyProtocolListener)
-#Since("0.3.0")
+/// @see [Std.Net.Mesh.ProxyProtocolListener](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-ProxyProtocolListener)
+.Since("0.3.0")
 export let ProxyProtocolListener = module (
     /// @brief The `Custom` error code for a connection whose PROXY header is invalid or incomplete.
     export const InvalidCode = "mesh.proxy_header_invalid";
 
     /// @brief An accepted connection with the PROXY header already read.
-    #[Final, NotThreadSafe]
-    export let ProxiedConnection = class<C> (
+    .[NotThreadSafe]
+    export const ProxiedConnection = class<C> (
         /// @brief The underlying connection, positioned after the header (and after `prefix`).
         export last connection: C;
         /// @brief The header the peer sent.
         export last header: pp.ProxyHeader;
         /// @brief Bytes read past the header, which belong to the application stream before any further read.
-        export last prefix: uint8[list];
+        export last prefix: List<uint8>;
 
         /// @brief Pairs a connection with its header and the bytes read past it.
-        export let init = func(conn: C, received: pp.ProxyHeader, extra: uint8[list]) {
+        export const init = func(conn: C, received: pp.ProxyHeader, extra: List<uint8>) {
             connection = conn;
             header = received;
             prefix = extra;
@@ -45,37 +45,37 @@ export let ProxyProtocolListener = module (
 
         /// @brief The real client address, or None for LOCAL, UNKNOWN, Unix and UNSPEC headers, where the
         /// connection's own peer address applies.
-        #NoDiscard
-        export let source = func -> Optional<sockets.SocketAddr> => header.source();
+        .NoDiscard
+        export const source = func -> sockets.SocketAddr? => header.source();
 
         /// @brief The address the client originally connected to, when the header carries one.
-        #NoDiscard
-        export let destination = func -> Optional<sockets.SocketAddr> => header.destination();
+        .NoDiscard
+        export const destination = func -> sockets.SocketAddr? => header.destination();
 
         /// @brief The client address if the header gives one, else `peer` (the connection's own peer address).
-        #NoDiscard
-        export let client_or = func(peer: sockets.SocketAddr) -> sockets.SocketAddr => match (header.source()) {
+        .NoDiscard
+        export const client_or = func(peer: sockets.SocketAddr) -> sockets.SocketAddr => match (header.source()) {
             Optional.Some(address) => address,
             Optional.None => peer,
         };
 
         /// @brief Text such as "ProxiedConnection(ProxyHeader(...), 0 prefix bytes)".
-        export let.override to_string = func -> string =>
-            "ProxiedConnection(" .. header.to_string() .. ", " .. prefix.length.to_string() .. " prefix bytes)";
+        export override const to_string = func -> string =>
+            "ProxiedConnection(" + header.to_string() + ", " + prefix.length.to_string() + " prefix bytes)";
     );
 
     /// @brief A listener whose connections start with a PROXY header (version 1 or 2).
-    #[Final, NotThreadSafe]
-    export let ProxyProtocolListener = class<A, C> implements Listener<A, ProxiedConnection<C>> (
+    .[NotThreadSafe]
+    export const ProxyProtocolListener = class<A, C> implements Listener<A, ProxiedConnection<C>> (
         /// @brief The wrapped listener.
         last inner: Listener<A, C>;
         /// @brief Reads at most the given number of bytes; an empty list is the end of the stream.
-        last read: func(C, int) -> Result<uint8[list]>;
+        last read: func(C, int) -> Result<List<uint8>>;
         /// @brief Closes a connection that sent no valid header.
         last close_connection: func(C) -> Result<Unit>;
 
         /// @brief Wraps `listener`, reading through `reader` and closing rejected connections with `closer`.
-        export let init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<uint8[list]>,
+        export const init = func(listener: Listener<A, C>, reader: func(C, int) -> Result<List<uint8>>,
             closer: func(C) -> Result<Unit>) {
             inner = listener;
             read = reader;
@@ -83,10 +83,10 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief The wrapped listener's address.
-        export let address = func -> A => inner.address();
+        export const address = func -> A => inner.address();
 
         /// @brief Accepts the next connection and reads its PROXY header, as the module describes.
-        export let accept = func -> Result<ProxiedConnection<C>> {
+        export const accept = func -> Result<ProxiedConnection<C>> {
             last conn = inner.accept()?;
             last decoder = new pp.ProxyDecoder();
             while (true) {
@@ -102,14 +102,14 @@ export let ProxyProtocolListener = module (
                         }
                     },
                     Result.Err(e) => {
-                        return reject(conn, "invalid PROXY header: " .. message(e));
+                        return reject(conn, "invalid PROXY header: " + message(e));
                     },
                 }
                 match (read(conn, decoder.needed())) {
                     Result.Ok(chunk) => {
                         if (chunk.length == 0) {
                             return reject(conn, "the stream ended inside the PROXY header after "
-                                .. decoder.buffered().to_string() .. " bytes");
+                                + decoder.buffered().to_string() + " bytes");
                         }
                         decoder.push(chunk);
                     },
@@ -123,33 +123,33 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief Closes the wrapped listener.
-        export let close = func -> Result<Unit> => inner.close();
+        export const close = func -> Result<Unit> => inner.close();
 
         /// @brief The fixed text "ProxyProtocolListener".
-        export let.override to_string = func -> string => "ProxyProtocolListener";
+        export override const to_string = func -> string => "ProxyProtocolListener";
 
         /// @brief Closes `conn` and fails with `InvalidCode`.
-        let reject = func(conn: C, text: string) -> Result<ProxiedConnection<C>> {
+        const reject = func(conn: C, text: string) -> Result<ProxiedConnection<C>> {
             close_connection(conn);
             return Result<ProxiedConnection<C>>.Err(custom(InvalidCode, text));
         };
     );
 
     /// @brief A connector that writes a PROXY header on each new connection before returning it.
-    #[Final, NotThreadSafe]
-    export let ProxyProtocolConnector = class<A, C> implements Connector<A, C> (
+    .[NotThreadSafe]
+    export const ProxyProtocolConnector = class<A, C> implements Connector<A, C> (
         /// @brief The wrapped connector.
         last inner: Connector<A, C>;
         /// @brief The header bytes for a new connection (`ProxyProtocol.encode` builds them).
-        last header_for: func(C) -> Result<uint8[list]>;
+        last header_for: func(C) -> Result<List<uint8>>;
         /// @brief Writes all of the given bytes.
-        last write: func(C, uint8[list]) -> Result<Unit>;
+        last write: func(C, List<uint8>) -> Result<Unit>;
         /// @brief Closes a connection whose header could not be built or written.
         last close_connection: func(C) -> Result<Unit>;
 
         /// @brief Wraps `connector`; `header` gives each connection's header bytes.
-        export let init = func(connector: Connector<A, C>, header: func(C) -> Result<uint8[list]>,
-            writer: func(C, uint8[list]) -> Result<Unit>, closer: func(C) -> Result<Unit>) {
+        export const init = func(connector: Connector<A, C>, header: func(C) -> Result<List<uint8>>,
+            writer: func(C, List<uint8>) -> Result<Unit>, closer: func(C) -> Result<Unit>) {
             inner = connector;
             header_for = header;
             write = writer;
@@ -157,11 +157,11 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief The wrapped connector's address.
-        export let address = func -> A => inner.address();
+        export const address = func -> A => inner.address();
 
         /// @brief Connects and writes the header first. If building or writing the header fails, the connection
         /// is closed and the failure returned.
-        export let connect = func -> Result<C> {
+        export const connect = func -> Result<C> {
             last conn = inner.connect()?;
             match (header_for(conn)) {
                 Result.Ok(bytes) => {
@@ -183,23 +183,23 @@ export let ProxyProtocolListener = module (
         };
 
         /// @brief The fixed text "ProxyProtocolConnector".
-        export let.override to_string = func -> string => "ProxyProtocolConnector";
+        export override const to_string = func -> string => "ProxyProtocolConnector";
     );
 
     /// @brief The header bytes of a fixed `header` (in its own version, version 2 with a CRC32C when
     /// `with_crc`), as a `header_for` function that ignores the connection.
-    #NoDiscard
-    export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<uint8[list]> {
+    .NoDiscard
+    export let fixed_header = func<C>(header: pp.ProxyHeader, with_crc: bool) -> func(C) -> Result<List<uint8>> {
         last encoded = pp.encode(header, with_crc);
-        return new func(conn: C) -> Result<uint8[list]> => match (encoded) {
-            Result.Ok(bytes) => Result<uint8[list]>.Ok(copy(bytes)),
-            Result.Err(e) => Result<uint8[list]>.Err(e),
+        return new func(conn: C) -> Result<List<uint8>> => match (encoded) {
+            Result.Ok(bytes) => Result<List<uint8>>.Ok(copy(bytes)),
+            Result.Err(e) => Result<List<uint8>>.Err(e),
         };
     };
 
     /// @brief A copy of `bytes`, so each connection gets its own list.
-    let copy = func(bytes: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy = func(bytes: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(b);
         }

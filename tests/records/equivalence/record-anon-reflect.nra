@@ -1,0 +1,65 @@
+// Reflection and a derived JSON codec read an anonymous record as they read a
+// named record (Types.md, Anonymous records): its fields in canonical order,
+// its type text as its name, and its construction by its components.
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Type.TypeDescriptor as types;
+import * from Std.Core.Result;
+
+const Holder = record (point: record (y: string, x: int), n: int);
+let PointJson = derive json.Codec<record (x: int, y: string)>;
+let HolderJson = derive json.Codec<Holder>;
+
+const describe = func(d: types.TypeDescriptor) -> string {
+    let text = d.kind.to_string() + " " + d.name + " | " + d.qualified_name + " words " + d.layout.words.to_string();
+    for (let f in d.fields) {
+        text = text + " [" + f.name + ": " + f.type_name() + (if (f.is_last) " last" else " let") + "]";
+    }
+    for (let c in d.constructors) {
+        text = text + " init/" + c.parameters.length.to_string();
+    }
+    return text;
+};
+
+const text_of = func(value: Result<string>) -> string => match (value) {
+    Result.Ok(text) => text,
+    Result.Err(error) => "error " + error.to_string(),
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = record { y: "a", x: 1 };
+        console.print_line(describe(types.of<record (x: int, y: string)>()));
+        let v = variants.of(p);
+        console.print_line(describe(v.descriptor()));
+        console.print_line(v.field_named("y").get<string>() + " " + v.field(0).get<int>().to_string());
+        let copy = v.get<record (x: int, y: string)>();
+        console.print_line((copy == p).to_string());
+        let made = variants.construct(types.of<record (x: int, y: string)>(), 0, new([variants.of(7), variants.of("c")]));
+        console.print_line(made.get<record (x: int, y: string)>().to_string());
+        let text = text_of(PointJson.encode(p));
+        console.print_line(text);
+        match (PointJson.decode(text)) {
+            Result.Ok(back) => {
+                console.print_line(back.to_string() + " " + (back == p).to_string());
+            },
+            Result.Err(error) => {
+                console.print_line("error " + error.to_string());
+            },
+        }
+        let h = Holder(record { x: 2, y: "q" }, 3);
+        let ht = text_of(HolderJson.encode(h));
+        console.print_line(ht);
+        match (HolderJson.decode(ht)) {
+            Result.Ok(back) => {
+                console.print_line(back.to_string() + " " + (back == h).to_string());
+            },
+            Result.Err(error) => {
+                console.print_line("error " + error.to_string());
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

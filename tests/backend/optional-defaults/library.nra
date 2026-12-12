@@ -1,0 +1,27 @@
+// The defaults of optional parameters that a .nir module records, for a
+// program built against the module.
+export let Library = module (
+    export const Light = enum (Red, Green);
+
+    export let show = func(text: string?, count: int?, ratio: float64?, flag: bool?, light: Light?) -> string {
+        let parts = (text ?? "-") + " " + (if (count != nil) count.to_string() else "-") + " ";
+        parts = parts + (if (ratio != nil) ratio.to_string() else "-") + " ";
+        parts = parts + (if (flag == nil) "-" else if (flag == true) "yes" else "no") + " ";
+        return parts + (if (light == nil) "-" else if (light == Light.Red) "red" else "green");
+    };
+
+    export let call = func(text: string? = "x", count: int? = -3, ratio: float64? = 2.5, flag: bool? = true,
+        light: Light? = Light.Green, none: string? = nil) -> string
+        => show(if (text == nil) none else text, count, ratio, flag, light);
+
+    export let Box = class (
+        export last label: string;
+
+        export let init = func(text: string? = "made", count: int? = 7) {
+            label = show(text, count, nil, nil, nil);
+        };
+
+        export let describe = func(text: string? = "method", flag: bool? = false, light: Light? = Light.Red)
+            -> string => show(text, nil, nil, flag, light);
+    );
+);

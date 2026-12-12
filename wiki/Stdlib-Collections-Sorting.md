@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.Sorting`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorting.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.Sorting`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,13 +17,13 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Sorting** · [`export let sort_range = func<T>(items: T[list], start: int, end: int, c: func(T, T) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorting.nra#L154)
+- **Sorting** · [`export let sort_range = func<T>(items: List<T>, start: int, end: int, c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L154)
   Sorts items[start, end) stably. Traps with "invalid argument: range" unless 0 <= start <= end <= items.length.
-- **Sorting** · [`export let sort = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorting.nra#L175)
+- **Sorting** · [`export let sort = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L175)
   Sorts the whole list stably with at most about n log2 n comparator calls.
-- **Sorting** · [`export let sort_ascending = func(items: int64[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorting.nra#L185)
+- **Sorting** · [`export let sort_ascending = func(items: List<int64>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L185)
   Sorts a list of numbers in ascending order, with the result of `sort` and the type's `compare` (`Float64.total_compare` for float64: -0.0 before 0.0, and every NaN last, in its original order with its bits unchanged). The built-in kernels neura.sort.i64, u64, and f64 sort the list for about one step per eight element comparisons; an int32 or uint32 list is widened into a new list for the kernel and written back by index. Element writes leave the list's version unchanged, as in `sort`. Since 0.2.0.
-- **Sorting** · [`export let binary_search = func<T>(items: T[list], value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/sorting.nra#L214)
+- **Sorting** · [`export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> ordering.Ordering) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/sorting.nra#L214)
   `items` must be sorted by `c`. Returns the lowest index whose element is not Less than `value` when that element compares Equal, and otherwise -(insertion point) - 1.
 <!-- END SOURCE API -->
 
@@ -35,7 +35,7 @@ The following sections are taken from the [standard library specification](Stdli
 
 The module `Sorting`. Generic sorting needs G1 for the comparator.
 
-**`sort<T>(items: T[list], c: (T, T) → Ordering)`** is stable:
+**`sort<T>(items: List<T>, c: (T, T) → Ordering)`** is stable:
 
 1. Sort each consecutive block of 16 elements (the last may be shorter) in place with binary insertion sort: for each element, binary-search the sorted prefix for the position after the last element not `Greater` than it, and shift the tail right by one.
 2. Create a buffer: a second built-in list of the same length, filled by appending the elements themselves. They are references the list already holds, so the buffer keeps nothing extra alive, and no "empty" value is needed.
@@ -46,7 +46,7 @@ It makes at most about `n log2 n` comparator calls. `ArrayList.sort` calls it on
 
 **`sort_ascending(items)`** sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list in ascending order, with the result `sort` gives with the type's `compare` (`Float64.total_compare` for `float64`, so `-0.0` comes before `0.0` and every NaN comes last, in its original order). The kernels `neura.sort.i64`, `u64`, and `f64` do the work (P2a) for one step per eight element comparisons; an `int32` or `uint32` list is widened into a new list for the kernel and written back by index. Like `sort`, it writes elements and leaves the list's version unchanged. The comparator `sort` stays in Neura, because a kernel cannot call back into the program.
 
-**`binary_search<T>(items: T[list], value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.
+**`binary_search<T>(items: List<T>, value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.
 
 The module **`Lists`** has helpers for built-in lists that need no callback: `copy<T>(items)`, `concat<T>(a, b)`, `reverse<T>(items)`, `swap<T>(items, i, j)`, `fill<T>(items, value)`, `insert_at<T>(items, index, value)`, `truncate<T>(items, length)`, `clear<T>(items)`, `filled<T>(count, value)`, and `from_array<T>(items: T[])`. There is no conversion from a list to an array, because an array's length must come from a literal.
 

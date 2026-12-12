@@ -1,11 +1,21 @@
 #include "storage.hpp"
 
+#include "aggregate.hpp"
+#include "containment.hpp"
+
+#include "pointer_safety.hpp"
+
 #include "reference_storage.hpp"
+#include "host_binding.hpp"
 #include "kernel_signature.hpp"
 #include "scheduler_ops.hpp"
 #include "util/source_map.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <optional>
+#include <stdexcept>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -59,13 +69,31 @@ bool static_field(const IrProgram& program, SymbolId id) {
     return item.kind == SymbolKind::Field && valid(program, item.owner) && is_static_scope(program.symbols[item.owner]);
 }
 
-// Whether a type is, or contains, an array. A tuple holds its elements and an
-// enum its payloads; a class, list or function value holds a reference.
+// Whether a type is, or contains, an array, and whether it is, or contains, a
+// primitive reference (&T). A tuple holds its elements and an enum its
+// payloads; a class, list or function value holds a reference to its object.
+// For a primitive reference an array also holds its elements.
+//
+// Enums that hold one another by value form strongly connected groups, and
+// every enum of a group holds an array (a primitive reference) exactly when
+// one of them does, or when one of them holds an enum outside the group that
+// does. Each answer is computed for each group as a whole, so it does not
+// depend on which enum is asked about first.
 class TypeFacts {
 public:
     explicit TypeFacts(const IrProgram& program) : program_(program) {
         for (SymbolId id = 0; id < program.symbols.size(); ++id) {
             if (program.symbols[id].kind == SymbolKind::Variant) variants_[program.symbols[id].owner].push_back(id);
+        }
+        for (const auto& [id, variants] : variants_) {
+            if (!valid(program_, id) || program_.symbols[id].kind != SymbolKind::Enum) continue;
+            auto& node = nodes_[id];
+            for (const auto variant : variants) {
+                for (const auto& payload : program_.symbols[variant].payload_types) scan(payload, node);
+            }
+        }
+        for (const auto& entry : nodes_) {
+            if (!order_.contains(entry.first)) connect(entry.first);
         }
     }
 
@@ -79,36 +107,178 @@ public:
             if (std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_array(item); })) return true;
             return enum_holds_array(type.symbol);
         }
+        case TypeKind::Record:
+            return any_component(type, [&](const IrType& item) { return holds_array(item); });
         default: return false;
         }
     }
 
-    // What the analysis follows: an array, or a primitive reference.
-    bool tracked(const IrType& type) const { return holds_array(type) || is_primitive_reference(type); }
+    // Whether a component of a record satisfies `test`. A record on the way
+    // to itself (only through `T?` or a tuple, which E0448 refuses later)
+    // adds nothing more. The answer depends on the type arguments only
+    // through `test`, so a record is on the way to itself when its
+    // declaration is, with the same answers for its arguments: a record that
+    // holds itself with growing arguments, as `R<T>` holding `R<(T, T)>?`,
+    // stops there, and the specializer refuses it (E0808).
+    bool any_component(const IrType& type, const std::function<bool(const IrType&)>& test) const {
+        auto key = std::to_string(type.symbol) + ":";
+        for (const auto& argument : type.arguments) key += test(argument) ? '1' : '0';
+        if (std::ranges::find(records_, key) != records_.end()) return false;
+        records_.push_back(key);
+        const auto components = record_component_types(program_, type);
+        const bool found = std::ranges::any_of(components, test);
+        records_.pop_back();
+        return found;
+    }
+
+    bool holds_reference(const IrType& type) const {
+        if (is_primitive_reference(type)) return true;
+        switch (type.kind) {
+        case TypeKind::Array:
+        case TypeKind::Tuple:
+            return std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_reference(item); });
+        case TypeKind::Enum: {
+            // An unspecialized instance names its arguments, not its payloads.
+            if (std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_reference(item); }))
+                return true;
+            const auto found = reference_memo_.find(type.symbol);
+            return found != reference_memo_.end() && found->second;
+        }
+        case TypeKind::Record:
+            return any_component(type, [&](const IrType& item) { return holds_reference(item); });
+        default: return false;
+        }
+    }
+
+    // What the analysis follows: a type that holds an array or a primitive
+    // reference.
+    bool tracked(const IrType& type) const { return holds_array(type) || holds_reference(type); }
+
+    // True when payload `payload` of `variant` is stored in a heap box: its
+    // type holds its own enum by value (containment.hpp, recursive_payloads).
+    bool boxed(SymbolId variant, std::size_t payload) const {
+        if (!boxed_) boxed_ = recursive_payloads(program_);
+        return boxed_->contains(RecursivePayload{variant, payload});
+    }
 
 private:
-    bool enum_holds_array(SymbolId id) const {
-        if (!valid(program_, id)) return false;
-        const auto found = memo_.find(id);
-        if (found != memo_.end()) return found->second;
-        // A recursive enum is under way here: it adds nothing of its own.
-        memo_[id] = false;
-        bool result = false;
-        const auto variants = variants_.find(id);
-        if (variants != variants_.end()) {
-            for (const auto variant : variants->second) {
-                for (const auto& payload : program_.symbols[variant].payload_types) {
-                    result = result || holds_array(payload);
-                }
+    // An enum's own facts: whether a payload is or holds an array outside
+    // any enum, and the enums its payloads hold by value.
+    struct Node {
+        bool array = false;
+        bool reference = false;
+        std::vector<SymbolId> holds;
+    };
+
+    // Records what a payload type adds to its enum's node, as holds_array
+    // and holds_reference would see it: an array (and its elements), a
+    // primitive reference, the elements of a tuple, and an enum with its type
+    // arguments.
+    void scan(const IrType& type, Node& node) const {
+        if (is_primitive_reference(type)) {
+            node.reference = true;
+            return;
+        }
+        switch (type.kind) {
+        case TypeKind::Array:
+            // An array is one; its elements may hold a primitive reference.
+            node.array = true;
+            for (const auto& item : type.arguments) scan(item, node);
+            break;
+        case TypeKind::Tuple:
+            for (const auto& item : type.arguments) scan(item, node);
+            break;
+        case TypeKind::Enum:
+            for (const auto& item : type.arguments) scan(item, node);
+            if (valid(program_, type.symbol)) node.holds.push_back(type.symbol);
+            break;
+        case TypeKind::Record: {
+            // A record is its components, held inline in the payload. What
+            // they add depends on the type arguments only through what each
+            // argument adds, so that is the record's key on the way to
+            // itself, as in any_component.
+            auto key = "scan " + std::to_string(type.symbol) + ":";
+            for (const auto& argument : type.arguments) {
+                Node part;
+                scan(argument, part);
+                std::ranges::sort(part.holds);
+                part.holds.erase(std::ranges::unique(part.holds).begin(), part.holds.end());
+                key += std::string(part.array ? "a" : "") + (part.reference ? "r" : "") + "{";
+                for (const auto held : part.holds) key += std::to_string(held) + ",";
+                key += "}";
+            }
+            if (std::ranges::find(records_, key) != records_.end()) break;
+            records_.push_back(key);
+            for (const auto& item : record_component_types(program_, type)) scan(item, node);
+            records_.pop_back();
+            break;
+        }
+        default: break;
+        }
+    }
+
+    // Tarjan's algorithm. A group is complete when its root is reached, and
+    // every group it holds is complete by then, so its answer is final.
+    void connect(SymbolId id) {
+        order_[id] = low_[id] = next_++;
+        stack_.push_back(id);
+        on_stack_.insert(id);
+        for (const auto target : nodes_[id].holds) {
+            if (!nodes_.contains(target)) continue;
+            if (!order_.contains(target)) {
+                connect(target);
+                low_[id] = std::min(low_[id], low_[target]);
+            } else if (on_stack_.contains(target)) {
+                low_[id] = std::min(low_[id], order_[target]);
             }
         }
-        memo_[id] = result;
-        return result;
+        if (low_[id] != order_[id]) return;
+        std::vector<SymbolId> group;
+        while (true) {
+            const auto member = stack_.back();
+            stack_.pop_back();
+            on_stack_.erase(member);
+            group.push_back(member);
+            if (member == id) break;
+        }
+        const std::set<SymbolId> members(group.begin(), group.end());
+        bool result = false;
+        bool reference = false;
+        for (const auto member : group) {
+            const auto& node = nodes_[member];
+            result = result || node.array;
+            reference = reference || node.reference;
+            for (const auto target : node.holds) {
+                if (members.contains(target)) continue;
+                result = result || enum_holds_array(target);
+                if (const auto found = reference_memo_.find(target); found != reference_memo_.end())
+                    reference = reference || found->second;
+            }
+        }
+        for (const auto member : group) {
+            memo_[member] = result;
+            reference_memo_[member] = reference;
+        }
+    }
+
+    bool enum_holds_array(SymbolId id) const {
+        const auto found = memo_.find(id);
+        return found != memo_.end() && found->second;
     }
 
     const IrProgram& program_;
     std::map<SymbolId, std::vector<SymbolId>> variants_;
-    mutable std::map<SymbolId, bool> memo_;
+    std::map<SymbolId, Node> nodes_;
+    std::map<SymbolId, std::size_t> order_;
+    std::map<SymbolId, std::size_t> low_;
+    std::vector<SymbolId> stack_;
+    std::set<SymbolId> on_stack_;
+    std::size_t next_ = 0;
+    std::map<SymbolId, bool> memo_;
+    std::map<SymbolId, bool> reference_memo_;
+    mutable std::optional<std::set<RecursivePayload>> boxed_;
+    // The records being walked, against a record that reaches itself.
+    mutable std::vector<std::string> records_;
 };
 
 // -- Origins -----------------------------------------------------------------
@@ -150,6 +320,7 @@ struct BodyFacts {
     std::vector<ArrayCreation> creations;
     std::vector<StorageEscape> escapes;
     std::vector<ReturnFact> returns;
+    std::set<const IrNode*> retained_arrays;
 };
 
 bool opens_scope(IrOp op, Region region) {
@@ -303,6 +474,11 @@ private:
             break;
         case IrOp::Field:
             if (facts_.tracked(node.type)) out.insert(field_origin(node));
+            // A captured value that holds a primitive reference, as a
+            // captured reference itself, may borrow the creator's frame.
+            if (!is_primitive_reference(node.type) && facts_.holds_reference(node.type) && known(node.symbol) &&
+                symbol(node.symbol).name.starts_with("$capture"))
+                out.insert(make(Origin::Kind::Local, node.symbol));
             break;
         case IrOp::Index:
             if (!node.operands.empty() && node.operands.front().type.kind == TypeKind::Array) {
@@ -321,6 +497,10 @@ private:
         case IrOp::AnyUnpack:
             if (!node.operands.empty()) out = origins(node.operands.front(), scope);
             break;
+        case IrOp::Allocate:
+            // A record's construction holds what its components hold.
+            if (node.type.kind != TypeKind::Record) break;
+            [[fallthrough]];
         case IrOp::Tuple:
         case IrOp::EnumConstruct:
             for (const auto& child : node.operands) {
@@ -339,6 +519,33 @@ private:
             }
             break;
         case IrOp::ReferencePlace: {
+            if (!known(node.symbol) && node.operands.size() == 1 && is_primitive_reference(node.type)) {
+                // A borrow of an element or a component (Types.md,
+                // Exclusivity) is a box that this frame allocates, whatever
+                // holds the place: it borrows the frame, under the name of
+                // the local or parameter that holds the place when one does.
+                const auto* root = &node.operands.front();
+                while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+                const bool view = root->op == IrOp::Index || root->op == IrOp::Project ||
+                                  (root->op == IrOp::Field && root->operands.size() == 1 &&
+                                   root->operands.front().type.kind == TypeKind::Record);
+                if (view) {
+                    while ((root->op == IrOp::Project || root->op == IrOp::Index ||
+                            (root->op == IrOp::Field && root->operands.size() == 1 &&
+                             root->operands.front().type.kind == TypeKind::Record)) &&
+                           !root->operands.empty()) {
+                        root = &root->operands.front();
+                        while (root->op == IrOp::ScopedValue && !root->body.empty()) root = &root->body.back();
+                    }
+                    auto origin = root->op == IrOp::Load && known(root->symbol) && local_or_parameter(root->symbol)
+                        ? make(Origin::Kind::Local, root->symbol,
+                               symbol(root->symbol).kind == SymbolKind::Parameter ? parameter_slot(root->symbol) : no_slot)
+                        : make(Origin::Kind::Local);
+                    origin.span = node.span;
+                    out.insert(origin);
+                    break;
+                }
+            }
             if (!known(node.symbol)) {
                 out = unknown();
                 break;
@@ -363,7 +570,7 @@ private:
         case IrOp::CallClosure:
         case IrOp::SchedulerCall:
             if (facts_.holds_array(node.type)) out.insert(owned(node, scope));
-            else if (node.op == IrOp::CallClosure && is_primitive_reference(node.type))
+            else if (node.op == IrOp::CallClosure && facts_.holds_reference(node.type))
                 out.insert(make(Origin::Kind::Static));
             break;
         default: break;
@@ -384,17 +591,18 @@ private:
             // All legal implementations of an array-returning Neura
             // signature return an owned result, including function values.
             if (facts_.holds_array(call.type)) return {owned(call, scope)};
-            if (is_primitive_reference(call.type) && call.op == IrOp::VirtualCall)
+            if (facts_.holds_reference(call.type) && call.op == IrOp::VirtualCall)
                 return {make(Origin::Kind::Static)};
             return unknown();
         }
         OriginSet out;
         for (const auto target : targets) {
             const auto* summary = known(target) ? purity_.summary(target) : nullptr;
-            if (is_primitive_reference(call.type) && call.op != IrOp::ExternalCall && known(target) &&
-                symbol(target).has_body) {
-                // The callee is checked independently. Its returned borrow
-                // must have a global or retained object owner.
+            if (facts_.holds_reference(call.type) && !facts_.holds_array(call.type) &&
+                call.op != IrOp::ExternalCall && known(target) && symbol(target).has_body) {
+                // The callee is checked independently. Its returned borrow,
+                // or the borrows its result holds, must have a global or
+                // retained object owner.
                 out.insert(make(Origin::Kind::Static, target));
                 continue;
             }
@@ -458,6 +666,11 @@ private:
             const auto found = closures(part);
             result.insert(found.begin(), found.end());
         };
+        // A record's construction is its components, as a tuple's is.
+        if (value.op == IrOp::Allocate && value.type.kind == TypeKind::Record) {
+            for (const auto& part : value.operands) add(part);
+            return result;
+        }
         switch (value.op) {
         case IrOp::Collection:
         case IrOp::Tuple:
@@ -510,6 +723,11 @@ private:
             const auto* summary = known(id) ? purity_.summary(id) : nullptr;
             if (!known(id)) return false; // allocation using the implicit constructor
             if (!summary || slot >= summary->retention.size()) return !symbol(id).has_body;
+            // A closure is kept only when the callee keeps the closure object
+            // itself: a call of it may keep or return what it captured
+            // (purity.hpp, keeps_object), which is not the closure.
+            if (closure && summary->retention[slot] != PurityAnalysis::Retention::NotRetained)
+                return purity_.keeps_object(id, slot);
             switch (summary->retention[slot]) {
             case PurityAnalysis::Retention::Elsewhere: return true;
             case PurityAnalysis::Retention::Unknown: return closure || !symbol(id).has_body;
@@ -517,6 +735,25 @@ private:
             case PurityAnalysis::Retention::NotRetained: return false;
             }
             return true;
+        });
+    }
+
+    // Whether a call may keep, or return, an object reached from argument
+    // `index`: for a closure, what it captured. A frame closure that another
+    // closure captured escapes when that is kept, though the outer closure
+    // itself may not be.
+    bool captures_kept(const IrNode& call, std::size_t index) const {
+        if (call.op == IrOp::CallClosure || scoped_virtual(call)) return index != 0;
+        if (call.op == IrOp::ExternalCall && known(call.symbol) && kernel_bound(symbol(call.symbol))) return false;
+        const auto targets = call.op == IrOp::VirtualCall ? purity_.targets(call) : std::vector{call.symbol};
+        const bool has_receiver = call.op == IrOp::VirtualCall || call.op == IrOp::BaseInitialize;
+        const std::size_t slot = index + (has_receiver ? 0 : 1);
+        if (targets.empty()) return index != 0;
+        return std::ranges::any_of(targets, [&](SymbolId id) {
+            if (!known(id)) return false; // allocation using the implicit constructor
+            const auto* summary = purity_.summary(id);
+            if (!summary || slot >= summary->retention.size()) return !symbol(id).has_body;
+            return summary->retention[slot] != PurityAnalysis::Retention::NotRetained;
         });
     }
 
@@ -542,7 +779,7 @@ private:
             } else {
                 escape_closures(from);
                 if (to.op == IrOp::Index && to.operands.front().type.kind == TypeKind::Array &&
-                    facts_.holds_array(from.type)) {
+                    facts_.tracked(from.type)) {
                     for (const auto& array : origins(to.operands.front(), scope))
                         add_to(elements_[array], origins(from, scope));
                 }
@@ -553,7 +790,7 @@ private:
         case IrOp::RepeatCollection:
             for (const auto& value : node.operands) {
                 escape_closures(value);
-                if (node.type.kind == TypeKind::Array && facts_.holds_array(value.type))
+                if (node.type.kind == TypeKind::Array && facts_.tracked(value.type))
                     add_to(elements_[owned(node, scope)], origins(value, scope));
             }
             break;
@@ -569,7 +806,12 @@ private:
         case IrOp::CallClosure:
         case IrOp::ExternalCall:
             for (std::size_t i = 0; i < node.operands.size(); ++i) {
-                if (may_retain(node, i, true)) escape_closures(node.operands[i]);
+                if (may_retain(node, i, true)) {
+                    escape_closures(node.operands[i]);
+                } else if (captures_kept(node, i)) {
+                    for (const auto* closure : closures(node.operands[i]))
+                        for (const auto& captured : closure->operands) escape_closures(captured);
+                }
             }
             break;
         default: break;
@@ -585,6 +827,8 @@ private:
     void visit(const IrNode& node, const StorageOwner& scope, Phase phase) {
         switch (phase) {
         case Phase::Declare:
+            if ((node.op == IrOp::Collection || node.op == IrOp::RepeatCollection) && node.type.kind == TypeKind::Array)
+                array_sites_.emplace(owned(node, scope), &node);
             if (node.op == IrOp::Initialize && local_or_parameter(node.symbol)) declared_.emplace(node.symbol, scope);
             if (node.op == IrOp::MakeClosure || closure_allocation(program_, node)) closure_scopes_.emplace(&node, scope);
             break;
@@ -623,6 +867,10 @@ private:
             escape.storage = origin.span;
         }
         escape.target = target;
+        escape.value_type = value.type;
+        // Only an element's or a component's borrow gives a frame origin a
+        // span (origins, ReferencePlace).
+        escape.view = origin.kind == Origin::Kind::Local && !origin.span.file.empty();
         out_.escapes.push_back(std::move(escape));
     }
 
@@ -633,13 +881,15 @@ private:
         if (!facts_.holds_array(value.type)) return;
         const auto set = origins(value, scope);
         if (set.empty() && value.type.kind == TypeKind::Array) report(kind, at, value, owned(value, scope), target);
-        for (const auto& origin : set) report(kind, at, value, origin, target);
+        // A borrow of frame storage in the same value is references_into's.
+        for (const auto& origin : set)
+            if (origin.kind != Origin::Kind::Local) report(kind, at, value, origin, target);
     }
 
     void references_into(EscapeKind kind, const IrNode& at, const IrNode& value, const StorageOwner& scope,
                          SymbolId target = no_symbol) {
-        if (!is_primitive_reference(value.type)) return;
-        for (const auto& origin : origins(value, scope)) {
+        if (!facts_.holds_reference(value.type)) return;
+        for (const auto& origin : owned_graph(origins(value, scope))) {
             if (origin.kind == Origin::Kind::Local) report(kind, at, value, origin, target);
         }
     }
@@ -657,7 +907,28 @@ private:
         }
         if (destination.op == IrOp::Field) {
             const auto kind = static_field(program_, destination.symbol) ? EscapeKind::ArrayInGlobal : EscapeKind::ArrayInField;
-            arrays_into(kind, at, value, scope, destination.symbol);
+            // A constructor of the trusted pointer implementation stores the
+            // array that a view or shared pointer keeps; the allocation was
+            // retained where the program constructed the pointer.
+            const bool view_backing = known(destination.symbol) && known(body_.owner) &&
+                symbol(body_.owner).name == "init" &&
+                symbol(destination.symbol).owner == symbol(body_.owner).owner &&
+                trusted_pointer_declaration(program_, symbol(destination.symbol).owner);
+            // A soft or weak pointer moves the array its group's soft cell
+            // keeps back into the group: both are fields of the trusted
+            // implementation, and the array was retained where the shared
+            // pointer was made.
+            const auto moved_kept = [&] {
+                if (!known(destination.symbol) || !known(body_.owner) ||
+                    !trusted_pointer_declaration(program_, body_.owner) ||
+                    !trusted_pointer_declaration(program_, symbol(destination.symbol).owner))
+                    return false;
+                const auto set = origins(value, scope);
+                return !set.empty() && std::ranges::all_of(set, [](const Origin& origin) {
+                    return origin.kind == Origin::Kind::Field;
+                });
+            };
+            if (!view_backing && !moved_kept()) arrays_into(kind, at, value, scope, destination.symbol);
             references_into(EscapeKind::ReferenceInField, at, value, scope, destination.symbol);
         } else if (destination.op == IrOp::Load && known(destination.symbol) &&
                    symbol(destination.symbol).kind == SymbolKind::Global) {
@@ -666,17 +937,40 @@ private:
         } else if (destination.op == IrOp::Load && local_or_parameter(destination.symbol)) {
             if (is_primitive_reference(destination.type)) return;
             const auto& home = binding_scope(destination.symbol);
-            for (const auto& origin : origins(value, scope)) {
+            const auto set = origins(value, scope);
+            for (const auto& origin : set) {
                 if (origin.kind == Origin::Kind::Owned && home.encloses(origin.scope)) {
                     report(EscapeKind::ArrayAssignedToOuterBinding, at, value, origin, destination.symbol);
+                }
+            }
+            // A borrow of a local of an inner block, held anywhere in the
+            // value, outlives it in a binding of an outer block.
+            if (facts_.holds_reference(value.type)) {
+                for (const auto& origin : owned_graph(set)) {
+                    if (borrows_inner_local(origin, home))
+                        report(EscapeKind::ReferenceAssignedToOuterBinding, at, value, origin, destination.symbol);
                 }
             }
         } else if (destination.op == IrOp::Index && !destination.operands.empty()) {
             if (destination.operands.front().type.kind == TypeKind::List) {
                 arrays_into(EscapeKind::ArrayInListElement, at, value, scope);
-            } else if (facts_.holds_array(value.type)) {
+                references_into(EscapeKind::ReferenceInListElement, at, value, scope);
+            } else if (facts_.tracked(value.type)) {
                 const auto destinations = origins(destination.operands.front(), scope);
-                for (const auto& from : origins(value, scope)) {
+                const auto set = origins(value, scope);
+                for (const auto& from : facts_.holds_reference(value.type) ? owned_graph(set) : set) {
+                    if (from.kind == Origin::Kind::Local) {
+                        // A borrow of a local fits in an array that its own
+                        // block, or a block inside it, owns.
+                        if (!known(from.symbol) || !local_or_parameter(from.symbol)) continue;
+                        const auto& lives = binding_scope(from.symbol);
+                        const bool safe = !destinations.empty() && std::ranges::all_of(destinations, [&](const auto& to) {
+                            return to.kind == Origin::Kind::Owned && (to.scope == lives || lives.encloses(to.scope));
+                        });
+                        if (!safe) report(EscapeKind::ReferenceInLongerLivedElement, at, value, from);
+                        continue;
+                    }
+                    if (!facts_.holds_array(value.type) || !set.contains(from)) continue;
                     const bool safe = !destinations.empty() && std::ranges::all_of(destinations, [&](const auto& to) {
                         if (from == to) return true;
                         if (to.kind != Origin::Kind::Owned) return false;
@@ -687,6 +981,14 @@ private:
                 }
             }
         }
+    }
+
+    // True when `origin` borrows a local or parameter whose block lies inside
+    // `home`, the block of the binding that would keep the borrow.
+    bool borrows_inner_local(const Origin& origin, const StorageOwner& home) const {
+        if (origin.kind != Origin::Kind::Local || !known(origin.symbol) || !local_or_parameter(origin.symbol))
+            return false;
+        return home.encloses(binding_scope(origin.symbol));
     }
 
     void captured(const IrNode& closure, bool task, const StorageOwner& scope) {
@@ -704,12 +1006,44 @@ private:
         }
     }
 
+    // All externally supplied arrays need known allocation sites. The
+    // storage walk includes nested origins, so a view cannot keep a region
+    // array indirectly through an aggregate element.
+    void retain_view_array(const IrNode& call, const StorageOwner& scope) {
+        const auto& argument = call.operands.front();
+        // A subview only uses the source of an already checked view.
+        if (known(body_.owner) && symbol(body_.owner).name == "sub" &&
+            pointer_class(program_, symbol(body_.owner).owner) == PointerKind::List)
+            return;
+        const auto set = owned_graph(origins(argument, scope));
+        if (set.empty() || (!argument.type.arguments.empty() && facts_.holds_array(argument.type.arguments.front()))) {
+            report(EscapeKind::ArrayBacksManagedView, argument, argument, owned(argument, scope), call.symbol);
+            return;
+        }
+        for (const auto& origin : set) {
+            if (const auto site = array_sites_.find(origin); site != array_sites_.end()) {
+                out_.retained_arrays.insert(site->second);
+            } else {
+                report(EscapeKind::ArrayBacksManagedView, argument, argument, origin, call.symbol);
+            }
+        }
+    }
+
     void retained(const IrNode& call, const StorageOwner& scope) {
-        for (std::size_t i = 0; i < call.operands.size(); ++i) {
+        // The trusted pointer implementation passes a retained array on to
+        // its own classes.
+        if (call.op == IrOp::Allocate && known(body_.owner) && trusted_pointer_declaration(program_, body_.owner) &&
+            trusted_pointer_declaration(program_, call.type.symbol))
+            return;
+        const auto pointer = call.op == IrOp::Allocate ? pointer_class(program_, call.type.symbol) : PointerKind::None;
+        const bool view = (pointer == PointerKind::List || pointer == PointerKind::Shared) &&
+                          !call.operands.empty() && call.operands.front().type.kind == TypeKind::Array;
+        if (view) retain_view_array(call, scope);
+        for (std::size_t i = view ? 1 : 0; i < call.operands.size(); ++i) {
             const auto& argument = call.operands[i];
             if (facts_.holds_array(argument.type) && may_retain(call, i, false))
                 arrays_into(EscapeKind::ArrayRetainedByCall, call, argument, scope, call.symbol);
-            if (is_primitive_reference(argument.type) && may_retain(call, i, true))
+            if (facts_.holds_reference(argument.type) && may_retain(call, i, true))
                 references_into(EscapeKind::ReferenceRetainedByCall, call, argument, scope, call.symbol);
         }
     }
@@ -725,6 +1059,7 @@ private:
                 const std::size_t first = node.op == IrOp::RepeatCollection ? 1 : 0;
                 for (std::size_t i = first; i < node.operands.size(); ++i) {
                     arrays_into(EscapeKind::ArrayInListElement, node.operands[i], node.operands[i], scope);
+                    references_into(EscapeKind::ReferenceInListElement, node.operands[i], node.operands[i], scope);
                 }
             }
             break;
@@ -741,6 +1076,9 @@ private:
         case IrOp::Allocate:
             if (closure_allocation(program_, node)) {
                 captured(node, tasks_.contains(&node), scope);
+            } else if (node.type.kind == TypeKind::Record) {
+                // A record's construction keeps its components in the value,
+                // as a tuple does; where the value goes is followed instead.
             } else {
                 retained(node, scope);
             }
@@ -766,10 +1104,33 @@ private:
         case IrOp::Append:
             for (std::size_t i = 1; i < node.operands.size(); ++i) {
                 arrays_into(EscapeKind::ArrayInListElement, node, node.operands[i], scope);
+                references_into(EscapeKind::ReferenceInListElement, node, node.operands[i], scope);
             }
             break;
         case IrOp::Spawn:
             if (!node.operands.empty()) task_closure(node.operands.front());
+            break;
+        case IrOp::EnumConstruct:
+            // A boxed payload is kept in a heap object, as a class field is,
+            // so it may not keep an activation array (docs/lang/Types.md,
+            // "Recursive enums").
+            if (known(node.symbol)) {
+                const auto order = enum_field_order(node.text, node.operands.size());
+                if (!order) {
+                    // The construct's payload order is unreadable, so which
+                    // operand goes into a box is unknown: never "nothing to
+                    // check" (the converter cannot build it either).
+                    for (std::size_t p = 0; p < node.operands.size(); ++p)
+                        if (facts_.boxed(node.symbol, p))
+                            throw std::logic_error("unreadable payload order '" + node.text +
+                                                   "' of a construct of a variant with a boxed payload");
+                }
+                for (std::size_t i = 0; order && i < node.operands.size(); ++i) {
+                    if (!facts_.boxed(node.symbol, (*order)[i])) continue;
+                    arrays_into(EscapeKind::ArrayInBoxedPayload, node, node.operands[i], scope);
+                    references_into(EscapeKind::ReferenceInBoxedPayload, node, node.operands[i], scope);
+                }
+            }
             break;
         case IrOp::SchedulerCall: scheduler(node, scope); break;
         case IrOp::Return: returned(node, scope); break;
@@ -822,15 +1183,30 @@ private:
         const auto& value = node.operands.front();
         const auto set = owned_graph(origins(value, scope));
         out_.returns.push_back({node.span, set});
+        // A primitive reference, or a value that holds one, may not return a
+        // borrow of this frame or of a parameter; an array, or a value that
+        // holds one, may not return storage it does not own. A value that
+        // holds both is held to the array rule first, as before it was
+        // followed for borrows, and to the borrow rule for this frame.
+        const bool reference = facts_.holds_reference(value.type);
+        const bool array = facts_.holds_array(value.type);
         for (const auto& origin : set) {
             const bool borrowed = origin.kind == Origin::Kind::Parameter || origin.kind == Origin::Kind::Global ||
                                   origin.kind == Origin::Kind::Field || origin.kind == Origin::Kind::Static;
-            if (is_primitive_reference(value.type)) {
-                if (origin.kind == Origin::Kind::Local || origin.kind == Origin::Kind::Parameter ||
-                    origin.kind == Origin::Kind::Unknown)
-                    report(EscapeKind::ReferenceReturned, node, value, origin);
-            } else if (borrowed || origin.kind == Origin::Kind::Unknown) {
-                report(EscapeKind::ArrayReturnedBorrowed, node, value, origin);
+            if (origin.kind == Origin::Kind::Local) {
+                if (reference) report(EscapeKind::ReferenceReturned, node, value, origin);
+            } else if (array) {
+                if (origin.kind == Origin::Kind::Field && known(body_.owner) &&
+                    trusted_pointer_declaration(program_, body_.owner)) {
+                    // A shared pointer returns the array it keeps, whose
+                    // allocation was retained on the managed heap where the
+                    // pointer was made.
+                } else if (borrowed || origin.kind == Origin::Kind::Unknown) {
+                    report(EscapeKind::ArrayReturnedBorrowed, node, value, origin);
+                }
+            } else if (reference &&
+                       (origin.kind == Origin::Kind::Parameter || origin.kind == Origin::Kind::Unknown)) {
+                report(EscapeKind::ReferenceReturned, node, value, origin);
             }
         }
     }
@@ -843,6 +1219,7 @@ private:
     std::map<SymbolId, StorageOwner> declared_;
     std::map<SymbolId, OriginSet> table_;
     std::map<Origin, OriginSet> elements_;
+    std::map<Origin, const IrNode*> array_sites_;
     std::map<const IrNode*, StorageOwner> closure_scopes_;
     std::map<SymbolId, Closures> closures_;
     Closures escaping_;
@@ -891,6 +1268,11 @@ std::string_view describe_storage_class(StorageClass storage) {
     case StorageClass::Borrow: return "borrow";
     }
     return "frame";
+}
+
+HeldStorage held_storage(const IrProgram& program, const IrType& type) {
+    const TypeFacts facts(program);
+    return {facts.holds_array(type), facts.holds_reference(type)};
 }
 
 std::optional<StorageClass> storage_class(const IrProgram& program, SymbolId id) {
@@ -1129,10 +1511,16 @@ std::string_view describe_escape_kind(EscapeKind kind) {
     case EscapeKind::ReferenceCapturedByClosure: return "reference to a local captured by a closure";
     case EscapeKind::ReferenceRetainedByCall: return "reference to a local retained by a call";
     case EscapeKind::ArrayInLongerLivedElement: return "array stored in an element that can outlive it";
+    case EscapeKind::ArrayBacksManagedView: return "ListPointer cannot retain an array with an unknown allocation site";
     case EscapeKind::ArrayRetainedByCall: return "array passed to a call that may retain it";
     case EscapeKind::ClosureNeedsOwnership: return "escaping closure requires new func";
     case EscapeKind::BoundNeedsOwnership: return "escaping bound method requires new bound";
     case EscapeKind::GeneratorNeedsOwnership: return "escaping capturing generator requires new iterator";
+    case EscapeKind::ArrayInBoxedPayload: return "array stored in a boxed payload";
+    case EscapeKind::ReferenceInListElement: return "reference to a local stored in a list element";
+    case EscapeKind::ReferenceInBoxedPayload: return "reference to a local stored in a boxed payload";
+    case EscapeKind::ReferenceAssignedToOuterBinding: return "reference to a local assigned to a binding of an outer block";
+    case EscapeKind::ReferenceInLongerLivedElement: return "reference to a local stored in a longer-lived array element";
     }
     return "";
 }
@@ -1154,10 +1542,181 @@ std::vector<StorageEscape> find_storage_escapes(const IrProgram& program, Storag
     return find_storage_escapes(program, PurityAnalysis(program), stage);
 }
 
+std::set<const IrNode*> retained_view_arrays(const IrProgram& program) {
+    bool has_view = false;
+    for (SymbolId id = 0; id < program.symbols.size() && !has_view; ++id)
+        has_view = pointer_class(program, id) == PointerKind::List;
+    if (!has_view) return {};
+
+    const PurityAnalysis purity(program);
+    const TypeFacts facts(program);
+    std::set<const IrNode*> result;
+    for (const auto& body : program.bodies) {
+        if (!analyzed(program, body, StorageStage::Specialized)) continue;
+        auto found = Analyzer(program, purity, facts, body).run();
+        for (const auto& escape : found.escapes)
+            if (escape.kind == EscapeKind::ArrayBacksManagedView)
+                throw Diagnostic(escape.operation, "ListPointer has no proven managed backing array").with_code("E0451");
+        result.merge(found.retained_arrays);
+    }
+    return result;
+}
+
+namespace {
+
+std::string type_display(const IrProgram& program, const IrType& type) {
+    if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
+        return type.kind == TypeKind::Array ? type_display(program, type.arguments.front()) + "[]"
+                                            : "List<" + type_display(program, type.arguments.front()) + ">";
+    if (type.kind == TypeKind::Tuple) {
+        // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+        std::string text = "(";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i)
+            text += (i ? ", " : "") + type_display(program, type.arguments[i]);
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
+    }
+    std::string text = valid(program, type.symbol) && (type.kind == TypeKind::Enum || type.kind == TypeKind::Object)
+                           ? program.symbols[type.symbol].name
+                           : type.name;
+    if (!type.arguments.empty()) {
+        text += "<";
+        for (std::size_t i = 0; i < type.arguments.size(); ++i)
+            text += (i ? ", " : "") + type_display(program, type.arguments[i]);
+        text += ">";
+    }
+    return text.size() > 120 ? text.substr(0, 117) + "..." : text;
+}
+
+bool library_code(const IrProgram& program, SymbolId owner) {
+    const auto file = source_file(program, owner);
+    return file != no_symbol && !program.symbols[file].library_path.empty();
+}
+
+bool mentions(const IrType& type, SymbolId symbol) {
+    if (type.symbol == symbol) return true;
+    return std::ranges::any_of(type.arguments, [&](const IrType& item) { return mentions(item, symbol); });
+}
+
+// Where the program's own code reaches the standard-library function
+// `owner`: the nearest call of it outside the library, or else the first
+// node of the program whose type is the library instance that owns it (a
+// method copied for dispatch may never be called). Nothing when neither
+// exists.
+std::optional<Span> user_site(const IrProgram& program, SymbolId owner) {
+    std::map<SymbolId, std::vector<std::pair<SymbolId, Span>>> callers;
+    const std::function<void(SymbolId, const std::vector<IrNode>&)> walk = [&](SymbolId body,
+                                                                              const std::vector<IrNode>& nodes) {
+        for (const auto& node : nodes) {
+            if ((node.op == IrOp::Call || node.op == IrOp::VirtualCall || node.op == IrOp::Allocate) &&
+                valid(program, node.symbol))
+                callers[node.symbol].emplace_back(body, node.span);
+            for (const auto* region : {&node.operands, &node.body, &node.alternative}) walk(body, *region);
+        }
+    };
+    for (const auto& body : program.bodies) walk(body.owner, body.instructions);
+    std::vector<SymbolId> pending{owner};
+    std::set<SymbolId> seen{owner};
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const auto found = callers.find(pending[i]);
+        if (found == callers.end()) continue;
+        for (const auto& [caller, span] : found->second) {
+            if (!library_code(program, caller) && !span.file.empty()) return span;
+            if (seen.insert(caller).second) pending.push_back(caller);
+        }
+    }
+    const auto instance = valid(program, owner) ? program.symbols[owner].owner : no_symbol;
+    if (!valid(program, instance)) return std::nullopt;
+    std::optional<Span> first;
+    const std::function<void(const std::vector<IrNode>&)> find = [&](const std::vector<IrNode>& nodes) {
+        for (const auto& node : nodes) {
+            if (first) return;
+            if (mentions(node.type, instance) && !node.span.file.empty()) {
+                first = node.span;
+                return;
+            }
+            for (const auto* region : {&node.operands, &node.body, &node.alternative}) find(*region);
+        }
+    };
+    for (const auto& body : program.bodies) {
+        if (first) break;
+        if (!library_code(program, body.owner)) find(body.instructions);
+    }
+    return first;
+}
+
+bool reference_escape(EscapeKind kind) {
+    switch (kind) {
+    case EscapeKind::ReferenceReturned:
+    case EscapeKind::ReferenceInField:
+    case EscapeKind::ReferenceCapturedByClosure:
+    case EscapeKind::ReferenceRetainedByCall:
+    case EscapeKind::ReferenceInListElement:
+    case EscapeKind::ReferenceInBoxedPayload:
+    case EscapeKind::ReferenceAssignedToOuterBinding:
+    case EscapeKind::ReferenceInLongerLivedElement:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool array_escape(EscapeKind kind) {
+    switch (kind) {
+    case EscapeKind::ArrayReturnedBorrowed:
+    case EscapeKind::ArrayInField:
+    case EscapeKind::ArrayInGlobal:
+    case EscapeKind::ArrayInListElement:
+    case EscapeKind::ArrayRetainedByCall:
+    case EscapeKind::ArrayCapturedByClosure:
+    case EscapeKind::ArrayInBoxedPayload:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// An escape inside the standard library, reached from the program with a
+// type argument that is, or holds, an array or a borrow: reported where the
+// program uses it, with the library's operation as a secondary label.
+std::optional<Diagnostic> library_escape(const IrProgram& program, const StorageEscape& escape) {
+    if (!library_code(program, escape.function)) return std::nullopt;
+    const bool reference = reference_escape(escape.kind);
+    if (!reference && !array_escape(escape.kind)) return std::nullopt;
+    const auto site = user_site(program, escape.function);
+    if (!site) return std::nullopt;
+    const auto type = type_display(program, escape.value_type);
+    const bool itself = reference ? is_primitive_reference(escape.value_type) : escape.value_type.kind == TypeKind::Array;
+    const auto what = reference ? (itself ? "is a borrow" : "holds a borrow") : (itself ? "is an array" : "holds an array");
+    const auto message = "the standard library would keep or return a value of type '" + type + "', which " +
+                         std::string(what) + ", beyond its owner's lifetime";
+    auto diagnostic = reference ? Diagnostic(*site, message).with_code("E0452") : Diagnostic(*site, message).with_code("E0451");
+    diagnostic.label("this use instantiates library code with '" + type + "'");
+    const bool returned = escape.kind == EscapeKind::ReferenceReturned || escape.kind == EscapeKind::ArrayReturnedBorrowed;
+    diagnostic.label(escape.operation, returned ? "the library returns the value here, without creating it"
+                                                : "the library keeps the value here");
+    diagnostic.note("a value that " + std::string(reference ? "holds a borrow" : "holds an array") +
+                    " obeys the same rules as the " + (reference ? "borrow" : "array") + " itself, in library code too");
+    return diagnostic.help(reference ? "hold the value itself rather than a borrow of it, or keep the borrow in a type "
+                                       "that this generic does not store or return"
+                                     : "use a list, which library containers may keep");
+}
+
+} // namespace
+
 void check_storage(const IrProgram& program, StorageStage stage) {
     const auto escapes = find_storage_escapes(program, stage);
     for (const auto& escape : escapes) {
-        const auto message = std::string(describe_escape_kind(escape.kind));
+        if (auto diagnostic = library_escape(program, escape)) throw *diagnostic;
+        auto message = std::string(describe_escape_kind(escape.kind));
+        // A borrow of a component whose record no local or parameter holds,
+        // such as a global's or a field's, borrows no local: it is the
+        // function's own box (Types.md, Exclusivity).
+        if (escape.view && escape.symbol == no_symbol)
+            message = "a borrow of a record's component lasts only as long as the function that makes it";
+        // A value that holds a borrow, rather than one, is named.
+        if (reference_escape(escape.kind) && escape.value_type.kind != TypeKind::Void &&
+            !is_primitive_reference(escape.value_type))
+            message += " (held in a value of type '" + type_display(program, escape.value_type) + "')";
         const auto with_rebuild_hint = [&](Diagnostic result) {
             if (!escape.operation.file.empty() && !escape.operation.file.starts_with('<') &&
                 !SourceMap::global().find(escape.operation.file))
@@ -1165,12 +1724,49 @@ void check_storage(const IrProgram& program, StorageStage stage) {
             return result;
         };
         switch (escape.kind) {
+        case EscapeKind::ArrayBacksManagedView: {
+            auto diagnostic = with_rebuild_hint(Diagnostic(escape.operation, message).with_code("E0451"));
+            if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "this array may belong to another region");
+            if (const auto source = SourceMap::global().find(escape.storage.file);
+                source && escape.storage.offset + escape.storage.length <= source->text().size()) {
+                const auto spelling =
+                    std::string_view(source->text()).substr(escape.storage.offset, escape.storage.length);
+                // `T[]` becomes `List<T>` (Collections.md).
+                if (spelling.ends_with("[]") && spelling.find('\n') == std::string_view::npos)
+                    diagnostic.suggest("accept a managed list and update the callers", escape.storage,
+                                       "List<" + std::string(spelling.substr(0, spelling.size() - 2)) + ">",
+                                       Applicability::MaybeIncorrect);
+            }
+            throw diagnostic.help("create the array here so its allocation can use managed storage, or pass a list");
+        }
         case EscapeKind::ReferenceReturned:
         case EscapeKind::ReferenceInField:
         case EscapeKind::ReferenceCapturedByClosure:
-        case EscapeKind::ReferenceRetainedByCall: {
+        case EscapeKind::ReferenceRetainedByCall:
+        case EscapeKind::ReferenceInListElement:
+        case EscapeKind::ReferenceInBoxedPayload:
+        case EscapeKind::ReferenceAssignedToOuterBinding:
+        case EscapeKind::ReferenceInLongerLivedElement: {
             auto diagnostic = with_rebuild_hint(Diagnostic(escape.operation, message).with_code("E0452"));
+            if (escape.kind == EscapeKind::ReferenceInBoxedPayload)
+                diagnostic.label("this payload holds its own enum, so it is kept on the heap");
             if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "borrow starts here");
+            if (escape.view) {
+                diagnostic.note("a borrow of a component or an element is held by the function that writes it, "
+                                "whatever holds the place, so it ends when that function returns");
+                if (escape.kind == EscapeKind::ReferenceReturned)
+                    throw diagnostic.help("return the component's value, or the record, rather than a borrow of it");
+                // A copy in a `let` binding is a local too, so the callee
+                // that keeps its parameter is given another way in.
+                if (escape.kind == EscapeKind::ReferenceRetainedByCall && escape.symbol == no_symbol)
+                    throw diagnostic.help("pass the class instance or the global that holds the record and reach the "
+                                          "component through it, or give the callee a parameter that is not '&'");
+                if (escape.kind == EscapeKind::ReferenceRetainedByCall)
+                    throw diagnostic.help("give the callee a parameter that is not '&', or hold the record in a class "
+                                          "instance's field and pass the callee the instance");
+                throw diagnostic.help("keep the component's value rather than a borrow of it, and assign it back to "
+                                      "the component where it changes");
+            }
             throw diagnostic.help("keep the borrow within the binding's lifetime or use a field of a long-lived owner");
         }
         case EscapeKind::ClosureNeedsOwnership:
@@ -1213,6 +1809,12 @@ void check_storage(const IrProgram& program, StorageStage stage) {
             diagnostic.label("its state keeps the captures after the call that creates it");
             diagnostic.suggest("construct an owned generator", start, "new ", Applicability::MachineApplicable);
             throw diagnostic.help("write 'new iterator(...) -> T { ... }', or capture nothing");
+        }
+        case EscapeKind::ArrayInBoxedPayload: {
+            auto diagnostic = with_rebuild_hint(Diagnostic(escape.operation, message).with_code("E0451"));
+            diagnostic.label("this payload holds its own enum, so it is kept on the heap");
+            if (!escape.storage.file.empty()) diagnostic.label(escape.storage, "array storage originates here");
+            throw diagnostic.help("keep the array within its owner's lifetime, or use an explicitly constructed list");
         }
         default: {
             auto diagnostic = with_rebuild_hint(Diagnostic(escape.operation, message).with_code("E0451"));

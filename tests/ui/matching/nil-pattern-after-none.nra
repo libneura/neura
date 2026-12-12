@@ -1,0 +1,7 @@
+// nil and Optional.None match the same value.
+import * from Std.Core.Optional;
+const f = func(n: int?) -> int => match (n) {
+    Optional.None => 0,
+    nil => 1,
+    _ => 2,
+};

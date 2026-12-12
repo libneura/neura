@@ -1,11 +1,11 @@
-let cache_control = import:Std.Net.Http.CacheControl;
-let h2 = import:Std.Net.Http.H2;
-let h3 = import:Std.Net.Http.H3;
-let headers = import:Std.Net.Http.Headers;
-let masque = import:Std.Net.Http.Masque;
-let multipart = import:Std.Net.Http.Multipart;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.CacheControl as cache_control;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.H3 as h3;
+import Std.Net.Http.Headers as headers;
+import Std.Net.Http.Masque as masque;
+import Std.Net.Http.Multipart as multipart;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Http value classes agree.
 let ToStringHashTests = module (
@@ -16,8 +16,8 @@ let ToStringHashTests = module (
     };
 
     let differ = func(a: class, b: class) {
-        test.assert(not a.equals(b));
-        test.assert(not b.equals(a));
+        test.assert(!a.equals(b));
+        test.assert(!b.equals(a));
     };
 
     let fields = func(name: string, value: string) -> headers.Headers => headers.of(new([name]), new([value]));
@@ -75,7 +75,7 @@ let ToStringHashTests = module (
         last a = new multipart.Part(fields("X", "1"), new([1, 2]));
         agree(a, new multipart.Part(fields("x", "1"), new([1, 2])));
         differ(a, new multipart.Part(fields("X", "1"), new([1, 3])));
-        test.assert_equal_string("Part{" .. fields("X", "1").to_string() .. ", 2 bytes}", a.to_string());
+        test.assert_equal_string("Part{" + fields("X", "1").to_string() + ", 2 bytes}", a.to_string());
     };
 
     export let test_wire = func {
@@ -83,12 +83,12 @@ let ToStringHashTests = module (
         last r = new wire.RequestHead("GET", "/", "HTTP/1.1", fields("Host", "example.com"));
         agree(r, new wire.RequestHead("GET", "/", "HTTP/1.1", fields("host", "example.com")));
         differ(r, new wire.RequestHead("POST", "/", "HTTP/1.1", fields("Host", "example.com")));
-        test.assert_equal_string("RequestHead{GET / HTTP/1.1, " .. fields("Host", "example.com").to_string() .. "}",
+        test.assert_equal_string("RequestHead{GET / HTTP/1.1, " + fields("Host", "example.com").to_string() + "}",
             r.to_string());
         last s = new wire.ResponseHead("HTTP/1.1", 200, "OK", fields("Server", "x"));
         agree(s, new wire.ResponseHead("HTTP/1.1", 200, "OK", fields("Server", "x")));
         differ(s, new wire.ResponseHead("HTTP/1.1", 404, "Not Found", fields("Server", "x")));
-        test.assert_equal_string("ResponseHead{HTTP/1.1 200 OK, " .. fields("Server", "x").to_string() .. "}",
+        test.assert_equal_string("ResponseHead{HTTP/1.1 200 OK, " + fields("Server", "x").to_string() + "}",
             s.to_string());
     };
 );

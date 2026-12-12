@@ -1,0 +1,17 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-temporary-function.nra:6:9
+  |
+6 |     if (f() == 1 or 2) {
+  |         ^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+help: write each comparison
+
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-temporary-function.nra:7:13
+  |
+7 |         if (f() == 3 or 4) {
+  |             ^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+help: write each comparison
+
+For more information about this error, try `neura explain E0292`.

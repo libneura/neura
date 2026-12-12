@@ -1,17 +1,17 @@
 // status: 134
 // stderr: reflection: new Point takes 2 argument\(s\)
 // The constructor is not called with the wrong number of arguments (docs/design/Reflect030.md, edge case 7).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
-        last arguments: variants.Variant[list] = new;
+        last arguments: List<variants.Variant> = new;
         arguments.append(variants.of(1 as int32));
         variants.construct(types.of<Point>(), 0, arguments);
         console.print_line("after");

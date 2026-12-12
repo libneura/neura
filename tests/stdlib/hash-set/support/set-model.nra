@@ -1,7 +1,7 @@
-let cell = import:Std.Core.Cell;
-let mutable_set = import:Std.Collections.MutableSet;
-let random = import:Std.Random.Random;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Random.Random as random;
+import Std.Test as test;
 
 // Drives a MutableSet<T> and a trivially correct list of element ids (in
 // iteration order) with the same seeded operations, and compares results,
@@ -15,7 +15,7 @@ export let SetModel = module (
                              trim: func() -> void, sorted: bool, seed: uint64, operations: int, small_domain: int,
                              large_domain: int) -> void {
         let generator = random.seeded(seed);
-        let ids: int[list] = new;
+        let ids: List<int> = new;
         let step = 0;
         while (step < operations) {
             let domain = small_domain;
@@ -46,7 +46,7 @@ export let SetModel = module (
                     calls.value = calls.value + 1;
                     return position_of<T>(e, ids, element_of) % divisor == 0;
                 };
-                let kept: int[list] = new;
+                let kept: List<int> = new;
                 let i = 0;
                 while (i < ids.length) {
                     if ((i % divisor == 0) == retain) {
@@ -64,7 +64,7 @@ export let SetModel = module (
                 test.assert_equal_int32(ids.length - kept.length, removed);
                 replace(ids, kept);
             } else if (choice < 88) {
-                let items: T[list] = new([element, element_of(generator.next_int_below(domain)), element]);
+                let items: List<T> = new([element, element_of(generator.next_int_below(domain)), element]);
                 set.add_all(items);
                 let j = 0;
                 while (j < items.length) {
@@ -106,7 +106,7 @@ export let SetModel = module (
         }
     };
 
-    let compare = func<T>(set: mutable_set.MutableSet<T>, ids: int[list], element_of: func(int) -> T) -> void {
+    let compare = func<T>(set: mutable_set.MutableSet<T>, ids: List<int>, element_of: func(int) -> T) -> void {
         test.assert_equal_int32(ids.length, set.size());
         test.assert_equal_bool(ids.length == 0, set.is_empty());
         let items = set.iterator();
@@ -121,7 +121,7 @@ export let SetModel = module (
     };
 
     // The position in `ids` of the element, found by equals.
-    let position_of = func<T>(element: T, ids: int[list], element_of: func(int) -> T) -> int {
+    let position_of = func<T>(element: T, ids: List<int>, element_of: func(int) -> T) -> int {
         let i = 0;
         while (i < ids.length) {
             if (element.equals(element_of(ids[i]))) {
@@ -144,7 +144,7 @@ export let SetModel = module (
         return -1;
     };
 
-    let position = func(items: int[list], item: int) -> int {
+    let position = func(items: List<int>, item: int) -> int {
         let i = 0;
         while (i < items.length) {
             if (items[i] == item) {
@@ -155,7 +155,7 @@ export let SetModel = module (
         return -1;
     };
 
-    let insert = func(ids: int[list], id: int, sorted: bool) -> void {
+    let insert = func(ids: List<int>, id: int, sorted: bool) -> void {
         ids.append(id);
         if (sorted) {
             let i = ids.length - 1;
@@ -167,7 +167,7 @@ export let SetModel = module (
         }
     };
 
-    let replace = func(target: int[list], source: int[list]) -> void {
+    let replace = func(target: List<int>, source: List<int>) -> void {
         while (target.length > 0) {
             target.remove_at(target.length - 1);
         }

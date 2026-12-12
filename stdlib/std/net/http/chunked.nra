@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Http.Wire;
+import Std.Core.Error as errors;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Http.Wire as wire;
 
 /// @brief The chunked transfer coding of HTTP/1.1 (RFC 9112 section 7.1): encoding and an incremental decoder.
 ///
@@ -12,45 +12,56 @@ let wire = import:Std.Net.Http.Wire;
 /// their names and values are then ignored. A chunk that would take the decoded data past
 /// `Limits.max_body_bytes` is 413 before any of its data is read, however many digits its size has, so no size
 /// overflows. A chunk-size line longer than `Limits.max_chunk_line_bytes` is 400, a trailer section longer than
-/// `Limits.max_trailer_bytes` is 431, and trailer fields are checked as header fields are
+/// `Limits.max_trailer_bytes` is 431. The framing, the chunk-size lines with their extensions and each chunk's
+/// CRLF, may total `FramingFloor` (64 KiB) or `FramingFactor` (8) times the data decoded so far, whichever is more;
+/// past it the body is 400, so extensions cannot make each data byte cost a long line of parsing. Trailer fields are checked as header fields are
 /// (`Wire.parse_field_section`). Errors use the "http.status.NNN" codes of `Wire.rejection`.
-/// @see [Std.Net.Http.Chunked](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Chunked)
-#Since("0.3.0")
+/// @see [Std.Net.Http.Chunked](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Chunked)
+.Since("0.3.0")
 export let Chunked = module (
+    /// @brief The framing a chunked body may always use, in bytes: 64 KiB.
+    .Since("0.3.1")
+    export const FramingFloor: int64 = 65536;
+    /// @brief How many framing bytes a body may use per data byte, past `FramingFloor`.
+    .Since("0.3.1")
+    export const FramingFactor: int64 = 8;
+
     /// @brief An incremental decoder of one chunked body.
     ///
     /// After the last chunk and the trailer section, the decoder is done and further bytes, including those of the
     /// feed that finished it, are kept as the remainder (the next message on the connection). After an error every
     /// `feed` returns the same error.
-    #[Final, NotThreadSafe]
-    export let ChunkedDecoder = class (
+    .[NotThreadSafe]
+    export const ChunkedDecoder = class (
         /// @brief The limits applied.
         last limits: wire.Limits;
         /// @brief The current state: SizeLine, Data, DataCr, DataLf, Trailer or Done.
         let state: int = SizeLine;
         /// @brief The chunk-size line read so far, without its CR.
-        let line: uint8[list] = new;
+        let line: List<uint8> = new;
         /// @brief Whether the size line's CR has been read.
         let line_cr: bool = false;
         /// @brief The data bytes left in the current chunk.
         let remaining: int64 = 0;
         /// @brief The data bytes of all chunks so far.
         let total: int64 = 0;
+        /// @brief The framing bytes so far: chunk-size lines with their CRLF, and each chunk's CRLF.
+        let framing: int64 = 0;
         /// @brief The trailer section read so far.
-        last trailer: uint8[list] = new;
+        last trailer: List<uint8> = new;
         /// @brief The offset in `trailer` of the line being read.
         let trailer_line: int = 0;
         /// @brief The trailer fields, once done.
         let fields: http_headers.Headers = new;
         /// @brief The bytes after the body.
-        last rest: uint8[list] = new;
+        last rest: List<uint8> = new;
         /// @brief The status of the failure, or 0.
         let failed_status: int = 0;
         /// @brief The message of the failure.
         let failed_message: string = "";
 
         /// @brief A decoder with the default limits.
-        export let init = func {
+        export const init = func {
             limits = new wire.Limits();
         }
         /// @brief A decoder with the given limits.
@@ -59,12 +70,12 @@ export let Chunked = module (
         };
 
         /// @brief Decodes the next bytes of the body; Ok holds the data they completed, possibly empty.
-        #NoDiscard
-        export let feed = func(bytes: uint8[list]) -> Result<uint8[list]> {
+        .NoDiscard
+        export const feed = func(bytes: List<uint8>) -> Result<List<uint8>> {
             if (failed_status != 0) {
-                return Result<uint8[list]>.Err(wire.rejection(failed_status, failed_message));
+                return Result<List<uint8>>.Err(wire.rejection(failed_status, failed_message));
             }
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             last count = bytes.length;
             let i = 0;
             while (i < count) {
@@ -89,6 +100,14 @@ export let Chunked = module (
                     }
                     continue;
                 }
+                // Every byte past here is framing: a size line, a chunk's CRLF.
+                if (state != Trailer) {
+                    framing++;
+                    last budget = if (total * FramingFactor > FramingFloor) total * FramingFactor else FramingFloor;
+                    if (framing > budget) {
+                        return fail(400, $"chunk framing is over {budget} bytes for {total} bytes of data");
+                    }
+                }
                 if (state == SizeLine) {
                     if (line_cr) {
                         if (b != 10) {
@@ -97,7 +116,7 @@ export let Chunked = module (
                         line_cr = false;
                         last status = size_line();
                         if (status != 0) {
-                            return Result<uint8[list]>.Err(wire.rejection(failed_status, failed_message));
+                            return Result<List<uint8>>.Err(wire.rejection(failed_status, failed_message));
                         }
                     } else if (b == 13) {
                         line_cr = true;
@@ -136,7 +155,7 @@ export let Chunked = module (
                         if (trailer.length - trailer_line == 2) {
                             last status = finish_trailer();
                             if (status != 0) {
-                                return Result<uint8[list]>.Err(wire.rejection(failed_status, failed_message));
+                                return Result<List<uint8>>.Err(wire.rejection(failed_status, failed_message));
                             }
                         } else {
                             trailer_line = trailer.length;
@@ -145,22 +164,22 @@ export let Chunked = module (
                 }
                 i++;
             }
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         };
 
         /// @brief Whether the last chunk and the trailer section have been read.
-        export let is_done = func -> bool => state == Done;
+        export const is_done = func -> bool => state == Done;
 
         /// @brief The trailer fields; empty until done.
-        export let trailers = func -> http_headers.Headers => fields;
+        export const trailers = func -> http_headers.Headers => fields;
 
         /// @brief The data bytes decoded so far.
-        export let data_length = func -> int64 => total - remaining;
+        export const data_length = func -> int64 => total - remaining;
 
         /// @brief The bytes received after the body, as a new list.
-        #NoDiscard
-        export let remainder = func -> uint8[list] {
-            last out: uint8[list] = new;
+        .NoDiscard
+        export const remainder = func -> List<uint8> {
+            last out: List<uint8> = new;
             for (let b in rest) {
                 out.append(b);
             }
@@ -168,25 +187,25 @@ export let Chunked = module (
         };
 
         /// @brief The decoder's progress as text.
-        export let.override to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"ChunkedDecoder{{state={state}, data={total - remaining}, done={state == Done}, failed={failed_status}}}";
 
         /// @brief Records a failure and returns it.
-        let fail = func(status: int, message: string) -> Result<uint8[list]> {
+        const fail = func(status: int, message: string) -> Result<List<uint8>> {
             failed_status = status;
             failed_message = message;
-            return Result<uint8[list]>.Err(wire.rejection(status, message));
+            return Result<List<uint8>>.Err(wire.rejection(status, message));
         };
 
         /// @brief Records a failure; returns its status.
-        let note = func(status: int, message: string) -> int {
+        const note = func(status: int, message: string) -> int {
             failed_status = status;
             failed_message = message;
             return status;
         };
 
         /// @brief Interprets a complete chunk-size line; returns 0 or the failure status.
-        let size_line = func -> int {
+        const size_line = func -> int {
             last length = line.length;
             last allowed = limits.max_body_bytes - total;
             let size: int64 = 0;
@@ -194,7 +213,7 @@ export let Chunked = module (
             let j = 0;
             while (j < length && hex_value(line[j]) >= 0) {
                 last digit = hex_value(line[j]) as int64;
-                if (not over) {
+                if (!over) {
                     if (allowed < digit || size > (allowed - digit) / 16) {
                         over = true;
                     } else {
@@ -206,7 +225,7 @@ export let Chunked = module (
             if (j == 0) {
                 return note(400, "chunk-size is not a hexadecimal number");
             }
-            return note(400, "malformed chunk extension") unless extensions_valid(line, j);
+            return unless (extensions_valid(line, j)) note(400, "malformed chunk extension");
             if (over) {
                 return note(413, $"chunked body is over the limit of {limits.max_body_bytes} bytes");
             }
@@ -222,19 +241,19 @@ export let Chunked = module (
         };
 
         /// @brief Parses the completed trailer section; returns 0 or the failure status.
-        let finish_trailer = func -> int {
-            last section: uint8[list] = new;
+        const finish_trailer = func -> int {
+            last section: List<uint8> = new;
             for (let k = 0; k < trailer_line; k++) {
                 section.append(trailer[k]);
             }
-            let [valid, text] = string.from_utf8(section);
-            return note(400, "trailer section is not UTF-8") unless valid;
+            let (valid, text) = string.from_utf8(section);
+            return unless (valid) note(400, "trailer section is not UTF-8");
             match (wire.parse_field_section(text, limits, false)) {
                 Result.Ok(parsed) => {
                     fields = parsed;
                 },
                 Result.Err(e) => {
-                    return note(wire.rejection_status(e), "trailer: " .. errors.message(e));
+                    return note(wire.rejection_status(e), "trailer: " + errors.message(e));
                 },
             }
             state = Done;
@@ -244,9 +263,9 @@ export let Chunked = module (
 
     /// @brief One chunk holding `data`: its size in lowercase hex, CRLF, the data, CRLF. Empty data gives an empty
     /// list, since a zero-size chunk would end the body.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode_chunk = func(data: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode_chunk = func(data: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         if (data.length == 0) {
             return out;
         }
@@ -262,12 +281,12 @@ export let Chunked = module (
     };
 
     /// @brief The last chunk "0" CRLF, the trailer fields as "Name: value" CRLF lines, and the final CRLF.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let last_chunk = func(trailer_fields: http_headers.Headers) -> uint8[list] {
-        last out: uint8[list] = new;
+    .[NoDiscard, Pure, ThreadSafe]
+    export let last_chunk = func(trailer_fields: http_headers.Headers) -> List<uint8> {
+        last out: List<uint8> = new;
         append_text(out, "0\r\n");
         for (let i = 0; i < trailer_fields.size(); i++) {
-            append_text(out, trailer_fields.name_at(i) .. ": " .. trailer_fields.value_at(i) .. "\r\n");
+            append_text(out, trailer_fields.name_at(i) + ": " + trailer_fields.value_at(i) + "\r\n");
         }
         append_text(out, "\r\n");
         return out;
@@ -275,16 +294,16 @@ export let Chunked = module (
 
     /// @brief The whole chunked body of `data` in chunks of `chunk_size` bytes (the last may be shorter), then the
     /// last chunk with no trailer. Traps with "invalid argument: chunk_size" unless it is positive.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode = func(data: uint8[list], chunk_size: int) -> uint8[list] {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode = func(data: List<uint8>, chunk_size: int) -> List<uint8> {
         if (chunk_size <= 0) {
             trap_with_message("invalid argument: chunk_size");
         }
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         let start = 0;
         while (start < data.length) {
-            last end = start + chunk_size < data.length ? start + chunk_size : data.length;
-            last piece: uint8[list] = new;
+            last end = if (start + chunk_size < data.length) start + chunk_size else data.length;
+            last piece: List<uint8> = new;
             for (let i = start; i < end; i++) {
                 piece.append(data[i]);
             }
@@ -301,13 +320,13 @@ export let Chunked = module (
 
     /// @brief The data of a complete chunked body. 400 when the body ends early or bytes follow it; other errors
     /// as `ChunkedDecoder.feed`.
-    #NoDiscard
-    export let decode = func(body: uint8[list], limits: wire.Limits) -> Result<uint8[list]> {
+    .NoDiscard
+    export let decode = func(body: List<uint8>, limits: wire.Limits) -> Result<List<uint8>> {
         last decoder = new ChunkedDecoder(limits);
         last data = decoder.feed(body)?;
-        return Result<uint8[list]>.Err(wire.rejection(400, "chunked body ends before the last chunk")) unless decoder.is_done();
-        return if (decoder.remainder().length > 0) -> Result<uint8[list]>.Err(wire.rejection(400, "bytes after the chunked body"))
-            else -> Result<uint8[list]>.Ok(data);
+        return unless (decoder.is_done()) Result<List<uint8>>.Err(wire.rejection(400, "chunked body ends before the last chunk"));
+        return if (decoder.remainder().length > 0) Result<List<uint8>>.Err(wire.rejection(400, "bytes after the chunked body"))
+            else Result<List<uint8>>.Ok(data);
     };
 
     /// @brief Decoder state: reading a chunk-size line.
@@ -331,8 +350,8 @@ export let Chunked = module (
         if (b >= 97 && b <= 102) {
             return (b - 87) as int;
         }
-        return if (b >= 65 && b <= 70) -> (b - 55) as int
-            else -> -1;
+        return if (b >= 65 && b <= 70) (b - 55) as int
+            else -1;
     };
 
     /// @brief `n` (positive) in lowercase hexadecimal.
@@ -342,14 +361,14 @@ export let Chunked = module (
         let value = n;
         while (value > 0) {
             last d = (value % 16) as int;
-            text = digits.slice(d, d + 1) .. text;
+            text = digits.slice(d, d + 1) + text;
             value = value / 16;
         }
         return text;
     };
 
     /// @brief Appends the UTF-8 bytes of `text`.
-    let append_text = func(out: uint8[list], text: string) {
+    let append_text = func(out: List<uint8>, text: string) {
         for (let i = 0; i < text.byte_length; i++) {
             out.append(text.byte_at(i));
         }
@@ -357,7 +376,7 @@ export let Chunked = module (
 
     /// @brief Whether line[from, end) is a chunk-ext (RFC 9112 section 7.1.1): *( BWS ";" BWS token
     /// [ BWS "=" BWS ( token / quoted-string ) ] ). Whitespace not followed by ";" is invalid.
-    let extensions_valid = func(line: uint8[list], from: int) -> bool {
+    let extensions_valid = func(line: List<uint8>, from: int) -> bool {
         last length = line.length;
         let k = from;
         while (true) {
@@ -405,7 +424,7 @@ export let Chunked = module (
     /// @brief The offset after the closing quote of a quoted-string whose content starts at `from`, or -1
     /// (RFC 9110 section 5.6.4: qdtext is HTAB, SP, %x21, %x23-5B, %x5D-7E and obs-text; a quoted-pair is "\"
     /// and HTAB, SP, VCHAR or obs-text).
-    let quoted_end = func(line: uint8[list], from: int) -> int {
+    let quoted_end = func(line: List<uint8>, from: int) -> int {
         let k = from;
         while (k < line.length) {
             last c = line[k];
@@ -413,13 +432,13 @@ export let Chunked = module (
                 return k + 1;
             }
             if (c == 92) {
-                if (k + 1 >= line.length || not is_quoted_text(line[k + 1]) && line[k + 1] != 34 && line[k + 1] != 92) {
+                if (k + 1 >= line.length || !is_quoted_text(line[k + 1]) && line[k + 1] != 34 && line[k + 1] != 92) {
                     return -1;
                 }
                 k += 2;
                 continue;
             }
-            return -1 unless is_quoted_text(c);
+            return unless (is_quoted_text(c)) -1;
             k++;
         }
         return -1;
@@ -430,7 +449,7 @@ export let Chunked = module (
         || (c >= 93 && c <= 126) || c >= 128;
 
     /// @brief The offset of the first byte at or after `k` that is not SP or HTAB.
-    let skip_space = func(line: uint8[list], k: int) -> int {
+    let skip_space = func(line: List<uint8>, k: int) -> int {
         let j = k;
         while (j < line.length && (line[j] == 32 || line[j] == 9)) {
             j++;

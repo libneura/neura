@@ -1,0 +1,9 @@
+// A further member read or call after the first is not of the optional's
+// payload, so the '?.' fix rewrites the whole chain.
+let Box = class (
+    export let size: int = 1;
+    export let name: string = "ab";
+    export let grow = func() -> int => size + 1;
+    export let items = func() -> List<int> => new([1, 2]);
+);
+const text = func(box: Box?) => box.name.to_string();

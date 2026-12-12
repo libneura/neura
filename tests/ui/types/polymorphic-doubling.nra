@@ -1,0 +1,8 @@
+// Polymorphic recursion whose type argument doubles at each level: E<[T, T]> inside E<T>. Boxing cannot make the
+// family of instances finite, so this stays E0808, and the size of the type arguments is bounded so that the error
+// comes at once. Before the bound, `check` did not finish and `build` grew past 2 GB; the CTest entry
+// that runs this test therefore has a TIMEOUT.
+let Doubling = module (
+    const E = enum<T> (Leaf(T), Node(E<(T, T)>));
+    export let start = E<int>.Leaf(1);
+);

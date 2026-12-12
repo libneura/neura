@@ -1,0 +1,5 @@
+// A comparison against a literal cannot have a value of the class as an
+// operand, so it does not withhold the fix of the retired anonymous class
+// (E0298).
+const zero = func(count: int) -> bool => count == 0;
+let origin: record (x: int) = record { x: 0 };

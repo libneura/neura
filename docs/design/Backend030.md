@@ -1,5 +1,7 @@
 # Neura 0.3.0: backend
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Projects](../apps/Projects.md) states the current form.
+
 This note fixes the backend contracts before they are implemented: the server host and its request workers, `Std.Net.Http` routes and middleware, the provider ABI that every application host service follows, TLS, `Std.Data.Sql` with SQLite and PostgreSQL, migrations, and operation. It is one of the notes of [the application platform](Apps030.md), which owns the limits (`S-1` and the like), budgets and code ranges referred to here. Rows move to `docs/apps/Backend.md` and `docs/runtime/Providers.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A4. Later changes to a row are made here, with the reason.
@@ -8,10 +10,10 @@ The worker wire library implements the framing, identity check and message order
 
 <!-- example: fragment: Std.App, Std.Net.Http and Std.Data.Sql are not implemented until A4 -->
 ```neura
-let app = import:Std.App;
-let http = import:Std.Net.Http;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Net.Http as http;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 export let serve = func(context: app.Context) -> result.Result<unit.Unit> {
     last pool = context.sql_pool("main")?;
@@ -30,7 +32,7 @@ export let serve = func(context: app.Context) -> result.Result<unit.Unit> {
 
 *Status:* implemented by autonomous agents on the `runtime-services` branch, awaiting owner confirmation. This section records what exists, what this branch adds, and where it departs from the rules below. The rules below stay the contract; the Status column of each table is updated with the change that implements a row.
 
-Existing at the start of the branch (Codex's A4 lane): the bounded HTTP/1.1 request decoder and the buffered connection loop (`src/server/http_wire.cpp`, `http_connection.cpp`); plain TCP and TLS 1.2/1.3 transports over OpenSSL 3.5 (`http_tcp.cpp`, `http_tls.cpp`); the transactional listener set with `SIGHUP` reload (`http_listener.cpp`); the worker frame codec, `Hello` and frame-order checks (`worker_wire.cpp`); typed provider wait sources (`src/nvm/host.hpp`).
+Existing at the start of the branch: the bounded HTTP/1.1 request decoder and the buffered connection loop (`src/server/http_wire.cpp`, `http_connection.cpp`); plain TCP and TLS 1.2/1.3 transports over OpenSSL 3.5 (`http_tcp.cpp`, `http_tls.cpp`); the transactional listener set with `SIGHUP` reload (`http_listener.cpp`); the worker frame codec, `Hello` and frame-order checks (`worker_wire.cpp`); typed provider wait sources (`src/nvm/host.hpp`).
 
 Added by this branch:
 
@@ -62,11 +64,11 @@ Departures, each to be confirmed by the owner:
 
 1. **Entry.** Backend030 has `Std.App` supply the image entry and call an exported `serve`. A library module cannot do that today: an inherited `main` that calls a requirement of the derived module is rejected (`E0899`), and without the project build there is no target `entry` to find `serve` by. Until `neura build --project` exists, the entry module is an ordinary `Std.Program.Entry` whose `main` is `app.run(serve)`.
 2. **No `?` and no `using`** on this branch's language baseline: `Std.App` and the examples use `match`.
-3. **Header and log fields** cross the host boundary as one flat `string[list]` of alternating names and values, because a host call cannot carry a list of tuples (`E0801`). `Std.App` presents them as `[string, string][list]`.
+3. **Header and log fields** cross the host boundary as one flat `string[list]` of alternating names and values, because a host call cannot carry a list of tuples (`E0801`). `Std.App` presents them as `(string, string)[list]`.
 4. **Configuration** reaches the worker through `Call`/`Return` frames; the worker never holds the host's configuration. Logs are written by the worker to the inherited standard error as JSON lines with the request identifier. No other `Call` operation exists yet.
 5. **`Cancel`** is not sent: at the deadline the host kills the worker with `SIGKILL` and answers 504 (or closes the connection inside a streamed response); no grace period applies to a request past S-8. A worker whose channel ends without `Done` gets the grace period S-12 (5 s) to exit before it is killed.
 6. **The handler interface** the `Std.Net.Http` router implements is `Std.App.Handler` (below), not `http.Router` itself, so that `Std.App` does not depend on `Std.Net.Http`.
-7. **File paths outside the file group.** A Unix-domain socket path and the CA, certificate and key files of the TLS services are opened by the network services and are not checked against `--allow-fs` prefixes; `neura.net.tls.accept` requires the file group as a whole. A program with the network group can therefore reach any Unix socket the process can.
+7. **File paths outside the file group.** Resolved in 0.3.1: a Unix-domain socket path, and the CA, certificate and key files of the TLS services, are checked with the file group and its `--allow-fs` prefixes as the file services check their paths; an abstract Unix name needs only the network group.
 8. **Capabilities.** A worker always has the console, clock and entropy groups and the two application groups; files, network and environment only with `--allow-fs[=prefixes]`, `--allow-net` and `--allow-env` on the host, and the `sql` group when the host has pools. Native code is always denied.
 9. **Retrying a dead ready worker.** "Nothing is replayed" stays the rule. The one exception is a worker that provably ran nothing: a ready worker whose channel is readable when it is taken (it sends nothing after its greeting, so it has ended), or whose channel refuses the `Assign` itself. The request goes to another worker, once. A worker that took its `Assign` is never replaced.
 10. **S-7 scope.** S-7 bounds a *buffered* response: a complete body given to `respond`. A streamed body (`respond` with `complete` false, then `body.write`) is forwarded chunk by chunk, so S-7 does not count it; S-8 and backpressure bound it.
@@ -89,7 +91,7 @@ The runtime side of the `Std.Net` and `Std.Crypto` stubs. Every service is in [N
 | Unix-domain streams and datagrams, `neura.net.unix.*`, with the Linux abstract namespace | implemented; not on Windows | `backend-host` |
 | Socket options, `neura.net.option.*`: `SO_REUSEADDR`, `SO_REUSEPORT`, `TCP_NODELAY`, `TCP_FASTOPEN`, `TCP_USER_TIMEOUT`, keepalive and its timers, buffers, broadcast | implemented; an option the platform lacks answers 13 | `backend-host` |
 | TLS client streams with verification, SNI and ALPN, and server streams outside the host, `neura.net.tls.*` | implemented in builds with `NEURA_ENABLE_SERVER_TLS`; 13 otherwise | `backend-host` (TLS builds) |
-| `sendfile`, `neura.net.send_file` | implemented: `sendfile(2)` on Linux, a copy elsewhere | `backend-host` |
+| `sendfile`, `neura.net.send_file` | implemented: `sendfile(2)` on Linux, a bounded copy elsewhere (since 0.3.1 also on Windows, which used `TransmitFile` in 0.3.0); overlaps in task images | `backend-host`, `host-socket-transfers` |
 | `splice` with pipe handles, `neura.net.pipe` and `neura.net.splice` | implemented on Linux (`splice(2)`, the bytes never reach the NVM); 13 elsewhere | `backend-host` |
 | System name resolution, `neura.net.resolve` | implemented with `getaddrinfo`; blocks every task while it waits | `backend-host` |
 | HTTP/2 over TLS through ALPN `h2` (on by default, `--no-http2`), and h2c with prior knowledge (`--h2c`) | implemented in builds with `NEURA_ENABLE_SERVER_HTTP2` (the pinned nghttp2 1.71.0), which every release archive is, by the owner's amendment of decision 9; see "HTTP/2 and decision 9" below | `server-host` (`test_http2_curl`, `test_http2_streams`, `test_http2_reload`), `server-host-h2c` |
@@ -105,7 +107,7 @@ The runtime side of the `Std.Net` and `Std.Crypto` stubs. Every service is in [N
 
 ### Budgets measured
 
-`scripts/bench-server.py` measured the budgets of [the overview](Apps030.md#budgets) on this machine (Linux 7.1, x86-64, 8 cores), with `tests/server/fixtures/test-server.nra` answering `GET /info` (JSON, no database), 32 keep-alive connections and 8 workers unless noted. Other agents' builds and tests ran throughout (load average 6 to 16), so every figure is indicative; none of the budgets was changed to fit. The loader's own ceiling, against a Python echo server with Nagle's algorithm off, is 13,800 to 15,400 requests per second, above every result, so the results measure the host. The table is the 2026-11-18 run with workers started from the zygote (`runtime-services` e2618d7b); the evidence is under the lane's `runtime-r3/` directory.
+`scripts/bench-server.py` measured the budgets of [the overview](Apps030.md#budgets) on this machine (Linux 7.1, x86-64, 8 cores), with `tests/server/fixtures/test-server.nra` answering `GET /info` (JSON, no database), 32 keep-alive connections and 8 workers unless noted. Other builds and tests ran on the machine throughout (load average 6 to 16), so every figure is indicative; none of the budgets was changed to fit. The loader's own ceiling, against a Python echo server with Nagle's algorithm off, is 13,800 to 15,400 requests per second, above every result, so the results measure the host. The table is the 2026-11-18 run with workers started from the zygote (`runtime-services` e2618d7b); the run's logs are not kept in the repository.
 
 | Budget | Workload | Result | Met |
 | --- | --- | --- | --- |
@@ -164,7 +166,7 @@ Decision 9 now reads: no WebSocket and no connection upgrade in 0.3.0; HTTP/2 is
 | On drain (`SIGTERM`) each HTTP/2 connection sends `GOAWAY` with the last stream it accepted; those streams finish, later ones are refused. An idle connection gets `GOAWAY` after the keep-alive time and is closed. | implemented |
 | `SIGHUP` TLS reload keeps offering `h2`. The admin listener stays HTTP/1.1. | implemented |
 
-Load over HTTP/2 (2026-11-18, `GET /info`, 8 workers, the host started with `--h2c`; script `http2/h2bench.sh` in the lane's evidence): the `load` scenario of `neura_http2_test_client`, four connections with 8 streams in flight each (32 requests in flight, as B-S2's 32 connections), 30 s after 10 s, answered 4,316 and 3,023 requests per second with no failure (median 6.9 and 10.3 ms, 99th percentile 22 and 28 ms; load average 11.3 and 14.8). B-S2 over HTTP/1.1 against the same host, run alternately, gave 3,682 and 2,361 (load 10.7 and 13.4). The two loaders differ (Python threads for HTTP/1.1, a C++ nghttp2 client for HTTP/2), so the two rates show that HTTP/2 meets the B-S2 rate, not that one protocol is faster. TLS h2 was not put under load; it is covered by the `curl` tests only.
+Load over HTTP/2 (2026-11-18, `GET /info`, 8 workers, the host started with `--h2c`; script `http2/h2bench.sh`): the `load` scenario of `neura_http2_test_client`, four connections with 8 streams in flight each (32 requests in flight, as B-S2's 32 connections), 30 s after 10 s, answered 4,316 and 3,023 requests per second with no failure (median 6.9 and 10.3 ms, 99th percentile 22 and 28 ms; load average 11.3 and 14.8). B-S2 over HTTP/1.1 against the same host, run alternately, gave 3,682 and 2,361 (load 10.7 and 13.4). The two loaders differ (Python threads for HTTP/1.1, a C++ nghttp2 client for HTTP/2), so the two rates show that HTTP/2 meets the B-S2 rate, not that one protocol is faster. TLS h2 was not put under load; it is covered by the `curl` tests only.
 
 Decisions taken without the owner, within the owner's yes:
 
@@ -183,10 +185,10 @@ Decisions taken without the owner, within the owner's yes:
 
 ```text
 Std.App.Handler = interface ( let handle = func(request: Request) -> Result<Response>; )
-Std.App.Request: method, target, path, query (strings), headers ([string, string][list], lowercase names,
+Std.App.Request: method, target, path, query (strings), headers ((string, string)[list], lowercase names,
                  arrival order), body (uint8[list], complete), client, scheme ("http" or "https"),
                  request_id; header(name) -> Optional<string>; body_text() -> Result<string>
-Std.App.Response(status: int, headers: [string, string][list], body: uint8[list]); with_header(name, value)
+Std.App.Response(status: int, headers: (string, string)[list], body: uint8[list]); with_header(name, value)
 Std.App.text, html, json (status, string) -> Response; empty(status) -> Response; handler_of(func) -> Handler
 ```
 
@@ -303,7 +305,7 @@ A provider is trusted host code behind host services. The ABI is today's `nvm::H
 | Error codes extend the existing table ([Stdlib](../lang/Stdlib.md#45-host-services)): 16 `TooLarge`, 17 `Busy`, 18 `OutcomeUnknown`, 19 `PoolExhausted`, 20 `VersionMismatch`, 21 `ConstraintViolation`, 22 `Serialization`. The library maps them to new `IoErrorKind` values of the same names. | codes defined; the library maps them to `Other` |
 | Capability groups are added to `nvm::Capabilities`, all denied by default: `ui`, `http_client`, `bridge`, `http_server`, `sql`, `app`, `desktop`. Which target kind may list which is the table of [the overview](Apps030.md#capability-groups). A target's manifest lists the groups and their scope (origins, pool names, operations); the host grants exactly those. A denied service binds and answers 14, as today. | partly: `http_server`, `app` and `sql` |
 | Handles (connections, statements, transactions, bodies) are numbers valid for one execution, checked against a generation; a forged or stale one is `invalid_input`. | implemented for SQL connections and cursors: a per-request table of numbers never reused |
-| `import:c` and dynamic native calls stay unusable together with tasks, as today. A provider is not a way around that rule. | proposed |
+| `import c(...)` and dynamic native calls stay unusable together with tasks, as today. A provider is not a way around that rule. | proposed |
 
 Every service below is version 1. Text is UTF-8 text, bytes a `uint8` sequence, a handle an `int64`, a time a count of nanoseconds as `int64`, and *pairs* a list of name and value texts. The error of each is a `uint32` code of the table above, except the SQL services, whose error is a code and a detail text (a constraint or column name, never row data).
 

@@ -1,9 +1,9 @@
-error[E0907]: #NoInline conflicts with #Inline
+error[E0907]: .NoInline conflicts with .Inline
  --> $DIR/conflicting-tags.nra:2:25
   |
-2 | #[Inline(always: true), NoInline]
-  |                         ^^^^^^^^ #NoInline given here
-  |   -------------------- #Inline given here
+2 | .[Inline(always: true), NoInline]
+  |                         ^^^^^^^^ .NoInline given here
+  |   -------------------- .Inline given here
   |
   = help: keep one of them
 

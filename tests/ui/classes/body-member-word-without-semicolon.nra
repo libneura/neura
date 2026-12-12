@@ -1,0 +1,5 @@
+// A group that begins with a word no header component takes, and has no
+// name and ':' after it, is a body, so a member without its ';' reports the
+// ';' (E0201), not a header's error. 'const x: int' would begin a header
+// whose component reports the word (header-component-names.nra).
+let Point = class (override let f = func -> int => 1);

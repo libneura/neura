@@ -1,0 +1,4 @@
+// `n is int` on an `int??` tests both layers present, as the pattern
+// `i: int` does; a type the value can never be is still E0415, naming the
+// two-layer type.
+const label = func(n: int??) -> bool => n is string;

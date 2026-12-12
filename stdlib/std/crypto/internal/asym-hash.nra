@@ -1,15 +1,15 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Digests and HMAC chosen by an `Algorithm` value, for the public-key schemes whose hash is a
 /// parameter (ECDSA with RFC 6979, RSA-PSS, RSA-OAEP, MGF1, PKCS #1 v1.5). Internal.
 ///
 /// The supported hashes are SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/256, SHA3-224, SHA3-256, SHA3-384 and
 /// SHA3-512; any other value traps with "invalid argument: <name> is not a supported hash here".
-#Since("0.3.0")
+.Since("0.3.0")
 export let AsymHash = module (
     /// @brief Whether the algorithm is one of the supported hashes.
     export let is_supported = func(algorithm: Algorithm) -> bool => match (algorithm) {
@@ -27,8 +27,8 @@ export let AsymHash = module (
 
     /// @brief Traps unless the algorithm is a supported hash.
     export let check = func(algorithm: Algorithm) {
-        if (not is_supported(algorithm)) {
-            trap_with_message("invalid argument: " .. algorithm.to_string() .. " is not a supported hash here");
+        if (!is_supported(algorithm)) {
+            trap_with_message("invalid argument: " + algorithm.to_string() + " is not a supported hash here");
         }
     };
 
@@ -48,7 +48,7 @@ export let AsymHash = module (
     };
 
     /// @brief The digest of the bytes.
-    export let digest = func(algorithm: Algorithm, bytes: uint8[list]) -> uint8[list] {
+    export let digest = func(algorithm: Algorithm, bytes: List<uint8>) -> List<uint8> {
         check(algorithm);
         return match (algorithm) {
             Algorithm.Sha224 => sha2.sha224(bytes),
@@ -64,7 +64,7 @@ export let AsymHash = module (
     };
 
     /// @brief HMAC of the data under the key with the hash.
-    export let mac = func(algorithm: Algorithm, key: uint8[list], data: uint8[list]) -> uint8[list] {
+    export let mac = func(algorithm: Algorithm, key: List<uint8>, data: List<uint8>) -> List<uint8> {
         check(algorithm);
         return match (algorithm) {
             Algorithm.Sha224 => hmac.mac<sha2.Sha224>(key, data),
@@ -80,8 +80,8 @@ export let AsymHash = module (
     };
 
     /// @brief MGF1 of PKCS #1 (RFC 8017, appendix B.2.1): `length` bytes from the seed.
-    export let mgf1 = func(algorithm: Algorithm, seed: uint8[list], length: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    export let mgf1 = func(algorithm: Algorithm, seed: List<uint8>, length: int) -> List<uint8> {
+        let out: List<uint8> = new;
         let counter: uint32 = 0;
         while (out.length < length) {
             let block = words.copy(seed);

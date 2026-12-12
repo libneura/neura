@@ -1,13 +1,13 @@
 // test-options: --gpu=off
 // status: 134
 // stderr: invalid state: OPRF exchange was consumed
-let oprf = import:Std.Crypto.Advanced.Oprf;
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Crypto.Advanced.Oprf as oprf;
+import Std.Program as program;
+import Std.Test as test;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let nonce: uint8[list] = new([1]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let nonce: List<uint8> = new([1]);
         for (let i = 1; i < 32; i++) {
             nonce.append(0);
         }

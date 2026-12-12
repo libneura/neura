@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.TreeSet`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.TreeSet`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,73 +17,73 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TreeSet** · [`export let TreeSet = class<T> implements MutableSet<T>, SortedSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L22)
-  A mutable set that identifies and orders elements using its comparator. Tagged `#NotThreadSafe`.
-- **TreeSet.TreeSet** · [`export let init = func(seal: Seal, comparator: func(T, T) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L31)
+- **TreeSet** · [`export let TreeSet = class<T> implements MutableSet<T>, SortedSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L22)
+  A mutable set that identifies and orders elements using its comparator. Tagged `.NotThreadSafe`.
+- **TreeSet.TreeSet** · [`export let init = func(seal: Seal, comparator: func(T, T) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L31)
   Creates an empty backing tree with the comparator supplied by the factory.
-- **TreeSet.TreeSet** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L37)
+- **TreeSet.TreeSet** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L37)
   Returns the number of distinct elements.
-- **TreeSet.TreeSet** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L40)
+- **TreeSet.TreeSet** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L40)
   Returns true when there are no distinct elements.
-- **TreeSet.TreeSet** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L43)
+- **TreeSet.TreeSet** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L43)
   Removes all elements and invalidates iterators.
-- **TreeSet.TreeSet** · [`export let contains = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L48)
+- **TreeSet.TreeSet** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L48)
   Reports whether an element compares equal to `value`.
-- **TreeSet.TreeSet** · [`export let add = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L52)
+- **TreeSet.TreeSet** · [`export let add = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L52)
   False when the set already holds an element the comparator calls Equal. The set keeps the element it holds.
-- **TreeSet.TreeSet** · [`export let add_all = func(items: T[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L59)
+- **TreeSet.TreeSet** · [`export let add_all = func(items: List<T>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L59)
   Adds each element in order.
-- **TreeSet.TreeSet** · [`export let remove = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L69)
+- **TreeSet.TreeSet** · [`export let remove = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L69)
   Removes an element that compares equal to `value`. Returns false when absent.
-- **TreeSet.TreeSet** · [`export let to_list = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L72)
+- **TreeSet.TreeSet** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L72)
   A new built-in list in ascending order.
-- **TreeSet.TreeSet** · [`export let iterator = func -> Iterator<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L75)
+- **TreeSet.TreeSet** · [`export let iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L75)
   Returns a fail-fast iterator over the elements in ascending order.
-- **TreeSet.TreeSet** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L79)
+- **TreeSet.TreeSet** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L79)
   Calls `action` in ascending comparator order. The action leaves the set structure unchanged.
-- **TreeSet.TreeSet** · [`export let remove_if = func(drop: func(T) -> bool) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L88)
+- **TreeSet.TreeSet** · [`export let remove_if = func(drop: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L88)
   Calls `drop` once per element in ascending order, then removes the matches. The predicate leaves the set structure unchanged. The number of removed elements.
-- **TreeSet.TreeSet** · [`export let retain_if = func(keep: func(T) -> bool) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L97)
+- **TreeSet.TreeSet** · [`export let retain_if = func(keep: func(T) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L97)
   Calls `keep` once per element in ascending order, then removes rejected elements. The predicate leaves the set structure unchanged. The number of removed elements.
-- **TreeSet.TreeSet** · [`export let first = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L104)
+- **TreeSet.TreeSet** · [`export let first = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L104)
   Returns the least element. Traps with `no such element` when empty.
-- **TreeSet.TreeSet** · [`export let last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L110)
+- **TreeSet.TreeSet** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L110)
   Returns the greatest element. Traps with `no such element` when empty.
-- **TreeSet.TreeSet** · [`export let remove_first = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L117)
+- **TreeSet.TreeSet** · [`export let remove_first = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L117)
   Removes and returns the least element. Traps with "no such element" when empty.
-- **TreeSet.TreeSet** · [`export let remove_last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L123)
+- **TreeSet.TreeSet** · [`export let remove_last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L123)
   Removes and returns the greatest element. Traps with `no such element` when empty.
-- **TreeSet.TreeSet** · [`export let range = func(from: T, to: T) -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L130)
+- **TreeSet.TreeSet** · [`export let range = func(from: T, to: T) -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L130)
   Returns a new list in ascending order from `from` inclusive to `to` exclusive. Returns an empty list when `to` is at or below `from`.
-- **TreeSet.TreeSet** · [`export let descending = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L133)
+- **TreeSet.TreeSet** · [`export let descending = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L133)
   Copies the elements into a new list in descending order.
-- **TreeSet.TreeSet** · [`export let floor = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L137)
-  Returns the greatest element at most `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeSet.TreeSet** · [`export let ceiling = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L141)
-  Returns the least element at least `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeSet.TreeSet** · [`export let lower = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L145)
-  Returns the greatest element strictly below `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeSet.TreeSet** · [`export let higher = func(value: T) -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L149)
-  Returns the least element strictly above `value` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeSet.TreeSet** · [`export let is_subset_of = func(other: TreeSet<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L153)
+- **TreeSet.TreeSet** · [`export let floor = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L137)
+  Returns the greatest element at most `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeSet.TreeSet** · [`export let ceiling = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L141)
+  Returns the least element at least `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeSet.TreeSet** · [`export let lower = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L145)
+  Returns the greatest element strictly below `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeSet.TreeSet** · [`export let higher = func(value: T) -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L149)
+  Returns the least element strictly above `value` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeSet.TreeSet** · [`export let is_subset_of = func(other: TreeSet<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L153)
   Whether every element of this set is in `other`, by the other set's comparator.
-- **TreeSet.TreeSet** · [`export let is_disjoint_from = func(other: TreeSet<T>) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L168)
+- **TreeSet.TreeSet** · [`export let is_disjoint_from = func(other: TreeSet<T>) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L168)
   Reports whether none of this set's elements pass `other`'s membership test.
-- **TreeSet.TreeSet** · [`export let union = func(other: TreeSet<T>) -> TreeSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L182)
+- **TreeSet.TreeSet** · [`export let union = func(other: TreeSet<T>) -> TreeSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L182)
   A new set with this set's comparator holding the elements of both.
-- **TreeSet.TreeSet** · [`export let intersection = func(other: TreeSet<T>) -> TreeSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L190)
+- **TreeSet.TreeSet** · [`export let intersection = func(other: TreeSet<T>) -> TreeSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L190)
   This set's elements that are in `other`.
-- **TreeSet.TreeSet** · [`export let difference = func(other: TreeSet<T>) -> TreeSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L193)
+- **TreeSet.TreeSet** · [`export let difference = func(other: TreeSet<T>) -> TreeSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L193)
   This set's elements that are not in `other`.
-- **TreeSet.TreeSet** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L196)
+- **TreeSet.TreeSet** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L196)
   Traps with "invalid state: tree ..." on a broken AVL invariant.
-- **TreeSet.TreeSet** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L202)
+- **TreeSet.TreeSet** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L202)
   Another TreeSet of the same size whose elements this set all contains.
-- **TreeSet.TreeSet** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L220)
+- **TreeSet.TreeSet** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L220)
   The wrapping sum of the element hashes.
-- **TreeSet.TreeSet** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L234)
+- **TreeSet.TreeSet** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L234)
   Formats elements as `{a, b, c}` in ascending order. The set prints "(this collection)" where its own text reaches it again.
-- **TreeSet** · [`export let create = func<T>(comparator: func(T, T) -> ordering.Ordering) -> TreeSet<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-set.nra#L261)
+- **TreeSet** · [`export let create = func<T>(comparator: func(T, T) -> ordering.Ordering) -> TreeSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-set.nra#L261)
   An empty set ordered by `comparator`, which must define a total order.
 <!-- END SOURCE API -->
 
@@ -99,11 +99,11 @@ These are the intended source-module contracts. Compiler support for the operati
 | --- | --- | --- | --- | --- |
 | Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
 | Array, list | Built in, structural (G3a) | No | Built-in for-each | |
-| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Module functions; payload enums have no built-in equality | No | No | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -122,7 +122,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -146,7 +146,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -156,8 +156,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -168,7 +168,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -195,7 +195,7 @@ Lookup, insertion, and removal take logarithmic time.
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.

@@ -1,0 +1,14 @@
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/view.html:1:8
+  |
+1 | <b>{id<[int32,
+  |        ^^^^^^^... a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+1 | <b>{id<(int32,
+  |        ~
+3 |         string)>((count, "b"))[0]}</b>
+  |               ~
+
+For more information about this error, try `neura explain E0276`.

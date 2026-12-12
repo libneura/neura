@@ -6,12 +6,11 @@
 // and leaves the guard, and each waiting task then runs the method in turn. A
 // wait for a guard is not cancellable, like Guarded.with, so every waiter
 // still runs, and each sees the cancellation at its own receive.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
-#Synchronized
-let Mailbox = class (
+synchronized let Mailbox = class (
     let visits: int64 = 0;
 
     export let wait_for_letter = func(entered: channels.Sender<int64>, letters: channels.Receiver<int64>,
@@ -29,16 +28,16 @@ let Mailbox = class (
     export let visit_count = func -> int64 => visits;
 );
 
-let check = func(mailbox: Mailbox, entered: channels.Sender<int64>, letters: channels.Receiver<int64>,
+const check = func(mailbox: Mailbox, entered: channels.Sender<int64>, letters: channels.Receiver<int64>,
                  name: string) {
     console.print_line(mailbox.wait_for_letter(entered, letters, name));
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let mailbox = new Mailbox();
-        let [entered, inside, entered_closer] = channels.open<int64>(3);
-        let [sender, letters, closer] = channels.open<int64>(0);
+        let (entered, inside, entered_closer) = channels.open<int64>(3);
+        let (sender, letters, closer) = channels.open<int64>(0);
         scope (waiting) {
             spawn check(mailbox, entered, letters, "first");
             spawn check(mailbox, entered, letters, "second");

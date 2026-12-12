@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Ordering`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Ordering`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,20 +17,20 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Ordering** · [`export let Ordering = enum (Less, Equal, Greater)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L8)
+- **Ordering** · [`export const Ordering = enum (Less, Equal, Greater)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L8)
   The three outcomes of comparing a left operand to a right operand. Since 0.1.0.
-- **Ordering** · [`export let reverse = func(o: Ordering) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L12)
-  Swaps Less and Greater while preserving Equal. Tagged `#Pure`, `#ThreadSafe`.
-- **Ordering** · [`export let then = func(first: Ordering, second: Ordering) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L21)
-  `first` unless it is Equal, for comparing by several keys. Tagged `#Pure`, `#ThreadSafe`.
-- **Ordering** · [`export let is_less = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L26)
-  Tests whether the left operand precedes the right. Tagged `#Pure`, `#ThreadSafe`.
-- **Ordering** · [`export let is_at_most = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L30)
-  Tests whether the left operand precedes or equals the right. Tagged `#Pure`, `#ThreadSafe`.
-- **Ordering** · [`export let is_greater = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L34)
-  Tests whether the left operand follows the right. Tagged `#Pure`, `#ThreadSafe`.
-- **Ordering** · [`export let is_at_least = func(o: Ordering) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/ordering.nra#L38)
-  Tests whether the left operand follows or equals the right. Tagged `#Pure`, `#ThreadSafe`.
+- **Ordering** · [`export let reverse = func(o: Ordering) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L12)
+  Swaps Less and Greater while preserving Equal. Tagged `.Pure`, `.ThreadSafe`.
+- **Ordering** · [`export let then = func(first: Ordering, second: Ordering) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L21)
+  `first` unless it is Equal, for comparing by several keys. Tagged `.Pure`, `.ThreadSafe`.
+- **Ordering** · [`export let is_less = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L26)
+  Tests whether the left operand precedes the right. Tagged `.Pure`, `.ThreadSafe`.
+- **Ordering** · [`export let is_at_most = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L30)
+  Tests whether the left operand precedes or equals the right. Tagged `.Pure`, `.ThreadSafe`.
+- **Ordering** · [`export let is_greater = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L34)
+  Tests whether the left operand follows the right. Tagged `.Pure`, `.ThreadSafe`.
+- **Ordering** · [`export let is_at_least = func(o: Ordering) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/ordering.nra#L38)
+  Tests whether the left operand follows or equals the right. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -53,6 +53,7 @@ The following sections are taken from the [standard library specification](Stdli
 
 - The module **`Comparators`** uses generic function values (G1) for `reversed<T>(c)`, `by_key<T, K>(key: (T) → K, c: (K, K) → Ordering)`, and `then<T>(first, second)`.
 - **`Comparable<T>`**, an interface with `compare_to(other: T) → Ordering`, arrives with G4. Nothing in the library requires it: sorted structures always take a comparator.
+- **`Convertible<T>`** (`Std.Core.Convertible`, 0.3.1) is an interface with `convert() → T`, which `value as T` calls ([Conversions](Types#conversions)). A class may implement it for several `T`. No library class implements it yet.
 
 ### 7.1 Integer modules
 
@@ -78,6 +79,7 @@ The following sections are taken from the [standard library specification](Stdli
 | `to_string(v) → string` | Decimal. Built by concatenating one-character literals, most significant digit first; negative values are handled in the negative range so `Min` needs no negation. |
 | `to_string_radix(v, radix: int) → string` | Lowercase digits. The kernel `neura.integer.format_i64` or `format_u64` writes them (P2a). |
 | `format(v, radix: int, min_width: int, pad: string) → string` | As `to_string_radix`, then left-padded with copies of `pad` to `min_width` digits and sign. When `pad` is `0`, padding goes after the sign. |
+| `zero() → X`, `add(left, right) → X`, `one() → X`, `multiply(left, right) → X` | The operators at the type's width; `add` and `multiply` trap on overflow (reason 1). They implement `Additive<X>` and `Multiplicative<X>` of [section 6.6](Stdlib-Design#66-arithmetic), with `compare` and `parse` for `Ordered<X>` and `Parseable<X>`. |
 | `parse(text) → Result<X>`, `parse_radix(text, radix: int) → Result<X>` | **T1.** Grammar below. The kernel `neura.integer.parse_i64` or `parse_u64` parses the text as a 64-bit value, which a narrower type then checks against its range (P2a). |
 
 **Parsing grammar.** An optional `+` or `-`, then one or more digits of the radix, letters in either case. No whitespace, separators, or radix prefix. An empty input fails with kind `Empty`; a sign with no digits with `UnexpectedEnd`; any other byte with `InvalidCharacter` at its offset; a value outside the type with `OutOfRange` at offset 0. A `-` on an unsigned type is accepted only for zero. The parser accumulates in the negative range for signed types, so `Min` parses without overflow.
@@ -99,10 +101,11 @@ The float companions use N1 for bit-level operations. `is_nan` can also use ordi
 | `equals(a, b)`, `hash(v)` | [Section 5.2](Stdlib-Design#52-equality-hashing-and-text). |
 | `to_string(v)`, `to_fixed(v, digits: int)`, `to_exponential(v, digits: int)` | [Section 7.5](Stdlib-Design#75-float-text-conversion). `to_fixed` gives exactly `digits` fraction digits (0 through 100), correctly rounded, ties to even. |
 | `parse(text) → Result<X>` | Also T1. |
+| `zero() → X`, `add(left, right) → X`, `one() → X`, `multiply(left, right) → X` | The operators, rounded as float arithmetic is. They implement `Additive<X>` and `Multiplicative<X>` of [section 6.6](Stdlib-Design#66-arithmetic), with `parse` for `Parseable<X>`. |
 
 ### 7.4 `Bool`
 
-`to_int(v) → int` gives 1 or 0; `xor(a, b)`; `compare(a, b) → Ordering`; `hash(v)`; `to_string(v)`. `parse(text) → Result<bool>` accepts exactly `true` and `false` and needs T1.
+`to_int(v) → int` gives 1 or 0; `xor(a, b)`; `compare(a, b) → Ordering`; `hash(v)`; `to_string(v)`. `parse(text) → Result<bool>` accepts exactly `true` and `false` and needs T1. `bool` conforms to `Ordered<bool>` and `Parseable<bool>` of [section 6.6](Stdlib-Design#66-arithmetic).
 
 ### 8.1 `Strings`
 
@@ -117,7 +120,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `scalar_at(s, offset) → uint32` | Decodes the character starting at `offset`. |
 | `is_boundary(s, offset) → bool` | True for 0, for the byte length, and for any offset whose byte is not a continuation byte. False out of range. |
 | `scalars(s)` | A built-in list of `uint32`: the scalar values in order. For-each works on it directly. |
-| `scalar_offsets(s)` | A built-in list of `[int, uint32]`: each starting offset with its scalar value. |
+| `scalar_offsets(s)` | A built-in list of `(int, uint32)`: each starting offset with its scalar value. |
 | `slice(s, start, end) → string`, `slice_from(s, start) → string` | Both ends on boundaries, `start` not above `end`. |
 | `equals(a, b) → bool`, `hash(s) → uint32`, `compare(a, b) → Ordering` | [Sections 5.2](Stdlib-Design#52-equality-hashing-and-text) and [5.3](Stdlib-Design#53-ordering). |
 | `starts_with(s, prefix)`, `ends_with(s, suffix)`, `contains(s, needle)` `→ bool` | The empty string is a prefix, suffix, and substring of every string. |
@@ -126,7 +129,7 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `split(s, separator)` | A built-in list of strings: every piece between occurrences, left to right without overlap. Empty pieces are kept, so `a,,b,` gives four pieces and the empty string gives one. An empty separator traps. |
 | `split_limit(s, separator, limit)` | At most `limit` pieces; the last holds the remainder. `limit` below 1 traps. |
 | `lines(s)` | Splits at LF; a CR immediately before an LF is removed; a final empty piece after a trailing LF is dropped. |
-| `join(parts: string[list], separator) → string` | |
+| `join(parts: List<string>, separator) → string` | Joins the parts in order. When the accumulated bytes exceed 2,147,483,647, it traps with `joined text exceeds the maximum text length`. |
 | `repeat(s, count) → string` | A negative count traps. |
 | `trim(s)`, `trim_start(s)`, `trim_end(s)` | Remove space, tab, LF, vertical tab, form feed, and CR. |
 | `strip_prefix(s, prefix)`, `strip_suffix(s, suffix)` `→ Optional<string>` | The remainder when the affix is present. |
@@ -135,9 +138,9 @@ All of `Strings` needs T1. String operations are functions that take the string 
 | `pad_start(s, width, pad: string)`, `pad_end(...)` | Pads to `width` scalar values with copies of `pad`, which must be one scalar value. |
 | `reverse(s) → string` | Reverses the order of scalar values. |
 | `to_bytes(s)` | A built-in list of `uint8`, a copy. |
-| `from_bytes(bytes: uint8[list]) → Result<string>` | `Encoding` error with the offset of the first invalid byte. |
-| `from_bytes_lossy(bytes: uint8[list]) → string` | Each maximal invalid sequence becomes one U+FFFD. |
-| `from_scalars(scalars: uint32[list]) → string` | Traps for a value that is not a Unicode scalar value. |
+| `from_bytes(bytes: List<uint8>) → Result<string>` | `Encoding` error with the offset of the first invalid byte. |
+| `from_bytes_lossy(bytes: List<uint8>) → string` | Each maximal invalid sequence becomes one U+FFFD. |
+| `from_scalars(scalars: List<uint32>) → string` | Traps for a value that is not a Unicode scalar value. |
 
 Functions that return several strings return a built-in list, not an `ArrayList`: the built-in for-each works on it, and `Std.Text` then needs nothing from `Std.Collections`.
 
@@ -160,7 +163,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -184,7 +187,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -194,8 +197,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -206,7 +209,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -214,7 +217,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 The module `Sorting`. Generic sorting needs G1 for the comparator.
 
-**`sort<T>(items: T[list], c: (T, T) → Ordering)`** is stable:
+**`sort<T>(items: List<T>, c: (T, T) → Ordering)`** is stable:
 
 1. Sort each consecutive block of 16 elements (the last may be shorter) in place with binary insertion sort: for each element, binary-search the sorted prefix for the position after the last element not `Greater` than it, and shift the tail right by one.
 2. Create a buffer: a second built-in list of the same length, filled by appending the elements themselves. They are references the list already holds, so the buffer keeps nothing extra alive, and no "empty" value is needed.
@@ -225,13 +228,13 @@ It makes at most about `n log2 n` comparator calls. `ArrayList.sort` calls it on
 
 **`sort_ascending(items)`** sorts an `int64`, `uint64`, `float64`, `int32`, or `uint32` list in ascending order, with the result `sort` gives with the type's `compare` (`Float64.total_compare` for `float64`, so `-0.0` comes before `0.0` and every NaN comes last, in its original order). The kernels `neura.sort.i64`, `u64`, and `f64` do the work (P2a) for one step per eight element comparisons; an `int32` or `uint32` list is widened into a new list for the kernel and written back by index. Like `sort`, it writes elements and leaves the list's version unchanged. The comparator `sort` stays in Neura, because a kernel cannot call back into the program.
 
-**`binary_search<T>(items: T[list], value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.
+**`binary_search<T>(items: List<T>, value: T, c) → int`** requires `items` sorted by `c`. It finds the lowest index whose element is not `Less` than `value`. If that element compares `Equal`, it returns the index, the first of any equal run. Otherwise it returns `-(insertion point) - 1`.
 
 The module **`Lists`** has helpers for built-in lists that need no callback: `copy<T>(items)`, `concat<T>(a, b)`, `reverse<T>(items)`, `swap<T>(items, i, j)`, `fill<T>(items, value)`, `insert_at<T>(items, index, value)`, `truncate<T>(items, length)`, `clear<T>(items)`, `filled<T>(count, value)`, and `from_array<T>(items: T[])`. There is no conversion from a list to an array, because an array's length must come from a literal.
 
 ### 10.2 `BigInteger`
 
-An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `float64` uses N1.
+An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so the class is not marked `.Immutable`, and a task cannot be given one or read the constants `Zero`, `One`, and `Ten`. Parsing uses T1 and conversion to `float64` uses N1.
 
 - **Layout.** `sign` (`int`: -1, 0, or 1) and `magnitude`, a built-in `uint32` list of limbs, least significant first, with no zero limb at the top. Zero has sign 0 and an empty magnitude. The form is unique, so equality compares the fields. No method changes the list after construction.
 - **Limits.** At most 2^26 limbs; a larger result traps with `invalid argument: magnitude too large`.
@@ -242,12 +245,12 @@ An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `flo
 | `add`, `subtract` | Limb-wise with carry or borrow held in `uint64`; signs handled by comparing magnitudes. |
 | `multiply` | Schoolbook with `uint64` partial products, which fit by the limb row of [section 7.2](Stdlib-Design#72-arithmetic-without-wrapping-intrinsics). When both operands have at least 48 limbs, Karatsuba: split at half of the larger length and recurse. |
 | `divide`, `remainder` | Knuth's Algorithm D in base 2^32. The quotient truncates toward zero and the remainder takes the dividend's sign, matching the integer operators. A single-limb divisor uses the short division loop. A zero divisor traps (reason 1), from the division it performs. |
-| `divide_and_remainder(other) → [BigInteger, BigInteger]` | Both results from one division, as a tuple. |
+| `divide_and_remainder(other) → (BigInteger, BigInteger)` | Both results from one division, as a tuple. |
 | `floor_mod(m)` | Non-negative result for a positive modulus. |
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |
 | `mod_pow(exponent, modulus)` | Left-to-right binary exponentiation, reducing after each step. A negative exponent or a non-positive modulus traps. |
-| `mod_inverse(modulus) → BigInteger` | Extended Euclid. Returns `nil` when no inverse exists. |
+| `mod_inverse(modulus) → BigInteger?` | Extended Euclid. Returns `nil` when no inverse exists. |
 | `negate`, `abs`, `sign`, `is_zero`, `is_even` | |
 | `shift_left(n)`, `shift_right(n)` | `shift_right` rounds toward negative infinity. A negative `n` traps. Limb shifts use counts from 1 through 31, so the built-in shifts never trap. |
 | `bit_length() → int`, `test_bit(n) → bool` | Of the magnitude. |

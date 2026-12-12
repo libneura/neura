@@ -1,0 +1,11 @@
+// E0599: each argument of a variadic tail of '&int' is a borrow of the call.
+const add = func(total: &int, amounts: ...&int) {
+    for (let a in amounts) {
+        total += a;
+    }
+};
+const f = func() {
+    let n = 1;
+    let m = 2;
+    add(&n, &m, &n);
+};

@@ -1,15 +1,15 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief The Salsa20 core shared by scrypt (RFC 7914) and the Macaroons XSalsa20-Poly1305 secret box.
-#Since("0.3.0")
+.Since("0.3.0")
 export let Salsa20 = module (
-    let step = func(x: uint32[list], target: int, a: int, b: int, shift: int) {
+    let step = func(x: List<uint32>, target: int, a: int, b: int, shift: int) {
         last sum = words.add32(x[a], x[b]);
         x[target] = x[target] ^ ((sum << shift) | (sum >> (32 - shift)));
     };
 
     /// @brief Replaces the 16 words at `offset` of `block` with Salsa20/8 of them; `x` is 16 words of scratch.
-    export let core8 = func(block: uint32[list], offset: int, x: uint32[list]) {
+    export let core8 = func(block: List<uint32>, offset: int, x: List<uint32>) {
         for (let i in 0 .. 16) {
             x[i] = block[offset + i];
         }
@@ -20,8 +20,8 @@ export let Salsa20 = module (
     };
 
     /// @brief The Salsa20 permutation of a 16-word input without the final additions.
-    export let permute20 = func(input: uint32[list]) -> uint32[list] {
-        let state: uint32[list] = new;
+    export let permute20 = func(input: List<uint32>) -> List<uint32> {
+        let state: List<uint32> = new;
         for (let word in input) {
             state.append(word);
         }
@@ -29,7 +29,7 @@ export let Salsa20 = module (
         return state;
     };
 
-    let rounds = func(x: uint32[list], count: int) {
+    let rounds = func(x: List<uint32>, count: int) {
         for (let round = 0; round < count; round += 2) {
             step(x, 4, 0, 12, 7);
             step(x, 8, 4, 0, 9);

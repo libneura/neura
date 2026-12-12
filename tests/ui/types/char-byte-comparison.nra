@@ -1,0 +1,3 @@
+// A char is no integer and no string (Types.md, Characters).
+let letter = 'A';
+let same = letter == b'A';

@@ -1,0 +1,12 @@
+error[E0473]: 'using' cannot carry the returned 'Result<E1>' through its close
+  --> $DIR/using-deep-reference.nra:23:5
+   |
+22 | const read = func<T>(make: func() -> T) -> Result<T> {
+   | ------------------------------------------------------... 'read<E1>' returns 'Result<E1>' with the type arguments it is called with
+23 |     using (const source = new Resource()) {
+   |     ^^^^^
+   |
+   = note: a return inside 'using' passes its value to the close, which may replace it with the close error
+   = help: return a list, which the result can hold, or close the resource before building the array
+
+For more information about this error, try `neura explain E0473`.

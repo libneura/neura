@@ -1,0 +1,9 @@
+// A subject of a type parameter's type: 'x: T' covers every value, and any
+// other type pattern needs a class bound or 'as any' (E0411).
+const same = func<T>(value: T) -> int => match (value) {
+    x: T => 1,
+};
+const other = func<T>(value: T) -> int => match (value) {
+    n: int => n,
+    _ => 0,
+};

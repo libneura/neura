@@ -1,11 +1,11 @@
 // A trap in any task ends the run with that trap's status; the diagnostic
 // names the task and its spawn site, and no later effect happens.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let divide = func(value: int, by: int) -> int => value / by;
+const divide = func(value: int, by: int) -> int => value / by;
 
-let relay = func(by: int) -> int {
+const relay = func(by: int) -> int {
     scope {
         let inner = spawn divide(10, by);
         return inner.join();
@@ -13,7 +13,7 @@ let relay = func(by: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             let task = spawn relay(0);
             console.print_line("before");

@@ -1,27 +1,27 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let distance = func(a, b: float64, label: string) -> string {
+const distance = func(a, b: float64, label: string) -> string {
     return label + (a + b).to_string();
 };
-let sum = func(first, second: int, rest: ...int) -> int {
+const sum = func(first, second: int, rest: ...int) -> int {
     let total = first + second;
     for (let n: int in rest) {
         total += n;
     }
     return total;
 };
-let pick = func(a, b: int) -> int {
+const pick = func(a, b: int) -> int {
     return a;
 } or func(a, b: string) -> string {
     return b;
 };
-let combine = func(f, g: func(int, int) -> int, x, y: int) -> int {
+const combine = func(f, g: func(int, int) -> int, x, y: int) -> int {
     return f(x, y) + g(y, x);
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(distance(1.5, 2.0, "d="));
         console.print_line(sum(1, 2, 3, 4).to_string());
         console.print_line(pick(7, 8).to_string());

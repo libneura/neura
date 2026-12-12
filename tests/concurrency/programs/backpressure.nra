@@ -1,16 +1,16 @@
 // Backpressure (Concurrency.md section 6): a full buffer parks its senders, so a slow consumer slows its
 // producers. Each producer counts how often its send found the buffer full and had to wait; the run's statistics
 // (checked by programs.cmake) show the buffer never held more than its capacity.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let tasks = import:Std.Concurrent.Task;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Task as tasks;
 
 const Capacity = 2;
 const Producers = 3;
 const PerProducer = 6;
 
-let spin = func(rounds: int) -> int {
+const spin = func(rounds: int) -> int {
     let n = 0;
     for (let i: int = 0; i < rounds; i++) {
         n += 1;
@@ -19,7 +19,7 @@ let spin = func(rounds: int) -> int {
 };
 
 // Sends `count` values and returns how many of them found the buffer full and had to wait.
-let produce = func(id: int, out: channels.Sender<int>, count: int) -> int {
+const produce = func(id: int, out: channels.Sender<int>, count: int) -> int {
     let waits = 0;
     for (let k: int = 0; k < count; k++) {
         let value = id * 100 + k;
@@ -35,7 +35,7 @@ let produce = func(id: int, out: channels.Sender<int>, count: int) -> int {
 };
 
 // Receives `total` values, spending `delay` rounds on each, and returns their sum.
-let consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> int {
+const consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> int {
     let sum = 0;
     for (let n: int = 0; n < total; n++) {
         match (incoming.receive()) {
@@ -47,12 +47,12 @@ let consume = func(incoming: channels.Receiver<int>, total: int, delay: int) -> 
     return sum;
 };
 
-let run = func(label: string, delay: int) -> void {
-    let [out, incoming, closer] = channels.open<int>(Capacity);
+const run = func(label: string, delay: int) -> void {
+    let (out, incoming, closer) = channels.open<int>(Capacity);
     let sum = 0;
-    let waits: int[list] = new;
+    let waits: List<int> = new;
     scope {
-        let producers: tasks.Task<int>[list] = new;
+        let producers: List<tasks.Task<int>> = new;
         for (let id: int = 1; id <= Producers; id++) {
             producers.append(spawn produce(id, out, PerProducer));
         }
@@ -71,7 +71,7 @@ let run = func(label: string, delay: int) -> void {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         run("slow consumer", 3000);
         run("fast consumer", 0);
         return program.ExitCode.Ok;

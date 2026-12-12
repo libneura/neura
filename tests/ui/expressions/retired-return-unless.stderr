@@ -1,0 +1,31 @@
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+ --> $DIR/retired-return-unless.nra:6:14
+  |
+6 |     return 1 unless x > 3;
+  |              ^^^^^^ retired guard after the value
+  |
+help: write the guard first
+  |
+6 |     return unless (x > 3) 1;
+  |            ~~~~~~~~~~~~~~~~
+
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+ --> $DIR/retired-return-unless.nra:7:16
+  |
+7 |     return (2) unless (x > 5);
+  |                ^^^^^^ retired guard after the value
+  |
+help: write the guard first
+  |
+7 |     return unless (x > 5) (2);
+  |            ~~~~~~~~~~~~~~~~~~
+
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+ --> $DIR/retired-return-unless.nra:9:11
+  |
+9 |         2 unless a // the first half
+  |           ^^^^^^ retired guard after the value
+  |
+help: write the guard first
+
+For more information about this error, try `neura explain E0280`.

@@ -1,0 +1,47 @@
+// A `T?` of a record whose components repeat a word type apart has its
+// record's words pooled out of component order: in a local, a field, a
+// global, a list element, and a component of another record. Each is
+// written, read and compared, present and absent, and so is a list of a
+// record of one word.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Spread = record (a: int, label: string, b: int);
+const Outer = record (inner: Spread?, n: int);
+const One = record (x: int);
+
+let Holder = class (
+    export let maybe: Spread? = nil;
+    export let outer: Outer = Outer(nil, 0);
+);
+
+let shared: Spread? = Spread(5, "g", 6);
+
+const show = func(value: Spread?) -> string {
+    if (value == nil) {
+        return "nil";
+    }
+    return value.label + (value.a * 10 + value.b).to_string();
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        console.print_line(show(holder.maybe) + " " + show(holder.outer.inner));
+        holder.maybe = Spread(1, "x", 2);
+        holder.outer = Outer(Spread(3, "y", 4), 7);
+        let local: Spread? = holder.outer.inner;
+        console.print_line(show(holder.maybe) + " " + show(local) + " " + holder.outer.n.to_string());
+        let spreads: List<Spread?> = new([local, nil, shared]);
+        spreads.append(holder.maybe);
+        for (let item in spreads) {
+            console.print_line(show(item));
+        }
+        console.print_line((spreads[0] == local).to_string() + " " + (spreads[1] == nil).to_string() + " " + (holder.outer == Outer(Spread(3, "y", 4), 7)).to_string());
+        shared = nil;
+        console.print_line(show(shared) + " " + holder.outer.to_string());
+        let ones: List<One> = new([One(7), One(8)]);
+        console.print_line((ones[0].x + ones[1].x).to_string() + " " + ones[1].to_string());
+        return program.ExitCode.Ok;
+    };
+);

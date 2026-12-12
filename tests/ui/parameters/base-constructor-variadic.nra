@@ -1,0 +1,16 @@
+// A base whose only constructor has a variadic parameter needs an explicit
+// constructor in a derived class, as a base whose constructor has defaults
+// does.
+let Base = class (
+    export let x: int32 = 0;
+
+    export let init = func(values: ...int32) {
+        x = values.length as int32;
+    };
+);
+
+let Derived = class : Base (
+    export let extra: int = 7;
+);
+
+const make = func -> Derived => new Derived();

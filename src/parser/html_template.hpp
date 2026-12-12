@@ -85,6 +85,9 @@ struct TemplateSyntax {
 struct ResolvedTemplate {
     TemplateSyntax body;
     std::string sha256;
+    // The template file's comparison chains (E0292), in its own
+    // coordinates; the loader adds them to the file that reads it.
+    std::vector<Span> comparison_chains{};
 };
 
 struct HtmlFactorySyntax {
@@ -119,9 +122,23 @@ struct StylesheetSyntax {
     std::optional<ResolvedStylesheet> resolved{};
 };
 
-TemplateSyntax parse_template(std::string_view body, Span origin);
-Expr parse_template_expression(const std::vector<Token>& tokens);
-TemplateForHead parse_template_for_head(const std::vector<Token>& tokens);
+TemplateSyntax parse_template(std::string_view body, Span origin,
+                              std::vector<std::size_t>* tag_sigils = nullptr);
+// A standalone template file, parsed as parse_template does, with the
+// comparison chains of its holes and heads (E0292) in `comparison_chains`
+// in source order. An error that stops the parse carries each of them
+// without a fix, as a source file's parse error does.
+TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vector<Span>& comparison_chains);
+// A hole or a control head that holds a retired form (E0277 to E0283,
+// E0291) parses; its errors, each with its own code and fix in file
+// coordinates, are added to `retired` instead of being thrown, when
+// `retired` is given and they are the only errors recorded.
+Expr parse_template_expression(const std::vector<Token>& tokens,
+                               std::vector<std::size_t>* tag_sigils = nullptr,
+                               std::vector<Diagnostic>* retired = nullptr);
+TemplateForHead parse_template_for_head(const std::vector<Token>& tokens,
+                                       std::vector<std::size_t>* tag_sigils = nullptr,
+                                       std::vector<Diagnostic>* retired = nullptr);
 
 // The URLs of a srcset value, as byte ranges: each candidate is a URL, then
 // optional descriptors, separated by commas (HTML, "srcset"). A URL may

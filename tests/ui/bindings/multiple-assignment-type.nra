@@ -1,0 +1,7 @@
+// Each value is checked against its place's type (E0403).
+const f = func() -> int {
+    let a = 0;
+    let s = "";
+    a, s = 1, 2;
+    return a;
+};

@@ -1,0 +1,103 @@
+// Declarations internal to the standard library (docs/design/Reflect030.md, The descriptor model): reflection
+// treats them as a program does. A type tagged `.Internal` is not in the universe, and a field, constructor
+// or method tagged `.Internal` is listed as not exported, so the dynamic layer refuses it.
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Collections.Frozen as frozen;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Data.Sql as sql;
+import Std.Test as test;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Ui as ui;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Socket.TcpSocket as tcp_socket;
+import Std.Net.Socket.TcpServer as tcp_server;
+import Std.Net.Socket.UnixStream as unix_stream;
+import Std.Net.Tls.TlsStream as tls_stream;
+import Std.Net.Tls.TlsAcceptor as tls_acceptor;
+import Std.Net.Quic.QuicEndpoint as quic_endpoint;
+import Std.Net.Quic.QuicConnection as quic_connection;
+import Std.Net.Quic.QuicStream as quic_stream;
+import Std.Fs.File as file;
+import Std.Net.Http.H2 as h2;
+import Std.Reflect.Member.Members as members;
+
+let InternalTests = module (
+    export let test_an_internal_type_is_not_in_the_universe = func() -> void {
+        test.assert_equal_string("Certificate", types.of<certificate.Certificate>().name);
+        test.assert_equal_string("Root", types.of<ui.Root>().name);
+        for (let name in ["Certificate.CertificateParts", "Ui.Ticket", "Ui.Launch"]) {
+            test.assert(registry.find_name(name) == nil);
+        }
+        for (let i: int = 0; i < registry.count(); i++) {
+            last name = registry.at(i).name;
+            test.assert(name != "CertificateParts" && name != "Ticket" && name != "Launch");
+            // Nor a type that mentions one: a list of them, or a function value's signature.
+            test.assert(name != "List<Ticket>" && !name.contains("Launch"));
+        }
+    };
+
+    export let test_a_constructor_taking_an_internal_type_is_not_usable = func() -> void {
+        last made = types.of<certificate.Certificate>().constructors[0];
+        test.assert(made.parameters[0].type_name() == "?");
+    };
+
+    export let test_internal_constructors_are_not_exported = func() -> void {
+        test.assert(!types.of<ui.Url>().constructors[0].exported);
+        test.assert(!types.of<ui.Modifiers>().constructors[0].exported);
+        test.assert(!types.of<frozen.FrozenList<string>>().constructors[0].exported);
+    };
+
+    export let test_internal_fields_are_not_exported = func() -> void {
+        last pass = types.of<ui.View>().field("pass");
+        test.assert(!(pass as members.FieldInfo).exported);
+        test.assert(!(pass as members.FieldInfo).writable());
+        test.assert(!(types.of<ui.Url>().field("text") as members.FieldInfo).exported);
+        test.assert(!(types.of<ui.Component>().field("dirty") as members.FieldInfo).exported);
+    };
+
+    export let test_internal_methods_are_not_exported = func() -> void {
+        last render = types.of<ui.Component>().method("render_now") as members.MethodInfo;
+        test.assert(!render.exported);
+        test.assert(!render.invocable);
+        last wire = types.of<sql.Value>().method("wire_text") as members.MethodInfo;
+        test.assert(!wire.exported);
+        test.assert(!wire.invocable);
+    };
+
+    export let test_host_handles_stay_inside_the_library = func() -> void {
+        for (let descriptor in [types.of<tcp_stream.TcpStream>(), types.of<tcp_listener.TcpListener>()]) {
+            last handle = descriptor.field("handle");
+            test.assert((handle as members.FieldInfo).type_ordinal < 0);
+            test.assert(!(handle as members.FieldInfo).exported);
+            test.assert(!(handle as members.FieldInfo).writable());
+        }
+        last host_wrappers = [
+            types.of<tcp_stream.TcpStream>(), types.of<tcp_listener.TcpListener>(),
+            types.of<accepted.AcceptedConnection>(), types.of<tcp_socket.TcpSocket>(),
+            types.of<tcp_server.TcpServer>(), types.of<unix_stream.UnixStream>(),
+            types.of<tls_stream.TlsStream>(), types.of<tls_acceptor.TlsAcceptor>(),
+            types.of<quic_endpoint.QuicEndpoint>(), types.of<quic_connection.QuicConnection>(),
+            types.of<quic_stream.QuicStream>(), types.of<file.File>(), types.of<h2.H2Connection>()
+        ];
+        for (let descriptor in host_wrappers) {
+            test.assert(descriptor.constructors.length > 0);
+            for (let constructor in descriptor.constructors) {
+                test.assert(!constructor.exported);
+            }
+        }
+        for (let name in ["Socket.Handle", "Handle", "HostCalls.Seal", "Seal"]) {
+            test.assert(registry.find_name(name) == nil);
+        }
+        test.assert(!(types.of<tcp_listener.TcpListener>().method("accept_answered") as members.MethodInfo).exported);
+        test.assert(!(types.of<tcp_listener.TcpListener>().method("started_socket") as members.MethodInfo).invocable);
+    };
+
+    export let test_public_members_stay_exported = func() -> void {
+        last count = types.of<ui.Component>().method("render_count") as members.MethodInfo;
+        test.assert(count.exported && count.invocable);
+        test.assert((types.of<sql.Value>().method("as_text") as members.MethodInfo).exported);
+        test.assert((types.of<ui.Modifiers>().field("alt") as members.FieldInfo).exported);
+    };
+);

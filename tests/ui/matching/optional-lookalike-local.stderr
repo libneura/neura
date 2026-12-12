@@ -1,0 +1,10 @@
+error[E0403]: expected Optional, got Optional?
+ --> $DIR/optional-lookalike-local.nra:8:14
+  |
+5 | ...use = func(o: Optional) -> int => match (o) { Optional.None => 100, Optional.Some(n) => n, };
+  |               - parameter 'o' is declared here
+...
+8 |     _ => use(x),
+  |              ^ expected Optional, found Optional?
+
+For more information about this error, try `neura explain E0403`.

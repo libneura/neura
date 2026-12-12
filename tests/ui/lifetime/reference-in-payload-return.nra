@@ -1,0 +1,16 @@
+// A borrow of a local held in an enum payload and returned outlives its frame (E0452), as a returned borrow does.
+import Std.Program as program;
+
+const Slot = enum (Empty, Borrow(&int));
+
+const make = func() -> Slot {
+    let local: int = 41;
+    return Slot.Borrow(&local);
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let slot = make();
+        return program.ExitCode.Ok;
+    };
+);

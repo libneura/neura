@@ -1,0 +1,7 @@
+error[E0403]: expected int32, got int32?
+  --> $DIR/optional-alias-value.nra:11:63
+   |
+11 | const value = func(n: int?) -> int => match (n) { MaybeInt => n + 1, };
+   |                                                               ^ expected int32, found int32?
+
+For more information about this error, try `neura explain E0403`.

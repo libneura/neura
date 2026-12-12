@@ -1,38 +1,38 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let host_error = import:Std.Core.Internal.HostError;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Core.Internal.HostError as host_error;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Operating-system and hardware entropy for seeding (Stdlib.md section 21.3).
 ///
 /// The runtime's native entropy services require the entropy capability. A recording run stores the provider
-/// responses in its trace. Fork and VM-restore detection still require a provider that covers both events.
-/// @see [Std.Crypto.Random.Entropy](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-Entropy)
-#Since("0.3.0")
+/// responses in its trace. Fork and VM-generation observations depend on the host and guest driver.
+/// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
+.Since("0.3.0")
 export let Entropy = module (
     /// @brief Carries the provider's entropy bytes or error code.
-    let FillOutcome = enum (Ok(uint8[list]), Error(uint32));
+    const FillOutcome = enum (Ok(List<uint8>), Error(uint32));
     // The native provider accepts requests of at most 1 MiB.
-    let MaximumRequest = 1048576;
+    const MaximumRequest: int = 1048576;
     let fill_entropy = func(count: int) -> FillOutcome host("neura.entropy.fill", 1);
     let fill_hardware = func(count: int) -> FillOutcome host("neura.entropy.hardware", 1);
 
-    let checked_response = func(response: FillOutcome, count: int, message: string) -> Result<uint8[list]> {
+    let checked_response = func(response: FillOutcome, count: int, message: string) -> Result<List<uint8>> {
         match (response) {
             FillOutcome.Ok(bytes) => {
                 if (bytes.length != count) {
-                    return Result<uint8[list]>.Err(Error.Io {
+                    return Result<List<uint8>>.Err(Error.Io {
                         kind: IoErrorKind.InvalidData,
-                        message: "entropy source returned " .. bytes.length.to_string() .. " bytes", path: ""
+                        message: "entropy source returned " + bytes.length.to_string() + " bytes", path: ""
                     });
                 }
-                return Result<uint8[list]>.Ok(bytes);
+                return Result<List<uint8>>.Ok(bytes);
             },
             FillOutcome.Error(code) => {
-                return Result<uint8[list]>.Err(host_error.io(code, message, ""));
+                return Result<List<uint8>>.Err(host_error.io(code, message, ""));
             },
         }
     };
@@ -40,29 +40,29 @@ export let Entropy = module (
     /// @brief `count` bytes from the operating system's cryptographic generator, requested in pieces of at most
     /// 1 MiB. A denied capability or a failed request is an `Io` error ("entropy request failed",
     /// `CapabilityDenied` when denied). A short answer is `InvalidData`. A negative count traps.
-    #[NoDiscard, Since("0.3.0")]
-    export let os_bytes = func(count: int) -> Result<uint8[list]> {
+    .[NoDiscard, Since("0.3.0")]
+    export let os_bytes = func(count: int) -> Result<List<uint8>> {
         if (count < 0) {
             trap_with_message("invalid argument: negative length");
         }
         crypto_policy.require(Algorithm.OsEntropy);
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         while (out.length < count) {
             last remaining = count - out.length;
-            last want = remaining < MaximumRequest ? remaining : MaximumRequest;
+            last want = if (remaining < MaximumRequest) remaining else MaximumRequest;
             last bytes = checked_response(fill_entropy(want), want, "entropy request failed")?;
             words.append_all(out, bytes);
         }
-        return Result<uint8[list]>.Ok(out);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief `count` bytes from the native RDSEED or RNDR provider, up to 1 MiB per request.
     /// A negative count traps. The provider checks the entropy capability even for zero bytes.
     /// A count above 1 MiB gives `Io(InvalidInput)`. Missing hardware gives `Io(Unsupported)`. Retry
     /// exhaustion gives `Io(Other)`. The Modern policy admits this source.
-    /// @see [Std.Crypto.Random.Entropy](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-Entropy)
-    #[NoDiscard, Since("0.3.0")]
-    export let hardware_bytes = func(count: int) -> Result<uint8[list]> {
+    /// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
+    .[NoDiscard, Since("0.3.0")]
+    export let hardware_bytes = func(count: int) -> Result<List<uint8>> {
         if (count < 0) {
             trap_with_message("invalid argument: negative length");
         }
@@ -72,9 +72,9 @@ export let Entropy = module (
 
     /// @brief SHA-512("Neura entropy fusion" || os_bytes(64) || hardware_bytes(64)).
     /// Both sources must be allowed by policy. Returns either provider's error without a fallback.
-    /// @see [Std.Crypto.Random.Entropy](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-Entropy)
-    #[NoDiscard, Since("0.3.0")]
-    export let fused_seed = func -> Result<uint8[list]> {
+    /// @see [Std.Crypto.Random.Entropy](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-Entropy)
+    .[NoDiscard, Since("0.3.0")]
+    export let fused_seed = func -> Result<List<uint8>> {
         last system = os_bytes(64)?;
         defer words.wipe(system);
         last cpu = hardware_bytes(64)?;
@@ -83,18 +83,36 @@ export let Entropy = module (
         digest.update(words.utf8("Neura entropy fusion"));
         digest.update(system);
         digest.update(cpu);
-        return Result<uint8[list]>.Ok(digest.finish());
+        return Result<List<uint8>>.Ok(digest.finish());
     };
 
-    /// @brief A number that changes whenever the process may have been duplicated: a POSIX `fork()` in the
-    /// child, or a restore of a virtual machine snapshot (the Linux VM generation ID, `MADV_WIPEONFORK` pages).
-    /// A generator that sees it change must reseed before it produces output. This function is not implemented
-    /// in 0.3.0 and traps on every host. The host service it would use, `neura.process.generation`, is the
-    /// constant 0 on Windows: Windows has no `fork()`, and a snapshot restore is not detected.
-    /// @stub the runtime has no host operation that reports fork or VM-clone generations
-    #[NoDiscard, Since("0.3.0")]
+    const GenerationOutcome = enum (Ok(uint64), Error(uint32));
+    let generation = func -> GenerationOutcome host("neura.process.generation", 1);
+
+    /// @brief Observes the host generation, returning its typed error if the observation fails.
+    .[NoDiscard, Since("0.3.1")]
+    export let try_fork_generation = func -> Result<uint64> {
+        return match (generation()) {
+            GenerationOutcome.Ok(value) => Result<uint64>.Ok(value),
+            GenerationOutcome.Error(code) => Result<uint64>.Err(host_error.io(code, "process generation failed", "")),
+        };
+    };
+
+    /// @brief The current host generation token. On POSIX it changes in a forked child.
+    /// Linux checks VMClock and vmgenid notifications on drivers that emit them. Windows polls the guest
+    /// generation driver. Missing or inaccessible optional drivers leave the remaining detectors active.
+    /// A machine without a usable recognized guest driver cannot report VM restores. Requires entropy
+    /// capability and traps with the provider's error if the observation fails.
+    .[NoDiscard, Since("0.3.0")]
     export let fork_generation = func -> uint64 {
-        trap_with_message(
-            "unsupported: Std.Crypto.Random.Entropy.fork_generation is not implemented in Neura 0.3.0 (the runtime has no host operation that reports fork or VM-clone generations)");
+        match (generation()) {
+            GenerationOutcome.Ok(value) => {
+                return value;
+            },
+            GenerationOutcome.Error(code) => {
+                trap_with_message("process generation failed, host code " + code.to_string());
+            },
+        }
+        trap_with_message("process generation failed");
     };
 );

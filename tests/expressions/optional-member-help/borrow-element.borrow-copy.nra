@@ -1,0 +1,5 @@
+const P = record (let x: int, let y: int);
+const bump = func(value: &int) { value += 1; };
+const run = func(ps: P?[]) {
+    const value = ps[0]; if (value != nil) { let copy = value; bump(&copy.x); ps[0] = copy; }
+};

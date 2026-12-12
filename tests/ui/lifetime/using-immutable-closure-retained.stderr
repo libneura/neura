@@ -1,0 +1,11 @@
+error[E0475]: 'source' is closed at the end of its 'using' block and cannot be captured by a function value that 'subscribe' retains
+  --> $DIR/using-immutable-closure-retained.nra:23:29
+   |
+22 |     using (const source = new Resource(1)) {
+   |     ----- 'source' is bound here, and closed when this block is left
+23 |         callbacks.subscribe(func() -> int64 => source.size());
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use the resource inside the block, or keep what it produced instead of the resource
+
+For more information about this error, try `neura explain E0475`.

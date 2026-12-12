@@ -1,324 +1,494 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let instants = import:Std.Time.Instant;
-let.promote _ = import:Std.Net.MultiplexedTransport;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Net.Quic.QuicConfig;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Quic.SessionTicket;
-let socket = import:Std.Net.Internal.Socket;
-let tickets = import:Std.Net.Quic.SessionTicket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let stream_ids = import:Std.Net.Quic.StreamId;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Quic.Internal.HostCalls as host;
+import Std.Time.Instant as instants;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.SystemResolver as resolver;
+import * from Std.Net.MultiplexedTransport;
+import * from Std.Core.Optional;
+import * from Std.Net.Quic.QuicConfig;
+import * from Std.Net.Quic.QuicStream;
+import * from Std.Core.Result;
+import * from Std.Net.Quic.SessionTicket;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Quic.StreamId as stream_ids;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Socket.Internal.Support as support;
+import Std.Net.Tls.TlsConfig as tls;
+import * from Std.Core.Unit;
 
-/// @brief A QUIC connection (RFC 9000) as a `Std.Net.MultiplexedTransport` of stream IDs (`int64`) and byte
-/// frames: independent bidirectional and unidirectional streams, unreliable RFC 9221 datagrams as the inherited
-/// `send` and `receive`, session tickets for resumption and 0-RTT, and connection migration.
+/// @brief A QUIC connection (RFC 9000) over the pinned OpenSSL 4.1 QUIC stack, as an immutable handle that any
+/// task may hold, and as a `Std.Net.MultiplexedTransport` of stream IDs and byte frames.
 ///
-/// The API and its local rules are real: a stream's direction and initiator decide whether this side may send or
-/// receive on it (RFC 9000 section 2.1), so writing to the peer's unidirectional stream or reading from one's
-/// own is a Custom error with the code `quic.stream_state` before any host call. The transport is not: the
-/// runtime has no QUIC stack, so every host call is a private wrapper
-/// that traps in Neura 0.3.0 (see the notes for the `neura.net.quic.*` service it needs). `connect` therefore
-/// traps, and no connection exists to call the other members on.
-/// @see [Std.Net.Quic.QuicConnection](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-QuicConnection)
-#Since("0.3.0")
+/// The connection's state lives in the host provider. The handle holds its ID, its side, the selected ALPN
+/// protocol, the peer's address, whether the handshake resumed a session, and a default timeout fixed at
+/// `connect` or `accept`, so it crosses a spawn or a channel and several
+/// tasks can each wait on their own stream of one connection (Concurrency.md, "Host resource handles"). One
+/// `accept`/`accept_stream` may be pending per connection; a second fails at once with the Custom error
+/// `quic.busy`. After any task closes the connection, every operation on it and its streams fails with
+/// `IoErrorKind.Closed`.
+///
+/// A client resumes an earlier session with the ticket `session_ticket` gave it, without 0-RTT early data. A ticket
+/// is a credential: a resumption sends no certificate, so the server's authenticated identity (its certificate and
+/// the name verified) is the one from the handshake that issued the ticket. The host offers a ticket only to a
+/// connection with the same server name (its SNI), CA bundle, client certificate and ALPN list as that handshake,
+/// which the ticket records; any other connection runs a full handshake. The record is not authenticated: it guards
+/// against using a ticket under another configuration, not against a program that edits the bytes. Store tickets with the same protection
+/// as private keys and load them only from storage the program trusts; a recorded trace, which holds every host
+/// answer, holds their bytes too. Limited by the pinned QUIC stack (typed `Unsupported`): RFC 9221 datagrams (`send`, `receive`, and a
+/// configuration with `max_datagram_frame_size` above 0), application-directed migration (`migrate`), 0-RTT
+/// early data, a congestion controller other than NewReno, and stream limits other than the stack's 100.
+/// @see [Std.Net.Quic.QuicConnection](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-QuicConnection)
+.Since("0.3.0")
 export let QuicConnection = module (
-    /// @brief A connection ID, the selected ALPN and whether 0-RTT data was accepted, or a host error code.
-    let ConnectOutcome = enum (Ok([int64, string, bool]), Error(uint32));
-    /// @brief A stream ID, or a host error code.
-    let IdOutcome = enum (Ok(int64), Error(uint32));
-    /// @brief Bytes read (empty at the end of a stream), or a host error code.
-    let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
-    /// @brief A byte count, or a host error code.
-    let CountOutcome = enum (Ok(int), Error(uint32));
-    /// @brief Success, or a host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
-    /// @brief Whether a datagram arrived (false once the connection closed) and its bytes, or a host error code.
-    let DatagramOutcome = enum (Ok([bool, uint8[list]]), Error(uint32));
-    /// @brief Whether a ticket is held, its bytes, lifetime in seconds, ticket_age_add and max_early_data_size
-    /// (-1 when absent), or a host error code.
-    let TicketOutcome = enum (Ok([bool, uint8[list], int64, int64, int64]), Error(uint32));
+    /// @brief The stream limit the pinned stack advertises; any other configured limit is unsupported.
+    .Since("0.3.1")
+    export const StackStreamLimit: int64 = 100;
 
     /// @brief One QUIC connection.
-    #[Final, NoDiscard(reason: "a connection must be closed"), NotThreadSafe]
-    export let QuicConnection = class implements MultiplexedTransport<int64, uint8[list]> (
-        /// @brief The host's connection ID.
+    /// Made by `connect` of this module and `QuicEndpoint.accept`; its constructor is internal.
+    .[Immutable]
+    export const QuicConnection = class implements MultiplexedTransport<int64, List<uint8>> (
+        /// @brief The provider's connection ID.
         last id: int64;
         /// @brief The address text used in error messages.
         last label: string;
-        /// @brief The peer, when known.
-        last peer: Optional<SocketAddr>;
         /// @brief True on the client side.
         export last client: bool;
         /// @brief The ALPN protocol the handshake selected.
         export last alpn: string;
-        /// @brief True when the server accepted this client's 0-RTT data.
-        export last early_data_accepted: bool;
-        /// @brief The read timeout in nanoseconds; zero waits without limit.
-        let timeout_nanos: int64 = 0;
-        /// @brief Tracks whether the connection may still use the host ID.
-        let open_now: bool = true;
+        /// @brief The default timeout of waiting operations in nanoseconds; zero waits without limit.
+        last timeout_nanos: int64;
+        /// @brief The address of the peer.
+        last peer: SocketAddr;
+        /// @brief True when the handshake resumed a session.
+        last resumed_session: bool;
+        /// @brief The server name a client verified; empty on the server side.
+        last name: string;
+        /// @brief The configuration's open-stream limit, which the provider enforces; for its error.
+        last open_limit: int64;
+        /// @brief The configuration's stream lifetime limit, which the provider enforces; for its error.
+        last lifetime_limit: int64;
 
-        /// @brief Use `connect` or `QuicEndpoint.accept`; the handle comes from the library.
-        export let init = func(opened: socket.Handle, address: Optional<SocketAddr>, is_client: bool,
-            protocol: string, early_accepted: bool) {
-            id = opened.id;
-            label = opened.address;
-            peer = address;
+        /// @brief Use `connect` or `QuicEndpoint.accept`: only the library holds the seal and the provider's ID.
+        .Internal
+        export const init = func(seal: host.Seal, connection: int64, address: string, is_client: bool, protocol: string,
+            default_timeout: int64, peer_address: SocketAddr, resumed: bool, server_name: string, open_streams: int64,
+            lifetime: int64) {
+            id = connection;
+            label = address;
             client = is_client;
             alpn = protocol;
-            early_data_accepted = early_accepted;
+            timeout_nanos = default_timeout;
+            peer = peer_address;
+            resumed_session = resumed;
+            name = server_name;
+            open_limit = open_streams;
+            lifetime_limit = lifetime;
         };
 
-        /// @brief The peer's address, or `None` when the host did not report it.
-        export let peer_address = func -> Optional<SocketAddr> => peer;
+        /// @brief The peer's address: on a client, the server address the connection reached (the resolved one
+        /// for a name); on a server, the client's address as the endpoint received its packets. It is where the
+        /// packets go, not an authenticated identity: after a resumption the server's identity is the one the
+        /// ticket's original handshake verified.
+        .Since("0.3.1")
+        export const peer_address = func -> SocketAddr => peer;
 
-        /// @brief Opens a stream of this side, bidirectional or send-only.
-        #NoDiscard
-        export let open_stream = func(bidirectional: bool) -> Result<int64> {
-            return Result<int64>.Err(bytes.closed("connection", label)) unless open_now;
-            return id_result(quic_open_stream(id, bidirectional));
+        /// @brief True when the handshake resumed a session from a ticket instead of a full handshake, on either
+        /// side. Never with 0-RTT early data. A resumed connection's identity facts come from the original
+        /// handshake, which the ticket stands for.
+        .Since("0.3.1")
+        export const resumed = func -> bool => resumed_session;
+
+        /// @brief The default timeout of waiting operations; zero waits without limit.
+        .Since("0.3.1")
+        export const timeout = func -> Duration => of_nanos(timeout_nanos);
+
+        /// @brief Opens a stream of this side, bidirectional or send-only, without waiting. Fails with
+        /// `quic.busy` at the peer's stream limit; with `quic.stream_limit`, which names the limit, while this
+        /// connection holds `QuicConfig.max_open_streams` (1,024) streams that are not closed (`QuicStream.close`,
+        /// `close_stream`); with `quic.stream_lifetime` once it has taken `QuicConfig.stream_lifetime` (100,000)
+        /// streams over its life, opened and accepted, when the program must open a new connection for more; and
+        /// with `quic.connection_closed` once the connection has ended, as a read does: a server that refused this
+        /// client's certificate after the client's handshake completed is reported here with its TLS alert.
+        .[NoDiscard, Since("0.3.1")]
+        export const open = func(bidirectional: bool) -> Result<QuicStream> {
+            return match (host.open_stream_or_ending(id, bidirectional)) {
+                host.OpenedOutcome.Ok(opened) => opened_stream(opened),
+                host.OpenedOutcome.Error(code) => Result<QuicStream>.Err(stream_error(code, true)),
+            };
         };
 
-        /// @brief Waits for the next stream the peer opens.
-        #NoDiscard
-        export let accept_stream = func -> Result<int64> {
-            return Result<int64>.Err(bytes.closed("connection", label)) unless open_now;
-            return id_result(quic_accept_stream(id, timeout_nanos));
+        /// @brief Waits for the next stream the peer opens, with the default timeout or `timeout`. While this
+        /// connection holds its open-stream limit of streams that are not closed it waits for a close, or, in a
+        /// program without tasks (where nothing else could close one), fails at once with `quic.stream_limit`. Once
+        /// the connection has taken its stream lifetime limit of streams it fails at once with
+        /// `quic.stream_lifetime`, also when it is waiting as the limit is reached; the peer's further streams are
+        /// left unanswered, and the peer is granted no more.
+        .[NoDiscard, Since("0.3.1")]
+        export const accept = func -> Result<QuicStream> => accept_within(timeout_nanos)
+            or func(timeout: Duration) -> Result<QuicStream> => accept_within(support.timeout_nanos(timeout));
+
+        /// @brief As `open`, returning the stream ID (`MultiplexedTransport`). Close the stream with `close_stream`
+        /// once done with it.
+        .NoDiscard
+        export const open_stream = func(bidirectional: bool) -> Result<int64> {
+            last stream = open(bidirectional)?;
+            return Result<int64>.Ok(stream.id);
+        };
+
+        /// @brief As `accept`, returning the stream ID (`MultiplexedTransport`).
+        .NoDiscard
+        export const accept_stream = func -> Result<int64> {
+            last stream = accept_within(timeout_nanos)?;
+            return Result<int64>.Ok(stream.id);
         };
 
         /// @brief Sends `frame` on `stream`. A stream this side cannot send on (the peer's unidirectional
         /// stream) is a `quic.stream_state` error.
-        #NoDiscard
-        export let send_on = func(stream: int64, frame: uint8[list]) -> Result<Unit> {
-            check_open()?;
-            return Result<Unit>.Err(state_error(stream, "is receive-only for this side")) unless stream_ids.may_send(stream, client);
-            return written(quic_stream_write(id, stream, frame, false), frame.length);
+        .NoDiscard
+        export const send_on = func(stream: int64, frame: List<uint8>) -> Result<Unit> {
+            return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
+            return handle(stream).write(frame);
         };
 
-        /// @brief The next bytes of `stream`, or `None` once the peer finished it. A stream this side cannot
-        /// receive on (its own unidirectional stream) is a `quic.stream_state` error.
-        #NoDiscard
-        export let receive_on = func(stream: int64) -> Result<Optional<uint8[list]>> {
-            check_open()?;
-            return Result<Optional<uint8[list]>>.Err(state_error(stream, "is send-only for this side")) unless stream_ids.may_receive(stream, client);
-            return match (quic_stream_read(id, stream, 65536, timeout_nanos)) {
-                BytesOutcome.Ok(chunk) => Result<Optional<uint8[list]>>.Ok(chunk.length == 0
-                    ? Optional<uint8[list]>.None : Optional<uint8[list]>.Some(chunk)),
-                BytesOutcome.Error(code) => Result<Optional<uint8[list]>>.Err(
-                    host_error.io(code, "stream read failed", label)),
-            };
+        /// @brief The next bytes of `stream`, or `None` once the peer finished it.
+        .NoDiscard
+        export const receive_on = func(stream: int64) -> Result<List<uint8>?> {
+            return unless (stream_ids.may_receive(stream, client)) Result<List<uint8>?>.Err(state_error(stream, "is send-only for this side"));
+            return handle(stream).read(65536);
         };
+
+        /// @brief Closes `stream` (`QuicStream.close`), for a program that holds stream IDs: the provider holds a
+        /// stream until it is closed, at most the open-stream limit per connection.
+        .[NoDiscard, Since("0.3.1")]
+        export const close_stream = func(stream: int64) -> Result<Unit> => handle(stream).close();
 
         /// @brief Finishes this side of `stream` (a STREAM frame with FIN).
-        #NoDiscard
-        export let finish_stream = func(stream: int64) -> Result<Unit> {
-            check_open()?;
-            return Result<Unit>.Err(state_error(stream, "is receive-only for this side")) unless stream_ids.may_send(stream, client);
-            return written(quic_stream_write(id, stream, new, true), 0);
+        .NoDiscard
+        export const finish_stream = func(stream: int64) -> Result<Unit> {
+            return unless (stream_ids.may_send(stream, client)) Result<Unit>.Err(state_error(stream, "is receive-only for this side"));
+            handle(stream).finish()?;
+            return bytes.ok();
         };
 
-        /// @brief Sends one unreliable datagram (an RFC 9221 DATAGRAM frame).
-        #NoDiscard
-        export let send = func(data: uint8[list]) -> Result<Unit> {
-            check_open()?;
-            return match (quic_datagram_send(id, data)) {
-                DoneOutcome.Ok => bytes.ok(),
-                DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "datagram send failed", label)),
+        /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
+        /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
+        .NoDiscard
+        export const send = func(data: List<uint8>) -> Result<Unit> => Result<Unit>.Err(limited("RFC 9221 datagrams"));
+
+        /// @brief Unsupported: the pinned QUIC stack has no RFC 9221 datagrams.
+        /// @stub the pinned QUIC stack (OpenSSL 4.1) has no RFC 9221 datagrams
+        .NoDiscard
+        export const receive = func -> Result<List<uint8>?> =>
+            Result<List<uint8>?>.Err(limited("RFC 9221 datagrams"));
+
+        /// @brief Unsupported: the pinned QUIC stack has no application-directed migration.
+        /// @stub the pinned QUIC stack (OpenSSL 4.1) has no application-directed connection migration
+        .NoDiscard
+        export const migrate = func(local: SocketAddr) -> Result<Unit> =>
+            Result<Unit>.Err(limited("application-directed connection migration"));
+
+        /// @brief The newest session ticket the server sent this client, for a later `connect` to resume with:
+        /// its bytes are the stack's serialized session, its lifetime and receipt time (whole seconds) the stack's,
+        /// `age_add` 0 (the stack obfuscates the age itself) and `early_data` false. `None` on a server connection
+        /// and before the server's ticket has arrived, which a client sees after its first exchange with the
+        /// server. A ticket is a secret: it lets a later connection skip the server's certificate.
+        .NoDiscard
+        export const session_ticket = func -> Result<SessionTicket?> {
+            return match (host.session_ticket(id)) {
+                host.TicketOutcome.Ok(held) => ticket_of(held),
+                host.TicketOutcome.Error(code) => Result<SessionTicket?>.Err(
+                    host.error_of(code, "QUIC session ticket failed", label)),
             };
         };
 
-        /// @brief The next datagram, or `None` once the connection is closed.
-        #NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
-            check_open()?;
-            return match (quic_datagram_receive(id, 65535, timeout_nanos)) {
-                DatagramOutcome.Ok(arrived) => datagram_of(arrived),
-                DatagramOutcome.Error(code) => Result<Optional<uint8[list]>>.Err(
-                    host_error.io(code, "datagram receive failed", label)),
-            };
+        /// @brief Closes the connection with application error 0 (CONNECTION_CLOSE).
+        export const close = func -> Result<Unit> {
+            close_with(0, "")?;
+            return bytes.ok();
         };
 
-        /// @brief Moves the connection to a new local address (client migration, RFC 9000 section 9), for example
-        /// from Wi-Fi to cellular; the peer validates the new path.
-        #NoDiscard
-        export let migrate = func(local: SocketAddr) -> Result<Unit> {
-            check_open()?;
-            return match (quic_migrate(id, local.host_text(), local.port)) {
-                DoneOutcome.Ok => bytes.ok(),
-                DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "migration failed", local.to_string())),
-            };
-        };
-
-        /// @brief The newest session ticket the server sent, stamped with the clock's time, or `None`.
-        #NoDiscard
-        export let session_ticket = func(clock: Clock, server_name: string) -> Result<Optional<SessionTicket>> {
-            check_open()?;
-            last now = clock.now()?;
-            return match (quic_session_ticket(id)) {
-                TicketOutcome.Ok(held) => ticket_of(held, server_name, alpn, now),
-                TicketOutcome.Error(code) => Result<Optional<SessionTicket>>.Err(
-                    host_error.io(code, "session ticket failed", label)),
-            };
-        };
-
-        /// @brief The longest a read or accept waits; zero waits without limit.
-        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
-
-        /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export let set_read_timeout = func(timeout: Duration) {
-            timeout_nanos = support.timeout_nanos(timeout);
-        };
-
-        /// @brief Closes the connection with application error 0 (CONNECTION_CLOSE). Closing again returns Ok.
-        export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
-            open_now = false;
-            return match (quic_close(id, 0, "")) {
-                DoneOutcome.Ok => bytes.ok(),
-                DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "close failed", label)),
+        /// @brief Closes the connection with an application error code (0 through 2^62 - 1) and a reason, after
+        /// the streams' buffered data. Every handle of the connection fails with `Closed` from the start.
+        /// `true` when the connection terminated within the default timeout (or two seconds without one),
+        /// `false` when it was released before that.
+        .Since("0.3.1")
+        export const close_with = func(code: int64, reason: string) -> Result<bool> {
+            return match (host.close(id, code, reason, timeout_nanos)) {
+                host.CloseOutcome.Ok(terminated) => Result<bool>.Ok(terminated),
+                host.CloseOutcome.Error(failure) => Result<bool>.Err(host.error_of(failure, "QUIC close failed", label)),
             };
         };
 
         /// @brief Text such as "QuicConnection(client, h3, 192.0.2.1:443)".
-        export let.override to_string = func -> string =>
-            "QuicConnection(" .. (client ? "client" : "server") .. ", " .. alpn .. ", " .. label .. ")";
+        export override const to_string = func -> string =>
+            "QuicConnection(" + (if (client) "client" else "server") + ", " + alpn + ", " + label + ")";
 
-        /// @brief Closed when the connection is.
-        let check_open = func -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("connection", label)) unless open_now;
-            return bytes.ok();
+        const accept_within = func(nanos: int64) -> Result<QuicStream> {
+            return match (host.accept_stream(id, nanos)) {
+                host.AcceptedOutcome.Ok(accepted) => Result<QuicStream>.Ok(accepted_stream(accepted)),
+                host.AcceptedOutcome.Error(code) => Result<QuicStream>.Err(
+                    stream_error(code, false)),
+            };
         };
 
-        /// @brief A host ID result.
-        let id_result = func(outcome: IdOutcome) -> Result<int64> => match (outcome) {
-            IdOutcome.Ok(stream) => Result<int64>.Ok(stream),
-            IdOutcome.Error(code) => Result<int64>.Err(host_error.io(code, "stream failed", label)),
+        /// @brief The error of a failed stream open or accept: the provider's codes for this side's stream limits
+        /// (26 and 27) name them, and Busy (17) of an open is the peer's stream limit.
+        const stream_error = func(code: uint32, opening: bool) -> errors.Error {
+            last message = if (opening) "QUIC stream open failed" else "QUIC stream accept failed";
+            if (code == 26) {
+                return errors.custom("quic.stream_limit", message + ": the connection holds "
+                    + open_limit.to_string() + " open streams, its limit; close streams or raise the limit");
+            }
+            if (code == 27) {
+                return errors.custom("quic.stream_lifetime", message + ": the connection has taken "
+                    + lifetime_limit.to_string() + " streams, its stream lifetime limit; open a new connection for "
+                    + "more streams");
+            }
+            if (code == 17 && opening) {
+                return errors.custom("quic.busy", message + ": the peer's stream limit is reached");
+            }
+            return host.error_of(code, message, label);
         };
 
-        /// @brief A write result: every byte or an error.
-        let written = func(outcome: CountOutcome, expected: int) -> Result<Unit> => match (outcome) {
-            CountOutcome.Ok(count) => count == expected ? bytes.ok()
-                : Result<Unit>.Err(bytes.no_progress("stream write was short", label)),
-            CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "stream write failed", label)),
+        const opened_stream = func(opened: (int64, int, int64)) -> Result<QuicStream> {
+            let (stream, ending, code) = opened;
+            return if (ending != 0) Result<QuicStream>.Err(host.connection_ended(ending, code))
+                else Result<QuicStream>.Ok(new QuicStream(host.Seal.Library, id, stream, true, timeout_nanos, label));
         };
+
+        const accepted_stream = func(accepted: (int64, bool)) -> QuicStream {
+            let (stream, bidirectional) = accepted;
+            return new QuicStream(host.Seal.Library, id, stream, false, timeout_nanos, label);
+        };
+
+        const ticket_of = func(held: (bool, List<uint8>, int64, int64, string)) -> Result<SessionTicket?> {
+            let (present, serialized, lifetime, issued, protocol) = held;
+            if (!present) {
+                return Result<SessionTicket?>.Ok(Optional<SessionTicket>.None);
+            }
+            last ticket = tickets.create(serialized, name, protocol, instants.of_epoch_seconds(issued, 0), lifetime, 0, 0 - 1)?;
+            return Result<SessionTicket?>.Ok(Optional<SessionTicket>.Some(ticket));
+        };
+
+        const handle = func(stream: int64) -> QuicStream =>
+            new QuicStream(host.Seal.Library, id, stream, stream_ids.is_client_initiated(stream) == client, timeout_nanos,
+                label);
+
+        /// @brief The provider's connection ID, for `Std.Net.Quic.QuicPending`.
+        .[Hidden, Internal]
+        export const provider_id = func -> int64 => id;
+
+        /// @brief The default timeout in nanoseconds, for `Std.Net.Quic.QuicPending`.
+        .[Hidden, Internal]
+        export const default_nanos = func -> int64 => timeout_nanos;
+
+        /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
+        .[Hidden, Internal]
+        export const stream_accepted = func(answer: (int64, bool)) -> Result<QuicStream> =>
+            Result<QuicStream>.Ok(accepted_stream(answer));
+
+        /// @brief The error of a failed stream accept, as `accept` returns it; for `Std.Net.Quic.QuicPending`.
+        .[Hidden, Internal]
+        export const stream_accept_failed = func(code: uint32) -> Result<QuicStream> =>
+            Result<QuicStream>.Err(stream_error(code, false));
     );
 
-    /// @brief Opens a QUIC connection to `address` with a client configuration (its TLS settings give the
-    /// server name, CA file and ALPN). With a usable `ticket` and `early_data` enabled in the configuration, the
-    /// ticket resumes the session and `early_bytes` go as 0-RTT data. Traps in Neura 0.3.0 (no QUIC host
-    /// service).
-    #NoDiscard
-    export let connect = func(address: SocketAddr, config: QuicConfig, ticket: Optional<SessionTicket>,
-        early_bytes: uint8[list]) -> Result<QuicConnection> {
+    /// @brief Opens a QUIC connection to `address`, or to `host_name` and `port`, with a client configuration: its
+    /// TLS settings give the server name, CA file, ALPN and, for mutual TLS, the client certificate and key; its
+    /// idle timeout and maximum datagram size are requested as transport parameters. A name is resolved by the
+    /// system resolver (`Std.Net.Dns.SystemResolver`, which holds up every task while it waits), and its
+    /// addresses are tried in the resolver's order until one connects; a failure that would repeat at every
+    /// address (an invalid argument, a rejected certificate or name, a missing capability, a cancellation) stops
+    /// at once, and any other moves on to the next. The server name verified is the configuration's, or `host_name`
+    /// when the configuration has none. The TLS handshake timeout bounds the handshake of an address, and for a
+    /// name it is split among the addresses ahead of time, without reading a clock: each attempt is allotted the
+    /// timeout divided by the number of addresses, but at least one second; attempts are made in order while the
+    /// allotments given so far total no more than the timeout, and the call fails with `TimedOut` when the next
+    /// allotment would pass it (the first attempt always runs, within the timeout if that is under one second).
+    /// The sum of the allotments bounds the handshakes; the resolver's own limit bounds the resolution. A zero
+    /// timeout waits without limit at every address. Later waiting operations use the configuration's
+    /// `read_timeout`. With a ticket from `session_ticket` the handshake
+    /// resumes that session when the server accepts it (`resumed()`), and falls back to a full handshake when it
+    /// does not or when the ticket was issued under another server name, CA bundle, client certificate or ALPN
+    /// list; a ticket whose label names another server fails with `quic.ticket`. 0-RTT bytes, or a
+    /// configuration the pinned stack cannot honour (see the module documentation), fail with `Unsupported`
+    /// before any host call. A server configuration traps with "invalid argument: a QUIC
+    /// connection needs a client configuration".
+    .NoDiscard
+    export let connect = func(address: SocketAddr, config: QuicConfig, ticket: SessionTicket?,
+        early_bytes: List<uint8>) -> Result<QuicConnection> {
+        return open_to(address, config, config.tls_config.server_name, ticket, early_bytes);
+    } or func(host_name: string, port: int, config: QuicConfig, ticket: SessionTicket?,
+        early_bytes: List<uint8>) -> Result<QuicConnection> {
+        last server_name = if (config.tls_config.server_name.byte_length > 0) config.tls_config.server_name else host_name;
+        match (ips.parse(host_name)) {
+            Result.Ok(ip) => {
+                return open_to(new SocketAddr(ip, port), config, server_name, ticket, early_bytes);
+            },
+            Result.Err(_) => {},
+        }
+        check_before_host(config, server_name, ticket, early_bytes)?;
+        last addresses = resolver.resolve(host_name, resolver.AnyFamily)?;
+        if (addresses.length == 0) {
+            return Result<QuicConnection>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
+                message: "QUIC connect failed: the name has no address", path: host_name });
+        }
+        // The handshake timeout split ahead of time: zero waits without limit.
+        last total = support.timeout_nanos(config.tls_config.handshake_timeout);
+        last share = attempt_nanos(total, addresses.length as int64);
+        let given: int64 = 0;
+        let outcome = Result<QuicConnection>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
+            message: "QUIC connect failed: the name has no address", path: host_name });
+        let index = 0;
+        while (index < addresses.length) {
+            let nanos = share;
+            if (total > 0) {
+                if (index == 0 && share > total) {
+                    nanos = total;
+                } else if (given + share > total) {
+                    return Result<QuicConnection>.Err(errors.Error.Io { kind: errors.IoErrorKind.TimedOut,
+                        message: "QUIC connect failed: the handshake timeout is spent before the next address",
+                        path: host_name });
+                }
+                given = given + nanos;
+            }
+            outcome = open_within(new SocketAddr(addresses[index], port), config, server_name, ticket, early_bytes,
+                nanos);
+            match (outcome) {
+                Result.Ok(_) => {
+                    return outcome;
+                },
+                Result.Err(failure) => {
+                    if (!next_address_may_work(failure)) {
+                        return outcome;
+                    }
+                },
+            }
+            index = index + 1;
+        }
+        return outcome;
+    };
+
+    /// @brief Each address's allotment of a `total` nanosecond handshake timeout split among `count`
+    /// addresses: an equal share, but at least one second. Zero (no limit) stays zero.
+    .Pure
+    let attempt_nanos = func(total: int64, count: int64) -> int64 {
+        last floor: int64 = 1000000000;
+        if (total == 0) {
+            return 0;
+        }
+        last share = total / count;
+        return if (share >= floor) share else floor;
+    };
+
+    /// @brief A connection to one numeric address, verifying `server_name`, within the handshake timeout.
+    let open_to = func(address: SocketAddr, config: QuicConfig, server_name: string, ticket: SessionTicket?,
+        early_bytes: List<uint8>) -> Result<QuicConnection> =>
+            open_within(address, config, server_name, ticket, early_bytes,
+                support.timeout_nanos(config.tls_config.handshake_timeout));
+
+    /// @brief As `open_to`, with the handshake bounded by `nanos` (zero: no limit).
+    let open_within = func(address: SocketAddr, config: QuicConfig, server_name: string,
+        ticket: SessionTicket?, early_bytes: List<uint8>, nanos: int64) -> Result<QuicConnection> {
+        check_before_host(config, server_name, ticket, early_bytes)?;
+        let resume: List<uint8> = new;
+        match (ticket) {
+            Optional.Some(held) => {
+                resume = held.ticket_bytes();
+            },
+            Optional.None => {},
+        }
         last text = address.to_string();
         last tls_config = config.tls_config;
-        last ticket_bytes = match (ticket) {
-            Optional.Some(held) => held.ticket_bytes(),
-            Optional.None => new,
-        };
-        last early: uint8[list] = config.early_data ? early_bytes : new;
-        last nanos = support.timeout_nanos(tls_config.handshake_timeout);
-        return match (quic_connect(address.host_text(), address.port, nanos,
-            tls_config.server_name, tls_config.alpn(), tls_config.ca_file, ticket_bytes, early,
-            config.max_datagram_frame_size as int64, config.congestion as int)) {
-            ConnectOutcome.Ok(opened) => Result<QuicConnection>.Ok(connection_of(opened, address)),
-            ConnectOutcome.Error(code) => Result<QuicConnection>.Err(host_error.io(code, "QUIC connect failed", text)),
+        return match (host.connect_limited(address.host_text(), address.port, nanos, server_name, tls_config.alpn(),
+            tls_config.ca_file, support.timeout_nanos(config.idle_timeout), config.max_datagram_size as int,
+            tls_config.certificate_file, tls_config.key_file, resume, config.max_open_streams,
+            config.stream_lifetime)) {
+            host.ConnectionOutcome.Ok(opened) => connection_of(host.Seal.Library, opened, text, true,
+                support.timeout_nanos(config.read_timeout), server_name, config.max_open_streams,
+                config.stream_lifetime),
+            host.ConnectionOutcome.Error(code) => Result<QuicConnection>.Err(
+                host.error_of(code, "QUIC connect failed", text)),
         };
     };
 
-    /// @brief A connection from the host's [ID, ALPN, early data accepted].
-    let connection_of = func(opened: [int64, string, bool], address: SocketAddr) -> QuicConnection {
-        let [id, protocol, accepted] = opened;
-        return new QuicConnection(new socket.Handle(id, address.to_string()), Optional<SocketAddr>.Some(address), true,
-            protocol, accepted);
+    /// @brief What a connect checks before any host call: the limits, no 0-RTT bytes, and a ticket issued for
+    /// the server name that will be verified.
+    let check_before_host = func(config: QuicConfig, server_name: string, ticket: SessionTicket?,
+        early_bytes: List<uint8>) -> Result<Unit> {
+        // A server configuration's client-CA file would be ignored by a client: refused, as `bind` refuses a client
+        // configuration.
+        if (config.tls_config.role != tls.TlsRole.Client) {
+            trap_with_message("invalid argument: a QUIC connection needs a client configuration");
+        }
+        check_limits(config)?;
+        if (early_bytes.length > 0) {
+            return Result<Unit>.Err(limited("0-RTT early data"));
+        }
+        match (ticket) {
+            Optional.Some(held) => {
+                if (held.server_name != server_name) {
+                    return Result<Unit>.Err(errors.custom("quic.ticket", "the ticket was issued for "
+                        + held.server_name + ", not " + server_name));
+                }
+            },
+            Optional.None => {},
+        }
+        return bytes.ok();
     };
 
-    /// @brief A datagram result from the host's [arrived, bytes].
-    let datagram_of = func(arrived: [bool, uint8[list]]) -> Result<Optional<uint8[list]>> {
-        let [present, data] = arrived;
-        return Result<Optional<uint8[list]>>.Ok(present ? Optional<uint8[list]>.Some(data)
-            : Optional<uint8[list]>.None);
+    /// @brief True unless the failure would repeat at every address of the name: an invalid argument, a
+    /// certificate or name the client rejected, a missing capability, or a cancellation. Anything else, such as a
+    /// timeout, a refusal, a reset or an address family the host cannot use, moves on to the next address.
+    .Pure
+    let next_address_may_work = func(failure: errors.Error) -> bool {
+        return match (failure) {
+            errors.Error.Io { kind, message: _, path: _ } => kind != errors.IoErrorKind.InvalidInput
+                && kind != errors.IoErrorKind.PermissionDenied && kind != errors.IoErrorKind.CapabilityDenied
+                && kind != errors.IoErrorKind.Cancelled,
+            _ => false,
+        };
     };
 
-    /// @brief A ticket from the host's [held, bytes, lifetime, age_add, max_early_data].
-    let ticket_of = func(held: [bool, uint8[list], int64, int64, int64], server_name: string, alpn: string,
-        now: instants.Instant) -> Result<Optional<SessionTicket>> {
-        let [present, data, lifetime, age_add, max_early] = held;
-        return Result<Optional<SessionTicket>>.Ok(Optional<SessionTicket>.None) unless present;
-        last ticket = tickets.create(data, server_name, alpn, now, lifetime, age_add, max_early)?;
-        return Result<Optional<SessionTicket>>.Ok(Optional<SessionTicket>.Some(ticket));
+    /// @brief A connection handle from the host's [ID, ALPN, resumed, peer address, peer port]. Library use:
+    /// `QuicEndpoint.accept` builds its connections with it. `label` names the connection in errors,
+    /// `server_name` is the name a client verified (empty for a server), and the two limits are those the provider
+    /// enforces on the connection, which its errors name.
+    .[Internal, Since("0.3.1")]
+    export let connection_of = func(seal: host.Seal, opened: (int64, string, bool, string, int), label: string,
+        is_client: bool, nanos: int64, server_name: string, open_streams: int64, lifetime: int64)
+        -> Result<QuicConnection> {
+        let (id, protocol, resumed, peer_host, peer_port) = opened;
+        match (ips.parse(peer_host)) {
+            Result.Ok(ip) => {
+                return Result<QuicConnection>.Ok(new QuicConnection(seal, id, label, is_client, protocol, nanos,
+                    new SocketAddr(ip, peer_port), resumed, server_name, open_streams, lifetime));
+            },
+            Result.Err(_) => {
+                // No handle will hold the connection, so it is closed here and never leaks.
+                let _ = host.close(id, 0, "", 0);
+                return Result<QuicConnection>.Err(errors.Error.Io { kind: errors.IoErrorKind.Other,
+                    message: "the QUIC stack reported no usable peer address", path: label });
+            },
+        }
     };
+
+    /// @brief `Ok` when the pinned QUIC stack can honour `config`, else the typed `Unsupported` of the first
+    /// setting it cannot. `QuicConfig.create` makes the same check, so a configuration it returned passes.
+    .[NoDiscard, Since("0.3.1")]
+    export let check_limits = func(config: QuicConfig) -> Result<Unit> => stack_limits(config.tls_config,
+        config.max_bidirectional_streams, config.max_unidirectional_streams, config.max_datagram_frame_size,
+        config.congestion, config.early_data);
+
+    /// @brief A typed `Unsupported` for a feature the pinned QUIC stack lacks.
+    let limited = func(feature: string) -> errors.Error =>
+        errors.Error.Io { kind: errors.IoErrorKind.Unsupported, message: feature
+            + " are limited by the pinned QUIC stack (OpenSSL 4.1)", path: "" };
 
     /// @brief A `quic.stream_state` error.
     let state_error = func(stream: int64, text: string) -> errors.Error =>
-        errors.custom("quic.stream_state", "stream " .. stream.to_string() .. " " .. text);
-
-    /// @brief Opens a client connection. Needed service: neura.net.quic.connect.
-    /// @stub no QUIC host service in any runtime
-    let quic_connect = func(host: string, port: int, timeout_nanos: int64, server_name: string, alpn: string[list],
-        ca_file: string, ticket: uint8[list], early: uint8[list], max_datagram_frame_size: int64, congestion: int)
-        -> ConnectOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_connect is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Opens a stream. Needed service: neura.net.quic.open_stream.
-    /// @stub no QUIC host service in any runtime
-    let quic_open_stream = func(connection: int64, bidirectional: bool) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_open_stream is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Waits for a peer stream. Needed service: neura.net.quic.accept_stream.
-    /// @stub no QUIC host service in any runtime
-    let quic_accept_stream = func(connection: int64, timeout_nanos: int64) -> IdOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_accept_stream is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Reads stream bytes; empty at FIN. Needed service: neura.net.quic.stream_read.
-    /// @stub no QUIC host service in any runtime
-    let quic_stream_read = func(connection: int64, stream: int64, max: int, timeout_nanos: int64) -> BytesOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_stream_read is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Writes stream bytes, with FIN when `fin`. Needed service: neura.net.quic.stream_write.
-    /// @stub no QUIC host service in any runtime
-    let quic_stream_write = func(connection: int64, stream: int64, data: uint8[list], fin: bool) -> CountOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_stream_write is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Sends a DATAGRAM frame. Needed service: neura.net.quic.datagram_send.
-    /// @stub no QUIC host service in any runtime
-    let quic_datagram_send = func(connection: int64, data: uint8[list]) -> DoneOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_datagram_send is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Receives a DATAGRAM frame. Needed service: neura.net.quic.datagram_receive.
-    /// @stub no QUIC host service in any runtime
-    let quic_datagram_receive = func(connection: int64, max: int, timeout_nanos: int64) -> DatagramOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_datagram_receive is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Migrates to a new local address. Needed service: neura.net.quic.migrate.
-    /// @stub no QUIC host service in any runtime
-    let quic_migrate = func(connection: int64, host: string, port: int) -> DoneOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_migrate is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief The newest session ticket. Needed service: neura.net.quic.session_ticket.
-    /// @stub no QUIC host service in any runtime
-    let quic_session_ticket = func(connection: int64) -> TicketOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_session_ticket is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
-
-    /// @brief Sends CONNECTION_CLOSE and releases the connection. Needed service: neura.net.quic.close.
-    /// @stub no QUIC host service in any runtime
-    let quic_close = func(connection: int64, code: int64, reason: string) -> DoneOutcome {
-        trap_with_message("unsupported: Std.Net.Quic.QuicConnection.quic_close is not implemented in Neura 0.3.0 (no QUIC host service in any runtime)");
-    };
+        errors.custom("quic.stream_state", "stream " + stream.to_string() + " " + text);
 );

@@ -1,40 +1,54 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Io.Closeable;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.TcpStream;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.AcceptedConnection;
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Io.Closeable;
+import Std.Net.Internal.Handoff as handoff;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.TcpStream;
+import * from Std.Core.Unit;
 
 /// @brief A listening TCP socket (Stdlib.md section 11.4). Needs the net capability. After close, accept fails
 /// with Closed.
 ///
 /// Overlap and cancellation (Concurrency.md section 10.4). In a program with tasks, `accept` overlaps: the
-/// calling task waits for a connection and the other tasks run. It uses version 2 of its host service, so
+/// calling task waits for a connection and the other tasks run. It uses version 3 of its host service, so
 /// cancelling the task's scope while it waits ends it with an Io error of kind Cancelled, unless a connection
 /// arrived first, in which case `accept` returns that stream. A cancelled `accept` takes no connection from the
 /// queue. `bind` and `close` do not wait and are not cancellable. Without tasks `accept` waits as before.
-/// @see [Std.Net.TcpListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-TcpListener)
-#Since("0.1.0")
+///
+/// `accept_handle` accepts the same way but returns an `AcceptedConnection`, which crosses a spawn, so one task
+/// can accept while other tasks each serve a connection of their own (Concurrency.md section 8.4).
+///
+/// An accepted stream names its peer, as the host's accept reported it (version 3 of its service): its text, in
+/// `to_string` and in error messages, is the peer's `address:port`, an IPv6 address in brackets, and an
+/// `AcceptedConnection`'s `label` is the same text.
+/// @see [Std.Net.TcpListener](https://github.com/libneura/neura/wiki/Stdlib-Net-TcpListener)
+.Since("0.1.0")
 export let TcpListener = module (
     /// @brief Represents a host success with an identifier or position, or an unsigned host error code.
-    let IdOutcome = enum (Ok(int64), Error(uint32));
+    const IdOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Carries the bound port or a provider error code.
-    let PortOutcome = enum (Ok(int), Error(uint32));
+    const PortOutcome = enum (Ok(int), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests a listening socket for a host and port.
     let listen_socket = func(host: string, port: int) -> IdOutcome host("neura.net.listen", 1);
     /// @brief Queries the provider for the actual bound port.
     let socket_port = func(socket: int64) -> PortOutcome host("neura.net.local_port", 1);
-    /// @brief Waits for the provider to accept a connection. Overlapping and cancellable (version 2).
-    let accept_socket = func(listener: int64) -> IdOutcome host("neura.net.accept", 2);
+    /// @brief Carries an accepted stream's ID and its peer's numeric address and port, or a provider error code.
+    const PeerOutcome = enum (Ok((int64, string, int)), Error(uint32));
+    /// @brief Waits for the provider to accept a connection, with the peer it reported. Overlapping and
+    /// cancellable (version 3).
+    let accept_socket = func(listener: int64) -> PeerOutcome host("neura.net.accept", 3);
     /// @brief Requests that the provider release the socket handle.
     let close_socket = func(socket: int64) -> DoneOutcome host("neura.net.close", 1);
 
     /// @brief Owns a listening socket and retains its port after close.
-    #[Final, NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
-    export let TcpListener = class implements Closeable (
+    /// Made by `bind` of this module; its constructor is internal.
+    .[NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
+    export const TcpListener = class implements Closeable (
         /// @brief Holds the provider handle and the context used in error messages.
         last handle: socket.Handle;
         /// @brief Tracks whether the wrapper may still use the host handle.
@@ -42,46 +56,102 @@ export let TcpListener = module (
 
         /// @brief The port the listener is bound to; for a bind to port 0, the one the host chose. Still
         /// available after close. Read-only.
-        #Since("0.2.0")
+        .Since("0.2.0")
         export last local_port: int;
 
+        /// @brief The most connections `accept_handle` keeps accepted and not yet adopted; at the limit it fails
+        /// with `AcceptedConnection.LimitCode` and takes no connection. 64 by default; a value outside 1 through
+        /// 65,536 traps with "invalid argument: max_unadopted".
+        .Since("0.3.1")
+        export let max_unadopted: int = DefaultMaxUnadopted;
+            | get: max_unadopted;
+            | set: {
+                if (value < 1 || value > 65536) {
+                    trap_with_message("invalid argument: max_unadopted");
+                }
+                max_unadopted = value;
+            };
+
         /// @brief Use bind; the handle comes from the library.
-        export let init = func(opened: socket.Handle, bound_port: int) {
+        .Internal
+        export const init = func(opened: socket.Handle, bound_port: int) {
             handle = opened;
             local_port = bound_port;
         };
 
         /// @brief `TcpListener(port N, open)` or `TcpListener(port N, closed)`.
-        export let.override to_string = func -> string =>
-            "TcpListener(port " .. local_port.to_string() .. (open_now ? ", open)" : ", closed)");
+        export override const to_string = func -> string =>
+            "TcpListener(port " + local_port.to_string() + (if (open_now) ", open)" else ", closed)");
 
         /// @brief Waits for the next connection. Fails with Cancelled when the task's scope is cancelled first.
-        #NoDiscard
-        export let accept = func -> Result<TcpStream> {
-            return Result<TcpStream>.Err(bytes.closed("listener", handle.address)) unless open_now;
+        .NoDiscard
+        export const accept = func -> Result<TcpStream> {
+            return unless (open_now) Result<TcpStream>.Err(bytes.closed("listener", handle.address));
             return match (accept_socket(handle.id)) {
-                IdOutcome.Ok(id) => Result<TcpStream>.Ok(new TcpStream(new socket.Handle(id, ""))),
-                IdOutcome.Error(code) => Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address)),
+                PeerOutcome.Ok(accepted) => Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted))),
+                PeerOutcome.Error(code) => Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address)),
+            };
+        };
+
+        /// @brief Waits for the next connection, as `accept` does, and returns it as a handle for another task to
+        /// adopt with `TcpStream.adopt`. Fails with `AcceptedConnection.LimitCode` at once, taking no connection,
+        /// while `max_unadopted` connections it accepted are still unadopted and open.
+        .[NoDiscard, Since("0.3.1")]
+        export const accept_handle = func -> Result<AcceptedConnection> {
+            return unless (open_now) Result<AcceptedConnection>.Err(bytes.closed("listener", handle.address));
+            handoff.check_limit(handoff.KindTcp, handle.id, max_unadopted, handle.address)?;
+            last opened: socket.Handle;
+            match (accept_socket(handle.id)) {
+                PeerOutcome.Ok(accepted) => {
+                    opened = peer_handle(accepted);
+                },
+                PeerOutcome.Error(code) => {
+                    return Result<AcceptedConnection>.Err(host_error.io(code, "accept failed", handle.address));
+                },
+            }
+            return match (handoff.detach(handoff.KindTcp, opened.id, handle.id)) {
+                host.DoneOutcome.Ok => Result<AcceptedConnection>.Ok(new AcceptedConnection(opened)),
+                host.DoneOutcome.Error(code) => detach_failed(opened.id, code, handle.address),
             };
         };
 
         /// @brief Releases the listener. Repeated calls succeed, and an initial close error still leaves it
         /// closed.
-        export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+        export const close = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (close_socket(handle.id)) {
                 DoneOutcome.Ok => bytes.ok(),
                 DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "listener close failed", handle.address)),
             };
         };
+
+        /// @brief The provider's socket ID while the listener is open, for `Std.Net.TcpPending`; -1 once closed.
+        .[Hidden, Internal]
+        export const started_socket = func -> int64 => if (open_now) handle.id else 0 - 1;
+
+        /// @brief An accept on a closed listener, as `accept` returns it; for `Std.Net.TcpPending`.
+        .[Hidden, Internal]
+        export const accept_closed = func -> Result<TcpStream> =>
+            Result<TcpStream>.Err(bytes.closed("listener", handle.address));
+
+        /// @brief The stream an accept answered, as `accept` returns it; for `Std.Net.TcpPending`.
+        .[Hidden, Internal]
+        export const accept_answered = func(accepted: (int64, string, int)) -> Result<TcpStream> =>
+            Result<TcpStream>.Ok(new TcpStream(peer_handle(accepted)));
+
+        /// @brief The error of a failed accept, as `accept` returns it; for `Std.Net.TcpPending`. Code 1 is the
+        /// provider's answer to an accept whose listener the program closed while it was pending: Closed.
+        .[Hidden, Internal]
+        export const accept_failed = func(code: uint32) -> Result<TcpStream> => if (code == 1) accept_closed()
+            else Result<TcpStream>.Err(host_error.io(code, "accept failed", handle.address));
     );
 
     /// @brief Listens on `host` (a name or an address; empty for every interface) and `port`; port 0 asks the
     /// host for a free port.
     ///
     /// A port outside 0 through 65,535 traps with "invalid argument: port".
-    #NoDiscard
+    .NoDiscard
     export let bind = func(host: string, port: int) -> Result<TcpListener> {
         socket.check_port(port);
         last address = socket.address_of(host, port);
@@ -98,6 +168,18 @@ export let TcpListener = module (
             PortOutcome.Ok(bound) => Result<TcpListener>.Ok(new TcpListener(new socket.Handle(id, address), bound)),
             PortOutcome.Error(code) => close_after(id, code, address),
         };
+    };
+
+    /// @brief The handle of an accepted stream, labelled with its peer.
+    let peer_handle = func(accepted: (int64, string, int)) -> socket.Handle {
+        let (id, address, port) = accepted;
+        return new socket.Handle(id, socket.peer_label(address, port));
+    };
+
+    /// @brief Closes a connection the host refused to mark unadopted, then reports the error.
+    let detach_failed = func(id: int64, code: uint32, address: string) -> Result<AcceptedConnection> {
+        close_socket(id);
+        return Result<AcceptedConnection>.Err(host_error.io(code, "accept failed", address));
     };
 
     /// @brief Closes a newly bound socket after a port query fails, then reports the query error.

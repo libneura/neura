@@ -1,0 +1,14 @@
+// In a 'mut' method, '&instance' passes on the caller's place, beside a borrow of something else.
+const Q = record (let n: int);
+const P = record (let x: int, let q: Q, let r: Q) (
+    export mut const reset = func(other: &Q) {
+        one(&instance);
+        both(&instance.q, &r);
+        two(&q, &instance.r);
+        with_other(&instance, &other);
+    };
+);
+const one = func(a: &P) { a.x = 0; };
+const both = func(a: &Q, b: &Q) { a.n = b.n; };
+const two = func(a: &Q, b: &Q) { b.n = a.n; };
+const with_other = func(a: &P, b: &Q) { a.x = b.n; };

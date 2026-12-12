@@ -1,17 +1,17 @@
 // test-options: --gpu=off --deny-all --max-steps 800000000
-let base64 = import:Std.Encoding.Base64;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweEcdhVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweEcdhVectors as vectors;
 
 let JweEcdhTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(data: string) -> string => test.assert_ok(utf8.decode(bytes(data)));
 
     let code = func(cause: error.Error) -> string => match (cause) {
@@ -80,9 +80,9 @@ let JweEcdhTests = module (
         last plaintext = bytes(row[offset + 8]);
         last protected = text(row[offset + 9]);
         last token = row[offset + 10];
-        last expected = alg == jwe.EcdhAlgorithm.Es
-            ? jwe.seal_with(sender, plaintext, ephemeral, iv, protected)
-            : jwe.seal_with(sender, plaintext, ephemeral, bytes(row[offset + 6]), iv, protected);
+        last expected = if (alg == jwe.EcdhAlgorithm.Es)
+            jwe.seal_with(sender, plaintext, ephemeral, iv, protected)
+            else jwe.seal_with(sender, plaintext, ephemeral, bytes(row[offset + 6]), iv, protected);
         test.assert_equal_string(token, test.assert_ok(expected));
         test.assert_equal_string(row[offset + 8], hex.encode(test.assert_ok(jwe.open(receiver, token))));
     };

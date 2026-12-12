@@ -1,0 +1,20 @@
+// The retired tags '.Sealed' and '.Synchronized' (E0294): the fix removes the
+// tag, or its item of a group, and writes the word among the modifiers.
+/// A shape.
+export sealed let Shape = class ();
+
+.[Experimental]
+export synchronized let Counter = class (
+    let n: int = 0;
+    export let bump = func -> int {
+        n = n + 1;
+        return n;
+    };
+);
+
+let Account = class (
+    let balance: int = 0;
+    export synchronized let deposit = func(amount: int) {
+        balance = balance + amount;
+    };
+);

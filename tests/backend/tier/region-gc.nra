@@ -6,15 +6,15 @@
 // uses the cell it read: it must still be alive, because the region wrote
 // the local back before the allocation. tests/backend/tier_tests.cpp runs it
 // under heap-cell limits from tight to loose and compares every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let RegionGc = module:program.Entry (
     let Cell = class (
         export let value: int64 = 0;
-        export let payload: int64[list] = new;
+        export let payload: List<int64> = new;
     );
 
     let fill = func(cell: Cell, count: int32) -> void {
@@ -23,12 +23,12 @@ let RegionGc = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let rounds = 40;
         if (args.length > 0) {
             rounds = result.value_or<int32>(int32s.parse(args[0]), 40);
         }
-        let cells: Cell[list] = new;
+        let cells: List<Cell> = new;
         for (let i = 0; i < 8; i = i + 1) {
             let cell = new Cell();
             cell.value = i as int64;

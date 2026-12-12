@@ -1,0 +1,10 @@
+let Holder = class (
+    export let name: string;
+
+    export let init = func(fill: bool) {
+        if (!fill) {
+            return;
+        }
+        name = "x";
+    };
+);

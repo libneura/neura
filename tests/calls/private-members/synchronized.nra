@@ -1,0 +1,39 @@
+// A synchronized method runs its body as a hidden locked copy, and so does a
+// private helper it calls. The copy of a private helper is private too: a
+// subclass's namesake, and the namesake's own copy, are other members.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+synchronized let Counter = class (
+    let count: int64 = 0;
+
+    export let add = func() -> int64 {
+        count = count + step();
+        return count;
+    };
+
+    let step = func() -> int64 => 1;
+);
+
+synchronized let Doubler = class : Counter (
+    export let add_own = func() -> int64 => step();
+
+    let step = func() -> int64 => 2;
+);
+
+.ThreadSafe
+const add_one = func(counter: Counter) -> int64 => counter.add();
+
+let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let doubler = new Doubler();
+        scope {
+            for (let i = 0; i < 4; i++) {
+                spawn add_one(doubler);
+            }
+        }
+        console.print_line("after four adds: " + doubler.add().to_string() + ", own step " +
+                           doubler.add_own().to_string());
+        return program.ExitCode.Ok;
+    };
+);

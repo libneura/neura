@@ -6,10 +6,10 @@
 // recursion whose frames grow the frame arenas. The first argument picks
 // the case, the second the size. tests/backend/tier3_inline_tests.cpp runs
 // it at every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Inline = module:program.Entry (
     const Mask: int64 = 1048575;
@@ -130,14 +130,14 @@ let Tier3Inline = module:program.Entry (
     // Traps two and three levels below the loop.
     let overflow_inner = func(value: int32) -> int32 => value * 65536 * 65536;
     let overflow_middle = func(value: int32) -> int32 => overflow_inner(value) + 1;
-    let index_inner = func(values: int64[list], at: int32) -> int64 => values[at];
-    let index_middle = func(values: int64[list], at: int32) -> int64 => index_inner(values, at) + 1;
-    let nil_inner = func(shape: Shape, scale: int64) -> int64 => shape.weight(scale);
-    let nil_middle = func(shape: Shape, scale: int64) -> int64 => nil_inner(shape, scale) + 1;
+    let index_inner = func(values: List<int64>, at: int32) -> int64 => values[at];
+    let index_middle = func(values: List<int64>, at: int32) -> int64 => index_inner(values, at) + 1;
+    let nil_inner = func(shape: Shape?, scale: int64) -> int64 => (shape as Shape).weight(scale);
+    let nil_middle = func(shape: Shape?, scale: int64) -> int64 => nil_inner(shape, scale) + 1;
 
     let trap = func(kind: string, size: int32) -> int64 {
         let total: int64 = 0;
-        let values: int64[list] = new([1, 2, 3]);
+        let values: List<int64> = new([1, 2, 3]);
         let square: Shape = new Square(2);
         for (let i = 0; i <= size; i = i + 1) {
             let at = 1;
@@ -151,7 +151,7 @@ let Tier3Inline = module:program.Entry (
             } else if (kind == "index") {
                 total = total + index_middle(values, at);
             } else {
-                let shape = square;
+                let shape: Shape? = square;
                 if (i == size) {
                     shape = nil;
                 }
@@ -161,9 +161,9 @@ let Tier3Inline = module:program.Entry (
         return total;
     };
 
-    let weigh = func(all: Shape[list], first: int32, last: int32) -> int64 {
+    let weigh = func(all: List<Shape>, first: int32, last_: int32) -> int64 {
         let total: int64 = 0;
-        for (let i = first; i < last; i = i + 1) {
+        for (let i = first; i < last_; i = i + 1) {
             total = add(total, all[i].weight(i as int64));
         }
         return total;
@@ -172,7 +172,7 @@ let Tier3Inline = module:program.Entry (
     // Squares first; sticks and rings after `size` of them, when the loop may
     // already run with class tests for squares only.
     let dispatch = func(size: int32) -> int64 {
-        let all: Shape[list] = new;
+        let all: List<Shape> = new;
         for (let i = 0; i < size; i = i + 1) {
             all.append(new Square((i % 7) as int64));
         }
@@ -233,7 +233,7 @@ let Tier3Inline = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "calls";
         let size = 20;
         if (args.length > 0) {

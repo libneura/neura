@@ -1,15 +1,15 @@
 // Render-compatible templates (no E1010): a hole may read a reassignable binding and a mutable list, call
 // functions that only allocate and read, build strings, call another factory, and create a handler whose
 // body has effects, because the handler runs later.
-let ui = import:Std.Ui;
-let console = import:Std.Io.Console;
+import Std.Ui as ui;
+import Std.Io.Console as console;
 
 let theme = "light";
-let seen: string[list] = new();
+let seen: List<string> = new();
 
-let label = func(name: string, count: int32) -> string => name + " (" + count.to_string() + ")";
+const label = func(name: string, count: int32) -> string => name + " (" + count.to_string() + ")";
 
-let total = func(counts: int32[]) -> int32 {
+const total = func(counts: int32[]) -> int32 {
     let sum: int32 = 0;
     for (let count in counts) {
         sum += count;

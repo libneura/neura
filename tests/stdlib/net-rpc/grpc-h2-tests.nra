@@ -1,0 +1,683 @@
+// test-options: --allow-net
+// host-dependent-counts: the client and the server exchange bytes over a real loopback socket
+import Std.Net.AcceptedConnection as accepted;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Net.Rpc.Call as calls;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Rpc.Status as statuses;
+import Std.Net.TcpStream as streams;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Concurrent.Timer as timers;
+import Std.Core.Unit as unit;
+
+// gRPC over Std.Net.Http.H2's own HTTP/2 on loopback: a task serves the connection it adopted with
+// GrpcServer.serve_connection while the test's task calls through Grpc.channel_over; and Grpc.connect against
+// Grpc.serve_on, which serves each connection in a task with a server from its factory.
+let GrpcH2Tests = module (
+    let echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
+
+    let no_timeout = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
+
+    let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
+
+    let shout = func(message: List<uint8>) -> result.Result<List<uint8>> {
+        if (message.length == 0) {
+            return result.Result<List<uint8>>.Err(statuses.error(statuses.Code.InvalidArgument, "empty"));
+        }
+        return result.Result<List<uint8>>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
+    };
+
+    let serve = func(connection: accepted.AcceptedConnection) -> string {
+        last server = new grpc.GrpcServer(4194304);
+        server.add_unary(echo_path(), grpc.unary_handler(shout));
+        match (streams.adopt(connection)) {
+            result.Result.Ok(stream) => {
+                return match (server.serve_connection(new h2.TcpTransport(stream), new h2.H2Settings())) {
+                    result.Result.Ok(_) => "served",
+                    result.Result.Err(problem) => "serve failed: " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                return "adopt failed: " + problem.to_string();
+            },
+        }
+    };
+
+    let connect = func(port: int) -> result.Result<h2.H2Client> =>
+        h2.connect_cleartext("127.0.0.1", port, duration.of_seconds(5), new h2.H2Settings());
+
+    export let test_unary_calls_over_h2 = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last client_task = spawn connect(listener.local_port);
+            last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+            last server_task = spawn serve(connection);
+            last client = test.assert_ok<h2.H2Client>(client_task.join());
+            last channel = grpc.channel_over(client, "proto", 4194304);
+            last reply = test.assert_ok<List<uint8>>(channel.unary(echo_path(), strings.to_bytes("hi"), meta.empty(),
+                no_timeout()));
+            test.assert_equal_string("HI", strings.from_bytes_lossy(reply));
+            // A handler error travels Trailers-Only and comes back as the same status.
+            last failure = test.assert_err<List<uint8>>(channel.unary(echo_path(), new, meta.empty(), no_timeout()));
+            test.assert_equal<int>(3, code_of(failure));
+            test.assert_equal_string("empty", statuses.of_error(failure).message);
+            // An unknown method is UNIMPLEMENTED.
+            test.assert_equal<int>(12, code_of(test.assert_err<List<uint8>>(channel.unary(
+                new calls.MethodPath("test.v1.Echo", "Nope"), new, meta.empty(), no_timeout()))));
+            // A message of 200,000 octets crosses the stream windows both ways.
+            last big = strings.repeat("a", 200000);
+            last loud = test.assert_ok<List<uint8>>(channel.unary(echo_path(), strings.to_bytes(big), meta.empty(),
+                no_timeout()));
+            test.assert_equal<int>(200000, loud.length);
+            let _ = client.close();
+            outcome = server_task.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("served", outcome);
+    };
+
+    // A server factory: a top-level function, so it crosses the spawn of each connection's task.
+    let make_echo_server = func() -> grpc.GrpcServer {
+        last server = new grpc.GrpcServer(4194304);
+        server.add_unary(echo_path(), grpc.unary_handler(shout));
+        return server;
+    };
+
+    let call_twice = func(port: int) -> string {
+        let outcome = "";
+        for (let i = 0; i < 2; i++) {
+            match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+                result.Result.Ok(channel) => {
+                    match (channel.unary(echo_path(), strings.to_bytes("call " + i.to_string()), meta.empty(),
+                        no_timeout())) {
+                        result.Result.Ok(reply) => {
+                            outcome = outcome + strings.from_bytes_lossy(reply) + ";";
+                        },
+                        result.Result.Err(problem) => {
+                            outcome = outcome + "error " + problem.to_string() + ";";
+                        },
+                    }
+                    let _ = channel.close();
+                },
+                result.Result.Err(problem) => {
+                    outcome = outcome + "connect failed " + problem.to_string() + ";";
+                },
+            }
+        }
+        return outcome;
+    };
+
+    export let test_connect_and_serve = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            // Two connections, each served in its own task with its own server.
+            last client = spawn call_twice(listener.local_port);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server, new serving.ServeSettings(), 2));
+            outcome = client.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("CALL 0;CALL 1;", outcome);
+    };
+
+    // The connection limit: a client that holds its connection open after one call.
+    let holder = func(port: int, ready: channels.Sender<int>, go: channels.Receiver<bool>, closed: atomics.AtomicInt64)
+        -> string {
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+            result.Result.Ok(channel) => {
+                last reply = channel.unary(echo_path(), strings.to_bytes("hold"), meta.empty(), no_timeout());
+                let _ = ready.send(1);
+                let _ = go.receive();
+                let _ = closed.add(1);
+                let _ = channel.close();
+                return match (reply) {
+                    result.Result.Ok(bytes) => strings.from_bytes_lossy(bytes),
+                    result.Result.Err(problem) => "error " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                let _ = ready.send(1);
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    // A client that connects, says so, and calls: past the limit its call is answered only once a holder closed.
+    let waiter = func(port: int, start: channels.Receiver<bool>, ready: channels.Sender<int>,
+        closed: atomics.AtomicInt64) -> string {
+        let _ = start.receive();
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+            result.Result.Ok(channel) => {
+                let _ = ready.send(1);
+                last reply = channel.unary(echo_path(), strings.to_bytes("wait"), meta.empty(), no_timeout());
+                last seen = closed.load();
+                let _ = closed.add(1);
+                let _ = channel.close();
+                return match (reply) {
+                    result.Result.Ok(bytes) => strings.from_bytes_lossy(bytes) + " after " + seen.to_string(),
+                    result.Result.Err(problem) => "error " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                let _ = ready.send(1);
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    let pause = func {
+        match (timers.after(duration.of_millis(300))) {
+            result.Result.Ok(timer) => {
+                let _ = timer.wait();
+            },
+            result.Result.Err(_) => {},
+        }
+    };
+
+    // Once both holders were served, lets the waiters connect; once they did, lets the holders close one at a time.
+    let controller = func(ready: channels.Receiver<int>, start: channels.Sender<bool>, first: channels.Sender<bool>,
+        second: channels.Sender<bool>) {
+        for (let i = 0; i < 2; i++) {
+            let _ = ready.receive();
+        }
+        let _ = start.send(true);
+        let _ = start.send(true);
+        for (let i = 0; i < 2; i++) {
+            let _ = ready.receive();
+        }
+        pause();
+        let _ = first.send(true);
+        pause();
+        let _ = second.send(true);
+    };
+
+    export let test_connection_limit = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        last closed = atomics.create(0);
+        last built = atomics.create(0);
+        last early = atomics.create(0);
+        // Each server built records whether more than two connections were open, counting those whose client
+        // began to close as closed, when it was.
+        last factory = new func() -> grpc.GrpcServer {
+            last count = built.add(1);
+            if (count > 2 && closed.load() < count - 2) {
+                let _ = early.add(1);
+            }
+            return make_echo_server();
+        };
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(4);
+        let (first_out, first_in, first_closer) = channels.open<bool>(1);
+        let (second_out, second_in, second_closer) = channels.open<bool>(1);
+        let (start_out, start_in, start_closer) = channels.open<bool>(2);
+        let outcome = "";
+        scope {
+            last control = spawn controller(ready_in, start_out, first_out, second_out);
+            last one = spawn holder(listener.local_port, ready_out, first_in, closed);
+            last two = spawn holder(listener.local_port, ready_out, second_in, closed);
+            last three = spawn waiter(listener.local_port, start_in, ready_out, closed);
+            last four = spawn waiter(listener.local_port, start_in, ready_out, closed);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, factory, new serving.ServeSettings(new h2.H2Settings(), 2), 4));
+            outcome = one.join() + ";" + two.join() + ";" + three.join() + ";" + four.join();
+            control.join();
+        }
+        let _ = listener.close();
+        test.assert_equal<int64>(4, built.load());
+        test.assert_equal<int64>(0, early.load());
+        test.assert(strings.starts_with(outcome, "HOLD;HOLD;WAIT after "));
+    };
+
+    // A client that never sends its preface gives its connection up after the preface timeout,
+    // so with one connection served at a time the next client is still served.
+    let silent = func(port: int, ready: channels.Sender<int>, done: channels.Receiver<bool>) -> string {
+        match (streams.connect("127.0.0.1", port, duration.of_seconds(5))) {
+            result.Result.Ok(stream) => {
+                let _ = ready.send(1);
+                let _ = done.receive();
+                let _ = stream.close();
+                return "closed";
+            },
+            result.Result.Err(problem) => {
+                let _ = ready.send(1);
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    let after_silent = func(port: int, ready: channels.Receiver<int>, done: channels.Sender<bool>) -> string {
+        let _ = ready.receive();
+        let outcome = "";
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+            result.Result.Ok(channel) => {
+                match (channel.unary(echo_path(), strings.to_bytes("next"), meta.empty(),
+                    optional.Optional<duration.Duration>.Some(duration.of_seconds(3)))) {
+                    result.Result.Ok(reply) => {
+                        outcome = strings.from_bytes_lossy(reply);
+                    },
+                    result.Result.Err(problem) => {
+                        outcome = "error " + problem.to_string();
+                    },
+                }
+                let _ = channel.close();
+            },
+            result.Result.Err(problem) => {
+                outcome = "connect failed " + problem.to_string();
+            },
+        }
+        let _ = done.send(true);
+        return outcome;
+    };
+
+    export let test_preface_timeout = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        last connection_settings = new h2.H2Settings().with_timeouts(duration.of_millis(200), duration.of_minutes(5));
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(1);
+        let (done_out, done_in, done_closer) = channels.open<bool>(1);
+        let outcome = "";
+        scope {
+            last quiet = spawn silent(listener.local_port, ready_out, done_in);
+            last caller = spawn after_silent(listener.local_port, ready_in, done_out);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server,
+                new serving.ServeSettings(connection_settings, 1), 2));
+            outcome = caller.join() + ";" + quiet.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("NEXT;closed", outcome);
+    };
+
+    // The unadopted limit is a wait, not the server's end. With one unadopted connection
+    // allowed, the second accept comes before the first connection's task has adopted it.
+    let call_once = func(port: int) -> string {
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+            result.Result.Ok(channel) => {
+                last reply = channel.unary(echo_path(), strings.to_bytes("once"), meta.empty(), no_timeout());
+                let _ = channel.close();
+                return match (reply) {
+                    result.Result.Ok(bytes) => strings.from_bytes_lossy(bytes),
+                    result.Result.Err(problem) => "error " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    export let test_unadopted_limit_is_retried = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        listener.max_unadopted = 1;
+        let outcome = "";
+        scope {
+            last one = spawn call_once(listener.local_port);
+            last two = spawn call_once(listener.local_port);
+            last three = spawn call_once(listener.local_port);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server, new serving.ServeSettings(), 3));
+            outcome = one.join() + ";" + two.join() + ";" + three.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("ONCE;ONCE;ONCE", outcome);
+    };
+
+    // The timeouts bound the whole wait, not each read.
+    let pause_for = func(millis: int64) {
+        match (timers.after(duration.of_millis(millis))) {
+            result.Result.Ok(timer) => {
+                let _ = timer.wait();
+            },
+            result.Result.Err(_) => {},
+        }
+    };
+
+    // One HTTP/2 frame (RFC 9113 section 4.1).
+    let frame = func(kind: int, flags: int, stream: int, payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
+            (payload.length & 255) as uint8, kind as uint8, flags as uint8, ((stream >> 24) & 127) as uint8,
+            ((stream >> 16) & 255) as uint8, ((stream >> 8) & 255) as uint8, (stream & 255) as uint8]);
+        for (let b in payload) {
+            out.append(b);
+        }
+        return out;
+    };
+
+    // Sends the client preface one octet every 150 ms, which never lets one read wait 500 ms.
+    let trickle = func(port: int, ready: channels.Sender<int>, done: channels.Receiver<bool>) -> string {
+        match (streams.connect("127.0.0.1", port, duration.of_seconds(5))) {
+            result.Result.Ok(stream) => {
+                let _ = ready.send(1);
+                last preface = strings.to_bytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+                let finished = false;
+                for (let b in preface) {
+                    if (is_some_value(done.try_receive())) {
+                        finished = true;
+                        break;
+                    }
+                    let _ = stream.write(new([b]));
+                    pause_for(150);
+                }
+                if (!finished) {
+                    let _ = done.receive();
+                }
+                let _ = stream.close();
+                return "closed";
+            },
+            result.Result.Err(problem) => {
+                let _ = ready.send(1);
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    let is_some_value = func(found: channels.TryReceived<bool>) -> bool => match (found) {
+        channels.TryReceived.Value(_) => true,
+        _ => false,
+    };
+
+    export let test_preface_timeout_bounds_the_whole_preface = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        last connection_settings = new h2.H2Settings().with_timeouts(duration.of_millis(500), duration.of_minutes(5));
+        let (ready_out, ready_in, ready_closer) = channels.open<int>(1);
+        let (done_out, done_in, done_closer) = channels.open<bool>(2);
+        let outcome = "";
+        scope {
+            last slow = spawn trickle(listener.local_port, ready_out, done_in);
+            last caller = spawn after_silent(listener.local_port, ready_in, done_out);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server,
+                new serving.ServeSettings(connection_settings, 1), 2));
+            outcome = caller.join() + ";" + slow.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("NEXT;closed", outcome);
+    };
+
+    // A client that keeps pinging without opening a stream is idle: the server ends it after the idle timeout.
+    let pinger = func(port: int) -> string {
+        match (streams.connect("127.0.0.1", port, duration.of_seconds(5))) {
+            result.Result.Ok(stream) => {
+                last hello = strings.to_bytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+                for (let b in frame(4, 0, 0, new)) {
+                    hello.append(b);
+                }
+                let _ = stream.write(hello);
+                stream.read_timeout = duration.of_millis(300);
+                for (let i = 0; i < 10; i++) {
+                    if (is_err_unit(stream.write(frame(6, 0, 0, new([1, 2, 3, 4, 5, 6, 7, 8]))))) {
+                        let _ = stream.close();
+                        return "closed";
+                    }
+                    // Reading doubles as the pause between PINGs; the end of the stream means the server closed.
+                    let reading = true;
+                    while (reading) {
+                        match (stream.read(4096)) {
+                            result.Result.Ok(chunk) => {
+                                if (chunk.length == 0) {
+                                    let _ = stream.close();
+                                    return "closed";
+                                }
+                            },
+                            result.Result.Err(_) => {
+                                reading = false;
+                            },
+                        }
+                    }
+                }
+                let _ = stream.close();
+                return "still open";
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    let is_err_unit = func(outcome: result.Result<unit.Unit>) -> bool => match (outcome) {
+        result.Result.Ok(_) => false,
+        result.Result.Err(_) => true,
+    };
+
+    export let test_pings_do_not_keep_an_idle_connection = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        last connection_settings = new h2.H2Settings().with_timeouts(duration.of_seconds(10), duration.of_millis(1000));
+        let outcome = "";
+        scope {
+            last client = spawn pinger(listener.local_port);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server,
+                new serving.ServeSettings(connection_settings, 1), 1));
+            outcome = client.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("closed", outcome);
+    };
+
+    // A stream that stays open and silent past the idle timeout is a long call, not an idle connection.
+    let quiet_caller = func(port: int) -> string {
+        match (h2.connect_cleartext("127.0.0.1", port, duration.of_seconds(5), new h2.H2Settings())) {
+            result.Result.Ok(client) => {
+                last channel = grpc.channel_over(client, "proto", 65536);
+                let outcome = "";
+                match (channel.open_call(echo_path(), meta.empty(), no_timeout())) {
+                    result.Result.Ok(call) => {
+                        pause_for(2500);
+                        let _ = call.send(strings.to_bytes("late"));
+                        let _ = call.close_send();
+                        outcome = match (call.receive()) {
+                            result.Result.Ok(found) => strings.from_bytes_lossy(optional.value_or<List<uint8>>(found, new)),
+                            result.Result.Err(problem) => "error " + problem.to_string(),
+                        };
+                    },
+                    result.Result.Err(problem) => {
+                        outcome = "open failed " + problem.to_string();
+                    },
+                }
+                let _ = client.close();
+                return outcome;
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    export let test_open_stream_is_not_idle = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        last connection_settings = new h2.H2Settings().with_timeouts(duration.of_seconds(10), duration.of_millis(1000));
+        let outcome = "";
+        scope {
+            last client = spawn quiet_caller(listener.local_port);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server,
+                new serving.ServeSettings(connection_settings, 1), 1));
+            outcome = client.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("LATE", outcome);
+    };
+
+    // The accept retry backs off, doubling up to a second, and stops after 100 Other errors
+    // in a row.
+    export let test_accept_backoff = func() -> void {
+        last backoff = new serving.AcceptBackoff();
+        last limit = errors.custom("net.unadopted_limit", "full");
+        last other = errors.Error.Io { kind: errors.IoErrorKind.Other, message: "EMFILE", path: "" };
+        last pauses: List<int64> = new;
+        for (let i = 0; i < 9; i++) {
+            pauses.append(backoff.next_pause(limit));
+        }
+        test.assert_equal_string("10 20 40 80 160 320 640 1000 1000", strings.join(map_text(pauses), " "));
+        backoff.succeeded();
+        test.assert_equal<int64>(10, backoff.next_pause(limit));
+        // A closed listener stops at once.
+        test.assert_equal<int64>(-1, backoff.next_pause(errors.Error.Io { kind: errors.IoErrorKind.Closed,
+            message: "listener is closed", path: "" }));
+        last others = new serving.AcceptBackoff();
+        for (let i = 0; i < 99; i++) {
+            test.assert(others.next_pause(other) > 0);
+        }
+        test.assert_equal<int64>(-1, others.next_pause(other));
+        // Another error between them starts the count again.
+        last mixed = new serving.AcceptBackoff();
+        for (let i = 0; i < 150; i++) {
+            test.assert(mixed.next_pause(if (i % 50 == 49) limit else other) > 0);
+        }
+    };
+
+    let map_text = func(values: List<int64>) -> List<string> {
+        last out: List<string> = new;
+        for (let v in values) {
+            out.append(v.to_string());
+        }
+        return out;
+    };
+
+    // Connect and serve take H2Settings in overloads of their own arity.
+    let call_with_settings = func(port: int) -> string {
+        last settings = new h2.H2Settings(16384, 10, 4096, 65536).with_timeouts(duration.of_seconds(5),
+            duration.of_nanos(0));
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto", settings)) {
+            result.Result.Ok(channel) => {
+                // A 20,000-octet message crosses 4,096-octet windows.
+                last reply = channel.unary(echo_path(), strings.to_bytes(strings.repeat("b", 20000)), meta.empty(),
+                    no_timeout());
+                let _ = channel.close();
+                return match (reply) {
+                    result.Result.Ok(bytes) => bytes.length.to_string(),
+                    result.Result.Err(problem) => "error " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    export let test_connect_and_serve_with_settings = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last client = spawn call_with_settings(listener.local_port);
+            test.assert_ok<unit.Unit>(serving.serve_on(listener, make_echo_server, new serving.ServeSettings(), 1));
+            outcome = client.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("20000", outcome);
+        // The four-argument serve and the five-argument connect refuse HTTP/3 as the others do.
+        test.assert_err<unit.Unit>(serving.serve(0, grpc.Protocol.Http3, make_echo_server, new serving.ServeSettings()));
+        test.assert_err<grpc.GrpcChannel>(grpc.connect("127.0.0.1:1", grpc.Protocol.Http3, false, "proto",
+            new h2.H2Settings()));
+    };
+
+    export let test_http3_is_unsupported = func() -> void {
+        last connected = test.assert_err<grpc.GrpcChannel>(grpc.connect("127.0.0.1:1", grpc.Protocol.Http3, true, "proto"));
+        test.assert(match (connected) {
+            errors.Error.Io { kind, message: _, path: _ } => kind == errors.IoErrorKind.Unsupported,
+            _ => false,
+        });
+        last served = test.assert_err<unit.Unit>(serving.serve(0, grpc.Protocol.Http3, make_echo_server));
+        test.assert(match (served) {
+            errors.Error.Io { kind, message: _, path: _ } => kind == errors.IoErrorKind.Unsupported,
+            _ => false,
+        });
+    };
+
+    // A server that refuses the first stream: it answers the client's preface with an empty SETTINGS and an ACK,
+    // reads until the client's HEADERS, then sends RST_STREAM REFUSED_STREAM (7) on that stream and waits for the
+    // client to close.
+    let refuser = func(listener: listeners.TcpListener) -> string {
+        match (listener.accept()) {
+            result.Result.Ok(stream) => {
+                stream.read_timeout = duration.of_seconds(5);
+                let seen: List<uint8> = new;
+                let headers_stream = -1;
+                while (headers_stream < 0) {
+                    match (stream.read(4096)) {
+                        result.Result.Ok(chunk) => {
+                            if (chunk.length == 0) {
+                                return "the client closed first";
+                            }
+                            for (let b in chunk) {
+                                seen.append(b);
+                            }
+                        },
+                        result.Result.Err(problem) => {
+                            return "read failed " + problem.to_string();
+                        },
+                    }
+                    // Frames follow the 24-octet client preface.
+                    let at = 24;
+                    while (headers_stream < 0 && at + 9 <= seen.length) {
+                        last size = ((seen[at] as int) << 16) | ((seen[at + 1] as int) << 8) | (seen[at + 2] as int);
+                        if (seen[at + 3] == 1) {
+                            headers_stream = (((seen[at + 5] as int) & 127) << 24) | ((seen[at + 6] as int) << 16)
+                                | ((seen[at + 7] as int) << 8) | (seen[at + 8] as int);
+                        }
+                        at = at + 9 + size;
+                    }
+                }
+                last reply = frame(4, 0, 0, new);
+                for (let b in frame(4, 1, 0, new)) {
+                    reply.append(b);
+                }
+                for (let b in frame(3, 0, headers_stream, new([0, 0, 0, 7]))) {
+                    reply.append(b);
+                }
+                let _ = stream.write(reply);
+                let open = true;
+                while (open) {
+                    match (stream.read(4096)) {
+                        result.Result.Ok(chunk) => {
+                            open = chunk.length > 0;
+                        },
+                        result.Result.Err(_) => {
+                            open = false;
+                        },
+                    }
+                }
+                let _ = stream.close();
+                return "refused stream " + headers_stream.to_string();
+            },
+            result.Result.Err(problem) => {
+                return "accept failed " + problem.to_string();
+            },
+        }
+    };
+
+    let call_refused = func(port: int) -> string {
+        match (grpc.connect("127.0.0.1:" + port.to_string(), grpc.Protocol.Http2, false, "proto")) {
+            result.Result.Ok(channel) => {
+                last outcome = match (channel.unary(echo_path(), strings.to_bytes("x"), meta.empty(), no_timeout())) {
+                    result.Result.Ok(_) => "answered",
+                    result.Result.Err(problem) => statuses.number(statuses.of_error(problem).code).to_string(),
+                };
+                let _ = channel.close();
+                return outcome;
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    // RST_STREAM REFUSED_STREAM keeps its code through PeerReset: the call fails with UNAVAILABLE (14), which a
+    // client may retry, not INTERNAL (13) as an unknown reset would.
+    export let test_refused_stream_is_unavailable = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let served = "";
+        let outcome = "";
+        scope {
+            last client = spawn call_refused(listener.local_port);
+            served = refuser(listener);
+            outcome = client.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("refused stream 1", served);
+        test.assert_equal_string("14", outcome);
+    };
+);

@@ -1,0 +1,6 @@
+// Polymorphic recursion that grows inside a generic wrapper: E<W<T, W<T, T>>> inside E<T>. The wrapper's instance
+// counts with its own type arguments, so the size bound stops the chain at once (before, it ran into the nesting
+// limit after seconds and printed a type name of 430 MB). E0808, with every type name in the message bounded.
+const W = enum<A, B> (P(A), Q(B));
+const E = enum<T> (Leaf(T), Node(E<W<T, W<T, T>>>));
+let x = E<int>.Leaf(1);

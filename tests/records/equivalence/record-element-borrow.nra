@@ -1,0 +1,97 @@
+// An '&R' argument and a 'mut' receiver may be an element of a list or an
+// array, or a record's component: the borrow is that place, so a write
+// through it reaches the element or the component at once, and a read of
+// the same storage through the container during the call sees it, as a
+// write through the container is seen through the borrow. A list's borrow
+// stays valid while the callee only reads and assigns elements.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Inner = record (let n: int) (
+    export mut const bump = func() { n++; };
+);
+const P = record (let x: int, let inner: Inner) (
+    export mut const shift = func(dx: int) { x += dx; };
+    export mut const deep = func() {
+        inner.bump();
+        nudge(&inner);
+    };
+);
+const H = class (export let p: P);
+const S = class (export static let p: P = P(0, Inner(0)););
+let shared = P(0, Inner(0));
+const by_value = func(p: P) -> P {
+    p.inner.bump();
+    nudge(&p.inner);
+    return p;
+};
+
+const nudge = func(i: &Inner) { i.n += 10; };
+const watch = func(p: &P, xs: List<P>) -> string {
+    p.x = 7;
+    const seen = xs[0].x;
+    xs[0] = P(xs[0].x + 1, xs[1].inner);
+    xs[1].x = 40;
+    return seen.to_string() + " " + p.x.to_string() + " " + p.inner.n.to_string();
+};
+const watch_array = func(p: &P, xs: P[]) -> string {
+    p.x = 8;
+    const seen = xs[1].x;
+    xs[1].inner.n = 99;
+    return seen.to_string() + " " + p.inner.n.to_string();
+};
+const onward = func(p: &P) {
+    p.shift(1);
+    p.inner.bump();
+    nudge(&p.inner);
+    again(&p);
+};
+const again = func(p: &P) { p.x *= 2; };
+let calls = 0;
+const pick = func() -> int {
+    calls++;
+    return 1;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: List<P> = new([P(1, Inner(1)), P(2, Inner(2))]);
+        console.print_line(watch(&xs[0], xs));
+        console.print_line(xs[0].to_string() + " " + xs[1].to_string());
+        xs[1].shift(5);
+        xs[pick()].shift(1);
+        xs[0].inner.bump();
+        xs[0].deep();
+        onward(&xs[1]);
+        console.print_line(xs[0].to_string() + " " + xs[1].to_string() + " " + calls.to_string());
+        const fixed: P[] = [P(1, Inner(1)), P(2, Inner(2))];
+        console.print_line(watch_array(&fixed[1], fixed));
+        fixed[0].shift(3);
+        nudge(&fixed[0].inner);
+        console.print_line(fixed[0].to_string() + " " + fixed[1].to_string());
+        let p = P(0, Inner(0));
+        p.inner.bump();
+        nudge(&p.inner);
+        p.deep();
+        console.print_line(p.to_string());
+        const h = new H(P(0, Inner(0)));
+        h.p.inner.bump();
+        nudge(&h.p.inner);
+        console.print_line(h.p.to_string());
+        let total = 0;
+        for (let i in 0 .. 3000) {
+            xs[i % 2].shift(1);
+            nudge(&xs[i % 2].inner);
+            total += xs[i % 2].inner.n;
+        }
+        console.print_line(xs[0].to_string() + " " + xs[1].to_string() + " " + total.to_string());
+        const copy = P(0, Inner(0));
+        console.print_line(by_value(copy).to_string() + " " + copy.to_string());
+        shared.inner.bump();
+        nudge(&shared.inner);
+        S.p.inner.bump();
+        nudge(&S.p.inner);
+        console.print_line(shared.to_string() + " " + S.p.to_string());
+        return program.ExitCode.Ok;
+    };
+);

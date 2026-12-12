@@ -1,7 +1,7 @@
 // An array that crosses to a task, and one sent on a channel.
-let channels = import:Std.Concurrent.Channel;
-let _ = import:Std.Concurrent.Scope;
-let _ = import:Std.Concurrent.Task;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Scope as _;
+import Std.Concurrent.Task as _;
 
 let Tasks = module (
     let work = func(values: int[]) -> int {
@@ -16,7 +16,7 @@ let Tasks = module (
     };
 
     export let sent = func(source: int[]) {
-        const [sender, receiver, closer] = channels.open<int[]>(1);
+        const (sender, receiver, closer) = channels.open<int[]>(1);
         sender.send(source);
     };
 );

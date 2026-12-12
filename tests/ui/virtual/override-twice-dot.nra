@@ -1,0 +1,9 @@
+// 'override' before an accessor clause's word and again after a dot (E0274).
+let Account = class (
+    export let balance: int32 = 0;
+        | virtual get: balance;
+);
+let Saving = class : Account (
+    export override let balance: int32;
+        | override get.override: 1;
+);

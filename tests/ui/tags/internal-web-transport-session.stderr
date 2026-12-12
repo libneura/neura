@@ -1,0 +1,13 @@
+error[E0911]: the constructor of 'WebTransportSession' is internal to its library
+   --> $DIR/internal-web-transport-session.nra:5:69
+    |
+  5 | ... int64) -> session.WebTransportSession => new session.WebTransportSession(handle, 0, true);
+    |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
+   ::: $ROOT/stdlib/std/net/realtime/web-transport/session.nra:164:9
+    |
+164 |         .Internal
+    |         --------- 'init' is marked internal here
+    |
+    = note: an .Internal declaration of the standard library is usable only inside the standard library
+
+For more information about this error, try `neura explain E0911`.

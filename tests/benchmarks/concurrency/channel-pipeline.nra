@@ -2,14 +2,14 @@
 // producer, four workers, and a collector joined by two bounded channels,
 // moving 200,000 messages. With the argument "sequential" the same work runs
 // in a plain loop on the root task, which is the baseline.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 const messages: int = 200000;
 
 // A few steps of arithmetic per message.
-let work = func(value: int) -> int {
+const work = func(value: int) -> int {
     let x = value;
     for (let round: int = 0; round < 4; round++) {
         x = (x * 31 + 7) % 1000003;
@@ -17,15 +17,15 @@ let work = func(value: int) -> int {
     return x;
 };
 
-let produce = func(jobs: channels.Sender<int>, done: channels.Closer<int>) {
+const produce = func(jobs: channels.Sender<int>, done: channels.Closer<int>) {
     for (let i: int = 0; i < messages; i++) {
         jobs.send(i);
     }
     done.close();
 };
 
-let serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
-    do {
+const serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
+    loop {
         match (jobs.receive()) {
             channels.Received.Value(value) => {
                 results.send(work(value));
@@ -38,15 +38,15 @@ let serve = func(jobs: channels.Receiver<int>, results: channels.Sender<int>) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let total: int64 = 0;
         if (args.length > 0 && args[0] == "sequential") {
             for (let i: int = 0; i < messages; i++) {
                 total = total + (work(i) as int64);
             }
         } else {
-            let [jobs, incoming, jobs_closer] = channels.open<int>(64);
-            let [results, outgoing, results_closer] = channels.open<int>(64);
+            let (jobs, incoming, jobs_closer) = channels.open<int>(64);
+            let (results, outgoing, results_closer) = channels.open<int>(64);
             scope {
                 spawn produce(jobs, jobs_closer);
                 for (let worker: int = 0; worker < 4; worker++) {

@@ -1,8 +1,8 @@
-let errors = import:Std.Core.Error;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let net = import:Std.Net.Core.NetAddress;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.NetAddress as net;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 // Ipv4Addr: parsing, text, octets, the special ranges, ordering and equality.
 let Ipv4Tests = module (
@@ -101,7 +101,7 @@ let Ipv4Tests = module (
         test.assert_equal_int64(1, bytes[2] as int64);
         test.assert_equal_int64(1, bytes[3] as int64);
         test.assert_equal_uint64(3232235777, a.bits as uint64);
-        last framed: uint8[list] = new;
+        last framed: List<uint8> = new;
         framed.append(9);
         framed.append(127);
         framed.append(0);

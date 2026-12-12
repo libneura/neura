@@ -1,0 +1,31 @@
+error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'fork_generation', which issues a host request
+   --> $DIR/secure-random-parallel-worker.nra:20:50
+    |
+ 12 |             return source.next_int_below(bound);
+    |                    ---------------------------- calls 'next_int_below'
+...
+ 20 | ...unds: int[]) -> int[] => parallel.map<int, int>(bounds, draw, parallel.limits(1000, 1000));
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
+    |                                                            ---- calls 'draw'
+   ::: $ROOT/stdlib/std/random/secure-random.nra:43:66
+    |
+ 43 |         export const next_int_below = func(bound: int) -> int => drbg.next_below(bound);
+    |                                                                  ---------------------- calls 'next_below'
+   ::: $ROOT/stdlib/std/crypto/random/cha-cha20-drbg.nra:127:24
+    |
+ 93 |                 last now = entropy.fork_generation();
+    |                            ------------------------- calls 'fork_generation'
+...
+114 |         export const next_uint32 = func -> uint32 => words.load32_le(fill(4), 0);
+    |                                                                      ------- calls 'fill'
+...
+127 |             let draw = next_uint32() as uint64;
+    |                        ------------- calls 'next_uint32'
+   ::: $ROOT/stdlib/std/crypto/random/entropy.nra:108:16
+    |
+108 |         match (generation()) {
+    |                ------------ issues a host request here
+    |
+    = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
+
+For more information about this error, try `neura explain E0601`.

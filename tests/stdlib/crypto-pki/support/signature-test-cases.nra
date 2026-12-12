@@ -1,7 +1,7 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let hex = import:Std.Encoding.Hex;
-let signature = import:Std.Crypto.Pki.SignatureVerifier;
-let test = import:Std.Test;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.SignatureVerifier as signature;
+import Std.Test as test;
 
 /// Helpers for the recorded signature certificates.
 export let SignatureTestCases = module (
@@ -21,8 +21,8 @@ export let SignatureTestCases = module (
                 last cert = test.assert_ok(certificate.parse(test.assert_ok(hex.decode(rows[i + 1]))));
                 last actual = verifier.verify_signature(cert.signature_algorithm, cert.public_key, cert.tbs_bytes,
                     cert.signature);
-                last expected = rows[i + 3] == "unsupported"
-                    ? signature.SignatureCheck.UnsupportedAlgorithm : signature.SignatureCheck.Valid;
+                last expected = if (rows[i + 3] == "unsupported")
+                    signature.SignatureCheck.UnsupportedAlgorithm else signature.SignatureCheck.Valid;
                 test.assert_with(actual == expected, name);
                 return;
             }
@@ -31,7 +31,7 @@ export let SignatureTestCases = module (
     };
 
     export let reject_flipped = func(cert: certificate.Certificate, verifier: signature.SignatureVerifier, name: string) {
-        let altered: uint8[list] = new;
+        let altered: List<uint8> = new;
         for (let byte in cert.signature) {
             altered.append(byte);
         }

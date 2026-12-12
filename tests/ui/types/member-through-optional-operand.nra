@@ -1,0 +1,8 @@
+// The chain is the subscript of an index and a call argument, which take
+// it as a value of type int, so only the unwrap fix is offered.
+let Box = class (
+    export let size: int = 1;
+);
+const take = func(n: int) -> int => n;
+const at = func(box: Box?, xs: int[]) -> int => xs[box.size];
+const pass = func(box: Box?) -> int => take(box.size);

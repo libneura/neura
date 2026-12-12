@@ -1,0 +1,91 @@
+import Std.Collections.Map as maps;
+import Std.Collections.Set as sets;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optionals;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// One optional value hashes to the same number by every route: the
+// library's Optional.hash, hash_code through a type parameter, and a record
+// field; and a map or set keyed by optionals, by its default hash or by the
+// library's, finds every key it holds. An absent value hashes to 0 and a
+// present one to its payload's hash_code().
+let OptionalHashRoutes = module:program.Entry (
+    const Box = record (n: int);
+
+    const IntHolder = record (value: int?);
+    const TextHolder = record (value: string?);
+    const BoxHolder = record (value: Box?);
+
+    let generic_hash = func<T>(value: T) -> uint32 => value.hash_code();
+
+    // A record of one field hashes as Hash.combine(1, the field's hash).
+    let field_hash = func(field: uint32) -> uint32 => hashing.combine(1, field);
+
+    let library_int = func(value: int?) -> uint32 => optionals.hash<int>(value);
+    let library_text = func(value: string?) -> uint32 => optionals.hash<string>(value);
+    let library_box = func(value: Box?) -> uint32 => optionals.hash<Box>(value);
+
+    let same_int = func(a: int?, b: int?) -> bool => a == b;
+    let same_text = func(a: string?, b: string?) -> bool => a == b;
+    let same_box = func(a: Box?, b: Box?) -> bool => a == b;
+
+    let routes_int = func(value: int?) -> string {
+        let direct = optionals.hash<int>(value);
+        let agree = direct == generic_hash<int?>(value) &&
+            field_hash(direct) == IntHolder(value).hash_code();
+        return direct.to_string() + " " + agree.to_string();
+    };
+
+    let routes_text = func(value: string?) -> string {
+        let direct = optionals.hash<string>(value);
+        let agree = direct == generic_hash<string?>(value) &&
+            field_hash(direct) == TextHolder(value).hash_code();
+        return (direct == if (value == nil) 0u32 else value.hash_code()).to_string() + " " + agree.to_string();
+    };
+
+    let routes_box = func(value: Box?) -> string {
+        let direct = optionals.hash<Box>(value);
+        let agree = direct == generic_hash<Box?>(value) &&
+            field_hash(direct) == BoxHolder(value).hash_code();
+        return direct.to_string() + " " + agree.to_string();
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let absent_int: int? = nil;
+        let absent_text: string? = nil;
+        let absent_box: Box? = nil;
+        console.print_line("int: " + routes_int(absent_int) + ", " + routes_int(12) + ", " + routes_int(-3));
+        console.print_line("text: " + routes_text(absent_text) + ", " + routes_text("ab") + ", " + routes_text(""));
+        console.print_line("box: " + routes_box(absent_box) + ", " + routes_box(Box(5)));
+
+        let ints = maps.create<int?, string>();
+        ints.set(absent_int, "none");
+        ints.set(12, "twelve");
+        let by_library = maps.with_keys<int?, string>(library_int, same_int);
+        by_library.set(absent_int, "none");
+        by_library.set(12, "twelve");
+        console.print_line("int map: " + ints.get_or(nil, "miss") + " " + ints.get_or(12, "miss") + " "
+            + by_library.get_or(nil, "miss") + " " + by_library.get_or(12, "miss"));
+
+        let texts = sets.create<string?>();
+        texts.add(absent_text);
+        texts.add("ab");
+        let texts_by_library = sets.with_keys<string?>(library_text, same_text);
+        texts_by_library.add(absent_text);
+        texts_by_library.add("ab");
+        console.print_line("text set: " + texts.contains(nil).to_string() + " " + texts.contains("ab").to_string()
+            + " " + texts_by_library.contains(nil).to_string() + " " + texts_by_library.contains("ab").to_string());
+
+        let boxes = sets.create<Box?>();
+        boxes.add(absent_box);
+        boxes.add(Box(5));
+        let boxes_by_library = sets.with_keys<Box?>(library_box, same_box);
+        boxes_by_library.add(absent_box);
+        boxes_by_library.add(Box(5));
+        console.print_line("box set: " + boxes.contains(nil).to_string() + " " + boxes.contains(Box(5)).to_string()
+            + " " + boxes_by_library.contains(nil).to_string() + " "
+            + boxes_by_library.contains(Box(5)).to_string());
+        return program.ExitCode.Ok;
+    };
+);

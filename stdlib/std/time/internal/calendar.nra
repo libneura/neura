@@ -1,5 +1,5 @@
-let error = import:Std.Core.Error;
-let int64s = import:Std.Core.Int64;
+import Std.Core.Error as error;
+import Std.Core.Int64 as int64s;
 
 /// @brief Shared calendar arithmetic, text, and parsing for Std.Time (Stdlib.md section 12.1).
 ///
@@ -32,15 +32,15 @@ export let Calendar = module (
     export const MaxOffsetSeconds: int = 64800;
 
     /// @brief Divides with rounding toward negative infinity.
-    #Pure
+    .Pure
     export let floor_div = func(a: int64, b: int64) -> int64 => int64s.floor_div(a, b);
 
     /// @brief Returns the remainder associated with division rounded toward negative infinity.
-    #Pure
+    .Pure
     export let floor_mod = func(a: int64, b: int64) -> int64 => int64s.floor_mod(a, b);
 
     /// @brief Tests the Gregorian leap-year rule, including century exceptions.
-    #Pure
+    .Pure
     export let is_leap = func(year: int64) -> bool {
         // The rule repeats every 400 years, and 4 and 100 divide 400.
         last in_cycle = floor_mod(year, 400) as int;
@@ -48,19 +48,19 @@ export let Calendar = module (
     };
 
     /// @brief Returns the number of days in the selected Gregorian month.
-    #Pure
+    .Pure
     export let month_length = func(year: int64, month: int) -> int {
         if (month == 2) {
-            return if (is_leap(year)) -> 29 else -> 28;
+            return if (is_leap(year)) 29 else 28;
         }
-        return if (month == 4 || month == 6 || month == 9 || month == 11) -> 30 else -> 31;
+        return if (month == 4 || month == 6 || month == 9 || month == 11) 30 else 31;
     };
 
     /// @brief Days since 1970-01-01.
     ///
     /// The year is shifted to start in March, so the leap day ends it; the shifted year splits into a 400-year
     /// cycle of 146,097 days and a year of the cycle, with floor division so that negative years work.
-    #Pure
+    .Pure
     export let epoch_day_of = func(year: int64, month: int, day: int) -> int64 {
         let shifted = year;
         let march_month = month - 3;
@@ -77,8 +77,8 @@ export let Calendar = module (
     };
 
     /// @brief The inverse of epoch_day_of: [year, month, day].
-    #Pure
-    export let civil_of = func(epoch_day: int64) -> [int64, int, int] {
+    .Pure
+    export let civil_of = func(epoch_day: int64) -> (int64, int, int) {
         last shifted_day = epoch_day + 719468;
         last cycle = floor_div(shifted_day, 146097);
         // Within the cycle: day 0 through 146,096, year 0 through 399.
@@ -95,63 +95,63 @@ export let Calendar = module (
         if (month <= 2) {
             year++;
         }
-        return [year, month, day];
+        return (year, month, day);
     };
 
     /// @brief Decimal digits of a non-negative value, left-padded with zeros.
-    #Pure
+    .Pure
     export let padded = func(value: int64, width: int) -> string {
         let text = value.to_string();
         let count = text.byte_length;
         while (count < width) {
-            text = "0" .. text;
+            text = "0" + text;
             count++;
         }
         return text;
     };
 
     /// @brief Four digits for 0000 through 9999; otherwise a sign and at least four digits.
-    #Pure
+    .Pure
     export let year_text = func(year: int64) -> string {
         if (year < 0) {
-            return "-" .. padded(-year, 4);
+            return "-" + padded(-year, 4);
         }
-        return if (year > 9999) -> "+" .. year.to_string() else -> padded(year, 4);
+        return if (year > 9999) "+" + year.to_string() else padded(year, 4);
     };
 
     /// @brief Formats a Gregorian date with a signed extended year when required.
-    #Pure
+    .Pure
     export let date_text = func(year: int64, month: int, day: int) -> string {
-        return year_text(year) .. "-" .. padded(month as int64, 2) .. "-" .. padded(day as int64, 2);
+        return year_text(year) + "-" + padded(month as int64, 2) + "-" + padded(day as int64, 2);
     };
 
     /// @brief Empty for zero; otherwise a point and the shortest of 3, 6, or 9 digits that is exact.
-    #Pure
+    .Pure
     export let fraction_text = func(nanos: int) -> string {
         if (nanos == 0) {
             return "";
         }
         if (nanos % 1000000 == 0) {
-            return "." .. padded((nanos / 1000000) as int64, 3);
+            return "." + padded((nanos / 1000000) as int64, 3);
         }
         if (nanos % 1000 == 0) {
-            return "." .. padded((nanos / 1000) as int64, 6);
+            return "." + padded((nanos / 1000) as int64, 6);
         }
-        return "." .. padded(nanos as int64, 9);
+        return "." + padded(nanos as int64, 9);
     };
 
     /// @brief HH:MM:SS and the fraction of fraction_text.
-    #Pure
+    .Pure
     export let time_text = func(nano_of_day: int64) -> string {
         last whole = floor_div(nano_of_day, NanosPerSecond);
         last nanos = (nano_of_day - whole * NanosPerSecond) as int;
         last seconds = whole as int;
-        return padded((seconds / 3600) as int64, 2) .. ":" .. padded((seconds / 60 % 60) as int64, 2) .. ":" ..
-            padded((seconds % 60) as int64, 2) .. fraction_text(nanos);
+        return padded((seconds / 3600) as int64, 2) + ":" + padded((seconds / 60 % 60) as int64, 2) + ":" +
+            padded((seconds % 60) as int64, 2) + fraction_text(nanos);
     };
 
     /// @brief Z for zero; otherwise a sign and HH:MM. Offsets are whole minutes.
-    #Pure
+    .Pure
     export let offset_text = func(total_seconds: int) -> string {
         if (total_seconds == 0) {
             return "Z";
@@ -162,14 +162,14 @@ export let Calendar = module (
             sign = "-";
             magnitude = -magnitude;
         }
-        return sign .. padded(magnitude / 3600, 2) .. ":" .. padded(magnitude / 60 % 60, 2);
+        return sign + padded(magnitude / 3600, 2) + ":" + padded(magnitude / 60 % 60, 2);
     };
 
     /// @brief A cursor over text for the ISO parsers.
     ///
     /// The first failure is kept and later reads do nothing, so a parser reads straight through and checks ok()
     /// at the end. Offsets are byte offsets (Stdlib.md section 6.3).
-    export let Scanner = class (
+    export const Scanner = class (
         /// @brief The UTF-8 text being parsed.
         last source: string;
         /// @brief The byte offset of the next input byte.
@@ -184,7 +184,7 @@ export let Calendar = module (
         let failure_message: string = "";
 
         /// @brief Initializes the scanner at the start of the supplied text.
-        export let init = func(text: string) {
+        export const init = func(text: string) {
             source = text;
             if (text.byte_length == 0) {
                 fail(error.ParseErrorKind.Empty, 0, "empty input");
@@ -192,33 +192,33 @@ export let Calendar = module (
         };
 
         /// @brief Reports whether scanning has yet to record a failure.
-        #Pure
-        export let ok = func -> bool => not failed;
+        .Pure
+        export const ok = func -> bool => !failed;
 
         /// @brief Returns the scanner's next byte offset.
-        #Pure
-        export let position = func -> int => cursor;
+        .Pure
+        export const position = func -> int => cursor;
 
         /// @brief Tests whether the scanner is at the end of the text.
-        #Pure
-        export let at_end = func -> bool => cursor >= source.byte_length;
+        .Pure
+        export const at_end = func -> bool => cursor >= source.byte_length;
 
         /// @brief The byte at the cursor, or -1 at the end or after a failure.
-        #Pure
-        export let peek = func -> int {
-            return if (failed || cursor >= source.byte_length) -> -1 else -> source.byte_at(cursor) as int;
+        .Pure
+        export const peek = func -> int {
+            return if (failed || cursor >= source.byte_length) -1 else source.byte_at(cursor) as int;
         };
 
         /// @brief Tests whether the next byte is an ASCII decimal digit.
-        #Pure
-        export let peek_digit = func -> bool {
+        .Pure
+        export const peek_digit = func -> bool {
             last b = peek();
             return b >= 48 && b <= 57;
         };
 
         /// @brief Keeps the first failure only.
-        export let fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
-            if (not failed) {
+        export const fail = func(kind: error.ParseErrorKind, offset: int, message: string) {
+            if (!failed) {
                 failed = true;
                 failure_kind = kind;
                 failure_offset = offset;
@@ -228,21 +228,21 @@ export let Calendar = module (
 
         /// @brief The byte at the cursor does not fit: UnexpectedEnd at the text's length at the end, otherwise
         /// InvalidCharacter at the cursor.
-        export let unexpected = func(expected: string) {
+        export const unexpected = func(expected: string) {
             if (cursor >= source.byte_length) {
-                fail(error.ParseErrorKind.UnexpectedEnd, source.byte_length, "unexpected end of input, expected " .. expected);
+                fail(error.ParseErrorKind.UnexpectedEnd, source.byte_length, "unexpected end of input, expected " + expected);
             } else {
-                fail(error.ParseErrorKind.InvalidCharacter, cursor, "expected " .. expected);
+                fail(error.ParseErrorKind.InvalidCharacter, cursor, "expected " + expected);
             }
         };
 
         /// @brief Records an out-of-range component at its first byte.
-        export let out_of_range = func(offset: int, message: string) {
+        export const out_of_range = func(offset: int, message: string) {
             fail(error.ParseErrorKind.OutOfRange, offset, message);
         };
 
         /// @brief Consumes the byte when it is `b`.
-        export let accept = func(b: int) -> bool {
+        export const accept = func(b: int) -> bool {
             if (peek() == b) {
                 cursor++;
                 return true;
@@ -251,17 +251,17 @@ export let Calendar = module (
         };
 
         /// @brief Consumes an expected byte or records the first mismatch.
-        export let expect = func(b: int, expected: string) {
-            if (not accept(b)) {
+        export const expect = func(b: int, expected: string) {
+            if (!accept(b)) {
                 unexpected(expected);
             }
         };
 
         /// @brief Exactly `count` decimal digits.
-        export let fixed_digits = func(count: int) -> int64 {
+        export const fixed_digits = func(count: int) -> int64 {
             let value: int64 = 0;
             for (let i in 0 .. count) {
-                if (not peek_digit()) {
+                if (!peek_digit()) {
                     unexpected("digit");
                     return 0;
                 }
@@ -273,7 +273,7 @@ export let Calendar = module (
 
         /// @brief One or more digits as [value, digit count]. A value of 10^18 or more stops growing (it stays
         /// at least 10^18), so callers can report OutOfRange without overflow.
-        export let digits = func -> [uint64, int] {
+        export const digits = func -> (uint64, int) {
             let value: uint64 = 0;
             let count = 0;
             while (peek_digit()) {
@@ -286,11 +286,11 @@ export let Calendar = module (
             if (count == 0) {
                 unexpected("digit");
             }
-            return [value, count];
+            return (value, count);
         };
 
         /// @brief After a point: one through nine digits, scaled to nanoseconds.
-        export let fraction = func -> int {
+        export const fraction = func -> int {
             let value = 0;
             let count = 0;
             while (count < 9 && peek_digit()) {
@@ -310,20 +310,20 @@ export let Calendar = module (
         };
 
         /// @brief Any byte left over is an InvalidCharacter.
-        export let finish = func {
-            if (not failed && cursor < source.byte_length) {
+        export const finish = func {
+            if (!failed && cursor < source.byte_length) {
                 fail(error.ParseErrorKind.InvalidCharacter, cursor, "unexpected character");
             }
         };
 
         /// @brief Builds a parse error from the recorded failure.
-        #Pure
-        export let failure = func -> error.Error {
+        .Pure
+        export const failure = func -> error.Error {
             return error.Error.Parse { kind: failure_kind, offset: failure_offset, message: failure_message };
         };
 
         /// @brief Names the scanner and its cursor.
-        export let.override to_string = func -> string => "Scanner(at " .. cursor.to_string() .. ")";
+        export override const to_string = func -> string => "Scanner(at " + cursor.to_string() + ")";
     );
 
     /// @brief A year: exactly four digits, or a sign and at least four digits; -999999 through 999999.
@@ -337,9 +337,9 @@ export let Calendar = module (
             signed = true;
             negative = true;
         }
-        return scan.fixed_digits(4) unless signed;
-        let [value, count] = scan.digits();
-        return 0 unless scan.ok();
+        return unless (signed) scan.fixed_digits(4);
+        let (value, count) = scan.digits();
+        return unless (scan.ok()) 0;
         if (count < 4) {
             scan.unexpected("digit");
             return 0;
@@ -348,7 +348,7 @@ export let Calendar = module (
             scan.out_of_range(start, "year out of range");
             return 0;
         }
-        return if (negative) -> -(value as int64) else -> value as int64;
+        return if (negative) -(value as int64) else value as int64;
     };
 
     /// @brief Two digits from `low` through `high`; OutOfRange at the field.
@@ -356,13 +356,13 @@ export let Calendar = module (
         last start = scan.position();
         last value = scan.fixed_digits(2);
         if (scan.ok() && (value < low || value > high)) {
-            scan.out_of_range(start, name .. " out of range");
+            scan.out_of_range(start, name + " out of range");
         }
         return value as int;
     };
 
     /// @brief YYYY-MM-DD as [year, month, day].
-    export let read_date = func(scan: Scanner) -> [int64, int, int] {
+    export let read_date = func(scan: Scanner) -> (int64, int, int) {
         last year = read_year(scan);
         scan.expect(45, "'-'");
         last month = read_field(scan, 1, 12, "month");
@@ -372,7 +372,7 @@ export let Calendar = module (
         if (scan.ok() && (day < 1 || day > month_length(year, month))) {
             scan.out_of_range(start, "day out of range");
         }
-        return [year, month, day];
+        return (year, month, day);
     };
 
     /// @brief HH:MM:SS with an optional fraction of one through nine digits, as nanoseconds of the day.
@@ -386,7 +386,7 @@ export let Calendar = module (
         if (scan.accept(46)) {
             nanos = scan.fraction();
         }
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         return ((hour * 3600 + minute * 60 + second) as int64) * NanosPerSecond + (nanos as int64);
     };
 
@@ -399,19 +399,19 @@ export let Calendar = module (
         let negative = false;
         if (scan.accept(45)) {
             negative = true;
-        } else if (not scan.accept(43)) {
+        } else if (!scan.accept(43)) {
             scan.unexpected("'Z', '+', or '-'");
             return 0;
         }
         last hours = read_field(scan, 0, 18, "offset hour");
         scan.expect(58, "':'");
         last minutes = read_field(scan, 0, 59, "offset minute");
-        return 0 unless scan.ok();
+        return unless (scan.ok()) 0;
         last total = hours * 3600 + minutes * 60;
         if (total > MaxOffsetSeconds) {
             scan.out_of_range(start, "zone offset out of range");
             return 0;
         }
-        return if (negative) -> -total else -> total;
+        return if (negative) -total else total;
     };
 );

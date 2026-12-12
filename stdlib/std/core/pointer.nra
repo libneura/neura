@@ -1,0 +1,800 @@
+import Std.Core.Cell as cell;
+import Std.Io.Closeable as closeable;
+import Std.Concurrent.Guarded as guarded;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+/// @brief Managed storage references and checked collection views.
+.Since("0.3.1")
+export let Pointer = module (
+    // A private nominal marker for erased pointers at the native boundary.
+    let ManagedPointer = class ();
+
+    const Source = enum<T> (
+        Array(T[]),
+        List(List<T>),
+    );
+
+    let bounds_failure = func {
+        pointer_bounds_failure();
+    };
+
+    let stale_view = func {
+        pointer_stale_view();
+    };
+
+    let check_range = func(first: int, end: int, length: int) {
+        if (first < 0 || end < first || end > length) {
+            bounds_failure();
+        }
+    };
+
+    /// @brief A mutable view of a cell's retained storage.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const Pointer = class<T>:ManagedPointer (
+        last backing: cell.Cell<T>;
+
+        /// @brief Retains the storage of the supplied live cell.
+        export const init = func(storage: cell.Cell<T>) {
+            super.init();
+            backing = retain_cell_storage(storage);
+        };
+
+        /// @brief Reads the current stored value.
+        export const read = func -> T => backing.value;
+
+        /// @brief Replaces the current stored value.
+        export const write = func(value: T) {
+            backing.value = value;
+        };
+
+        /// @brief Shares access to a deeply immutable stored value.
+        export const as_const = func -> ConstPointer<T> => new(backing);
+
+        /// @brief Returns another mutable view of the same storage.
+        export const clone = func -> Pointer<T> => new(backing);
+    );
+
+    /// @brief A read-only view that keeps a cell's storage live. A Pointer to the same storage can still change it, so
+    /// the view stays in the task that holds it.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const ConstPointer = class<T>:ManagedPointer (
+        last backing: cell.Cell<T>;
+
+        const init = func(storage: cell.Cell<T>) {
+            super.init();
+            backing = storage;
+        };
+
+        /// @brief Reads the stored value. T must be deeply immutable.
+        export const read = func -> T => backing.value;
+
+        /// @brief Returns another read-only view of the same storage.
+        export const clone = func -> ConstPointer<T> => new(backing);
+    );
+
+    /// @brief A non-copying, bounds-checked view of a contiguous array or list region.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const ListPointer = class<T>:ManagedPointer (
+        last source: Source<T>;
+        last first: int;
+        last limit: int;
+        last version: uint64;
+
+        /// @brief Creates a view of [start, end) in a fixed-length array.
+        export const init = func(values: T[], start: int, end: int) {
+            super.init();
+            check_range(start, end, values.length);
+            source = Source<T>.Array(values);
+            first = start;
+            limit = end;
+            version = 0;
+        } or func(values: List<T>, start: int, end: int) {
+            super.init();
+            check_range(start, end, values.length);
+            source = Source<T>.List(values);
+            first = start;
+            limit = end;
+            version = values.version;
+        };
+
+        const check_live = func {
+            match (source) {
+                Source.List(values) => {
+                    if (values.version != version) {
+                        stale_view();
+                    }
+                },
+                Source.Array(_) => {},
+            }
+        };
+
+        const offset = func(index: int) -> int {
+            check_live();
+            if (index < 0 || index >= limit - first) {
+                bounds_failure();
+            }
+            return first + index;
+        };
+
+        /// @brief Returns the number of elements in the view.
+        export const len = func -> int {
+            check_live();
+            return limit - first;
+        };
+
+        /// @brief Reads the element at a checked index relative to this view.
+        export const value_at = func(index: int) -> T {
+            last position = offset(index);
+            return match (source) {
+                Source.Array(values) => values[position],
+                Source.List(values) => values[position],
+            };
+        };
+
+        /// @brief Replaces the element at a checked index without changing the list version.
+        export const set = func(index: int, value: T) {
+            last position = offset(index);
+            match (source) {
+                Source.Array(values) => {
+                    values[position] = value;
+                },
+                Source.List(values) => {
+                    values[position] = value;
+                },
+            }
+        };
+
+        /// @brief Creates a checked subview of [start, end) relative to this view.
+        export const sub = func(start: int, end: int) -> ListPointer<T> {
+            check_live();
+            check_range(start, end, limit - first);
+            return match (source) {
+                Source.Array(values) => new ListPointer<T>(values, first + start, first + end),
+                Source.List(values) => new ListPointer<T>(values, first + start, first + end),
+            };
+        };
+
+        /// @brief Reports whether the view contains no elements.
+        export const is_empty = func -> bool => len() == 0;
+    );
+
+    // Whether a unique owner still holds its target: Moved once `move` gave the target to a new owner.
+    const Ownership = enum<T> (
+        Held(T),
+        Moved,
+    );
+
+    /// @brief Exclusive ownership of a class instance (Neura0.3.1.md section 2.4). The compiler checks that each
+    /// owner is used once it has moved (E0460) and that no owner is copied out of a place it cannot follow (E0461).
+    /// A use the compiler cannot see, through a field, is checked when it runs: an operation on a moved owner traps
+    /// with `invalid state: moved UniquePointer`, and one that conflicts with an active borrow traps with
+    /// `invalid state: UniquePointer already borrowed`.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const UniquePointer = class<T>:ManagedPointer (
+        let held: Ownership<T>;
+        // 0 with no borrow, the number of with_read calls running, or -1 while a with_mut runs.
+        let borrows: int64 = 0;
+
+        /// @brief Takes exclusive ownership of `target`, which nothing else may refer to: a new object, or a local
+        /// that holds one and is used only here (E0465).
+        export const init = func(target: T) {
+            super.init();
+            held = Ownership<T>.Held(retain_object_storage(target));
+        } or func(taken: T, claim: Claim) {
+            super.init();
+            held = Ownership<T>.Held(taken);
+        };
+
+        /// @brief Gives the target to a new owner, which it returns. This owner is moved: any use of it afterwards
+        /// is E0460, or traps when the compiler cannot see it.
+        export const move = func -> UniquePointer<T> {
+            match (held) {
+                Ownership.Held(target) => {
+                    if (borrows != 0) {
+                        trap_with_message("invalid state: UniquePointer already borrowed");
+                    }
+                    held = Ownership<T>.Moved;
+                    return new UniquePointer<T>(target, Claim.Counted);
+                },
+                Ownership.Moved => {},
+            }
+            trap_with_message("invalid state: moved UniquePointer");
+        };
+
+        /// @brief Runs `body` with the target and returns its result. Other with_read calls of the same owner may
+        /// run inside it; a with_mut or a move inside it traps.
+        export const with_read = func<U>(body: func(T) -> U) -> U {
+            match (held) {
+                Ownership.Held(target) => {
+                    if (borrows < 0) {
+                        trap_with_message("invalid state: UniquePointer already borrowed");
+                    }
+                    borrows = borrows + 1;
+                    last result = body(target);
+                    borrows = borrows - 1;
+                    return result;
+                },
+                Ownership.Moved => {},
+            }
+            trap_with_message("invalid state: moved UniquePointer");
+        };
+
+        /// @brief Runs `body` with the target, which it alone may reach while it runs: any other operation of the
+        /// same owner inside it traps. A body that needs a result writes it into the target.
+        export const with_mut = func(body: func(T) -> void) {
+            match (held) {
+                Ownership.Held(target) => {
+                    if (borrows != 0) {
+                        trap_with_message("invalid state: UniquePointer already borrowed");
+                    }
+                    borrows = -1;
+                    body(target);
+                    borrows = 0;
+                    return;
+                },
+                Ownership.Moved => {},
+            }
+            trap_with_message("invalid state: moved UniquePointer");
+        };
+
+        /// @brief Names the pointer; the target is not shown.
+        export override const to_string = func -> string => "UniquePointer";
+    );
+
+    // Whether a shared target is still held. Owned: an owner claim holds it. Kept: no owner claim remains, and the
+    // group's soft cell holds it for the soft references. A group expires when no owner claim and no soft claim
+    // remains, or when the runtime clears its soft cell, and the target is then dropped, so that collection can
+    // reclaim it once nothing else holds it.
+    const Slot = enum<T> (
+        Owned(T),
+        Kept,
+        Expired,
+    );
+
+    // The target of a group's soft references (NVR RegisterSoftCell). The runtime reads these three fields by
+    // position: when an allocation would exceed the heap limit after a collection, it clears every registered cell
+    // that is armed, setting `target` to nil and `armed` and `present` to false, and collects again. A cell is armed
+    // only while its group is Kept, so a target that an owner claim holds is never cleared. Every allocation counts
+    // as writing these fields (ir-optimization/effects.cpp), and the pointer methods read them only after their
+    // last allocation (tests/pointer/polls.py). `target` is optional, since the runtime clears it, and it is a
+    // SoftTarget, a class, so that it is one reference word for every T: the runtime clears only an object reference
+    // in the first of exactly three fields (the loader and NeuraIR refuse any other cell), and an optional scalar,
+    // text, array or list is not one word.
+    let SoftCell = class<T> (
+        export let target: SoftTarget<T>? = nil;
+        export let armed: bool = false;
+        export let present: bool = true;
+
+        export let init = func(held: T) {
+            target = new SoftTarget<T>(held);
+        };
+    );
+
+    // The target that a soft cell holds while the runtime has not cleared it. Immutable, so that it is transferable
+    // when T is, and a SoftPointer whose target type is deeply immutable still crosses tasks.
+    .[Immutable]
+    let SoftTarget = class<T> (
+        export last value: T;
+
+        export let init = func(held: T) {
+            value = held;
+        };
+    );
+
+    // The constructor argument that only this module can name, which keeps the internal overloads private.
+    const Claim = enum (
+        Counted,
+    );
+
+    // The state that every owner, weak reference and soft reference of one shared target reaches. Its callers
+    // change it only in straight-line field operations, so no task switch falls between a read and the write that
+    // depends on it (tests/pointer/polls.py checks this). `soft` counts the soft claims that are not cleared, and
+    // `kept` is the soft cell, registered when the group gets its first soft claim.
+    let SharedGroup = class<T> (
+        export let slot: Slot<T>;
+        export let owners: int64 = 1;
+        export let writing: bool = false;
+        export let soft: int64 = 0;
+        export let kept: SoftCell<T>? = nil;
+
+        export let init = func(target: T) {
+            slot = Slot<T>.Owned(target);
+        };
+    );
+
+    /// @brief Shared ownership of a managed object (section 2.5). Each SharedPointer is one owner claim of a
+    /// group; `clone`, and `upgrade` on a WeakPointer, add claims, and `release` ends one. When the last claim
+    /// ends, the group expires: every WeakPointer of it returns None. Tasks may share a SharedPointer whose target
+    /// type is deeply immutable.
+    .[Since("0.3.1")]
+    export const SharedPointer = class<T>:ManagedPointer implements closeable.Closeable (
+        last group: SharedGroup<T>;
+        let released: bool = false;
+
+        /// @brief Takes ownership of `target`, which nothing else may refer to: a new object, an array or list
+        /// literal, or a local that holds one and is used only here (E0465).
+        export const init = func(target: T) {
+            super.init();
+            group = new SharedGroup<T>(retain_object_storage(target));
+        } or func(joined: SharedGroup<T>, claim: Claim) {
+            super.init();
+            group = joined;
+        };
+
+        /// @brief Returns another owner claim of the same target.
+        export const clone = func -> SharedPointer<T> {
+            if (released) {
+                trap_with_message("invalid state: released SharedPointer");
+            }
+            group.owners = group.owners + 1;
+            return new SharedPointer<T>(group, Claim.Counted);
+        };
+
+        /// @brief Returns the target under Neura's ordinary reference rules.
+        export const read = func -> T {
+            if (released) {
+                trap_with_message("invalid state: released SharedPointer");
+            }
+            match (group.slot) {
+                Slot.Owned(target) => {
+                    return target;
+                },
+                Slot.Kept => {},
+                Slot.Expired => {},
+            }
+            trap_with_message("invalid state: expired SharedPointer");
+        };
+
+        /// @brief Runs `body` with the target and returns its result. Traps while a with_mut of the same target
+        /// runs.
+        export const with_read = func<U>(body: func(T) -> U) -> U {
+            if (released) {
+                trap_with_message("invalid state: released SharedPointer");
+            }
+            if (group.writing) {
+                trap_with_message("invalid state: SharedPointer is borrowed by with_mut");
+            }
+            return body(read());
+        };
+
+        /// @brief Runs `body` with the target, marking the target as written until it returns. A with_mut or
+        /// with_read of the same target inside it traps. A body that needs a result writes it into the target, or
+        /// uses with_read.
+        export const with_mut = func(body: func(T) -> void) {
+            if (released) {
+                trap_with_message("invalid state: released SharedPointer");
+            }
+            if (group.writing) {
+                trap_with_message("invalid state: SharedPointer is borrowed by with_mut");
+            }
+            group.writing = true;
+            body(read());
+            group.writing = false;
+        };
+
+        /// @brief Returns a WeakPointer to the target, which adds no owner claim.
+        export const downgrade = func -> WeakPointer<T> {
+            if (released) {
+                trap_with_message("invalid state: released SharedPointer");
+            }
+            return new WeakPointer<T>(group, Claim.Counted);
+        };
+
+        /// @brief Ends this owner claim. Every alias of this SharedPointer is released with it. When no claim
+        /// remains, the target expires. A second release traps.
+        export const release = func {
+            if (released) {
+                trap_with_message("invalid state: SharedPointer released twice");
+            }
+            released = true;
+            group.owners = group.owners - 1;
+            if (group.owners == 0) {
+                // A group with soft claims keeps its target in its soft cell, which the
+                // runtime may now clear at the heap limit.
+                group.slot = Slot<T>.Expired;
+                if (group.soft > 0) {
+                    if (let cell = group.kept; cell) {
+                        cell.armed = true;
+                        group.slot = Slot<T>.Kept;
+                    }
+                }
+            }
+        };
+
+        /// @brief Releases this owner claim if it is held, for `using`. Closing again does nothing.
+        export const close = func -> Result<Unit> {
+            if (!released) {
+                released = true;
+                group.owners = group.owners - 1;
+                if (group.owners == 0) {
+                    // A group with soft claims keeps its target in its soft cell, which the
+                    // runtime may now clear at the heap limit.
+                    group.slot = Slot<T>.Expired;
+                    if (group.soft > 0) {
+                        if (let cell = group.kept; cell) {
+                            cell.armed = true;
+                            group.slot = Slot<T>.Kept;
+                        }
+                    }
+                }
+            }
+            return Result<Unit>.Ok(Unit.Value);
+        };
+
+        /// @brief The group of a claim that is still held, for an AtomicPointer of this module. Only this module
+        /// can name its argument.
+        .Internal
+        export const group_of = func(claim: Claim) -> SharedGroup<T> {
+            if (released) {
+                trap_with_message("invalid state: released SharedPointer");
+            }
+            return group;
+        };
+
+        /// @brief Names the pointer; the target is not shown.
+        export override const to_string = func -> string => "SharedPointer";
+    );
+
+    /// @brief A non-owning reference to a shared object (section 2.6). It does not extend the target's owner
+    /// claims: once the target expires, `upgrade` returns None. The target expires when its last SharedPointer is
+    /// released and no SoftPointer keeps it (section 2.7). Before that, the target stays allocated.
+    .[Since("0.3.1")]
+    export const WeakPointer = class<T>:ManagedPointer (
+        last group: SharedGroup<T>;
+
+        /// @brief A weak reference to a group. Only SharedPointer.downgrade can name its arguments.
+        export const init = func(shared: SharedGroup<T>, claim: Claim) {
+            super.init();
+            group = shared;
+        };
+
+        /// @brief Returns a new owner claim of the target, or None when the target has expired.
+        export const upgrade = func -> SharedPointer<T>? {
+            last current = group;
+            match (current.slot) {
+                Slot.Owned(_) => {
+                    current.owners = current.owners + 1;
+                },
+                Slot.Kept => {
+                    let revived = false;
+                    if (let cell = current.kept; cell) {
+                        if (cell.present) {
+                            if (let held = cell.target; held) {
+                                cell.armed = false;
+                                current.slot = Slot<T>.Owned(held.value);
+                                current.owners = 1;
+                                revived = true;
+                            }
+                        }
+                    }
+                    if (!revived) {
+                        current.slot = Slot<T>.Expired;
+                        current.soft = 0;
+                        current.kept = nil;
+                        return optional.Optional<SharedPointer<T>>.None;
+                    }
+                },
+                Slot.Expired => {
+                    return optional.Optional<SharedPointer<T>>.None;
+                },
+            }
+            return optional.Optional<SharedPointer<T>>.Some(new SharedPointer<T>(current, Claim.Counted));
+        };
+
+        /// @brief Reports whether the target is still held, by an owner claim or a SoftPointer.
+        export const is_alive = func -> bool {
+            match (group.slot) {
+                Slot.Owned(_) => {
+                    return true;
+                },
+                Slot.Kept => {
+                    if (let cell = group.kept; cell) {
+                        return cell.present;
+                    }
+                },
+                Slot.Expired => {},
+            }
+            return false;
+        };
+
+        /// @brief Names the pointer.
+        export override const to_string = func -> string => "WeakPointer";
+    );
+
+    /// @brief A cache reference to a shared object (section 2.7). Each SoftPointer is one soft claim of the target's
+    /// group: after the last SharedPointer is released, the target stays available to `fetch` until every soft claim
+    /// is cleared, or until an allocation would otherwise exceed the heap limit. At that point the runtime drops every
+    /// target that only soft claims hold, collects, and traps only if the allocation still does not fit. Strong owner
+    /// claims always take precedence. Tasks may share a SoftPointer whose target type is deeply immutable.
+    .[Since("0.3.1")]
+    export const SoftPointer = class<T>:ManagedPointer (
+        last group: SharedGroup<T>;
+        let cleared: bool = false;
+
+        /// @brief A soft claim of `strong`'s target. `strong` stays an owner claim.
+        export const init = func(strong: SharedPointer<T>) {
+            super.init();
+            last joined = strong.group_of(Claim.Counted);
+            last candidate = new SoftCell<T>(strong.read());
+            match (joined.slot) {
+                Slot.Owned(_) => {},
+                Slot.Kept => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+                Slot.Expired => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+            }
+            if (joined.kept == nil) {
+                joined.kept = register_soft_cell(candidate);
+            }
+            joined.soft = joined.soft + 1;
+            group = joined;
+        };
+
+        /// @brief Returns a new owner claim of the target, or None when this SoftPointer is cleared or the target
+        /// has expired. A program that approaches the heap limit may see different results in optimized and
+        /// unoptimized builds; each build is exact in every tier.
+        export const fetch = func -> SharedPointer<T>? {
+            if (cleared) {
+                return optional.Optional<SharedPointer<T>>.None;
+            }
+            last current = group;
+            match (current.slot) {
+                Slot.Owned(_) => {
+                    current.owners = current.owners + 1;
+                },
+                Slot.Kept => {
+                    let revived = false;
+                    if (let cell = current.kept; cell) {
+                        if (cell.present) {
+                            if (let held = cell.target; held) {
+                                cell.armed = false;
+                                current.slot = Slot<T>.Owned(held.value);
+                                current.owners = 1;
+                                revived = true;
+                            }
+                        }
+                    }
+                    if (!revived) {
+                        current.slot = Slot<T>.Expired;
+                        current.soft = 0;
+                        current.kept = nil;
+                        return optional.Optional<SharedPointer<T>>.None;
+                    }
+                },
+                Slot.Expired => {
+                    return optional.Optional<SharedPointer<T>>.None;
+                },
+            }
+            return optional.Optional<SharedPointer<T>>.Some(new SharedPointer<T>(current, Claim.Counted));
+        };
+
+        /// @brief Reports whether `fetch` would return a target now. Advisory: a later allocation can drop a target
+        /// that only soft claims hold.
+        export const is_available = func -> bool {
+            if (cleared) {
+                return false;
+            }
+            match (group.slot) {
+                Slot.Owned(_) => {
+                    return true;
+                },
+                Slot.Kept => {
+                    if (let cell = group.kept; cell) {
+                        return cell.present;
+                    }
+                },
+                Slot.Expired => {},
+            }
+            return false;
+        };
+
+        /// @brief Ends this soft claim; `fetch` on this SoftPointer then returns None. When no owner claim and no
+        /// soft claim remains, the target expires. Clearing again does nothing.
+        export const clear = func {
+            if (cleared) {
+                return;
+            }
+            cleared = true;
+            last current = group;
+            match (current.slot) {
+                Slot.Owned(_) => {
+                    current.soft = current.soft - 1;
+                    if (current.soft == 0) {
+                        current.kept = nil;
+                    }
+                },
+                Slot.Kept => {
+                    current.soft = current.soft - 1;
+                    let kept = false;
+                    if (let cell = current.kept; cell) {
+                        kept = cell.present;
+                    }
+                    if (current.soft == 0 || !kept) {
+                        current.slot = Slot<T>.Expired;
+                        current.soft = 0;
+                        current.kept = nil;
+                    }
+                },
+                Slot.Expired => {},
+            }
+        };
+
+        /// @brief Names the pointer; the target is not shown.
+        export override const to_string = func -> string => "SoftPointer";
+    );
+
+    /// @brief An atomically replaced reference to a deeply immutable object (section 2.8). The slot holds one
+    /// owner claim of its current target. Every operation changes the slot and the owner counts in straight-line
+    /// field operations after its last call, so no task switch splits it, and the operations on one AtomicPointer
+    /// are totally ordered.
+    .[Since("0.3.1")]
+    export const AtomicPointer = class<T>:ManagedPointer (
+        let slot: SharedGroup<T>;
+
+        /// @brief An AtomicPointer whose slot holds a new owner claim of `initial`'s target.
+        export const init = func(initial: SharedPointer<T>) {
+            super.init();
+            last incoming = initial.group_of(Claim.Counted);
+            match (incoming.slot) {
+                Slot.Owned(_) => {},
+                Slot.Kept => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+                Slot.Expired => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+            }
+            incoming.owners = incoming.owners + 1;
+            slot = incoming;
+        };
+
+        /// @brief Returns a new owner claim of the current target.
+        export const load = func -> SharedPointer<T> {
+            last current = slot;
+            current.owners = current.owners + 1;
+            return new SharedPointer<T>(current, Claim.Counted);
+        };
+
+        /// @brief Replaces the target with `value`'s target. The slot's claim of the old target ends.
+        export const store = func(value: SharedPointer<T>) {
+            last incoming = value.group_of(Claim.Counted);
+            match (incoming.slot) {
+                Slot.Owned(_) => {},
+                Slot.Kept => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+                Slot.Expired => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+            }
+            incoming.owners = incoming.owners + 1;
+            last previous = slot;
+            slot = incoming;
+            previous.owners = previous.owners - 1;
+            if (previous.owners == 0) {
+                // A group with soft claims keeps its target in its soft cell, which the
+                // runtime may now clear at the heap limit.
+                previous.slot = Slot<T>.Expired;
+                if (previous.soft > 0) {
+                    if (let cell = previous.kept; cell) {
+                        cell.armed = true;
+                        previous.slot = Slot<T>.Kept;
+                    }
+                }
+            }
+        };
+
+        /// @brief Replaces the target with `value`'s target and returns the slot's claim of the old one.
+        export const swap = func(value: SharedPointer<T>) -> SharedPointer<T> {
+            last incoming = value.group_of(Claim.Counted);
+            match (incoming.slot) {
+                Slot.Owned(_) => {},
+                Slot.Kept => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+                Slot.Expired => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+            }
+            incoming.owners = incoming.owners + 1;
+            last previous = slot;
+            slot = incoming;
+            return new SharedPointer<T>(previous, Claim.Counted);
+        };
+
+        /// @brief Replaces the target with `desired`'s target if the current target is `expected`'s, comparing
+        /// targets by identity, and reports whether it did.
+        .NoDiscard
+        export const compare_exchange = func(expected: SharedPointer<T>, desired: SharedPointer<T>) -> bool {
+            last wanted = expected.group_of(Claim.Counted);
+            last incoming = desired.group_of(Claim.Counted);
+            match (incoming.slot) {
+                Slot.Owned(_) => {},
+                Slot.Kept => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+                Slot.Expired => {
+                    trap_with_message("invalid state: released SharedPointer");
+                },
+            }
+            last previous = slot;
+            if (previous !== wanted) {
+                return false;
+            }
+            incoming.owners = incoming.owners + 1;
+            slot = incoming;
+            previous.owners = previous.owners - 1;
+            if (previous.owners == 0) {
+                // A group with soft claims keeps its target in its soft cell, which the
+                // runtime may now clear at the heap limit.
+                previous.slot = Slot<T>.Expired;
+                if (previous.soft > 0) {
+                    if (let cell = previous.kept; cell) {
+                        cell.armed = true;
+                        previous.slot = Slot<T>.Kept;
+                    }
+                }
+            }
+            return true;
+        };
+
+        /// @brief Names the pointer.
+        export override const to_string = func -> string => "AtomicPointer";
+    );
+
+    // The value that a LockedPointer's guard owns.
+    let LockedState = class<T> (
+        export let value: T;
+
+        export let init = func(initial: T) {
+            value = initial;
+        };
+    );
+
+    /// @brief State that tasks reach one at a time (section 2.9), through a Std.Concurrent guard: an operation of
+    /// another task waits until the current one returns, first come, first served, and an operation of the same
+    /// LockedPointer inside one traps with `invalid state: guard already held`. A trap ends the run, so the guard
+    /// never needs repair.
+    .[Since("0.3.1")]
+    export const LockedPointer = class<T>:ManagedPointer (
+        last guard: guarded.Guarded<LockedState<T>>;
+
+        /// @brief A LockedPointer of a transferable value (E0602 otherwise; use `locked`).
+        export const init = func(initial: T) {
+            super.init();
+            guard = guarded.create<LockedState<T>>(func -> LockedState<T> => new LockedState<T>(initial));
+        } or func(made: guarded.Guarded<LockedState<T>>, claim: Claim) {
+            super.init();
+            guard = made;
+        };
+
+        /// @brief Returns the value. T must be deeply immutable (E0580).
+        export const read = func -> T => guard.with<T>(func(state: LockedState<T>) -> T => state.value);
+
+        /// @brief Replaces the value with what `body` returns for it, under the lock.
+        export const update = func(body: func(T) -> T) {
+            guard.with<bool>(func(state: LockedState<T>) -> bool {
+                state.value = body(state.value);
+                return true;
+            });
+        };
+
+        /// @brief Runs `body` with the value under the lock and returns its result, which must be transferable.
+        export const with = func<U>(body: func(T) -> U) -> U =>
+            guard.with<U>(func(state: LockedState<T>) -> U => body(state.value));
+
+        /// @brief Names the pointer; the value is not shown, since reading it needs the lock.
+        export override const to_string = func -> string => "LockedPointer";
+    );
+
+    /// @brief A LockedPointer of the value that `initializer` builds, for a value of any type. The initializer's
+    /// captures are transferable and it is task-safe, so the value is reachable only through the lock.
+    .Since("0.3.1")
+    export let locked = func<T>(initializer: func() -> T) -> LockedPointer<T> =>
+        new LockedPointer<T>(guarded.create<LockedState<T>>(func -> LockedState<T> =>
+            new LockedState<T>(initializer())), Claim.Counted);
+);

@@ -2,14 +2,14 @@
 // scaling: 2.2
 // Appends n elements to an ArrayList, reads each, then removes them from the
 // end, and iterates once through the wrapper's iterator.
-let array_list = import:Std.Collections.ArrayList;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Collections.ArrayList as array_list;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ArrayListBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let items = array_list.create<int64>();
         for (let i = 0; i < n; i = i + 1) {

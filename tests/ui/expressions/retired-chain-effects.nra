@@ -1,0 +1,56 @@
+// E0292: a chain whose subject is read with an effect (a call, an index
+// whose index is a call, a postfix `?`, a field with a getter) reads it once
+// after the fix, through a temporary;
+// tests/expressions/equivalence/chain-subject-read-once.nra is the fixed
+// text, run, and prints how often each subject was read.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+
+let Counter = class (
+    export let reads: int = 0;
+    export let next = func() -> int {
+        reads += 1;
+        return reads;
+    };
+);
+
+let Gauge = class (
+    export let reads: int = 0;
+    export let level: int = 4;
+        | get: {
+            reads += 1;
+            return level;
+        };
+);
+
+const parse = func(counter: Counter, text: string) -> Result<int> {
+    counter.next();
+    return if (text == "") Result<int>.Err(errors.custom("E1", "empty")) else Result<int>.Ok(2);
+};
+
+const checked = func(counter: Counter, text: string) -> Result<bool> {
+    const small = parse(counter, text)? == 1 or 2;
+    return Result<bool>.Ok(small);
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let calls = new Counter();
+        let found = calls.next() == 5 or 6 or 1;
+        console.print_line("call: " + found.to_string() + " " + calls.reads.to_string());
+        let indexes = new Counter();
+        let values: int[] = [7, 8, 9];
+        if (values[indexes.next()] == 1 or 9 or 8) {
+            console.print_line("index: true " + indexes.reads.to_string());
+        }
+        let gauge = new Gauge();
+        const high = gauge.level == 3 or 4;
+        console.print_line("getter: " + high.to_string() + " " + gauge.reads.to_string());
+        let parses = new Counter();
+        const outcome = checked(parses, "x");
+        console.print_line("propagate: " + is_ok(outcome).to_string() + " " + parses.reads.to_string());
+        return program.ExitCode.Ok;
+    };
+);

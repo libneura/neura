@@ -1,0 +1,8 @@
+// A `let` field is never narrowed: any call can change it.
+let Node = class (
+    export let next: Node? = nil;
+);
+const f = func(node: Node) -> Node {
+    if (node.next != nil) { return node.next; }
+    return node;
+};

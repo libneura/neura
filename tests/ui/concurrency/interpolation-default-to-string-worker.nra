@@ -1,0 +1,15 @@
+// A class that does not override to_string writes the object's identity, so
+// the worker of a parallel map cannot interpolate one (E0601); the help says
+// to override to_string or to use a value read from the object.
+import Std.Concurrent.Parallel as parallel;
+
+let Plain = class (
+    export let size: int = 1;
+);
+
+const label = func(n: int) -> int {
+    last item = new Plain();
+    return $"item {item}".byte_length + n;
+};
+
+const run = func(starts: int[]) -> int[] => parallel.map<int, int>(starts, label, parallel.limits(100000000, 100000));

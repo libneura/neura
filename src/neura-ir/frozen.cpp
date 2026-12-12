@@ -1,4 +1,5 @@
 #include "frozen.hpp"
+#include "value_record.hpp"
 
 #include "host_binding.hpp"
 #include "tags.hpp"
@@ -16,8 +17,8 @@ std::string quoted(const std::string& name) { return "'" + name + "'"; }
 
 std::string display(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return (type.arguments.empty() ? std::string("?") : display(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        const auto element = type.arguments.empty() ? std::string("?") : display(type.arguments.front());
+        return type.kind == TypeKind::Array ? element + "[]" : "List<" + element + ">";
     }
     return type.name.empty() ? std::string("value") : type.name;
 }
@@ -169,9 +170,9 @@ private:
         const auto& declared = program_.symbols[field];
         auto error = Diagnostic(node.span, "frozen storage is exposed or changed").with_code("E0581").label(reason);
         if (const auto tag = tag_span(declared, TagId::Frozen)) {
-            error.label(*tag, quoted(declared.name) + " is #Frozen here");
+            error.label(*tag, quoted(declared.name) + " is .Frozen here");
         }
-        error.note("a #Frozen field may only be read by index and length, after one constructor assignment from a "
+        error.note("a .Frozen field may only be read by index and length, after one constructor assignment from a "
                    "list the constructor created");
         error.help("copy the elements instead");
         throw error;
@@ -191,6 +192,7 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
         switch (item.kind) {
         case TypeKind::Bool:
         case TypeKind::Integer:
+        case TypeKind::Char:
         case TypeKind::Float:
         case TypeKind::String:
         case TypeKind::TypeParameter:
@@ -223,7 +225,7 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
                                    cls.span};
             }
             if (cls.kind != SymbolKind::Class || !has_tag(cls, TagId::Immutable)) {
-                return MutablePart{"class " + quoted(cls.name) + " is not #Immutable", cls.span};
+                return MutablePart{"class " + quoted(cls.name) + " is not .Immutable", cls.span};
             }
             for (const auto& argument : item.arguments) {
                 if (auto found = find(argument)) return found;
@@ -244,6 +246,20 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
                     continue;
                 }
                 if (auto found = find(field.type)) return found;
+            }
+            return std::nullopt;
+        }
+        case TypeKind::Record: {
+            // A record is a value: it is as immutable as its components'
+            // types, whether a component is `let` or not, since assigning
+            // one changes only the holder's own copy.
+            if (!record_declaration(program, item.symbol)) return MutablePart{"an unknown record", std::nullopt};
+            for (const auto& argument : item.arguments) {
+                if (auto found = find(argument)) return found;
+            }
+            if (!visiting.insert(item.symbol).second) return std::nullopt;
+            for (const auto field : record_fields(program, item.symbol)) {
+                if (auto found = find(program.symbols[field].type)) return found;
             }
             return std::nullopt;
         }
@@ -290,9 +306,9 @@ void check_frozen_arguments(const IrProgram& program, const std::vector<WrittenT
         } else {
             error.note(part->text);
         }
-        error.note("deeply immutable types are bool, numbers, string, tuples and enums of such types, #Immutable "
+        error.note("deeply immutable types are bool, numbers, string, tuples, records and enums of such types, .Immutable "
                    "classes whose fields are too, and FrozenList of them");
-        error.help("make the class #Immutable, or replace a list with a FrozenList");
+        error.help("make the class .Immutable, or replace a list with a FrozenList");
         throw error;
     }
 }
@@ -304,14 +320,14 @@ void check_frozen_storage(const IrProgram& program, SymbolId first, std::size_t 
         if (!has_tag(item, TagId::Frozen)) continue;
         const auto tag = tag_span(item, TagId::Frozen).value_or(name_span(id));
         if (!frozen_library(program, id)) {
-            throw Diagnostic(tag, "#Frozen is reserved for the standard library").with_code("E0581")
+            throw Diagnostic(tag, ".Frozen is reserved for the standard library").with_code("E0581")
                 .label("used outside Std.Collections.Frozen and Std.Ui")
                 .help("use frozen.FrozenList, which holds its own frozen storage");
         }
         if (item.kind == SymbolKind::Field && (!item.constant || item.type.kind != TypeKind::List)) {
             throw Diagnostic(name_span(id), "frozen storage must be a last list field").with_code("E0581")
                 .label(item.constant ? "not a list" : "declared with let, so it can be assigned again")
-                .label(tag, "#Frozen given here");
+                .label(tag, ".Frozen given here");
         }
     }
     for (std::size_t index = first_body; index < program.bodies.size(); ++index) {

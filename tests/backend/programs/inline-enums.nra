@@ -3,21 +3,18 @@
 // an array or list element, a tuple element and the payload of another enum, through an interface, a function
 // value and a generic function. Variants of different shapes share pooled words, and a word that a variant does
 // not use holds zero, nil or empty text. The one-word runtime boundaries are exercised by inline-enums-tasks.nra.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let error = import:Std.Core.Error;
-let variadic = import:Std.Core.Variadic;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Core.Error as error;
+import Std.Core.Variadic as variadic;
 
-let Point = class (
-    export last x: int;
-    export let init = func(x: int) => set;
-);
+let Point = class (export x: int);
 
 // Every kind of pool: integers of two widths, a float, a Boolean, text, a list, an object, a nested enum, and a
 // tuple that holds text.
-let Token = enum (
+const Token = enum (
     Empty,
     Number(int),
     Wide(int64, int),
@@ -25,13 +22,13 @@ let Token = enum (
     Flag(bool),
     Word(string),
     Words(string, string, int),
-    Bytes(uint8[list]),
+    Bytes(List<uint8>),
     At(Point),
-    Maybe(optional.Optional<int>),
-    Range { span: [int, int], label: string },
+    Maybe(int?),
+    Range { span: (int, int), label: string },
 );
 
-let describe = func(token: Token) -> string => match (token) {
+const describe = func(token: Token) -> string => match (token) {
     Token.Empty => "empty",
     Token.Number(value) => "number " + value.to_string(),
     Token.Wide(big, small) => "wide " + big.to_string() + " " + small.to_string(),
@@ -45,7 +42,7 @@ let describe = func(token: Token) -> string => match (token) {
     Token.Range { label, span } => "range " + label + " " + span[0].to_string() + ".." + span[1].to_string(),
 };
 
-let make = func(i: int) -> Token {
+const make = func(i: int) -> Token {
     if (i == 0) {
         return Token.Empty;
     }
@@ -76,15 +73,15 @@ let make = func(i: int) -> Token {
     if (i == 9) {
         return Token.Maybe(optional.Optional<int>.Some(9));
     }
-    return Token.Range { label: "ten", span: [1, 10] };
+    return Token.Range { label: "ten", span: (1, 10) };
 };
 
 // An enum in a field and in a tuple field.
 let Holder = class (
     export let token: Token = Token.Empty;
-    export let history: [Token, int] = [Token.Empty, 0];
+    export let history: (Token, int) = (Token.Empty, 0);
     export let put = func(next: Token) {
-        history = [token, history[1] + 1];
+        history = (token, history[1] + 1);
         token = next;
     };
 );
@@ -105,18 +102,18 @@ let Words = class implements Source (
     export let next = func() -> Token => Token.Words("w", "v", 2);
 );
 
-let parse = func(text: string) -> result.Result<int> {
+const parse = func(text: string) -> result.Result<int> {
     if (text == "seven") {
         return result.Result<int>.Ok(7);
     }
     return result.Result<int>.Err(error.Error.Parse { kind: error.ParseErrorKind.Syntax, offset: 0, message: text });
 };
 
-let identity = func<T>(value: T) -> T => value;
+const identity = func<T>(value: T) -> T => value;
 
-let apply = func(change: func(Token) -> Token, token: Token) -> Token => change(token);
+const apply = func(change: func(Token) -> Token, token: Token) -> Token => change(token);
 
-let packed = func(items: ...) -> string {
+const packed = func(items: ...) -> string {
     let text = "";
     for (let argument in items) {
         text = text + match (argument) {
@@ -132,7 +129,7 @@ let packed = func(items: ...) -> string {
 let Main = module:program.Entry (
     // An enum in module storage: several globals.
     let current: Token = Token.Flag(false);
-    let previous: optional.Optional<Token> = optional.Optional<Token>.None;
+    let previous: Token? = optional.Optional<Token>.None;
 
     let advance = func(next: Token) {
         previous = optional.Optional<Token>.Some(current);
@@ -149,7 +146,7 @@ let Main = module:program.Entry (
         return chosen;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Locals, parameters and results: every variant, and a local that changes variant.
         for (let i in 0 .. 11) {
             console.print_line(describe(make(i)));
@@ -164,7 +161,7 @@ let Main = module:program.Entry (
 
         // A NaN payload keeps its bits through a slot, a list element and a field.
         let nan = float64.from_bits(9221120237041090561);
-        let reals: Token[list] = new([Token.Real(nan), Token.Real(-0.0)]);
+        let reals: List<Token> = new([Token.Real(nan), Token.Real(-0.0)]);
         console.print_line(describe(reals[0]) + " " + describe(reals[1]));
 
         // Fields: a whole enum, and an enum inside a tuple field.
@@ -202,7 +199,7 @@ let Main = module:program.Entry (
         // Arrays and lists of enums: each element's words are stored inline.
         let tokens: Token[] = [make(1), make(5), make(9)];
         tokens[1] = Token.Flag(false);
-        let listed: Token[list] = new([make(0), make(2), make(8)]);
+        let listed: List<Token> = new([make(0), make(2), make(8)]);
         listed.append(make(10));
         listed[0] = Token.Word("zero");
         listed.remove_at(1);
@@ -214,8 +211,8 @@ let Main = module:program.Entry (
         for (let token: Token in tokens) {
             console.print_line(describe(token));
         }
-        let pairs: [int, Token][list] = new([[1, make(3)], [2, make(6)]]);
-        pairs.append([3, Token.Maybe(optional.Optional<int>.None)]);
+        let pairs: List<(int, Token)> = new([(1, make(3)), (2, make(6))]);
+        pairs.append((3, Token.Maybe(optional.Optional<int>.None)));
         console.print_line(describe(pairs[2][1]) + " " + describe(pairs[1][1]) + " " + pairs[0][0].to_string());
         let nested: Token[][] = [[make(1)], [make(4), make(5)]];
         console.print_line(describe(nested[1][1]) + " " + nested[1].length.to_string());
@@ -239,7 +236,7 @@ let Main = module:program.Entry (
             result.Result.Ok(value) => "ok " + value.to_string(),
             result.Result.Err(e) => error.message(e),
         });
-        let errors: result.Result<int>[list] = new([seven, wrong, parse("seven")]);
+        let errors: List<result.Result<int>> = new([seven, wrong, parse("seven")]);
         let oks = 0;
         for (let item: result.Result<int> in errors) {
             oks += match (item) { result.Result.Ok(_) => 1, result.Result.Err(_) => 0 };

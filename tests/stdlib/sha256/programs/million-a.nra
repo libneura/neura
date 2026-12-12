@@ -1,13 +1,13 @@
-let console = import:Std.Io.Console;
-let hex = import:Std.Encoding.Hex;
-let program = import:Std.Program;
-let sha256s = import:Std.Digest.Sha256;
+import Std.Io.Console as console;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Digest.Sha256 as sha256s;
 
 // The FIPS 180-4 one-million-'a' message, added in 1,000 updates of 1,000
 // bytes. About 14 million NVM steps.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let chunk: uint8[list] = new;
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let chunk: List<uint8> = new;
         for (let i = 0; i < 1000; i = i + 1) {
             chunk.append(97);
         }

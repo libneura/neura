@@ -1,17 +1,17 @@
-let integer_kernels = import:Std.Internal.Kernels.IntegerText;
-let integer_text = import:Std.Core.Internal.IntegerText;
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
-let unsigned = import:Std.Core.UInt8;
+import Std.Internal.Kernels.IntegerText as integer_kernels;
+import Std.Core.Internal.IntegerText as integer_text;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
+import Std.Core.UInt8 as unsigned;
 
 /// @brief Companion functions for int8 (Stdlib.md section 7.1).
 ///
 /// Every operation uses checked arithmetic; the wrapping forms follow the recipes of section 7.2, so no
 /// intermediate value leaves its type.
-/// @see [Std.Core.Int8](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Int8)
-#Since("0.1.0")
+/// @see [Std.Core.Int8](https://github.com/libneura/neura/wiki/Stdlib-Core-Int8)
+.Since("0.1.0")
 export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordered<int8>, Parseable<int8> (
     /// @brief The smallest value representable by this integer type.
     export const Min: int8 = -128;
@@ -21,28 +21,28 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     export const Bits: int = 8;
 
     /// @brief Traps (reason 1) for Min, from the negation.
-    #[Pure, ThreadSafe]
-    export let abs = func(v: int8) -> int8 => v < 0 ? -v : v;
+    .[Pure, ThreadSafe]
+    export let abs = func(v: int8) -> int8 => if (v < 0) -v else v;
 
     /// @brief Returns minus one, zero, or one according to the sign of the value.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let sign = func(v: int8) -> int {
         if (v < 0) {
             return -1;
         }
-        return if (v > 0) -> 1 else -> 0;
+        return if (v > 0) 1 else 0;
     };
 
     /// @brief Returns the smaller of the two operands.
-    #[Pure, ThreadSafe]
-    export let min = func(a: int8, b: int8) -> int8 => b < a ? b : a;
+    .[Pure, ThreadSafe]
+    export let min = func(a: int8, b: int8) -> int8 => if (b < a) b else a;
 
     /// @brief Returns the larger of the two operands.
-    #[Pure, ThreadSafe]
-    export let max = func(a: int8, b: int8) -> int8 => b > a ? b : a;
+    .[Pure, ThreadSafe]
+    export let max = func(a: int8, b: int8) -> int8 => if (b > a) b else a;
 
     /// @brief Traps with "invalid argument: low exceeds high".
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let clamp = func(v: int8, low: int8, high: int8) -> int8 {
         if (low > high) {
             trap_with_message("invalid argument: low exceeds high");
@@ -50,23 +50,23 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
         if (v < low) {
             return low;
         }
-        return if (v > high) -> high else -> v;
+        return if (v > high) high else v;
     };
 
     /// @brief The natural order; usable as a comparator.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let compare = func(a: int8, b: int8) -> Ordering {
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief Square-and-multiply with checked multiplication (an overflow traps with reason 1).
     ///
     /// The factor is squared only while exponent bits remain, so each intermediate divides the result. A
     /// negative exponent traps; pow(0, 0) is 1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let pow = func(base: int8, exponent: int) -> int8 {
         if (exponent < 0) {
             trap_with_message("invalid argument: negative exponent");
@@ -88,7 +88,7 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
 
     /// @brief Euclid's algorithm in the negative range, where every magnitude fits. gcd(0, 0) is 0. Traps
     /// (reason 1) when the result, 2^(Bits - 1), does not fit.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let gcd = func(a: int8, b: int8) -> int8 {
         let x = a;
         if (x > 0) {
@@ -107,8 +107,8 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     };
 
     /// @brief None where the operator would trap. Each test runs before the operation, so nothing overflows.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_add = func(a: int8, b: int8) -> Optional<int8> {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_add = func(a: int8, b: int8) -> int8? {
         if ((b > 0 && a > Max - b) || (b < 0 && a < Min - b)) {
             return Optional<int8>.None;
         }
@@ -116,8 +116,8 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     };
 
     /// @brief Returns the difference in Some, or None when it falls outside the type's range.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_sub = func(a: int8, b: int8) -> Optional<int8> {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_sub = func(a: int8, b: int8) -> int8? {
         if ((b < 0 && a > Max + b) || (b > 0 && a < Min + b)) {
             return Optional<int8>.None;
         }
@@ -125,110 +125,110 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     };
 
     /// @brief Returns the product in Some, or None when it falls outside the type's range.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_mul = func(a: int8, b: int8) -> Optional<int8> {
-        return if (multiply_overflows(a, b)) -> Optional<int8>.None else -> Optional<int8>.Some(a * b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_mul = func(a: int8, b: int8) -> int8? {
+        return if (multiply_overflows(a, b)) Optional<int8>.None else Optional<int8>.Some(a * b);
     };
 
     /// @brief None for a zero divisor and for Min / -1.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_div = func(a: int8, b: int8) -> Optional<int8> {
-        return if (b == 0 || (a == Min && b == -1)) -> Optional<int8>.None else -> Optional<int8>.Some(a / b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_div = func(a: int8, b: int8) -> int8? {
+        return if (b == 0 || (a == Min && b == -1)) Optional<int8>.None else Optional<int8>.Some(a / b);
     };
 
     /// @brief None for a zero divisor. Min % -1 is 0, as for the operator.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_rem = func(a: int8, b: int8) -> Optional<int8> {
-        return if (b == 0) -> Optional<int8>.None else -> Optional<int8>.Some(a % b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_rem = func(a: int8, b: int8) -> int8? {
+        return if (b == 0) Optional<int8>.None else Optional<int8>.Some(a % b);
     };
 
     /// @brief The result modulo 2^Bits: the operation runs on the unsigned pattern and converts back (section
     /// 7.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_add = func(a: int8, b: int8) -> int8 =>
         unsigned.to_signed(unsigned.wrapping_add(to_unsigned(a), to_unsigned(b)));
 
     /// @brief Subtracts modulo two raised to the type's bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_sub = func(a: int8, b: int8) -> int8 =>
         unsigned.to_signed(unsigned.wrapping_sub(to_unsigned(a), to_unsigned(b)));
 
     /// @brief Multiplies modulo two raised to the type's bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_mul = func(a: int8, b: int8) -> int8 =>
         unsigned.to_signed(unsigned.wrapping_mul(to_unsigned(a), to_unsigned(b)));
 
     /// @brief Min wraps to itself.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_neg = func(a: int8) -> int8 =>
         unsigned.to_signed(unsigned.wrapping_neg(to_unsigned(a)));
 
     /// @brief Clamp to Min or Max instead of overflowing.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let saturating_add = func(a: int8, b: int8) -> int8 {
         if (b > 0 && a > Max - b) {
             return Max;
         }
-        return if (b < 0 && a < Min - b) -> Min else -> a + b;
+        return if (b < 0 && a < Min - b) Min else a + b;
     };
 
     /// @brief Subtracts and clamps an out-of-range result to the nearest representable bound.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let saturating_sub = func(a: int8, b: int8) -> int8 {
         if (b < 0 && a > Max + b) {
             return Max;
         }
-        return if (b > 0 && a < Min + b) -> Min else -> a - b;
+        return if (b > 0 && a < Min + b) Min else a - b;
     };
 
     /// @brief Multiplies and clamps an out-of-range result to the nearest representable bound.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let saturating_mul = func(a: int8, b: int8) -> int8 {
         if (multiply_overflows(a, b)) {
-            return if ((a < 0) != (b < 0)) -> Min else -> Max;
+            return if ((a < 0) != (b < 0)) Min else Max;
         }
         return a * b;
     };
 
     /// @brief The quotient rounded toward negative infinity. A zero divisor and Min / -1 trap (reason 1) in the
     /// division.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let floor_div = func(a: int8, b: int8) -> int8 {
         last quotient = a / b;
-        return if (a % b != 0 && (a < 0) != (b < 0)) -> quotient - 1 else -> quotient;
+        return if (a % b != 0 && (a < 0) != (b < 0)) quotient - 1 else quotient;
     };
 
     /// @brief The remainder with the divisor's sign. A zero divisor traps (reason 1).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let floor_mod = func(a: int8, b: int8) -> int8 {
         last remainder = a % b;
-        return if (remainder != 0 && (remainder < 0) != (b < 0)) -> remainder + b else -> remainder;
+        return if (remainder != 0 && (remainder < 0) != (b < 0)) remainder + b else remainder;
     };
 
     /// @brief Bit counts and rotations over the two's complement pattern.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let count_ones = func(v: int8) -> int => unsigned.count_ones(to_unsigned(v));
 
     /// @brief Counts zero bits from the most significant end. Zero returns the full bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let leading_zeros = func(v: int8) -> int => unsigned.leading_zeros(to_unsigned(v));
 
     /// @brief Counts zero bits from the least significant end. Zero returns the full bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let trailing_zeros = func(v: int8) -> int => unsigned.trailing_zeros(to_unsigned(v));
 
     /// @brief Rotates the bits left, reducing the distance modulo the bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let rotate_left = func(v: int8, n: int) -> int8 =>
         unsigned.to_signed(unsigned.rotate_left(to_unsigned(v), n));
 
     /// @brief Rotates the bits right, reducing the distance modulo the bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let rotate_right = func(v: int8, n: int) -> int8 =>
         unsigned.to_signed(unsigned.rotate_right(to_unsigned(v), n));
 
     /// @brief The same-width unsigned type with the same bit pattern (section 7.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_unsigned = func(v: int8) -> uint8 {
         if (v >= 0) {
             return v as uint8;
@@ -239,33 +239,33 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     };
 
     /// @brief The identity: every integer module has both conversions.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_signed = func(v: int8) -> int8 => v;
 
     /// @brief Section 5.2: the two's complement pattern as a uint32; the 64-bit types fold the high half into
     /// the low half.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let hash = func(v: int8) -> uint32 => v.hash_code();
 
     /// @brief Decimal, with `-` for negative values (section 5.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_string = func(v: int8) -> string => v.to_string();
 
     /// @brief Lowercase digits, with `-` for a negative value. A radix outside 2 through 36 traps. The
     /// neura.integer.format_i64 kernel writes the digits.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_string_radix = func(v: int8, radix: int) -> string =>
         integer_kernels.format_i64(v as int64, radix as int64);
 
     /// @brief to_string_radix, left-padded with copies of `pad` to `min_width` characters, sign included. A `0`
     /// pad goes after the sign. `pad` must be one scalar value.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let format = func(v: int8, radix: int, min_width: int, pad: string) -> string =>
         integer_text.pad_number(to_string_radix(v, radix), min_width, pad);
 
     /// @brief Parses a base-10 integer, returning an error for invalid text or a value outside the type's
     /// range.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Result<int8> => parse_radix(text, 10);
 
     /// @brief An optional `+` or `-`, then one or more digits of the radix in either case.
@@ -276,9 +276,9 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     ///
     /// The neura.integer.parse_i64 kernel parses the text as int64, and the value is then checked
     /// against the type's range.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<int8> {
-        let [status, offset, value] = integer_kernels.parse_i64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_i64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<int8>.Err(kernel_status.parse_error(status, offset, "int8"));
         }
@@ -296,18 +296,18 @@ export let Int8 = module implements Additive<int8>, Multiplicative<int8>, Ordere
     };
 
     /// @brief The additive identity, 0 (Std.Core.Arithmetic.Additive).
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let zero = func() -> int8 => 0;
 
     /// @brief The sum `left + right`, at the type's width; traps (reason 1) on overflow.
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let add = func(left: int8, right: int8) -> int8 => left + right;
 
     /// @brief The multiplicative identity, 1 (Std.Core.Arithmetic.Multiplicative).
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let one = func() -> int8 => 1;
 
     /// @brief The product `left * right`, at the type's width; traps (reason 1) on overflow.
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let multiply = func(left: int8, right: int8) -> int8 => left * right;
 );

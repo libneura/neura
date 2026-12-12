@@ -1,13 +1,13 @@
 // test-options: --gpu=off --max-steps 20000000000
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:EcxVectors;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import EcxVectors as vectors;
 
 // Ed448 and Ed448ph against RFC 8032 section 7 and cryptography, and strict verification against
 // Wycheproof (support/ecx-vectors.nra, scripts/crypto-vectors/gen-asymmetric-ecx.py).
 let Ed448Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_rfc8032_and_cryptography = func {
         last rows = vectors.eddsa;
@@ -21,7 +21,7 @@ let Ed448Tests = module (
                 last message = decode(rows[i + 3]);
                 last context = decode(rows[i + 4]);
                 last expected = decode(rows[i + 5]);
-                last signature: uint8[list];
+                last signature: List<uint8>;
                 if (rows[i] == "ed448") {
                     signature = signer.sign_with_context(message, context);
                     test.assert(verifier.verify_with_context(message, expected, context));

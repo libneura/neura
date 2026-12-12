@@ -1013,6 +1013,14 @@ class DesktopServiceError extends Error {
     }
 }
 
+// The open window a service names by its handle: a number this host never handed out, or one whose window is
+// closed, is InvalidInput ("unknown window").
+function openWindow(windows, handle) {
+    const entry = windows.get(handle);
+    if (!entry || entry.window.isDestroyed()) throw new DesktopServiceError(DesktopStatus.InvalidInput, 'unknown window');
+    return entry.window;
+}
+
 async function answerHostCall(queue, services, body, log) {
     const cursor = new BodyCursor(body);
     const id = cursor.u32();
@@ -1200,12 +1208,7 @@ async function runDesktopApplication(configuration, {
         router.close();
         queue.drained().then(() => child.close());
     };
-    const windowOf = cursor => {
-        const handle = cursor.u32();
-        const entry = windows.get(handle);
-        if (!entry || entry.window.isDestroyed()) throw new DesktopServiceError(DesktopStatus.InvalidInput, 'unknown window');
-        return entry.window;
-    };
+    const windowOf = cursor => openWindow(windows, cursor.u32());
     const clipboard = () => clipboardOverride ?? require('electron').clipboard;
     const handleOf = window => {
         for (const [handle, entry] of windows) if (entry.window === window) return handle;
@@ -1215,9 +1218,10 @@ async function runDesktopApplication(configuration, {
     const deliverHostEvent = (handle, value) => {
         const entry = windows.get(handle);
         if (!entry) return false;
-        const waiter = entry.waiting.shift();
+        const waiter = entry.waiting;
         if (waiter) {
-            waiter(value);
+            entry.waiting = null;
+            waiter.resolve(value);
         } else {
             if (entry.hostEvents.length >= 64) {
                 entry.hostEvents.shift();
@@ -1314,7 +1318,9 @@ async function runDesktopApplication(configuration, {
                         });
                     }
                     const contentsId = value.webContents.id;
-                    const entry = { window: value, hostEvents: [], waiting: [] };
+                    // `waiting` is the one outstanding next_host_event() of the page, so
+                    // a page cannot queue waiters in this process without bound.
+                    const entry = { window: value, hostEvents: [], waiting: null };
                     windows.set(handle, entry);
                     const trusted = event => !value.isDestroyed() && event.senderFrame === value.webContents.mainFrame &&
                         ownOrigin(parseUrl(event.senderFrame.url), applicationId);
@@ -1332,7 +1338,10 @@ async function runDesktopApplication(configuration, {
                                 return null;
                             }
                             if (entry.hostEvents.length) return entry.hostEvents.shift();
-                            return new Promise(resolve => entry.waiting.push(resolve));
+                            // A call while one waits is refused at once, so that no
+                            // reply of it is held here or in Electron's IPC.
+                            if (entry.waiting) throw new Error('next_host_event() is already waiting');
+                            return new Promise(resolve => { entry.waiting = { resolve }; });
                         },
                     });
                     value.on('focus', () => sendEvent(EventKind.Focused, handle));
@@ -1343,7 +1352,8 @@ async function runDesktopApplication(configuration, {
                     value.once('closed', () => {
                         owners.delete(contentsId);
                         windows.delete(handle);
-                        for (const waiter of entry.waiting.splice(0)) waiter(null);
+                        if (entry.waiting) entry.waiting.resolve(null);
+                        entry.waiting = null;
                         router.closeWindow(handle);
                         sendEvent(EventKind.Closed, handle);
                         if (windows.size === 0 && !ending) endChannel();
@@ -1592,5 +1602,5 @@ if (require.main === module) bootstrapDesktopPackage();
 module.exports = {
     launchDesktopShell, registerDesktopScheme, verifyWebBundle, NativeChildChannel, NativeFrameKind,
     runDesktopApplication, loadDesktopPackage, parseRegistry, desktopLimits, BridgeRouter, FrameQueue,
-    DesktopStatus, EventKind,
+    DesktopStatus, EventKind, openWindow,
 };

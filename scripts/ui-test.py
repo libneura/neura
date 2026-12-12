@@ -5,7 +5,12 @@ Each test is `<name>.nra` with its expected standard error in `<name>.stderr`
 and, when its diagnostics suggest machine-applicable edits, the source after
 those edits in `<name>.fixed`. A test that needs more files, such as a
 library in another directory, keeps them in the directory `<name>.files`, whose
-contents are copied beside `<name>.nra`. A test passes whether `neura check`
+contents are copied beside `<name>.nra`. A test of a diagnostic that only
+another command reports names that command's arguments in `<name>.command`,
+one line such as `emit-ir -o out.nir`, which step 1 runs instead of `check`;
+step 2 still runs `check`, so that command's JSON rendering and
+machine-applicable edits are not looked at.
+A test passes whether `neura check`
 succeeds (with warnings) or fails; its standard error is what is compared. For
 each test, in a fresh temporary directory:
 
@@ -124,9 +129,11 @@ def check_test(neura, source, bless):
         if extra.is_dir():
             shutil.copytree(extra, directory, dirs_exist_ok=True)
 
-        human = run(neura, ["check", "--error-format=human", "--color=never", source.name], directory)
+        command = source.with_suffix(".command")
+        words = command.read_text(encoding="utf-8").split() if command.exists() else ["check"]
+        human = run(neura, [*words, "--error-format=human", "--color=never", source.name], directory)
         if human.returncode not in (0, 1):
-            problems.append(f"neura check exited with status {human.returncode}")
+            problems.append(f"neura {' '.join(words)} exited with status {human.returncode}")
         stderr = human.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
         stderr = replace_root(stderr, directory, "$DIR")
         stderr = replace_root(stderr, pathlib.Path(__file__).resolve().parent.parent, "$ROOT")

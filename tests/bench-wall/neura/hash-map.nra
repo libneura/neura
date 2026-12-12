@@ -1,19 +1,19 @@
 // sizes: quick 40000 full 200000 long 2400000
-// Inserts n int64 keys into an insertion-ordered HashMap, looks each up,
+// Inserts n int64 keys into an insertion-ordered Map, looks each up,
 // overwrites half, deletes a quarter, and folds the remaining entries, in
 // order, into a checksum. The keys are i * 7919, which leave the int32 range
-// at the long size. The size is the first argument; java/HashMap.java prints
+// at the long size. The size is the first argument; java/Map.java prints
 // the same line with java.util.LinkedHashMap.
-let console = import:Std.Io.Console;
-let hash_map = import:Std.Collections.HashMap;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Collections.Map as hash_map;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let HashMapBenchmark = module:program.Entry (
     const Mask: int64 = 1073741823;
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let map = hash_map.create<int64, int64>();
         for (let i = 0; i < n; i = i + 1) {

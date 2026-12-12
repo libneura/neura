@@ -1,9 +1,9 @@
-error[E0571]: field 'f' has type 'func<int32>', which a record cannot hold
- --> $DIR/field-function.nra:2:20
+error[E0413]: operator '==' is not defined for P
+ --> $DIR/field-function.nra:4:12
   |
-2 | let P = record (f: func() -> int);
-  |                    ^^^^^^^^^^^^^ 'func<int32>' is a function, which has no value equality
+4 | let same = P(one) == P(one);
+  |            ^^^^^^^^^^^^^^^^ '==' does not compare a part of type func<int32>
   |
-  = help: hold a record, a tuple or an enum of eligible types, or declare 'P' as an #Immutable class and not as a record
+  = help: compare the components '==' compares: P has no 'equals' either
 
-For more information about this error, try `neura explain E0571`.
+For more information about this error, try `neura explain E0413`.

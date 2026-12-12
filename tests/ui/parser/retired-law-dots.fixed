@@ -1,0 +1,12 @@
+// The retired 'rewrite.rev' (E0273). The retired 'law.invariant' has its
+// test in tests/frontend.cmake, since an invariant law is deferred (E1421).
+let Example = module (
+    export let Flipped = law (
+        given identity: { true == true : bool };
+        claim: { true == true : bool };
+    );
+        | proof: {
+            reverse rewrite identity in { true == _ : bool };
+            {==}
+        };
+);

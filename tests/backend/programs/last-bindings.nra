@@ -1,9 +1,9 @@
 // `last` bindings: assigned once, with a value or later on every path, and
 // `last` still an ordinary identifier where no declaration can start.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let Shape = enum(Circle(int), Square(int), Dot);
+const Shape = enum(Circle(int), Square(int), Dot);
 
 /// A class whose `last` fields each `init` overload assigns exactly once.
 let Account = class(
@@ -20,8 +20,8 @@ let Account = class(
         if (premium) {
             limit = 1000;
         } else {
-            return_early_guard();
             limit = 10;
+            return_early_guard();
         }
     };
 
@@ -39,7 +39,7 @@ let Node = class(
     export let last: bool = false;
 );
 
-let classify = func(flag: bool, count: int) -> string {
+const classify = func(flag: bool, count: int) -> string {
     last label: string;
     if (flag && count > 0) {
         label = "positive";
@@ -51,7 +51,7 @@ let classify = func(flag: bool, count: int) -> string {
     return label;
 };
 
-let area = func(shape: Shape) -> int {
+const area = func(shape: Shape) -> int {
     last result: int;
     match (shape) {
         Shape.Circle(radius) => {
@@ -67,7 +67,7 @@ let area = func(shape: Shape) -> int {
     return result;
 };
 
-let first_even = func(values: int[]) -> int {
+const first_even = func(values: int[]) -> int {
     for (let value: int in values) {
         // Declared inside the loop body, so each iteration assigns its own.
         last half: int;
@@ -79,7 +79,7 @@ let first_even = func(values: int[]) -> int {
     return -1;
 };
 
-let early = func(limit: int) -> int {
+const early = func(limit: int) -> int {
     last bound: int;
     if (limit < 0) {
         return 0;
@@ -89,16 +89,16 @@ let early = func(limit: int) -> int {
     return adder(1);
 };
 
-// `last` as a function value: called, and reassigned.
-let tail_value = func(values: int[]) -> int {
-    let last = func(items: int[]) -> int => items[items.length - 1];
-    let first = last(values);
-    last = func(items: int[]) -> int => items[0];
-    return first * 10 + last(values);
+// A function value: called, and reassigned.
+const tail_value = func(values: int[]) -> int {
+    let last_ = func(items: int[]) -> int => items[items.length - 1];
+    let first = last_(values);
+    last_ = func(items: int[]) -> int => items[0];
+    return first * 10 + last_(values);
 };
 
 let LastBindings = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last greeting = "last bindings";
         console.print_line(greeting);
         console.print_line(classify(true, 3));
@@ -116,11 +116,11 @@ let LastBindings = module:program.Entry (
         let plain = new Account("linus", false);
         console.print_line(basic.last() + " " + premium.last() + " " + plain.last() + " " + basic.currency);
 
-        // `last` as an ordinary local name, with every expression form.
-        let last = new Node();
-        last.value = 7;
-        last.last = true;
-        console.print_line(last.value.to_string() + " " + last.last.to_string());
+        // A local beside a field named `last`, with every expression form.
+        let last_ = new Node();
+        last_.value = 7;
+        last_.last = true;
+        console.print_line(last_.value.to_string() + " " + last_.last.to_string());
         let lasts = [1, 2, 3];
         lasts[0] = 9;
         console.print_line(lasts[0].to_string());

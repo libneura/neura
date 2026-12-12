@@ -5,11 +5,11 @@
 // every tier, under step limits at every block of its first loops and
 // under heap-cell and frame limits; tests/backend/tier_tests.cpp uses it
 // for the region unit tests.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Regions = module:program.Entry (
     let Cell = class (
@@ -45,7 +45,7 @@ let Regions = module:program.Entry (
     };
 
     // Field reads and writes in a loop, and a global written each time.
-    let walk = func(cells: Cell[list], rounds: int32) -> int64 {
+    let walk = func(cells: List<Cell>, rounds: int32) -> int64 {
         for (let round = 0; round < rounds; round = round + 1) {
             for (let cell in cells) {
                 cell.value = cell.value + (round as int64);
@@ -57,8 +57,8 @@ let Regions = module:program.Entry (
     };
 
     // A loop whose region ends at list growth, an allocation.
-    let squares = func(count: int32) -> int64[list] {
-        let values: int64[list] = new;
+    let squares = func(count: int32) -> List<int64> {
+        let values: List<int64> = new;
         for (let i = 0; i < count; i = i + 1) {
             values.append((i as int64) * (i as int64));
         }
@@ -95,13 +95,13 @@ let Regions = module:program.Entry (
         return steps;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let size = 6;
         if (args.length > 0) {
             size = result.value_or<int32>(int32s.parse(args[0]), 6);
         }
         console.println("multiply {}", multiply(size));
-        let cells: Cell[list] = new;
+        let cells: List<Cell> = new;
         for (let i = 0; i < size; i = i + 1) {
             cells.append(new Cell());
         }
@@ -114,7 +114,7 @@ let Regions = module:program.Entry (
         console.println("squares {} {}", values.length, sum);
         console.println("series {}", series(size * 50));
         console.println("collatz {}", collatz(27));
-        let words: string[list] = new;
+        let words: List<string> = new;
         for (let i = 0; i < size; i = i + 1) {
             words.append("w" + i.to_string());
         }

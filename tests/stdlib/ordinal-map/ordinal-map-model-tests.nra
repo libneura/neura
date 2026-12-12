@@ -1,7 +1,7 @@
-let model_random = import:ModelRandom;
-let optional = import:Std.Core.Optional;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let test = import:Std.Test;
+import ModelRandom as model_random;
+import Std.Core.Optional as optional;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Test as test;
 
 // Drives an OrdinalMap and a trivially correct model (a presence flag and a
 // value per key) with the same seeded operations, comparing size, entries,
@@ -10,8 +10,8 @@ let OrdinalMapModelTests = module (
     const Limit: int = 48;
 
     let Model = class (
-        export let present: bool[list] = new;
-        export let values: int[list] = new;
+        export let present: List<bool> = new;
+        export let values: List<int> = new;
 
         export let init = func() -> void {
             let i = 0;
@@ -32,12 +32,12 @@ let OrdinalMapModelTests = module (
             return total;
         };
 
-        export let entries = func() -> [int, int][list] {
-            let result: [int, int][list] = new;
+        export let entries = func() -> List<(int, int)> {
+            let result: List<(int, int)> = new;
             let key = 0;
             while (key < Limit) {
                 if (present[key]) {
-                    result.append([key, values[key]]);
+                    result.append((key, values[key]));
                 }
                 key = key + 1;
             }
@@ -64,7 +64,7 @@ let OrdinalMapModelTests = module (
         test.assert_equal_bool(count == 0, actual.is_empty());
     };
 
-    let some_or = func(o: optional.Optional<int>, fallback: int) -> int {
+    let some_or = func(o: int?, fallback: int) -> int {
         return optional.value_or<int>(o, fallback);
     };
 
@@ -140,7 +140,7 @@ let OrdinalMapModelTests = module (
                 test.assert_equal_int32(model.values[key], merged);
             } else if (choice < 74) {
                 let drop = value % 3 == 0;
-                let result = actual.compute(key, func(k: int, current: optional.Optional<int>) -> optional.Optional<int> {
+                let result = actual.compute(key, func(k: int, current: int?) -> int? {
                     if (drop) {
                         return optional.Optional<int>.None;
                     }
@@ -191,8 +191,8 @@ let OrdinalMapModelTests = module (
                 actual.put_all(other);
             } else if (choice < 88) {
                 let expected = model.entries();
-                let keys: int[list] = new;
-                let values: int[list] = new;
+                let keys: List<int> = new;
+                let values: List<int> = new;
                 let copy = ordinal_map.create<int>(Limit);
                 let sum: uint64 = 0;
                 for (let entry in expected) {
@@ -220,9 +220,9 @@ let OrdinalMapModelTests = module (
                 }
                 test.assert_equal_string(text + "}", actual.to_string());
             } else {
-                let seen: [int, int][list] = new;
+                let seen: List<(int, int)> = new;
                 actual.for_each(func(k: int, v: int) -> void {
-                    seen.append([k, v]);
+                    seen.append((k, v));
                 });
                 test.assert(seen.equals(model.entries()));
             }

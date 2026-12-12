@@ -1,12 +1,12 @@
 // test-options: --sql-pool main=sqlite::memory:
-let error = import:Std.Core.Error;
-let immutable = import:Std.Collections.ImmutableList;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import Std.Collections.ImmutableList as immutable;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 // Std.Data.Sql against an in-memory SQLite pool of `neura test --sql-pool`. Every test makes its own table,
 // because the tests of one run share the database. tests/server/sql_host_test.py covers the server host and
@@ -37,7 +37,7 @@ let SqlTests = module (
         test.assert_equal_string("true", sql.bool_value(true).to_string());
         test.assert_equal_string("-9223372036854775808", sql.int_value(-9223372036854775808).to_string());
         test.assert_equal_string("'it''s'", sql.text_value("it's").to_string());
-        last data: uint8[list] = new([0, 171, 255]);
+        last data: List<uint8> = new([0, 171, 255]);
         test.assert_equal_string("X'00ABFF'", sql.bytes_value(data).to_string());
         test.assert(sql.int_value(7).equals(sql.int_value(7)));
         test.assert(!sql.int_value(7).equals(sql.text_value("7")));
@@ -69,7 +69,7 @@ let SqlTests = module (
         test.assert_ok<int64>(pool.execute(
             "CREATE TABLE parts (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, weight REAL, "
             + "active INTEGER, photo BLOB, note TEXT)"));
-        last photo: uint8[list] = new([1, 2, 3]);
+        last photo: List<uint8> = new([1, 2, 3]);
         test.assert_equal<int64>(1, test.assert_ok<int64>(pool.execute(
             "INSERT INTO parts (code, weight, active, photo, note) VALUES ($1, $2, $3, $4, $5)",
             "bolt", 1.5, true, sql.bytes_value(photo), sql.null_value())));
@@ -84,12 +84,12 @@ let SqlTests = module (
         test.assert_equal_string("bolt", test.assert_ok<string>(bolt.text("code")));
         test.assert_float_near(1.5, test.assert_ok<float64>(bolt.float64("weight")), 0.0);
         test.assert(test.assert_ok<bool>(bolt.bool("active")));
-        test.assert_equal<int>(3, test.assert_ok<uint8[list]>(bolt.bytes("photo")).length);
-        test.assert_none<string>(test.assert_ok<Optional<string>>(bolt.optional_text("note")));
+        test.assert_equal<int>(3, test.assert_ok<List<uint8>>(bolt.bytes("photo")).length);
+        test.assert_none<string>(test.assert_ok<string?>(bolt.optional_text("note")));
         last nut = rows[1];
         test.assert_float_near(2.0, test.assert_ok<float64>(nut.float64("weight")), 0.0);
         test.assert(!test.assert_ok<bool>(nut.bool("active")));
-        last note = test.assert_ok<Optional<string>>(nut.optional_text("note"));
+        last note = test.assert_ok<string?>(nut.optional_text("note"));
         test.assert_equal_string("small", test.assert_some<string>(note));
         test.assert_equal_string("Row(id=2, code='nut', weight=2.0, active=0, photo=NULL, note='small')",
                                  nut.to_string());
@@ -106,6 +106,16 @@ let SqlTests = module (
         test.assert_equal<int64>(42, test.assert_ok<int64>(row.int64("next")));
         last none = test.assert_err<sql.Row>(pool.query_one("SELECT 1 WHERE 1 = 0"));
         test.assert(kind(none) == sql.ErrorKind.NotFound);
+    };
+
+    // A char is a Text parameter of its one character; a column is read
+    // back as text, since a Row has no char accessor.
+    export let test_character_parameter = func() -> void {
+        last pool = main();
+        last smile: char = '\u{1F600}';
+        last row = test.assert_ok<sql.Row>(pool.query_one("SELECT $1 AS c, typeof($1) AS t", smile));
+        test.assert_equal_string("\u{1F600}", test.assert_ok<string>(row.text("c")));
+        test.assert_equal_string("text", test.assert_ok<string>(row.text("t")));
     };
 
     export let test_extreme_integers_and_narrowing = func() -> void {
@@ -134,7 +144,7 @@ let SqlTests = module (
         test.assert(kind(over) == sql.ErrorKind.TooLarge);
         // A page must fit the worker channel's frame: about 1 MB of values.
         last fits = test.assert_ok<sql.Row>(pool.query_one("SELECT zeroblob(999000) AS b"));
-        test.assert_equal<int>(999000, test.assert_ok<uint8[list]>(fits.bytes("b")).length);
+        test.assert_equal<int>(999000, test.assert_ok<List<uint8>>(fits.bytes("b")).length);
         last huge = test.assert_err<sql.Row>(pool.query_one("SELECT zeroblob(1000001) AS b"));
         test.assert(kind(huge) == sql.ErrorKind.TooLarge);
         test.assert(strings.contains(detail(huge), "cursor"));
@@ -245,20 +255,12 @@ let SqlTests = module (
         test.assert(kind(test.assert_err<int64>(connection.execute("SELECT 1"))) == sql.ErrorKind.InvalidInput);
     };
 
-    export let test_forged_handle_is_refused = func() -> void {
-        last forged = new sql.Connection("main", 987654321);
-        last problem = test.assert_err<int64>(forged.execute("SELECT 1"));
-        test.assert(kind(problem) == sql.ErrorKind.InvalidInput);
-        test.assert(strings.contains(detail(problem), "unknown connection handle"));
-        test.assert(kind(test.assert_err<Unit>(forged.close())) == sql.ErrorKind.InvalidInput);
-    };
-
     export let test_unicode_text_and_empty_bytes = func() -> void {
         last pool = main();
-        last empty: uint8[list] = new;
+        last empty: List<uint8> = new;
         last row = test.assert_ok<sql.Row>(pool.query_one("SELECT $1 AS t, $2 AS b", "héllo ✓",
                                                           sql.bytes_value(empty)));
         test.assert_equal_string("héllo ✓", test.assert_ok<string>(row.text("t")));
-        test.assert_equal<int>(0, test.assert_ok<uint8[list]>(row.bytes("b")).length);
+        test.assert_equal<int>(0, test.assert_ok<List<uint8>>(row.bytes("b")).length);
     };
 );

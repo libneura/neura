@@ -1,0 +1,26 @@
+// A borrow of a component of a record field keeps the field in the
+// record's box, as a borrow of the whole field does, so a class whose
+// method borrows `&p.inner` is not shareable and cannot be given to a
+// spawned task (E0602), and `check` says so as `build` does.
+const In = record (let x: int, let y: int);
+const P = record (let k: int, let inner: In);
+
+const bump = func(r: &In) {
+    r.x += 1;
+};
+
+let H = class (
+    let p: P = P(1, In(1, 2));
+    export synchronized const work = func() { bump(&p.inner); };
+);
+
+const run = func(h: H) { h.work(); };
+
+const main = func() -> int32 {
+    let h = new H();
+    scope {
+        spawn run(h);
+        spawn run(h);
+    }
+    return 0;
+};

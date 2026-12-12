@@ -1,8 +1,8 @@
 // An interface proxy and its handler (docs/design/Reflect030.md, Proxies).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Dynamic.Variant as variants;
 
 let Greeter = interface (
     export let greet = func(name: string, times: int32) -> string;
@@ -22,12 +22,12 @@ let Recorder = class implements proxies.InvocationHandler (
         if (context.method.name == "count") {
             return variants.of(calls);
         }
-        return variants.of(nil as class);
+        return variants.of(nil as class?);
     };
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let recorder = new Recorder();
         let greeter: Greeter = proxies.create<Greeter>(recorder);
         console.print_line(greeter.greet("Ada", 2));

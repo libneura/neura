@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The class hook operations of NVR 1.8 (docs/runtime/NVR.md, Class hooks).
 
-The compiler emits HookEnter and HookLeave only for programs that declare a
-class hook; these images are written by hand: operations.nra is built and
+The compiler no longer emits HookEnter and HookLeave: class hooks were
+removed in 0.3.1, and only images before NVR 1.16 hold them. The runtime
+still executes them, so these images are written by hand: operations.nra is built and
 disassembled, and its function `touch` (function 3, a field read) is rewritten
 with the operations. Each image runs in every execution mode of the runtime,
 with the same output, status and trap in each; the loader rejects malformed
@@ -150,10 +151,19 @@ def main():
             balanced = stream.read()
         malformed = {
             "an older version": (balanced.replace("nvr 1.8 ", "nvr 1.7 ", 1), "require NVR 1.8"),
+            # Class hooks were removed in 0.3.1: NVR 1.16 holds no hook operation.
+            "the version without hooks": (balanced.replace("nvr 1.8 ", "nvr 1.16 ", 1),
+                                          "exist only in images before NVR 1.16"),
             "a third kind": (balanced.replace("hook-enter immediate 0", "hook-enter immediate 2", 1),
                              "a get (0) or a set (1)"),
             "a missing argument": (balanced.replace(f"arguments [ constant:{u32}:{policy} slot:{handle}:0 ]", f"arguments [ slot:{handle}:0 ]", 1),
                                    "argument"),
+            "a policy word that is not a uint32": (balanced.replace(f"constant:{u32}:{policy} slot:{handle}:0", f"slot:{handle}:0 slot:{handle}:0", 1),
+                                                    "argument 0 must be a uint32 policy word"),
+            "a receiver that is not a class": (balanced.replace(f"constant:{u32}:{policy} slot:{handle}:0", f"constant:{u32}:{policy} constant:{u32}:{policy}", 1),
+                                               "argument 1 must be a class reference"),
+            "a policy name that is not text": (balanced.replace(f"constant:{u32}:{policy} slot:{handle}:0", f"constant:{u32}:{policy} slot:{handle}:0 constant:{u32}:{policy}", 1),
+                                               "argument 2 has the wrong type"),
             "a result": (balanced.replace("hook-leave immediate 0 arguments [ ] result -", "hook-leave immediate 0 arguments [ ] result 1", 1),
                          "result"),
         }

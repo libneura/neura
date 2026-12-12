@@ -1,21 +1,21 @@
 // test-options: --gpu=off --max-steps 4000000000
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.Signer;
-let.promote _ = import:Std.Crypto.Verifier;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.Signer;
+import * from Std.Crypto.Verifier;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
 
 // The API around the known answers: round trips through the contracts, the data errors (Result or false),
 // printing and equality of keys, the policy, and use from spawned tasks.
 let PqcApiTests = module (
-    let bytes = func(count: int, start: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes = func(count: int, start: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(((start + i) % 256) as uint8);
         }
@@ -31,8 +31,8 @@ let PqcApiTests = module (
 
     export let test_ml_dsa_round_trip_through_the_contracts = func {
         last key = test.assert_ok(ml_dsa.generate_key_pair(ml_dsa.ParameterSet.MlDsa44, generator()));
-        let signer: Signer<ml_dsa.MlDsaPrivateKey, uint8[list]> = new ml_dsa.MlDsaSigner(key, generator());
-        let verifier: Verifier<ml_dsa.MlDsaPublicKey, uint8[list]> = new ml_dsa.MlDsaVerifier(key.public_key());
+        let signer: Signer<ml_dsa.MlDsaPrivateKey, List<uint8>> = new ml_dsa.MlDsaSigner(key, generator());
+        let verifier: Verifier<ml_dsa.MlDsaPublicKey, List<uint8>> = new ml_dsa.MlDsaVerifier(key.public_key());
         last message = bytes(100, 1);
         last signature = signer.sign(message);
         test.assert_equal_int32(2420, signature.length);
@@ -51,7 +51,7 @@ let PqcApiTests = module (
         // The deterministic variant is rnd = 32 zero bytes, and repeats.
         last deterministic = signer.sign_deterministic(message, context);
         test.assert(deterministic.length == 3309);
-        let zeros: uint8[list] = new;
+        let zeros: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             zeros.append(0);
         }
@@ -76,7 +76,7 @@ let PqcApiTests = module (
         test.assert(!verifier.verify(message, hashed));
         // A private key whose tr does not match its public key is malformed.
         let tampered = key.expose();
-        let copy: uint8[list] = new;
+        let copy: List<uint8> = new;
         for (let b in tampered) {
             copy.append(b);
         }
@@ -105,8 +105,8 @@ let PqcApiTests = module (
 
     export let test_slh_dsa_round_trip_and_lengths = func {
         last key = test.assert_ok(slh_dsa.generate_key_pair(slh_dsa.ParameterSet.Sha2_128f, generator()));
-        let signer: Signer<slh_dsa.SlhDsaPrivateKey, uint8[list]> = new slh_dsa.SlhDsaSigner(key, generator());
-        let verifier: Verifier<slh_dsa.SlhDsaPublicKey, uint8[list]> = new slh_dsa.SlhDsaVerifier(key.public_key());
+        let signer: Signer<slh_dsa.SlhDsaPrivateKey, List<uint8>> = new slh_dsa.SlhDsaSigner(key, generator());
+        let verifier: Verifier<slh_dsa.SlhDsaPublicKey, List<uint8>> = new slh_dsa.SlhDsaVerifier(key.public_key());
         last message = bytes(33, 4);
         last signature = signer.sign(message);
         test.assert_equal_int32(17088, signature.length);
@@ -165,7 +165,7 @@ let PqcApiTests = module (
             bytes(16, n + 2));
         last hashed = new slh_dsa.SlhDsaSigner(hashed_key).sign_deterministic(signature, new);
         last hashed_ok = new slh_dsa.SlhDsaVerifier(hashed_key.public_key()).verify(signature, hashed);
-        return ok && hashed_ok ? sent.ciphertext.length + signature.length + hashed.length : 0;
+        return if (ok && hashed_ok) sent.ciphertext.length + signature.length + hashed.length else 0;
     };
 
     export let test_schemes_in_tasks = func {

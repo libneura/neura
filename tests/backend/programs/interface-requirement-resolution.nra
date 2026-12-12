@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Checking Wide resolves each requirement of the interface declared after it,
 // which adds symbols while the requirement names are being read.
@@ -50,7 +50,7 @@ let RequirementResolution = module:program.Entry (
         let m19 = func(a: int, b: int, c: int) -> int;
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let value: Requirements = new Wide();
         console.print_line((value.m0(1, 2, 3) + value.m19(1, 1, 1)).to_string());
         return program.ExitCode.Ok;

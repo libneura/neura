@@ -1,99 +1,99 @@
-let charsets = import:Std.Text.Charsets;
-let formatting = import:Std.Io.Internal.Formatting;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
-let string_builder = import:Std.Core.StringBuilder;
-let unicode_case = import:Std.Text.Internal.UnicodeCase;
-let unicode_scalars = import:Std.Text.Scalars;
-let strings = import:Std.Text.Strings;
-let text_kernels = import:Std.Internal.Kernels.Text;
-let variadic = import:Std.Core.Variadic;
+import Std.Text.Charsets as charsets;
+import Std.Io.Internal.Formatting as formatting;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
+import Std.Core.StringBuilder as string_builder;
+import Std.Text.Internal.UnicodeCase as unicode_case;
+import Std.Text.Scalars as unicode_scalars;
+import Std.Text.Strings as strings;
+import Std.Internal.Kernels.Text as text_kernels;
+import Std.Core.Variadic as variadic;
 
 /// @brief The primitive companion for immutable UTF-8 text.
-/// @see [Std.Core.String](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-String)
-#Since("0.1.0")
+/// @see [Std.Core.String](https://github.com/libneura/neura/wiki/Stdlib-Core-String)
+.Since("0.1.0")
 export let String = module:strings (
     /// @brief Aliases the supported character encodings from Std.Text.Charsets.
     export let Charset = charsets.Charset;
 
     /// @brief Returns the text with suffix appended.
-    #[Pure, ThreadSafe]
-    export let concat = func(s: string, suffix: string) -> string => s .. suffix;
+    .[Pure, ThreadSafe]
+    export let concat = func(s: string, suffix: string) -> string => s + suffix;
 
     /// @brief Returns the suffix beginning at a UTF-8 byte boundary.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let substring = func(s: string, start: int) -> string => s.slice(start, s.byte_length)
         /// @brief Returns the half-open byte range. Invalid ranges or UTF-8 boundaries trap.
         or func(s: string, start: int, end: int) -> string => s.slice(start, end);
 
     /// @brief Returns the half-open byte range as an immutable string.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let sub_sequence = func(s: string, start: int, end: int) -> string => s.slice(start, end);
 
     /// @brief Tests for identical UTF-8 bytes.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let content_equals = func(s: string, other: string) -> bool => s == other
-        /// @brief Tests against a builder's current text.
-        or func(s: string, other: string_builder.StringBuilder) -> bool =>
+        /// @brief Tests against a builder's current text. A nil builder compares unequal.
+        or func(s: string, other: string_builder.StringBuilder?) -> bool =>
             other != nil && s == other.to_string();
 
     /// @brief Compares UTF-8 bytes lexicographically and returns -1, 0, or 1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let compare_to = func(s: string, other: string) -> int => text_kernels.compare(s, other) as int;
 
     /// @brief Compares UTF-8 bytes lexicographically after folding ASCII letters.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let compare_to_ignore_ascii_case = func(s: string, other: string) -> int =>
         text_kernels.compare(text_kernels.ascii_lower(s), text_kernels.ascii_lower(other)) as int;
 
     /// @brief Applies Unicode lowercase mapping with the root locale rules.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let to_lower_case = func(s: string) -> string => unicode_case.lower(s, "")
         /// @brief Applies Unicode lowercase mapping with Turkish, Azerbaijani, or Lithuanian tailoring when
         /// selected.
         or func(s: string, language_tag: string) -> string => unicode_case.lower(s, language_tag);
 
     /// @brief Applies Unicode uppercase mapping with the root locale rules.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let to_upper_case = func(s: string) -> string => unicode_case.upper(s, "")
         /// @brief Applies Unicode uppercase mapping with Turkish, Azerbaijani, or Lithuanian tailoring when
         /// selected.
         or func(s: string, language_tag: string) -> string => unicode_case.upper(s, language_tag);
 
     /// @brief Compares scalars after simple uppercase followed by simple lowercase mapping.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let compare_to_ignore_case = func(s: string, other: string) -> int =>
         unicode_case.compare_ignore_case(s, other);
 
     /// @brief Tests equality using simple scalar case mapping.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let equals_ignore_case = func(s: string, other: string) -> bool =>
         compare_to_ignore_case(s, other) == 0;
 
     /// @brief Applies full locale-independent Unicode case folding, which can expand a scalar.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let case_fold = func(s: string) -> string => unicode_case.fold(s);
 
     /// @brief Orders the results of full Unicode case folding.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let compare_to_fold_case = func(s: string, other: string) -> int =>
         compare_to(case_fold(s), case_fold(other));
 
     /// @brief Tests equality of the results of full Unicode case folding.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let equals_fold_case = func(s: string, other: string) -> bool =>
         s == other || case_fold(s) == case_fold(other);
 
     /// @brief Tests whether the prefix begins at the supplied byte offset.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let starts_with_at = func(s: string, prefix: string, offset: int) -> bool =>
         region_matches(s, offset, prefix, 0, prefix.byte_length);
 
     /// @brief Compares two equally sized UTF-8 byte ranges. Invalid regions return false.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let region_matches = func(s: string, start: int, other: string, other_start: int, byte_count: int)
         -> bool {
-        if (not valid_region(s, start, byte_count) || not valid_region(other, other_start, byte_count)) {
+        if (!valid_region(s, start, byte_count) || !valid_region(other, other_start, byte_count)) {
             return false;
         }
         return s.slice(start, start + byte_count) == other.slice(other_start, other_start + byte_count);
@@ -102,7 +102,7 @@ export let String = module:strings (
     /// @brief Compares valid byte ranges after folding ASCII letters. Invalid regions return false.
     export let region_matches_ignore_ascii_case =
         func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool {
-            if (not valid_region(s, start, byte_count) || not valid_region(other, other_start, byte_count)) {
+            if (!valid_region(s, start, byte_count) || !valid_region(other, other_start, byte_count)) {
                 return false;
             }
             return strings.equals_ignore_ascii_case(
@@ -113,7 +113,7 @@ export let String = module:strings (
     /// @brief Compares valid byte ranges using simple Unicode case mapping. Invalid regions return false.
     export let region_matches_ignore_case =
         func(s: string, start: int, other: string, other_start: int, byte_count: int) -> bool {
-            if (not valid_region(s, start, byte_count) || not valid_region(other, other_start, byte_count)) {
+            if (!valid_region(s, start, byte_count) || !valid_region(other, other_start, byte_count)) {
                 return false;
             }
             return equals_ignore_case(s.slice(start, start + byte_count),
@@ -121,19 +121,19 @@ export let String = module:strings (
         };
 
     /// @brief Finds the first occurrence wholly within the half-open byte range, or returns -1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let index_of_range = func(s: string, needle: string, start: int, end: int) -> int {
         last found = strings.index_of(s.slice(start, end), needle);
-        return found < 0 ? -1 : start + found;
+        return if (found < 0) -1 else start + found;
     };
 
     /// @brief Finds the first byte offset of the scalar, or returns -1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let index_of_code_point = func(s: string, scalar: uint32) -> int =>
         strings.index_of(s, strings.from_scalars(new([scalar])));
 
     /// @brief Finds the last occurrence starting at or before the specified byte offset, or returns -1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let last_index_of_from = func(s: string, needle: string, from: int) -> int {
         check_boundary(s, from);
         let offset = from;
@@ -149,79 +149,97 @@ export let String = module:strings (
     };
 
     /// @brief Finds the last byte offset of the scalar, or returns -1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let last_index_of_code_point = func(s: string, scalar: uint32) -> int =>
         strings.last_index_of(s, strings.from_scalars(new([scalar])));
 
     /// @brief Returns the Unicode scalar beginning at a UTF-8 byte offset.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let code_point_at = func(s: string, offset: int) -> uint32 => strings.scalar_at(s, offset);
 
     /// @brief Returns the Unicode scalar ending at the supplied byte boundary.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let code_point_before = func(s: string, offset: int) -> uint32 =>
         strings.scalar_at(s, offset_by_code_points(s, offset, -1));
 
     /// @brief Counts Unicode scalars in a half-open UTF-8 byte range.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let code_point_count = func(s: string, start: int, end: int) -> int =>
         strings.scalar_count(s.slice(start, end));
 
     /// @brief Copies all Unicode scalars into a list in order.
-    #[Pure, ThreadSafe]
-    export let code_points = func(s: string) -> uint32[list] => strings.scalars(s);
+    .[Pure, ThreadSafe]
+    export let code_points = func(s: string) -> List<uint32> => strings.scalars(s);
+
+    /// @brief Copies the characters, one `char` per Unicode scalar, into a list in order (`chars` gives UTF-16
+    /// units, as Java's does).
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let characters = func(s: string) -> List<char> {
+        last values: List<char> = new;
+        for (let code in strings.scalars(s)) {
+            values.append(code as char);
+        }
+        return values;
+    };
+
+    /// @brief Returns the character beginning at a UTF-8 byte offset, as `code_point_at(s, offset) as char`.
+    /// Traps with `invalid argument: offset is not a character boundary` for an offset inside a
+    /// multi-byte sequence, and with the byte read's bounds trap for a negative offset or one at or
+    /// past the end, as every offset of the empty string is.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let character_at = func(s: string, offset: int) -> char => strings.scalar_at(s, offset) as char;
 
     /// @brief Copies the UTF-8 bytes into a new list.
-    export let get_bytes = func(s: string) -> uint8[list] => strings.to_bytes(s)
+    export let get_bytes = func(s: string) -> List<uint8> => strings.to_bytes(s)
         /// @brief Encodes using the specified charset, substituting `?` for unrepresentable narrow-charset
         /// scalars.
-        or func(s: string, charset: Charset) -> uint8[list] => charsets.encode(s, charset)
+        or func(s: string, charset: Charset) -> List<uint8> => charsets.encode(s, charset)
         /// @brief Encodes using a case-insensitive charset name. An unsupported name traps.
-        or func(s: string, charset_name: string) -> uint8[list] =>
+        or func(s: string, charset_name: string) -> List<uint8> =>
             charsets.encode(s, result.expect<Charset>(charsets.for_name(charset_name), "encode text"));
 
     /// @brief Encodes strictly and reports the byte offset of an unrepresentable scalar.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<uint8[list]> =>
+    .[NoDiscard, Pure, ThreadSafe]
+    export let try_get_bytes = func(s: string, charset: Charset) -> result.Result<List<uint8>> =>
         charsets.try_encode(s, charset)
         /// @brief Resolves the charset name and encodes strictly, returning an error for either failure.
-        or func(s: string, charset_name: string) -> result.Result<uint8[list]> =>
+        or func(s: string, charset_name: string) -> result.Result<List<uint8>> =>
             match (charsets.for_name(charset_name)) {
                 result.Result.Ok(charset) => charsets.try_encode(s, charset),
-                result.Result.Err(failure) => result.Result<uint8[list]>.Err(failure),
+                result.Result.Err(failure) => result.Result<List<uint8>>.Err(failure),
             };
 
     /// @brief Decodes UTF-8, substituting U+FFFD for each maximal malformed subpart.
-    export let decode_bytes = func(bytes: uint8[list]) -> string => charsets.decode(bytes, Charset.Utf8)
+    export let decode_bytes = func(bytes: List<uint8>) -> string => charsets.decode(bytes, Charset.Utf8)
         /// @brief Decodes the specified charset, substituting U+FFFD for malformed input.
-        or func(bytes: uint8[list], charset: Charset) -> string => charsets.decode(bytes, charset)
+        or func(bytes: List<uint8>, charset: Charset) -> string => charsets.decode(bytes, charset)
         /// @brief Decodes a named charset with replacement. An unsupported name traps.
-        or func(bytes: uint8[list], charset_name: string) -> string =>
+        or func(bytes: List<uint8>, charset_name: string) -> string =>
             charsets.decode(bytes, result.expect<Charset>(charsets.for_name(charset_name), "decode bytes"));
 
     /// @brief Decodes UTF-8 strictly, returning an error at the first invalid sequence.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let try_decode_bytes = func(bytes: uint8[list]) -> result.Result<string> =>
+    .[NoDiscard, Pure, ThreadSafe]
+    export let try_decode_bytes = func(bytes: List<uint8>) -> result.Result<string> =>
         charsets.try_decode(bytes, Charset.Utf8)
         /// @brief Decodes the supplied charset strictly, returning an error for malformed input.
-        or func(bytes: uint8[list], charset: Charset) -> result.Result<string> =>
+        or func(bytes: List<uint8>, charset: Charset) -> result.Result<string> =>
             charsets.try_decode(bytes, charset)
         /// @brief Resolves the charset name and decodes strictly, returning an error for either failure.
-        or func(bytes: uint8[list], charset_name: string) -> result.Result<string> =>
+        or func(bytes: List<uint8>, charset_name: string) -> result.Result<string> =>
             match (charsets.for_name(charset_name)) {
                 result.Result.Ok(charset) => charsets.try_decode(bytes, charset),
                 result.Result.Err(failure) => result.Result<string>.Err(failure),
             };
 
     /// @brief Explicit UTF-16 adapters. Other positional operations use UTF-8.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let utf16_length = func(s: string) -> int {
         let length = 0;
         last bytes = s.byte_length;
         for (let i in 0 .. bytes) {
             last byte = s.byte_at(i);
             if ((byte & 192) != 128) {
-                length += byte >= 240 ? 2 : 1;
+                length += if (byte >= 240) 2 else 1;
             }
         }
         return length;
@@ -229,7 +247,7 @@ export let String = module:strings (
 
     /// @brief Returns a UTF-16 code unit by index, including either half of a surrogate pair. Invalid indexes
     /// trap.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let char_at = func(s: string, index: int) -> uint16 {
         if (index < 0) {
             trap_with_message("invalid argument: UTF-16 index out of range");
@@ -249,12 +267,12 @@ export let String = module:strings (
     };
 
     /// @brief Copies the text into UTF-16 code units in a new list.
-    #[Pure, ThreadSafe]
-    export let to_char_array = func(s: string) -> uint16[list] => utf16_window(s, 0, s.byte_length);
+    .[Pure, ThreadSafe]
+    export let to_char_array = func(s: string) -> List<uint16> => utf16_window(s, 0, s.byte_length);
 
     /// @brief Returns the UTF-16 code units as a list.
-    #[Pure, ThreadSafe]
-    export let chars = func(s: string) -> uint16[list] => to_char_array(s);
+    .[Pure, ThreadSafe]
+    export let chars = func(s: string) -> List<uint16> => to_char_array(s);
 
     /// @brief Copies a half-open UTF-16 code-unit range into an existing array or list. Invalid ranges trap.
     export let get_chars =
@@ -263,7 +281,7 @@ export let String = module:strings (
             for (let i in 0 .. units.length) {
                 destination[destination_start + i] = units[i];
             }
-        } or func(s: string, start: int, end: int, destination: uint16[list], destination_start: int) {
+        } or func(s: string, start: int, end: int, destination: List<uint16>, destination_start: int) {
             last units = checked_utf16_window(s, start, end, destination.length, destination_start);
             for (let i in 0 .. units.length) {
                 destination[destination_start + i] = units[i];
@@ -271,8 +289,8 @@ export let String = module:strings (
         };
 
     /// @brief Decodes UTF-16 code units. Unpaired surrogates trap.
-    #[Pure, ThreadSafe]
-    export let from_char_array = func(units: uint16[list]) -> string {
+    .[Pure, ThreadSafe]
+    export let from_char_array = func(units: List<uint16>) -> string {
         last text = string_builder.create();
         let i = 0;
         while (i < units.length) {
@@ -296,7 +314,7 @@ export let String = module:strings (
     };
 
     /// @brief Moves a byte offset by a signed number of Unicode scalars. Invalid offsets or positions trap.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let offset_by_code_points = func(s: string, offset: int, count: int) -> int {
         check_boundary(s, offset);
         let pos = offset;
@@ -319,8 +337,8 @@ export let String = module:strings (
     };
 
     /// @brief Removes leading and trailing code points through U+0020.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let.override trim = func(s: string) -> string {
+    .[NoDiscard, Pure, ThreadSafe]
+    export override let trim = func(s: string) -> string {
         last start = text_kernels.blank_prefix_length(s) as int;
         let end = text_kernels.blank_suffix_start(s) as int;
         if (end < start) {
@@ -330,25 +348,25 @@ export let String = module:strings (
     };
 
     /// @brief Tests whether the entire string consists of whitespace, including the empty string.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_blank = func(s: string) -> bool => leading_whitespace_end(s, s.byte_length as int64) == s.byte_length;
 
     /// @brief Removes whitespace from both ends using the companion's Unicode whitespace set.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let strip = func(s: string) -> string => strip_trailing(strip_leading(s));
 
     /// @brief Removes leading whitespace using the companion's Unicode whitespace set.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let strip_leading = func(s: string) -> string =>
         s.slice(leading_whitespace_end(s, s.byte_length as int64), s.byte_length);
 
     /// @brief Removes trailing whitespace using the companion's Unicode whitespace set.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let strip_trailing = func(s: string) -> string {
         let end = s.byte_length;
         while (end > 0) {
             last prev = previous_boundary(s, end);
-            if (not is_whitespace(strings.scalar_at(s, prev))) {
+            if (!is_whitespace(strings.scalar_at(s, prev))) {
                 break;
             }
             end = prev;
@@ -357,9 +375,9 @@ export let String = module:strings (
     };
 
     /// @brief CR, LF, and CRLF each end a line. An empty string has no lines.
-    #[Pure, ThreadSafe]
-    export let.override lines = func(s: string) -> string[list] {
-        last pieces: string[list] = new;
+    .[Pure, ThreadSafe]
+    export override let lines = func(s: string) -> List<string> {
+        last pieces: List<string> = new;
         let start = 0;
         let i = 0;
         last length = s.byte_length;
@@ -382,15 +400,15 @@ export let String = module:strings (
 
     /// @brief Positive counts add spaces. Negative counts remove up to that many leading whitespace code
     /// points. Each resulting line ends with LF.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let indent = func(s: string, count: int) -> string {
         last parts = lines(s);
         if (parts.length == 0) {
             return "";
         }
-        last prefix = count > 0 ? strings.repeat(" ", count) : "";
-        last remove_count = count < 0 ? -(count as int64) : 0;
-        last changed: string[list] = new;
+        last prefix = if (count > 0) strings.repeat(" ", count) else "";
+        last remove_count = if (count < 0) -(count as int64) else 0;
+        last changed: List<string> = new;
         for (let line in parts) {
             last start = leading_whitespace_end(line, remove_count);
             changed.append(prefix + line.slice(start, line.byte_length));
@@ -401,7 +419,7 @@ export let String = module:strings (
 
     /// @brief Removes incidental indentation and trailing whitespace per line. A terminal line separator fixes
     /// the removable indentation at zero.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let strip_indent = func(s: string) -> string {
         last parts = lines(s);
         if (parts.length == 0) {
@@ -410,7 +428,7 @@ export let String = module:strings (
         last final_byte = s.byte_at(s.byte_length - 1);
         last has_final_separator = final_byte == 10 || final_byte == 13;
         let common = 0;
-        if (not has_final_separator) {
+        if (!has_final_separator) {
             last final_line = parts[parts.length - 1];
             common = code_point_count(final_line, 0,
                 leading_whitespace_end(final_line, final_line.byte_length as int64));
@@ -424,7 +442,7 @@ export let String = module:strings (
                 }
             }
         }
-        last changed: string[list] = new;
+        last changed: List<string> = new;
         for (let line in parts) {
             last start = leading_whitespace_end(line, common as int64);
             changed.append(strip_trailing(line.slice(start, line.byte_length)));
@@ -440,30 +458,30 @@ export let String = module:strings (
         compile_pattern(pattern).matches_fully(s);
 
     /// @brief Replaces every occurrence of a Unicode scalar with another scalar.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let replace_code_point = func(s: string, target: uint32, replacement: uint32) -> string =>
         strings.replace(s, strings.from_scalars(new([target])), strings.from_scalars(new([replacement])));
 
     /// @brief Replaces all regex matches. An invalid pattern or replacement traps.
-    #NoDiscard
+    .NoDiscard
     export let replace_all = func(s: string, pattern: string, replacement: string) -> string =>
         compile_pattern(pattern).replace_all(s, replacement);
 
     /// @brief Replaces the first regex match. An invalid pattern or replacement traps.
-    #NoDiscard
+    .NoDiscard
     export let replace_first_regex = func(s: string, pattern: string, replacement: string) -> string =>
         compile_pattern(pattern).replace_first(s, replacement);
 
     /// @brief Splits at regex matches and keeps empty pieces.
-    export let split_regex = func(s: string, pattern: string) -> string[list] =>
+    export let split_regex = func(s: string, pattern: string) -> List<string> =>
         compile_pattern(pattern).split(s);
 
     /// @brief Splits into at most the positive limit of pieces, leaving the remainder in the last one.
-    export let split_regex_limit = func(s: string, pattern: string, limit: int) -> string[list] =>
+    export let split_regex_limit = func(s: string, pattern: string, limit: int) -> List<string> =>
         split_pattern(s, pattern, limit, false);
 
     /// @brief Splits into at most the positive limit of pieces and interleaves the matched delimiters.
-    export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> string[list] =>
+    export let split_with_delimiters = func(s: string, pattern: string, limit: int) -> List<string> =>
         split_pattern(s, pattern, limit, true);
 
     /// @brief Formats the arguments into text with the console format grammar. Invalid formats trap.
@@ -482,7 +500,7 @@ export let String = module:strings (
 
     /// @brief Decodes supported backslash and octal escapes and removes escaped line endings. Malformed escapes
     /// trap.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let translate_escapes = func(s: string) -> string {
         last text = string_builder.create();
         let start = 0;
@@ -501,7 +519,7 @@ export let String = module:strings (
             pos += 1;
             if (escape >= 48 && escape <= 55) {
                 let value = (escape as uint32) - 48;
-                let digits = escape <= 51 ? 2 : 1;
+                let digits = if (escape <= 51) 2 else 1;
                 while (digits > 0 && pos < s.byte_length) {
                     last digit = s.byte_at(pos);
                     if (digit < 48 || digit > 55) {
@@ -531,7 +549,7 @@ export let String = module:strings (
         strings.is_boundary(s, start + count);
 
     /// @brief Returns one for a BMP scalar and two for a supplementary scalar.
-    let utf16_width = func(scalar: uint32) -> int => scalar <= 65535 ? 1 : 2;
+    let utf16_width = func(scalar: uint32) -> int => if (scalar <= 65535) 1 else 2;
 
     /// @brief Returns the selected UTF-16 unit of a scalar, constructing a surrogate when needed.
     let utf16_unit = func(scalar: uint32, index: int) -> uint16 {
@@ -539,12 +557,12 @@ export let String = module:strings (
             return scalar as uint16;
         }
         last payload = scalar - 65536;
-        return (index == 0 ? 55296 + (payload >> 10) : 56320 + (payload & 1023)) as uint16;
+        return (if (index == 0) 55296 + (payload >> 10) else 56320 + (payload & 1023)) as uint16;
     };
 
     /// @brief Copies the half-open range of UTF-16 units, possibly selecting only one half of a surrogate pair.
-    let utf16_window = func(s: string, start: int, end: int) -> uint16[list] {
-        last units: uint16[list] = new;
+    let utf16_window = func(s: string, start: int, end: int) -> List<uint16> {
+        last units: List<uint16> = new;
         let offset = 0;
         let index = 0;
         while (index < end && offset < s.byte_length) {
@@ -563,7 +581,7 @@ export let String = module:strings (
 
     /// @brief Checks UTF-16 source and destination ranges before copying.
     let checked_utf16_window =
-        func(s: string, start: int, end: int, destination_length: int, destination_start: int) -> uint16[list] {
+        func(s: string, start: int, end: int, destination_length: int, destination_start: int) -> List<uint16> {
             if (start < 0 || end < start || end > utf16_length(s)) {
                 trap_with_message("invalid argument: UTF-16 range out of bounds");
             }
@@ -575,7 +593,7 @@ export let String = module:strings (
 
     /// @brief Traps when the offset falls outside the text or inside a UTF-8 sequence.
     let check_boundary = func(s: string, offset: int) {
-        if (not strings.is_boundary(s, offset)) {
+        if (!strings.is_boundary(s, offset)) {
             trap_with_message("invalid argument: offset is not a character boundary");
         }
     };
@@ -602,7 +620,7 @@ export let String = module:strings (
         let remaining = count;
         while (end < s.byte_length && remaining != 0) {
             last scalar = strings.scalar_at(s, end);
-            if (not is_whitespace(scalar)) {
+            if (!is_whitespace(scalar)) {
                 break;
             }
             end += unicode_scalars.utf8_length(scalar);
@@ -616,12 +634,12 @@ export let String = module:strings (
         result.expect<regex.Regex>(regex.compile(pattern), "invalid regular expression");
 
     /// @brief Splits at successive regex matches with a limit on pieces and optional delimiter retention.
-    let split_pattern = func(s: string, pattern: string, limit: int, keep_delimiters: bool) -> string[list] {
+    let split_pattern = func(s: string, pattern: string, limit: int, keep_delimiters: bool) -> List<string> {
         if (limit < 1) {
             trap_with_message("invalid argument: limit below 1");
         }
         last expression = compile_pattern(pattern);
-        last pieces: string[list] = new;
+        last pieces: List<string> = new;
         let start = 0;
         let from = 0;
         let remaining = limit - 1;

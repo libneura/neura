@@ -1,0 +1,18 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/static-function-through-optional.nra:6:41
+  |
+6 | const call = func(counter: Counter?) => counter.reset();
+  |                                         ^^^^^^^^^^^^^
+  |                                         ------- this has type Counter?, which may be absent
+  |
+  = help: test it first: inside 'if (counter != nil) { ... }' it is a Counter
+help: read it only when present, giving an optional
+  |
+6 | const call = func(counter: Counter?) => counter?.reset();
+  |                                                ~~
+help: unwrap it, which traps when it is absent
+  |
+6 | const call = func(counter: Counter?) => (counter as Counter).reset();
+  |                                         +       ++++++++++++
+
+For more information about this error, try `neura explain E0592`.

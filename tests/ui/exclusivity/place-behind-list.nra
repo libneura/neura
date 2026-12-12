@@ -1,0 +1,14 @@
+// Port to the collections of 0.3.1 (List<P>). A record does not contain the
+// elements of a list it holds: a list is a reference, so 'both(&h,
+// &h.items[0])' is accepted, and the borrow of the element stays on the list
+// that 'h.items' held where the argument stood. Two places under elements of
+// one list still conflict (E0599).
+const P = record (let x: int, let y: int);
+const H = record (let items: List<P>, let n: int);
+const both = func(h: &H, p: &P) { };
+const pair = func(p: &P, v: &int) { };
+const f = func() {
+    let h = H(new([P(1, 2)]), 0);
+    both(&h, &h.items[0]);
+    pair(&h.items[0], &h.items[0].x);
+};

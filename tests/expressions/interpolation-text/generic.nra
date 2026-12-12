@@ -1,0 +1,63 @@
+// A hole whose type is a type parameter is turned into text by the type
+// argument's own to_string, so each specialization is pure, or fit for a
+// parallel worker, on its own. These specializations are: a generic
+// function, a method of a generic class, a lambda inside a generic function
+// given to a parallel map, and holes of an array and a tuple of the type
+// parameter, each with int and with a class whose to_string computes from
+// its fields.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+
+.Immutable
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+.Pure
+const describe = func<T>(x: T) -> string => $"<{x}>";
+
+const in_lambda = func<T>(items: T[]) -> string[] =>
+    parallel.map<T, string>(items, func(y: T) -> string => $"[{y}]", parallel.limits(100000000, 100000));
+
+.Pure
+const in_array = func<T>(x: T) -> string => $"{[x, x]}";
+
+.Pure
+const in_tuple = func<T>(x: T) -> string => $"{(x, 1)}";
+
+let Box = class<T> (
+    export last value: T;
+    export let init = func(value: T) {
+        instance.value = value;
+    };
+    .Pure
+    export let show = func -> string => $"box {value}";
+);
+
+const number_label = func(n: int) -> string => describe<int>(n) + " " + in_array<int>(n);
+
+const size_label = func(n: int) -> string => describe<Size>(new Size(n)) + " " + in_tuple<Size>(new Size(n));
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(describe<int>(3) + " " + describe<Size>(new Size(4)));
+        let fives: int[] = [5];
+        let sixes: Size[] = [new Size(6)];
+        console.print_line(in_lambda<int>(fives)[0] + " " + in_lambda<Size>(sixes)[0]);
+        console.print_line(in_array<int>(7) + " " + in_array<Size>(new Size(8)));
+        console.print_line(in_tuple<int>(9) + " " + in_tuple<Size>(new Size(10)));
+        console.print_line(new Box<int>(11).show() + " " + new Box<Size>(new Size(12)).show());
+        let starts: int[] = [1, 2];
+        last numbers = parallel.map<int, string>(starts, number_label, parallel.limits(100000000, 100000));
+        last sizes = parallel.map<int, string>(starts, size_label, parallel.limits(100000000, 100000));
+        for (let i = 0; i < starts.length; i++) {
+            console.print_line(numbers[i] + " " + sizes[i]);
+        }
+        return program.ExitCode.Ok;
+    };
+);

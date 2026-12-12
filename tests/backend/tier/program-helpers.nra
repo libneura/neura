@@ -11,20 +11,20 @@
 //   remove   an element removed out of bounds
 //   stub     a function with a block tier 1 never lifts in a short run
 // tests/backend/tier_programs_tests.cpp runs it at every tier.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let math = import:Std.Math.Math;
-let crc = import:Std.Digest.Crc32;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Math.Math as math;
+import Std.Digest.Crc32 as crc;
 
 let ProgramHelpers = module:program.Entry (
     const Mask: int64 = 1048575;
 
     let Node = class (
         export let value: int64 = 0;
-        export let next: Node = nil;
-        export let payload: int64[list] = new;
+        export let next: Node? = nil;
+        export let payload: List<int64> = new;
     );
 
     let report = func(label: string, value: int64) {
@@ -33,7 +33,7 @@ let ProgramHelpers = module:program.Entry (
 
     // A chain of `depth` nodes built by recursion: each frame allocates a
     // node and a list while the callers' nodes are live only in their slots.
-    let chain = func(depth: int32) -> Node {
+    let chain = func(depth: int32) -> Node? {
         if (depth == 0) {
             return nil;
         }
@@ -45,7 +45,7 @@ let ProgramHelpers = module:program.Entry (
         return node;
     };
 
-    let weigh = func(node: Node) -> int64 {
+    let weigh = func(node: Node? = nil) -> int64 {
         let total: int64 = 0;
         let at = node;
         while (at != nil) {
@@ -61,7 +61,7 @@ let ProgramHelpers = module:program.Entry (
             let node = new Node();
             node.value = i as int64;
             node.payload.append(i as int64);
-            let repeated: int[list] = new(0 .. (i % 4 + 1));
+            let repeated: List<int> = new(0 .. (i % 4 + 1));
             let pair: int64[] = [i as int64, (i + 1) as int64];
             let label = "n" + i.to_string();
             total = (total + node.value + (node.payload.length as int64) + (repeated.length as int64) + pair[1] +
@@ -75,7 +75,7 @@ let ProgramHelpers = module:program.Entry (
         let check: int64 = 0;
         for (let i = 0; i < size; i = i + 1) {
             total = total + math.sqrt((i + 1) as float64);
-            let bytes: uint8[list] = new([(i % 256) as uint8, ((i * 3) % 256) as uint8]);
+            let bytes: List<uint8> = new([(i % 256) as uint8, ((i * 3) % 256) as uint8]);
             check = (check + (crc.of(bytes) as int64)) & Mask;
         }
         return (total as int64) + check;
@@ -88,8 +88,11 @@ let ProgramHelpers = module:program.Entry (
         for (let i = 0; i < size; i = i + 1) {
             let part = base.slice(0, 1 + (i % 2) * 2);
             let both = part + base.slice(7, 8);
+            // An array's text is built from its bytes (a construct-text helper).
+            let pair: int32[] = [i, i + 1];
             total = (total + (both.byte_length as int64) + ((i as int64).to_string().byte_length as int64) +
-                     (node.hash_code() as int64 & 7) + (node.to_string().byte_length as int64)) & Mask;
+                     (node.hash_code() as int64 & 7) + (node.to_string().byte_length as int64) +
+                     (pair.to_string().byte_length as int64)) & Mask;
         }
         return total;
     };
@@ -97,11 +100,11 @@ let ProgramHelpers = module:program.Entry (
     let decode = func(size: int32) -> int64 {
         let total: int64 = 0;
         for (let i = 0; i < size; i = i + 1) {
-            let bytes: uint8[list] = new([104, 105]);
+            let bytes: List<uint8> = new([104, 105]);
             if (i % 2 == 1) {
                 bytes.append(255);
             }
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             if (valid) {
                 total = total + (text.byte_length as int64);
             } else {
@@ -126,7 +129,7 @@ let ProgramHelpers = module:program.Entry (
     };
 
     let remove_out_of_bounds = func(size: int32) -> int64 {
-        let values: int64[list] = new;
+        let values: List<int64> = new;
         for (let i = 0; i < size; i = i + 1) {
             values.append(i as int64);
         }
@@ -151,7 +154,7 @@ let ProgramHelpers = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "alloc";
         let size = 12;
         if (args.length > 0) {

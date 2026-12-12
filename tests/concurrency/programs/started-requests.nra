@@ -1,0 +1,147 @@
+// Started host requests through Std.Concurrent.Pending (Concurrency.md
+// sections 6, 7 and 10.4), under --virtual-time so every order is exact. A
+// fixture of the programs harness: each case runs in a task of its own scope.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Pending as pending;
+import * from Std.Core.Unit;
+
+const text_of = func(outcome: result.Result<Unit>) -> string => match (outcome) {
+    result.Result.Ok(_) => "Ok",
+    result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => errors.io_kind_name(kind),
+    result.Result.Err(failure) => errors.message(failure),
+};
+
+// A ready request arm and a ready receive arm: the rotation takes each in turn.
+const rotation = func -> string {
+    last sleeping = pending.start_sleep(durations.of_millis(0));
+    last first = text_of(sleeping.wait());
+    const (sender, receiver, _) = channels.open<int>(4);
+    let order = "rotation (" + first + "):";
+    let round = 0;
+    while (round < 4) {
+        let _ = sender.send(round);
+        select {
+            let outcome = sleeping.wait() => {
+                order = order + " request " + text_of(outcome);
+            },
+            let message = receiver.receive() => {
+                order = order + " receive";
+            },
+        }
+        round = round + 1;
+    }
+    return order;
+};
+
+// A select parked on a request arm and an empty channel: the answer commits it.
+const parked = func -> string {
+    last sleeping = pending.start_sleep(durations.of_millis(3));
+    const (_, receiver, _) = channels.open<int>(1);
+    select {
+        let outcome = sleeping.wait() => {
+            return "parked: request " + text_of(outcome);
+        },
+        let message = receiver.receive() => {
+            return "parked: receive";
+        },
+    }
+};
+
+// A `_` arm while the request is pending; the request is waited afterwards.
+const default_arm = func -> string {
+    last sleeping = pending.start_sleep(durations.of_millis(5));
+    let text = "";
+    select {
+        let outcome = sleeping.wait() => {
+            text = "default: request first";
+        },
+        _ => {
+            text = "default: _ first";
+        },
+    }
+    return text + ", then " + text_of(sleeping.wait());
+};
+
+// cancel() before completion gives Cancelled; after completion it does nothing.
+const cancelling = func -> string {
+    last early = pending.start_sleep(durations.of_seconds(60));
+    early.cancel();
+    last late = pending.start_sleep(durations.of_millis(1));
+    last done = text_of(late.wait());
+    late.cancel();
+    return "cancel: before " + text_of(early.wait()) + ", after " + done + " and " + text_of(late.wait());
+};
+
+// close() through `using` abandons the request at the end of the block.
+const abandon_by_using = func -> result.Result<Unit> {
+    using (const scoped = pending.start_sleep(durations.of_seconds(60))) {
+    }
+    return result.Result<Unit>.Ok(Unit.Value);
+};
+
+// abandon() of a 60 s sleep: the program goes on at once, and so does it
+// after `using`. A wait after either fails, so none is called here.
+const abandoning = func -> string {
+    last given_up = pending.start_sleep(durations.of_seconds(60));
+    given_up.abandon();
+    last closed = text_of(abandon_by_using());
+    last next = pending.start_sleep(durations.of_millis(2));
+    return "abandon: using " + closed + ", next " + text_of(next.wait());
+};
+
+// The task's context is cancelled: a select over a channel and a request
+// commits Cancelled on the channel arm, and the request reports Cancelled; a
+// select over the request alone waits for its answer.
+const in_cancelled_context = func -> string {
+    last sleeping = pending.start_sleep(durations.of_seconds(60));
+    const (_, receiver, _) = channels.open<int>(1);
+    let text = "cancelled context:";
+    select {
+        let outcome = sleeping.wait() => {
+            text = text + " request first";
+        },
+        let message = receiver.receive() => {
+            text = text + " receive " + (match (message) {
+                channels.Received.Cancelled => "Cancelled",
+                _ => "other",
+            });
+        },
+    }
+    select {
+        let outcome = sleeping.wait() => {
+            text = text + ", request " + text_of(outcome);
+        },
+    }
+    return text;
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            console.print_line((spawn rotation()).join());
+        }
+        scope {
+            console.print_line((spawn parked()).join());
+        }
+        scope {
+            console.print_line((spawn default_arm()).join());
+        }
+        scope {
+            console.print_line((spawn cancelling()).join());
+        }
+        scope {
+            console.print_line((spawn abandoning()).join());
+        }
+        scope (work) {
+            let task = spawn in_cancelled_context();
+            work.cancel();
+            console.print_line(task.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

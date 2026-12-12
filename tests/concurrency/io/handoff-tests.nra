@@ -1,0 +1,60 @@
+import Std.Net.AcceptedConnection as accepted;
+import Std.Core.Error as errors;
+import Std.Net.TcpListener as listeners;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
+import Std.Test as test;
+import Std.Time.Duration as durations;
+
+// The hand-off under schedule exploration (Concurrency.md sections 8.4 and
+// 14.4): whichever of two adopting tasks runs first, exactly one gets the
+// stream and the other gets net.adopted.
+let HandoffTests = module (
+    // The adopted stream, or the error. The winner's stream stays open until the test closes it, so the loser
+    // always meets an adopted, open connection.
+    let adopt_once = func(connection: accepted.AcceptedConnection) -> result.Result<streams.TcpStream> =>
+        streams.adopt(connection);
+
+    // 1 for a stream, which it closes; 0 for net.adopted; 100 for anything else.
+    let score = func(outcome: result.Result<streams.TcpStream>) -> int {
+        match (outcome) {
+            result.Result.Ok(stream) => {
+                let _ = stream.close();
+                return 1;
+            },
+            result.Result.Err(failure) => {
+                return match (failure) {
+                    errors.Error.Custom(detail) => if (detail.code() == accepted.AdoptedCode) 0 else 100,
+                    _ => 100,
+                };
+            },
+        }
+    };
+
+    // Connects and waits until the server closes the connection.
+    let dial = func(port: int) {
+        match (streams.connect("127.0.0.1", port, durations.of_seconds(5))) {
+            result.Result.Ok(stream) => {
+                let _ = stream.read(16);
+                let _ = stream.close();
+            },
+            result.Result.Err(_) => {},
+        }
+    };
+
+    export let test_two_adoptions_give_one_stream = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let total = 0;
+        scope {
+            spawn dial(listener.local_port);
+            last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+            last first = spawn adopt_once(connection);
+            last second = spawn adopt_once(connection);
+            last a = first.join();
+            last b = second.join();
+            total = score(a) + score(b);
+        }
+        let _ = listener.close();
+        test.assert_equal_int32(1, total);
+    };
+);

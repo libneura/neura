@@ -1,7 +1,7 @@
-let hex = import:Std.Encoding.Hex;
-let sha256s = import:Std.Digest.Sha256;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Encoding.Hex as hex;
+import Std.Digest.Sha256 as sha256s;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // SHA-256. The message vectors are the FIPS 180-4 examples (NIST's "abc",
 // the 448-bit and 896-bit messages, and the empty message); the other
@@ -10,8 +10,8 @@ let test = import:Std.Test;
 // boundaries.
 let Sha256Tests = module (
     // x = (x * 1103515245 + 12345) mod 2^31; each byte is bits 16 through 23.
-    let seeded = func(length: int, seed: uint64) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let seeded = func(length: int, seed: uint64) -> List<uint8> {
+        let bytes: List<uint8> = new;
         let x = seed;
         for (let i = 0; i < length; i = i + 1) {
             x = (x * 1103515245 + 12345) & 2147483647;
@@ -26,9 +26,9 @@ let Sha256Tests = module (
 
     // The digest of the bytes in one update, in updates of `piece` bytes,
     // and in two updates split at `piece`.
-    let check_pieces = func(bytes: uint8[list], piece: int, expected: string) -> void {
+    let check_pieces = func(bytes: List<uint8>, piece: int, expected: string) -> void {
         let digest = sha256s.create();
-        let chunk: uint8[list] = new;
+        let chunk: List<uint8> = new;
         for (let b in bytes) {
             chunk.append(b);
             if (chunk.length == piece) {
@@ -39,8 +39,8 @@ let Sha256Tests = module (
         digest.update(chunk);
         test.assert_equal_string(expected, hex.encode(digest.finish()));
         let halves = sha256s.create();
-        let head: uint8[list] = new;
-        let tail: uint8[list] = new;
+        let head: List<uint8> = new;
+        let tail: List<uint8> = new;
         for (let i = 0; i < bytes.length; i = i + 1) {
             if (i < piece) {
                 head.append(bytes[i]);
@@ -74,7 +74,7 @@ let Sha256Tests = module (
         check_text("message digest", "f7846f55cf23e14eebeab5b4e1550cad5b509e3348fbc4efa3a1413d393cb650");
         check_text("The quick brown fox jumps over the lazy dog",
             "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592");
-        let all: uint8[list] = new;
+        let all: List<uint8> = new;
         for (let b = 0; b < 256; b = b + 1) {
             all.append(b as uint8);
         }
@@ -138,7 +138,7 @@ let Sha256Tests = module (
     // 100,000 bytes of 'a' in 1,000-byte updates (python3 hashlib). The
     // one-million-byte FIPS vector is the program programs/million-a.
     export let test_hundred_thousand_a = func() -> void {
-        let chunk: uint8[list] = new;
+        let chunk: List<uint8> = new;
         for (let i = 0; i < 1000; i = i + 1) {
             chunk.append(97);
         }

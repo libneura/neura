@@ -1,0 +1,10 @@
+error[E0402]: a record's component is assigned through a writable place, and 'p' is a 'last' field
+ --> $DIR/component-last-field.nra:4:24
+  |
+3 | const H = class (export p: P);
+  |                         - declared here
+4 | const f = func(h: H) { h.p.x = 2; };
+  |                        ^^^^^
+  |                        --- cannot be assigned
+
+For more information about this error, try `neura explain E0402`.

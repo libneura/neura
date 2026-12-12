@@ -1,0 +1,9 @@
+error[E0402]: a record's component is assigned through a writable place, and 'p' is a 'last' binding
+ --> $DIR/component-last-binding.nra:3:35
+  |
+3 | const f = func() { last p = P(1); p.x += 2; };
+  |                                   ^^^
+  |                         - declared here
+  |                                   - cannot be assigned
+
+For more information about this error, try `neura explain E0402`.

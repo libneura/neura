@@ -1,12 +1,12 @@
 // status: 134
 // stderr: trap: explicit program failure \(trap reason 3\): recorded failure
 // run-options: --replay @AREA_DIR@/traps/replayed-trap.trace
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A recorded trap replays as the same trap.
 export let ReplayedTrap = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         trap_with_message("recorded failure");
         return program.ExitCode.Ok;

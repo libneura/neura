@@ -538,15 +538,17 @@ void run_until_closed(Client& client, const Options& options, Step step) {
 
 int main(int argc, char** argv) {
     Options options;
+#ifdef _WIN32
+    // The body comes as bytes and the JSON leaves with LF line ends. Standard
+    // input is binary before read_options reads the body from it: in text
+    // mode byte 0x1A ends the input.
+    (void)::_setmode(::_fileno(stdin), _O_BINARY);
+    (void)::_setmode(::_fileno(stdout), _O_BINARY);
+#endif
     if (!read_options(argc, argv, options)) {
         std::fprintf(stderr, "usage: neura_http2_test_client --port P --scenario S [options]\n");
         return 2;
     }
-#ifdef _WIN32
-    // The body comes as bytes and the JSON leaves with LF line ends.
-    (void)::_setmode(::_fileno(stdin), _O_BINARY);
-    (void)::_setmode(::_fileno(stdout), _O_BINARY);
-#endif
     const native_socket socket = connect_to(options.port);
     if (socket == no_socket) {
         std::fprintf(stderr, "cannot connect to port %d\n", options.port);

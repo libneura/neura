@@ -2,12 +2,12 @@
 // its value to the close, which may replace it, and an array cannot be
 // returned from the call that combines them (docs/design/Lifetime030.md,
 // Exit order). E0473.
-let console = import:Std.Io.Console;
-let closeable = import:Std.Io.Closeable;
-let program = import:Std.Program;
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Io.Closeable as closeable;
+import Std.Program as program;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Resource = class implements closeable.Closeable (
     export let fails: bool = false;
@@ -24,15 +24,15 @@ let Resource = class implements closeable.Closeable (
     };
 );
 
-let numbers = func(failing: bool) -> Result<int[]> {
-    using (resource = new Resource(failing)) {
+const numbers = func(failing: bool) -> Result<int[]> {
+    using (const resource = new Resource(failing)) {
         let values = [4, 7, 11];
         return Result<int[]>.Ok(values);
     }
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let failing in [false, true]) {
             match (numbers(failing)) {
                 Result.Ok(values) => {

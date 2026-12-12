@@ -1,0 +1,22 @@
+// E0462 (kept conservative): a callback two levels inside a
+// with_read callback that writes its target is rejected at the middle one.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let kept: Point? = nil;
+
+
+const run = func(first: UniquePointer<Point>, second: UniquePointer<Point>) -> int64 {
+    return first.with_read<int64>(func(point: Point) -> int64 {
+        second.with_mut(func(other: Point) {
+            let third: UniquePointer<Point> = new(new Point());
+            third.with_mut(func(last_: Point) {
+                point.x = 1;
+            });
+        });
+        return point.x;
+    });
+};

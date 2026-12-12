@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Log.Logger`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Log.Logger`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,36 +17,36 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Logger** · [`export let LogLevel = enum (Trace, Debug, Info, Warn, Error, Off)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L12)
+- **Logger** · [`export const LogLevel = enum (Trace, Debug, Info, Warn, Error, Off)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L12)
   In order; levels compare by ordinal. Off disables a logger and is never a record's level.
-- **Logger** · [`export let Logger = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L16)
-  A named logger with its own threshold, sink, and optional clock. Tagged `#Final`, `#NotThreadSafe`.
-- **Logger.Logger** · [`export let level: LogLevel`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L27)
+- **Logger** · [`export const Logger = class`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L16)
+  A named logger with its own threshold, sink, and optional clock. Tagged `.NotThreadSafe`.
+- **Logger.Logger** · [`export let level: LogLevel`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L27)
   The minimum level enabled for this logger. Assigning it changes the level of future records; Off disables the logger. Since 0.2.0.
-- **Logger.Logger** · [`export let init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L30)
+- **Logger.Logger** · [`export const init = func(name: string, target: func(string) -> void, level: LogLevel, time_source: Clock? = nil)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L30)
   Configures the logger's name, destination, threshold, and optional time source.
-- **Logger.Logger** · [`export let is_enabled = func(level: LogLevel) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L40)
-  True when a record at `level` would reach the sink: the level is not Off and is at least the logger's level. Tagged `#Pure`.
-- **Logger.Logger** · [`export let log = func(level: LogLevel, message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L45)
-  Sends one record when the level is enabled: with a clock, the instant's text (or - when the clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message.
-- **Logger.Logger** · [`export let log_lazy = func(level: LogLevel, make: func() -> string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L52)
+- **Logger.Logger** · [`export const is_enabled = func(level: LogLevel) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L40)
+  True when a record at `level` would reach the sink: the level is not Off and is at least the logger's level. Tagged `.Pure`.
+- **Logger.Logger** · [`export const log = func(level: LogLevel, message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L48)
+  Sends one record when the level is enabled: with a clock, the instant's text (or - when the clock fails) and a space; then the level in uppercase, a space, the name, ": ", and the message. In the name and the message each control character (U+0000 to U+001F and U+007F) and each line or paragraph separator (U+2028, U+2029) is written as `\u` and four uppercase hexadecimal digits, such as `\u000A`, so the record is one line.
+- **Logger.Logger** · [`export const log_lazy = func(level: LogLevel, make: func() -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L55)
   Calls `make` only when the level is enabled.
-- **Logger.Logger** · [`export let trace = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L59)
+- **Logger.Logger** · [`export const trace = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L62)
   Logs a Trace record if that level is enabled.
-- **Logger.Logger** · [`export let debug = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L62)
+- **Logger.Logger** · [`export const debug = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L65)
   Logs a Debug record if that level is enabled.
-- **Logger.Logger** · [`export let info = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L65)
+- **Logger.Logger** · [`export const info = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L68)
   Logs an Info record if that level is enabled.
-- **Logger.Logger** · [`export let warn = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L68)
+- **Logger.Logger** · [`export const warn = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L71)
   Logs a Warn record if that level is enabled.
-- **Logger.Logger** · [`export let error = func(message: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L71)
+- **Logger.Logger** · [`export const error = func(message: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L74)
   Logs an Error record if that level is enabled.
-- **Logger.Logger** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L84)
+- **Logger.Logger** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L88)
   Names the logger.
-- **Logger** · [`export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L89)
-  A logger without timestamps. Tagged `#Pure`, `#ThreadSafe`.
-- **Logger** · [`export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/log/logger.nra#L94)
-  A logger whose records start with the clock's instant. Tagged `#Pure`, `#ThreadSafe`.
+- **Logger** · [`export let create = func(name: string, sink: func(string) -> void, level: LogLevel) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L93)
+  A logger without timestamps. Tagged `.Pure`, `.ThreadSafe`.
+- **Logger** · [`export let create_timed = func(name: string, sink: func(string) -> void, level: LogLevel, source: Clock) -> Logger`](https://github.com/libneura/neura/blob/main/stdlib/std/log/logger.nra#L98)
+  A logger whose records start with the clock's instant. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -70,11 +70,11 @@ These are the intended source-module contracts. Compiler support for the operati
 | --- | --- | --- | --- | --- |
 | Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
 | Array, list | Built in, structural (G3a) | No | Built-in for-each | |
-| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Module functions; payload enums have no built-in equality | No | No | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -88,6 +88,7 @@ These are the intended source-module contracts. Compiler support for the operati
 - **The sink is a function value** of type `(string) → void`, called once per accepted record with the finished line, without a line terminator. `Console.print_line` is a sink. A closure that appends to a captured list is a sink for tests; because a captured list is shared, the test reads the list afterwards. A sink that can fail handles its own failure, typically by counting it in a captured `Cell`.
 - Module functions `create(name: string, sink, level: LogLevel)` and `create_timed(name, sink, level, clock: Clock)`.
 - Each record is one line: with a clock, the instant's text and a space; then the level in uppercase, a space, the name, `: `, and the message. If the clock fails, the timestamp is `-`.
+- In the name and the message, each control character (U+0000 to U+001F and U+007F) and the line and paragraph separators U+2028 and U+2029 are written as `\u` and four uppercase hexadecimal digits, so `"a\nb"` is logged as `a\u000Ab`, and a message cannot begin a record of its own. A backslash is written as `\\`, so `\u000A` in a message is logged as `\\u000A` and cannot pass for an escaped line break. Other text is written as it is.
 - Without a clock there is no timestamp, so log output is deterministic by default.
 - Members: `trace`, `debug`, `info`, `warn`, `error` (each taking a message), `log(level, message)`, `log_lazy(level, make: () → string)` (the function runs only when the level is enabled), `is_enabled(level)`, and the field `level`, which a program assigns to change the logger's level.
 - There is no global logger registry. A logger is passed to the code that uses it.
@@ -99,6 +100,6 @@ These are the intended source-module contracts. Compiler support for the operati
 - **ZoneOffset** holds whole minutes; hours and minutes share a sign, and `compare_to` orders by total seconds.
 - **Clocks.** `Clock.sleep` returns at once for a zero or negative duration. `FixedClock.of(instant)` makes a fixed clock whose monotonic reading is the total of its advances and sleeps; `advance` traps for a negative duration. `Stopwatch.create(clock)`; `start` and `stop` return `Result<Unit>` and trap when repeated.
 - **Calendar arithmetic** splits off 400-year cycles with one 64-bit division and works within a cycle in 32-bit arithmetic, which keeps images that format dates several megabytes smaller.
-- **Random.** `seeded` and `from_entropy` are the only constructors; `from_entropy` fails with `InvalidData` when the host returns other than 8 bytes. **Uuid** stores two big-endian `uint64` halves and has `to_bytes`.
+- **Random.** `seeded` and `from_entropy` are the only constructors, and `SecureRandom.create` the only one of `SecureRandom`; `from_entropy` fails with `InvalidData` when the host returns other than 32 bytes or only zero bytes. **Uuid** stores two big-endian `uint64` halves and has `to_bytes`.
 - **Trap details.** `invalid date`, `date out of range`, `invalid time`, `invalid zone offset`, `day of week`, `negative duration`, `bound must be positive`, `low must be below high`, and `negative count` after `invalid argument: `; `stopwatch is running` and `stopwatch is stopped` after `invalid state: `.
 - **Logger.** `is_enabled(Off)` is false.

@@ -1,9 +1,10 @@
-error[E0424]: integer literal is outside the range of int8
+error[E0403]: expected int8, got uint8
  --> $DIR/character-out-of-range.nra:4:19
   |
-4 | let small: int8 = '\xFF';
-  |                   ^^^^^^
+4 | let small: int8 = b'\xFF';
+  |                   ^^^^^^^ expected int8, found uint8
+  |            ---- expected because of this type
   |
-  = note: a character literal is the integer 255
+  = help: a byte literal is a 'byte'; convert it with 'as': b'\xFF' as int8
 
-For more information about this error, try `neura explain E0424`.
+For more information about this error, try `neura explain E0403`.

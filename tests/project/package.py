@@ -13,7 +13,9 @@ neura-server-host.exe; otherwise that case says that it is not run.
 usage: package.py <neura> <source directory> <scratch directory>
 """
 
+import filecmp
 import gzip
+import json
 import os
 from pathlib import Path
 import shutil
@@ -158,12 +160,28 @@ def main():
         if WINDOWS:
             result = run('package', '--target', 'desktop', cwd=project, env=env)
             package = project / 'dist/stock-0.1.0-desktop.zip'
-            check(result.returncode == 0 and package.exists(), 'package the desktop target as a .zip')
-            if result.returncode == 0 and package.exists():
+            check(result.returncode == 0 and package.is_file(), 'package the desktop target as a Windows ZIP')
+            if result.returncode == 0 and package.is_file():
+                inputs = next((line for line in result.stdout.splitlines() if line.startswith('inputs: Python ')), '')
+                check('Pillow ' in inputs and 'zlib ' in inputs, 'the packager reports its reproducibility inputs')
+                print(inputs)
+                bundle_copy = SCRATCH / 'copie du paquet 編'
+                shutil.copytree(project / 'dist/desktop', bundle_copy)
+                again = SCRATCH / 'deuxième paquet 猫.zip'
+                repeated = run('package', '--target', 'desktop', '--format', 'zip', '--bundle', bundle_copy,
+                               '-o', again, cwd=project, env=env)
+                check(repeated.returncode == 0 and again.is_file() and filecmp.cmp(package, again, shallow=False),
+                      'a Windows ZIP is identical with explicit Unicode bundle and output paths')
+                if repeated.returncode:
+                    print(repeated.stdout + repeated.stderr)
                 with zipfile.ZipFile(package) as archive:
-                    names = set(archive.namelist())
-                check({'stock/resources/app/desktop.json', 'stock/resources/app/web/bundle.json'} <= names,
-                      'the desktop package holds desktop.json and the embedded web bundle')
+                    root = 'stock/resources/app/'
+                    desktop = json.loads(archive.read(root + 'desktop.json'))
+                    child = desktop['child']['executable']
+                    check(child.endswith('.exe') and archive.read(root + child).startswith(b'MZ'),
+                          'the archived desktop child is a PE executable')
+                    check({'stock/stock.exe', root + 'web/bundle.json', 'stock/LICENSES/PROVIDERS.txt'}
+                          <= set(archive.namelist()), 'the desktop package has the host, web bundle and notices')
             else:
                 print(result.stdout + result.stderr)
         else:
@@ -231,7 +249,7 @@ def refusals(project):
     refused(run('package', '--target', 'web', cwd=project), 'E1033', 'static file host', 'a web target')
     refused(run('package', '--target', 'server', '--sign', cwd=project), 'E1033', '--sign', '--sign')
     if WINDOWS:
-        # An MSIX cannot be installed unsigned, and Neura 0.3.0 signs nothing (W31).
+        # An MSIX cannot be installed unsigned, and Neura 0.3.1 signs nothing (W31).
         refused(run('package', '--target', 'desktop', '--format', 'msix', cwd=project), 'E1033', 'MSIX',
                 '--format msix on Windows (case 39)')
         refused(run('package', '--target', 'desktop', '--format', 'deb', cwd=project), 'E1033', '.zip',

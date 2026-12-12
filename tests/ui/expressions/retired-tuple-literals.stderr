@@ -1,0 +1,71 @@
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+ --> $DIR/retired-tuple-literals.nra:7:12
+  |
+7 |     return [a,
+  |            ^^^... this literal is a tuple
+  |
+help: write parentheses
+  |
+7 |     return (a,
+  |            ~
+9 |             "x");
+  |                ~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+  --> $DIR/retired-tuple-literals.nra:13:25
+   |
+13 |     let one: (int32,) = [7];
+   |                         ^^^ this literal is a tuple
+   |
+help: write parentheses
+   |
+13 |     let one: (int32,) = (7,);
+   |                         ~ ~~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+  --> $DIR/retired-tuple-literals.nra:14:18
+   |
+14 |     let (a, b) = [1,
+   |                  ^^^... this literal is a tuple
+   |
+help: write parentheses
+   |
+14 |     let (a, b) = (1,
+   |                  ~
+15 |                   2);
+   |                    ~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+  --> $DIR/retired-tuple-literals.nra:16:18
+   |
+16 |     let n = take([3, "y"]);
+   |                  ^^^^^^^^ this literal is a tuple
+   |
+help: write parentheses
+   |
+16 |     let n = take((3, "y"));
+   |                  ~      ~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+  --> $DIR/retired-tuple-literals.nra:17:20
+   |
+17 |     let m = match ([a, b]) {
+   |                    ^^^^^^ this literal is a tuple
+   |
+help: write parentheses
+   |
+17 |     let m = match ((a, b)) {
+   |                    ~    ~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+  --> $DIR/retired-tuple-literals.nra:20:35
+   |
+20 |     let rows: (int32, int32)[] = [[1, 2], (3, 4)];
+   |                                   ^^^^^^ this literal is a tuple
+   |
+help: write parentheses
+   |
+20 |     let rows: (int32, int32)[] = [(1, 2), (3, 4)];
+   |                                   ~    ~
+
+For more information about this error, try `neura explain E0288`.

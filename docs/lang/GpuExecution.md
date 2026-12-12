@@ -148,7 +148,7 @@ The integer circuit suite passed on the RTX 5080 and the integrated Radeon. On b
 
 ### 4.8 Design measurements
 
-The constants of section 11 were chosen from measurements with prototypes on the same host, taken on 2026-11-10 and recorded in [revision 9325d45 of this page](https://github.com/Kayyo321/neura/blob/9325d45cedddb806185f8fce196ddc4179c767c4/docs/lang/GpuExecution.md#4-measurements-behind-the-design). They are observations on one machine, not guarantees for other hardware. The facts the later sections rely on:
+The constants of section 11 were chosen from measurements with prototypes on the same host, taken on 2026-11-10 and recorded in [revision 9325d45 of this page](https://github.com/libneura/neura/blob/9325d45cedddb806185f8fce196ddc4179c767c4/docs/lang/GpuExecution.md#4-measurements-behind-the-design). They are observations on one machine, not guarantees for other hardware. The facts the later sections rely on:
 
 - A dispatch costs almost the same for one request as for several hundred, then grows in proportion to the requests it holds. On the discrete GPU the device overtakes the CPU between about 25 and 550 requests per dispatch, depending on the graph, and ends 4 to 29 times faster per request. A single request is 22 to 309 times slower than the CPU.
 - The five-parameter model of section 11.2, fitted by the probes of section 11.6, gave these parameters (microseconds):
@@ -513,7 +513,7 @@ The exception leaves `Execution::advance()` or `Fleet::advance()`, which catch o
 
 ### 9.5 Device failure
 
-A device **fails** when a Vulkan call returns an error, a dispatch does not complete within 30 seconds, a status word is neither 2 nor 3, or the host cannot allocate memory for it (`std::bad_alloc` or `std::length_error`, reason `cannot allocate device memory`). From then on it declines every job, including the rest of the failing call, and keeps a one-line reason. Each declined job is counted in `declined_failed`, except a job for a graph that is ineligible, which is counted in `declined_ineligible` as it would be without a failure: the jobs of the failing call that were not yet in a dispatch, and every job of later calls, are counted this way, and so are the requests of the dispatch that was in flight, which are all eligible and are counted in `declined_failed`. Jobs of dispatches that completed before the failure keep their results and stay counted in `evaluated`, and a dispatch is published only after all of its status words have been checked. The run continues on the reference evaluator with identical results. A failed device is never retried.
+A device **fails** when a Vulkan call returns an error (including a failed device allocation), a dispatch does not complete within 30 seconds, a status word is neither 2 nor 3, or, for an embedder without the new handler, the host cannot allocate memory for it (`std::bad_alloc` or `std::length_error`, reason `cannot allocate device memory`). From then on it declines every job, including the rest of the failing call, and keeps a one-line reason. Each declined job is counted in `declined_failed`, except a job for a graph that is ineligible, which is counted in `declined_ineligible` as it would be without a failure: the jobs of the failing call that were not yet in a dispatch, and every job of later calls, are counted this way, and so are the requests of the dispatch that was in flight, which are all eligible and are counted in `declined_failed`. Jobs of dispatches that completed before the failure keep their results and stay counted in `evaluated`, and a dispatch is published only after all of its status words have been checked. The run continues on the reference evaluator with identical results. A failed device is never retried.
 
 Running out of host memory outside the Vulkan layer is contained in the same way, and never throws out of `evaluate`:
 
@@ -524,6 +524,8 @@ Running out of host memory outside the Vulkan layer is contained in the same way
 | `Fleet`, in materializing the jobs of a round | The fleet sends none of that round's device jobs and the reference evaluator computes them. It is not a device failure, and later rounds try again. |
 
 The reference evaluator computes every declined job, so none of these changes a result.
+
+Two kinds of allocation failure are distinct here. A failed *device* allocation, an error code from a Vulkan call such as `vkAllocateMemory`, is the device failure above, and the run continues on the reference evaluator. A failed *host* allocation (`operator new`) in a Neura tool runs the new handler that every tool installs. The handler ends the process with `neura: fatal: out of host memory` and status 71 before any catch above is reached ([NVM](../runtime/NVM.md#determinism-limits-and-observability), "Host memory"). The table's `std::bad_alloc` cases therefore apply only to an embedder that installs no handler, and the tests inject `std::bad_alloc` that way. A `std::length_error` or `std::bad_array_new_length` is still contained in the same way.
 
 ## 10. Batched running
 

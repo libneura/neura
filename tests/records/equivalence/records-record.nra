@@ -1,0 +1,21 @@
+// A record is a value type with generated equality, hash and text; the
+// class it used to be is written out in records-class.nra. Recursive data goes
+// through a list.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Node = record (value: int, children: List<Node>);
+const User = record (id: int64, name: string, score: float64, pair: (int, bool), owner: Node?);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = Node(1, new([Node(2, new)]));
+        let user = User(7, "Ada", 1.5, (3, true), node);
+        let same = User(7, "Ada", 1.5, (3, true), Node(1, new([Node(2, new)])));
+        console.print_line(user.to_string());
+        console.print_line(user.hash_code().to_string());
+        console.print_line(user.equals(same).to_string() + " " + user.equals(User(8, "Ada", 1.5, (3, true), node)).to_string());
+        console.print_line(User(7, "Ada", 1.5, (3, true), nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

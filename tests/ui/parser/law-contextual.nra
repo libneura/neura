@@ -1,0 +1,8 @@
+const law = func(value: int32) -> int32 => value;
+
+let answer = law(42);
+
+const proof = func(claim: bool, given: bool) -> bool {
+    last decide = claim && given;
+    return decide;
+};

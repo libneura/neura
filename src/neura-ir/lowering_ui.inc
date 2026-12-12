@@ -279,6 +279,22 @@ private:
         if (html_bindings::contains(html_bindings::url_attributes, attribute.name) && !html_bindings::allowed_url(value))
             throw Diagnostic(span, "URL not allowed").with_code("E1007")
                 .label("use a relative URL or the https, http, mailto or tel scheme");
+        if (element.svg && html_bindings::contains(html_bindings::svg_presentation, attribute.name)) {
+            if (const auto refused = html_bindings::refused_presentation(value)) {
+                auto error = Diagnostic(span, "URL not allowed").with_code("E1007");
+                auto folded = *refused;
+                for (auto& c : folded) {
+                    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+                }
+                if (refused->empty()) error.label("a presentation attribute takes no quote or backslash");
+                else if (folded == "url")
+                    error.label("a presentation attribute takes url() only as url(#name)");
+                else error.label("a presentation attribute cannot call '" + *refused + "('");
+                if (folded == "var")
+                    error.help("colour an SVG from a stylesheet rule, or with currentColor");
+                throw error;
+            }
+        }
         if (attribute.name == "srcset") {
             for (const auto& [begin, end] : srcset_urls(value)) {
                 const auto candidate = value.substr(begin, end - begin);
@@ -298,6 +314,9 @@ private:
                 throw Diagnostic(span, "invalid static document structure").with_code("E1014")
                     .label("this static id is written more than once").label(first->second, "first written here");
         } else if (element.name == "label" && attribute.name == "for") {
+            if (value.empty())
+                throw Diagnostic(span, "invalid static document structure").with_code("E1014")
+                    .label("an empty 'for' names no element");
             labels_.emplace_back(value, span);
         }
     }
@@ -528,6 +547,23 @@ private:
     }
 };
 
+// Counts a template file while its holes are lowered (Lowering::template_files_).
+class TemplateFileScope {
+public:
+    TemplateFileScope(std::size_t& count, const Expr& expression)
+        : count_(expression.html_factory->external ? &count : nullptr) {
+        if (count_) ++*count_;
+    }
+    ~TemplateFileScope() {
+        if (count_) --*count_;
+    }
+    TemplateFileScope(const TemplateFileScope&) = delete;
+    TemplateFileScope& operator=(const TemplateFileScope&) = delete;
+
+private:
+    std::size_t* count_;
+};
+
 const TemplateSyntax& template_source(const Expr& expression) {
     const auto& factory = *expression.html_factory;
     if (const auto* inline_body = std::get_if<TemplateSyntax>(&factory.source)) return *inline_body;
@@ -547,6 +583,7 @@ IrType Lowering::html_view_type(const Span& span, const Context& context) {
 
 std::vector<IrNode> Lowering::html_body(SymbolId id, const Expr& expression, Context& context) {
     UiLowering render(*this, context, expression.span);
+    TemplateFileScope file(template_files_, expression);
     return render.body(id, context, template_source(expression));
 }
 
@@ -571,7 +608,10 @@ IrNode Lowering::html_factory(const Expr& expression, Context& context) {
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto method = closure_method(environment.layout, callable, span, names);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    auto body = render.body(method, inner, template_source(expression));
+    auto body = [&] {
+        TemplateFileScope file(template_files_, expression);
+        return render.body(method, inner, template_source(expression));
+    }();
     program_.bodies.push_back({method, std::move(body)});
     auto result = closure_value(callable, environment, span);
     if (syntax.retained) result.text = owned_lambda;

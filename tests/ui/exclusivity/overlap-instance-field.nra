@@ -1,0 +1,8 @@
+// E0599: in a method, 'count' and 'instance.count' are one field of 'instance'.
+const add = func(total: &int, amount: &int) { total += amount; };
+let C = class (
+    export let count: int = 0;
+    export const twice = func() {
+        add(&count, &instance.count);
+    };
+);

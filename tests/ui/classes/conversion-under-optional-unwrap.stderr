@@ -1,0 +1,9 @@
+error[E0403]: cannot convert K? to Base
+  --> $DIR/conversion-under-optional-unwrap.nra:10:38
+   |
+10 | const outer = func(k: K?) -> Base => k as Base;
+   |                                      ^^^^^^^^^ an optional is not converted
+   |
+   = help: unwrap it first: '(k as K) as Base'
+
+For more information about this error, try `neura explain E0403`.

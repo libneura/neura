@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
-let.promote _ = import:Std.Net.Core.NetAddress;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import * from Std.Net.Core.NetAddress;
+import * from Std.Core.Result;
 
 /// @brief An IP address and a port: the address of a TCP or UDP socket.
 ///
@@ -12,19 +12,19 @@ let.promote _ = import:Std.Core.Result;
 /// a zone stays inside the brackets as written by `Ipv6Addr` (`[fe80::1%eth0]:80`, not the `%25` of URIs).
 /// A `SocketAddr` is an immutable class, so each value is one heap object; this runtime does not provide
 /// zero-allocation value types.
-/// @see [Std.Net.Core.SocketAddr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-SocketAddr)
-#Since("0.3.0")
+/// @see [Std.Net.Core.SocketAddr](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-SocketAddr)
+.Since("0.3.0")
 export let SocketAddr = module (
     /// @brief An IP address and a port number 0 to 65535.
-    #[Final, NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
-    export let SocketAddr = class implements NetAddress (
+    .[NoDiscard, Immutable, ThreadSafe, Since("0.3.0")]
+    export const SocketAddr = class implements NetAddress (
         /// @brief The IP address.
         export last ip: ips.IpAddr;
         /// @brief The port, 0 to 65535.
         export last port: int;
 
         /// @brief Constructs the socket address; traps when the port is outside 0 to 65535.
-        export let init = func(address: ips.IpAddr, port_number: int) {
+        export const init = func(address: ips.IpAddr, port_number: int) {
             if (port_number < 0 || port_number > 65535) {
                 trap_with_message("SocketAddr: port outside 0 to 65535");
             }
@@ -33,39 +33,39 @@ export let SocketAddr = module (
         };
 
         /// @brief The IP text without brackets (with any IPv6 zone), as `TcpStream.connect` takes a host.
-        #Pure
-        export let host_text = func -> string => ips.to_string(ip);
+        .Pure
+        export const host_text = func -> string => ips.to_string(ip);
 
         /// @brief The family of the IP address.
-        #Pure
-        export let family = func -> AddressFamily => ips.family(ip);
+        .Pure
+        export const family = func -> AddressFamily => ips.family(ip);
 
         /// @brief Tests whether another object is a `SocketAddr` with an equal address and the same port.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not address: SocketAddr) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is address: SocketAddr) {
                 return false;
             }
             return port == address.port && ips.equals(ip, address.ip);
         };
 
         /// @brief Combines the address hash with the port.
-        #Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(ips.hash(ip), port as uint32);
+        .Pure
+        export override const hash_code = func -> uint32 => hashing.combine(ips.hash(ip), port as uint32);
 
         /// @brief `a.b.c.d:port` or `[ipv6]:port`.
-        #Pure
-        export let.override to_string = func -> string => match (ip) {
-            ips.IpAddr.V4(a) => a.to_string() .. ":" .. port.to_string(),
-            ips.IpAddr.V6(a) => "[" .. a.to_string() .. "]:" .. port.to_string(),
+        .Pure
+        export override const to_string = func -> string => match (ip) {
+            ips.IpAddr.V4(a) => a.to_string() + ":" + port.to_string(),
+            ips.IpAddr.V6(a) => "[" + a.to_string() + "]:" + port.to_string(),
         };
     );
 
     /// @brief The socket address of an IPv4 address and a port; traps when the port is outside 0 to 65535.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let of_v4 = func(ip: v4.Ipv4Addr, port: int) -> SocketAddr => new SocketAddr(ips.IpAddr.V4(ip), port);
 
     /// @brief The socket address of an IPv6 address and a port; traps when the port is outside 0 to 65535.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let of_v6 = func(ip: v6.Ipv6Addr, port: int) -> SocketAddr => new SocketAddr(ips.IpAddr.V6(ip), port);
 
     /// @brief Parses `a.b.c.d:port` or `[ipv6]:port` (the IPv6 text may carry `%zone`). The port is 1 to 5
@@ -75,7 +75,7 @@ export let SocketAddr = module (
     /// part or the closing `]` is missing (at the length or after the `]`); UnexpectedEnd for an empty port;
     /// InvalidCharacter at a byte of the port that is not a digit or at the byte after a leading zero;
     /// OutOfRange at the port's start when it exceeds 65535.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Result<SocketAddr> {
         last length = text.byte_length;
         if (length == 0) {
@@ -140,8 +140,8 @@ export let SocketAddr = module (
             }
             port = port * 10 + b - 48;
         }
-        return if (port > 65535) -> failed(ParseErrorKind.OutOfRange, start, "port above 65535")
-            else -> Result<SocketAddr>.Ok(new SocketAddr(ip, port));
+        return if (port > 65535) failed(ParseErrorKind.OutOfRange, start, "port above 65535")
+            else Result<SocketAddr>.Ok(new SocketAddr(ip, port));
     };
 
     /// @brief Creates a socket-address parse error at a UTF-8 byte offset.

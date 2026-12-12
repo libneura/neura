@@ -1,0 +1,8 @@
+error[E0426]: a multiple assignment of 2 places requires 2 values or a tuple of 2 elements
+ --> $DIR/multiple-assignment-single-value.nra:4:12
+  |
+4 |     a, b = 5;
+  |            ^ this is int32
+  |     ---- 2 places
+
+For more information about this error, try `neura explain E0426`.

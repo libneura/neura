@@ -1,47 +1,46 @@
-let duration = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import Std.Time.Instant as instant;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
+import * from Std.Core.Unit;
 
 /// @brief The handle that `scope (name) { ... }` binds (Concurrency.md section 7). It cancels the scope's tasks
 /// and sets their deadline. A handle is scope-bound: it cannot leave its block.
-/// @see [Std.Concurrent.Scope](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Scope)
-#Since("0.1.0")
+/// @see [Std.Concurrent.Scope](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Scope)
+.Since("0.1.0")
 export let Scope = module (
     /// @brief A scope's cancellation signal and deadline.
-    #Final
-    export let Scope = class (
+    export const Scope = class (
         last id: uint64;
 
-        let init = func(scope: uint64) {
-            id = scope;
+        const init = func(scope_id: uint64) {
+            id = scope_id;
         };
 
         /// @brief Requests cancellation of the scope's tasks and all their descendants. Idempotent, and it
         /// cannot be undone. It wakes their parked channel operations and cancellable host requests; it never
         /// interrupts a running task, and the scope's exit still waits for every task.
-        export let cancel = func {
+        export const cancel = func {
             cancel_scope(id);
         };
 
         /// @brief Whether cancellation of this scope was requested, by cancel or by its deadline.
-        export let is_cancelled = func -> bool => scope_cancelled(id);
+        export const is_cancelled = func -> bool => scope_cancelled(id);
 
         /// @brief Cancels the scope once the duration has passed on the monotonic clock. Needs the clock
         /// capability. A later call replaces this scope's own deadline; its tasks still observe the earlier
         /// of it and any deadline they inherited.
-        #NoDiscard(reason: "without the clock capability no deadline is set")
-        export let cancel_after = func(span: duration.Duration) -> result.Result<Unit> =>
+        .NoDiscard(reason: "without the clock capability no deadline is set")
+        export const cancel_after = func(span: duration.Duration) -> result.Result<Unit> =>
             match (system_clock.create().monotonic()) {
                 result.Result.Ok(now) => arm(now.to_nanos() + span.to_nanos()),
                 result.Result.Err(error) => result.Result<Unit>.Err(error),
             };
 
         /// @brief Cancels the scope at the instant. Needs the clock capability.
-        #NoDiscard(reason: "without the clock capability no deadline is set")
-        export let cancel_at = func(moment: instant.Instant) -> result.Result<Unit> {
+        .NoDiscard(reason: "without the clock capability no deadline is set")
+        export const cancel_at = func(moment: instant.Instant) -> result.Result<Unit> {
             last clock = system_clock.create();
             return match (clock.now()) {
                 result.Result.Ok(wall) => cancel_after(moment.duration_since(wall)),
@@ -51,7 +50,7 @@ export let Scope = module (
 
         /// @brief The reading of the monotonic clock at which the scope's tasks are cancelled: the earlier of
         /// this scope's deadline and the one it inherited, or None.
-        export let deadline = func -> optional.Optional<duration.Duration> {
+        export const deadline = func -> duration.Duration? {
             last at = scope_deadline(id);
             if (at == 9223372036854775807) {
                 return optional.Optional<duration.Duration>.None;
@@ -59,20 +58,20 @@ export let Scope = module (
             return optional.Optional<duration.Duration>.Some(duration.of_nanos(at));
         };
 
-        let arm = func(at: int64) -> result.Result<Unit> {
+        const arm = func(at: int64) -> result.Result<Unit> {
             set_scope_deadline(id, at);
             return result.Result<Unit>.Ok(Unit.Value);
         };
 
-        /// @brief Names the scope and its identifier.
-        export let.override to_string = func -> string => "Scope(" .. id.to_string() .. ")";
+        /// @brief "Scope(active)" or "Scope(cancelled)".
+        export override const to_string = func -> string => "Scope(" + (if (is_cancelled()) "cancelled" else "active") + ")";
     );
 
-    let cancel_scope = func(scope: uint64) scheduler("scope.cancel");
+    let cancel_scope = func(scope_id: uint64) scheduler("scope.cancel");
 
-    let scope_cancelled = func(scope: uint64) -> bool scheduler("scope.is_cancelled");
+    let scope_cancelled = func(scope_id: uint64) -> bool scheduler("scope.is_cancelled");
 
-    let set_scope_deadline = func(scope: uint64, at: int64) scheduler("scope.set_deadline");
+    let set_scope_deadline = func(scope_id: uint64, at: int64) scheduler("scope.set_deadline");
 
-    let scope_deadline = func(scope: uint64) -> int64 scheduler("scope.deadline");
+    let scope_deadline = func(scope_id: uint64) -> int64 scheduler("scope.deadline");
 );

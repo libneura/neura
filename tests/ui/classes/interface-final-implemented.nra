@@ -1,0 +1,9 @@
+// An interface method declared 'const' with a body implemented without
+// 'override' (E0913). A 'const' requirement without a body is reported at
+// the interface (interface-requirement-const.nra).
+let Shape = interface (
+    const area = func() -> int => 0;
+);
+let Square = class implements Shape (
+    export let area = func() -> int => 4;
+);

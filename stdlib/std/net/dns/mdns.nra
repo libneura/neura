@@ -1,22 +1,23 @@
-let durations = import:Std.Time.Duration;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Net.Core.Ipv4Addr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let.promote _ = import:Std.Net.Core.Ipv6Addr;
-let ipv6 = import:Std.Net.Core.Ipv6Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Result;
+import Std.Time.Duration as durations;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Net.Core.Ipv4Addr;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import * from Std.Net.Core.Ipv6Addr;
+import Std.Net.Core.Ipv6Addr as ipv6;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Result;
 
-/// @brief Multicast DNS (RFC 6762) message specifics, and a querier whose multicast networking is a stub.
+/// @brief Multicast DNS (RFC 6762) messages and a querier on the local IPv4 link.
 ///
-/// Real: the `.local` and link-local reverse names (sections 3 and 4), the unicast-response bit, the top
+/// Includes the `.local` and link-local reverse names (sections 3 and 4), the unicast-response bit, the top
 /// bit of a question's class (section 5.4), the cache-flush bit, the top bit of a record's class (section
 /// 10.2), the group addresses and port (224.0.0.251 and ff02::fb, port 5353), and query and response building
-/// with ID 0, opcode 0 and RD clear (section 18). A stub: sending to and listening on the multicast group, which
-/// needs a UDP socket that joins a multicast group (IP_ADD_MEMBERSHIP); no host service offers that.
-/// @see [Std.Net.Dns.Mdns](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-Mdns)
-#Since("0.3.0")
+/// with ID 0, opcode 0 and RD clear (section 18). The querier joins and sends to the IPv4 multicast group.
+/// It accepts responses sent to that group from UDP port 5353 whose source is on an IPv4 subnet of the
+/// receiving interface. This is stricter than RFC 6762 section 11 for multicast destinations.
+/// @see [Std.Net.Dns.Mdns](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-Mdns)
+.Since("0.3.0")
 export let Mdns = module (
     /// @brief The mDNS port (section 1).
     export const Port: int = 5353;
@@ -26,13 +27,13 @@ export let Mdns = module (
     export const CacheFlushBit: int = 32768;
 
     /// @brief The IPv4 group 224.0.0.251.
-    #NoDiscard
+    .NoDiscard
     export let ipv4_group = func -> Ipv4Addr => ipv4.of(224, 0, 0, 251);
 
     /// @brief The IPv6 group ff02::fb.
-    #NoDiscard
+    .NoDiscard
     export let ipv6_group = func -> Ipv6Addr {
-        last segments: uint16[list] = new;
+        last segments: List<uint16> = new;
         segments.append(65282);
         for (let i = 0; i < 6; i++) {
             segments.append(0);
@@ -43,7 +44,7 @@ export let Mdns = module (
 
     /// @brief Whether a name belongs to mDNS: within `local.`, `254.169.in-addr.arpa.`, or the IPv6 link-local
     /// reverse zones `8.e.f.ip6.arpa.` through `b.e.f.ip6.arpa.` (sections 3 and 4).
-    #NoDiscard
+    .NoDiscard
     export let is_local_name = func(name: names.DnsName) -> bool {
         for (let zone in ["local", "254.169.in-addr.arpa", "8.e.f.ip6.arpa", "9.e.f.ip6.arpa", "a.e.f.ip6.arpa",
             "b.e.f.ip6.arpa"]) {
@@ -61,37 +62,37 @@ export let Mdns = module (
     };
 
     /// @brief A question for `name` and `qtype` in class IN, asking for a unicast reply when `unicast` is true.
-    #NoDiscard
+    .NoDiscard
     export let question = func(name: names.DnsName, qtype: int, unicast: bool) -> messages.Question =>
-        new messages.Question(name, qtype, messages.ClassIn + (unicast ? UnicastResponseBit : 0));
+        new messages.Question(name, qtype, messages.ClassIn + (if (unicast) UnicastResponseBit else 0));
 
     /// @brief Whether a question asks for a unicast reply.
-    #NoDiscard
+    .NoDiscard
     export let wants_unicast = func(asked: messages.Question) -> bool => asked.qclass >= UnicastResponseBit;
 
     /// @brief A question's class without the unicast-response bit.
-    #NoDiscard
+    .NoDiscard
     export let question_class = func(asked: messages.Question) -> int => asked.qclass % UnicastResponseBit;
 
     /// @brief The record with the cache-flush bit set or cleared.
-    #NoDiscard
-    export let with_cache_flush = func(record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord =>
-        new messages.ResourceRecord(record.name, record.rtype, record.rclass % CacheFlushBit + (flush ? CacheFlushBit : 0),
-            record.ttl, record.data);
+    .NoDiscard
+    export let with_cache_flush = func(resource_record: messages.ResourceRecord, flush: bool) -> messages.ResourceRecord =>
+        new messages.ResourceRecord(resource_record.name, resource_record.rtype, resource_record.rclass % CacheFlushBit + (if (flush) CacheFlushBit else 0),
+            resource_record.ttl, resource_record.data);
 
     /// @brief Whether a record has the cache-flush bit set. An OPT record's class is its payload size, so it is
     /// never a cache-flush record.
-    #NoDiscard
-    export let is_cache_flush = func(record: messages.ResourceRecord) -> bool =>
-        record.rtype != messages.TypeOpt && record.rclass >= CacheFlushBit;
+    .NoDiscard
+    export let is_cache_flush = func(resource_record: messages.ResourceRecord) -> bool =>
+        resource_record.rtype != messages.TypeOpt && resource_record.rclass >= CacheFlushBit;
 
     /// @brief A record's class without the cache-flush bit.
-    #NoDiscard
-    export let record_class = func(record: messages.ResourceRecord) -> int =>
-        record.rtype == messages.TypeOpt ? record.rclass : record.rclass % CacheFlushBit;
+    .NoDiscard
+    export let record_class = func(resource_record: messages.ResourceRecord) -> int =>
+        if (resource_record.rtype == messages.TypeOpt) resource_record.rclass else resource_record.rclass % CacheFlushBit;
 
     /// @brief A one-shot multicast query: ID 0, opcode 0, RD clear (section 18), one question.
-    #NoDiscard
+    .NoDiscard
     export let query = func(name: names.DnsName, qtype: int, unicast: bool) -> messages.Message {
         last message = new messages.Message();
         message.questions.append(question(name, qtype, unicast));
@@ -99,49 +100,60 @@ export let Mdns = module (
     };
 
     /// @brief A multicast response carrying `answers`: ID 0, QR and AA set, no questions (section 18).
-    #NoDiscard
-    export let response = func(answers: messages.ResourceRecord[list]) -> messages.Message {
+    .NoDiscard
+    export let response = func(answers: List<messages.ResourceRecord>) -> messages.Message {
         last message = new messages.Message();
         message.header.is_response = true;
         message.header.authoritative = true;
-        for (let record in answers) {
-            message.answers.append(record);
+        for (let resource_record in answers) {
+            message.answers.append(resource_record);
         }
         return message;
     };
 
     /// @brief Datagrams received, or an unsigned host error code.
-    let DatagramsOutcome = enum (Ok(uint8[list][list]), Error(uint32));
+    const DatagramsOutcome = enum (Ok(List<List<uint8>>), Error(uint32));
 
     /// @brief A querier on the local link.
-    #[Final, NotThreadSafe]
-    export let MdnsQuerier = class (
-        /// @brief How long to collect responses.
+    .[NotThreadSafe]
+    export const MdnsQuerier = class (
+        /// @brief How long to collect responses: positive and at most five seconds.
         export last window: durations.Duration;
 
         /// @brief A querier collecting responses for `wait`.
-        export let init = func(wait: durations.Duration) {
+        export const init = func(wait: durations.Duration) {
             window = wait;
         };
 
         /// @brief Sends a query to the group and returns every response received within the window.
-        #NoDiscard
-        export let query_all = func(name: names.DnsName, qtype: int) -> Result<messages.Message[list]> {
-            return match (multicast_exchange(messages.encode(query(name, qtype, false))?, window.to_nanos())) {
-                DatagramsOutcome.Ok(datagrams) => Result<messages.Message[list]>.Ok(responses_in(datagrams)),
-                DatagramsOutcome.Error(code) => Result<messages.Message[list]>.Err(host_error.io(code,
+        .NoDiscard
+        export const query_all = func(name: names.DnsName, qtype: int) -> Result<List<messages.Message>> {
+            return query_on(name, qtype, "");
+        };
+
+        /// @brief Sends a query through the network interface with the given IPv4 address.
+        .Since("0.3.1")
+        .NoDiscard
+        export const query_all_on = func(name: names.DnsName, qtype: int, address: Ipv4Addr)
+            -> Result<List<messages.Message>> => query_on(name, qtype, address.to_string());
+
+        const query_on = func(name: names.DnsName, qtype: int, address: string) -> Result<List<messages.Message>> {
+            last encoded = messages.encode(query(name, qtype, false))?;
+            return match (multicast_exchange(encoded, window.to_nanos(), address)) {
+                DatagramsOutcome.Ok(datagrams) => Result<List<messages.Message>>.Ok(responses_in(datagrams)),
+                DatagramsOutcome.Error(code) => Result<List<messages.Message>>.Err(host_error.io(code,
                     "mDNS query failed", "224.0.0.251:5353")),
             };
         };
 
         /// @brief Text such as "MdnsQuerier(1s)".
-        export let.override to_string = func -> string => "MdnsQuerier(" .. window.to_string() .. ")";
+        export override const to_string = func -> string => "MdnsQuerier(" + window.to_string() + ")";
     );
 
     /// @brief The decodable responses among datagrams; others are dropped.
-    #NoDiscard
-    export let responses_in = func(datagrams: uint8[list][list]) -> messages.Message[list] {
-        last out: messages.Message[list] = new;
+    .NoDiscard
+    export let responses_in = func(datagrams: List<List<uint8>>) -> List<messages.Message> {
+        last out: List<messages.Message> = new;
         for (let bytes in datagrams) {
             match (messages.decode(bytes)) {
                 Result.Ok(message) => {
@@ -156,10 +168,7 @@ export let Mdns = module (
         return out;
     };
 
-    /// @brief Joins 224.0.0.251 on port 5353, sends `query`, and collects datagrams for `window_nanos`. Needed
-    /// service: neura.net.udp.join_multicast version 1 (group, interface) plus udp.send_to and receive_from.
-    /// @stub no host service joins a UDP multicast group
-    let multicast_exchange = func(query: uint8[list], window_nanos: int64) -> DatagramsOutcome {
-        trap_with_message("unsupported: Std.Net.Dns.Mdns.multicast_exchange is not implemented in Neura 0.3.0 (no host service joins a UDP multicast group)");
-    };
+    /// @brief Joins 224.0.0.251 on port 5353, sends the query and collects replies for a positive window of at most five seconds.
+    let multicast_exchange = func(query: List<uint8>, window_nanos: int64, address: string) -> DatagramsOutcome
+        host("neura.net.mdns.exchange", 1);
 );

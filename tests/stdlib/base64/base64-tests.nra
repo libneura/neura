@@ -1,8 +1,8 @@
-let base64s = import:Std.Encoding.Base64;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Encoding.Base64 as base64s;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Base 64. The RFC 4648 section 10 vectors, then seeded byte sequences
 // whose expected text python3's base64.b64encode and urlsafe_b64encode
@@ -10,8 +10,8 @@ let test = import:Std.Test;
 // cases below follow Stdlib.md section 13.1.
 let Base64Tests = module (
     // x = (x * 1103515245 + 12345) mod 2^31; each byte is bits 16 through 23.
-    let seeded_bytes = func(length: int, seed: uint64) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let seeded_bytes = func(length: int, seed: uint64) -> List<uint8> {
+        let bytes: List<uint8> = new;
         let x = seed;
         for (let i = 0; i < length; i = i + 1) {
             x = (x * 1103515245 + 12345) & 2147483647;
@@ -24,15 +24,15 @@ let Base64Tests = module (
         return strings.replace(text, "=", "");
     };
 
-    let check_all = func(bytes: uint8[list], standard: string, url: string) -> void {
+    let check_all = func(bytes: List<uint8>, standard: string, url: string) -> void {
         test.assert_equal_string(standard, base64s.encode(bytes));
         test.assert_equal_string(url, base64s.encode_url(bytes));
         test.assert_equal_string(unpad(standard), base64s.encode_unpadded(bytes));
         test.assert_equal_string(unpad(url), base64s.encode_url_unpadded(bytes));
-        test.assert_equal<uint8[list]>(bytes, test.assert_ok<uint8[list]>(base64s.decode(standard)));
-        test.assert_equal<uint8[list]>(bytes, test.assert_ok<uint8[list]>(base64s.decode_url(url)));
-        test.assert_equal<uint8[list]>(bytes, test.assert_ok<uint8[list]>(base64s.decode_unpadded(unpad(standard))));
-        test.assert_equal<uint8[list]>(bytes, test.assert_ok<uint8[list]>(base64s.decode_url_unpadded(unpad(url))));
+        test.assert_equal<List<uint8>>(bytes, test.assert_ok<List<uint8>>(base64s.decode(standard)));
+        test.assert_equal<List<uint8>>(bytes, test.assert_ok<List<uint8>>(base64s.decode_url(url)));
+        test.assert_equal<List<uint8>>(bytes, test.assert_ok<List<uint8>>(base64s.decode_unpadded(unpad(standard))));
+        test.assert_equal<List<uint8>>(bytes, test.assert_ok<List<uint8>>(base64s.decode_url_unpadded(unpad(url))));
     };
 
     let check_text = func(text: string, standard: string) -> void {
@@ -43,8 +43,8 @@ let Base64Tests = module (
         check_all(seeded_bytes(length, seed), standard, url);
     };
 
-    let check_error = func(outcome: result.Result<uint8[list]>, offset: int, message: string) -> void {
-        match (test.assert_err<uint8[list]>(outcome)) {
+    let check_error = func(outcome: result.Result<List<uint8>>, offset: int, message: string) -> void {
+        match (test.assert_err<List<uint8>>(outcome)) {
             error.Error.Encoding { offset: at, message: text } => {
                 test.assert_equal_string(message, text);
                 test.assert_equal_int32(offset, at);
@@ -87,7 +87,7 @@ let Base64Tests = module (
     };
 
     export let test_every_byte_value = func() -> void {
-        let all: uint8[list] = new;
+        let all: List<uint8> = new;
         for (let b = 0; b < 256; b = b + 1) {
             all.append(b as uint8);
         }
@@ -149,9 +149,9 @@ let Base64Tests = module (
         check_error(base64s.decode_unpadded("Zh"), 1, "nonzero trailing bits");
         check_error(base64s.decode_url_unpadded("Zm9"), 2, "nonzero trailing bits");
         // The last character's other bits may take any value.
-        test.assert_equal<uint8[list]>(new([102]), test.assert_ok<uint8[list]>(base64s.decode("Zg==")));
-        test.assert_equal<uint8[list]>(new([103]), test.assert_ok<uint8[list]>(base64s.decode("Zw==")));
-        test.assert_equal<uint8[list]>(new([102, 111]), test.assert_ok<uint8[list]>(base64s.decode("Zm8=")));
-        test.assert_equal<uint8[list]>(new([255, 255]), test.assert_ok<uint8[list]>(base64s.decode_unpadded("//8")));
+        test.assert_equal<List<uint8>>(new([102]), test.assert_ok<List<uint8>>(base64s.decode("Zg==")));
+        test.assert_equal<List<uint8>>(new([103]), test.assert_ok<List<uint8>>(base64s.decode("Zw==")));
+        test.assert_equal<List<uint8>>(new([102, 111]), test.assert_ok<List<uint8>>(base64s.decode("Zm8=")));
+        test.assert_equal<List<uint8>>(new([255, 255]), test.assert_ok<List<uint8>>(base64s.decode_unpadded("//8")));
     };
 );

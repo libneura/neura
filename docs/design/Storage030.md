@@ -2,6 +2,8 @@
 
 This note fixes the design of the 0.3.0 storage milestone: explicit construction with `new`, tuples and payload enums stored inline, arrays owned by the block that creates them, primitive references as checked borrows, and closures whose environment does not escape. It builds on [semantic facts and representations](Representation030.md) and is a design note in the sense of [the 0.3.0 baseline](Release030.md). Rows move to the language pages, [NVR](../runtime/NVR.md) and [NVM](../runtime/NVM.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 The storage design is approved. Steps 2–10 are implemented on the storage milestone branch. Step 11 records performance acceptance. When a rule changes, record the reason here and update the corresponding language or artifact contract.
 
 ## Principles
@@ -31,7 +33,7 @@ A tuple or payload-enum value occupies a fixed sequence of *value words* whereve
 | --- | --- |
 | A tuple's words are its elements' words, in order. A nested tuple or enum is flattened in place. | proposed |
 | A payload enum's words are a `uint32` tag, then its payload words. The payload words are pooled by NVR type: for each type, the enum has as many words of that type as the variant that needs the most of them, and each variant uses the first words of each type in payload order. A word a variant does not use holds zero or nil and is initialized. A fieldless enum stays one `uint32` word. | proposed |
-| The containment check of M2 is enforced here: `E0448` is reported at the declaration that closes a cycle, and the five enums that close one today are migrated in the same change. | proposed |
+| The containment check of M2 is enforced here: `E0448` is reported at the declaration that closes a cycle, and the five enums that close one today are migrated in the same change. | proposed; amended in 0.3.1, where a payload that closes a cycle is boxed and `E0448` is no longer reported ([Types](../lang/Types.md#recursive-enums)) |
 | A shape of more than 64 value words is an error, `E0449`, that names the shape and its size. | proposed |
 | A value is copied word by word. Copying never calls a class hook or accessor, and a reference word keeps the identity of the object it names. | proposed |
 | A function's result may be several words (NVR 1.7). A call writes them to consecutive caller slots. | proposed |

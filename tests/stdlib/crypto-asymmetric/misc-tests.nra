@@ -1,23 +1,23 @@
 // test-options: --gpu=off --max-steps 20000000000
 // host-dependent-counts: generate_key_pair() draws from Entropy.os_bytes, so rejection sampling may take another number of draws
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let ecdh = import:Std.Crypto.Asymmetric.Ecdh;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let test = import:Std.Test;
-let x25519 = import:Std.Crypto.Asymmetric.X25519;
-let x448 = import:Std.Crypto.Asymmetric.X448;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ecdh as ecdh;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Test as test;
+import Std.Crypto.Asymmetric.X25519 as x25519;
+import Std.Crypto.Asymmetric.X448 as x448;
 
 // Key generation, low-S normalization, tasks and policies for Std.Crypto.Asymmetric (no external vectors:
 // these check properties and round trips; the known answers are in the other files).
 let MiscTests = module (
-    let seed = func(first: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let seed = func(first: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append(((first + 3 * i) % 256) as uint8);
         }
@@ -40,7 +40,7 @@ let MiscTests = module (
         last ed448key = test.assert_ok(ed448.generate_key_pair(new drbg.ChaCha20Drbg(seed(3))));
         last ed448signer = new ed448.Ed448Signer(ed448key);
         test.assert(ed448signer.verify(new([6]), ed448signer.sign(new([6]))));
-        last curves: ecdsa.Curve[list] = new([ecdsa.Curve.P256, ecdsa.Curve.P384, ecdsa.Curve.Secp256k1]);
+        last curves: List<ecdsa.Curve> = new([ecdsa.Curve.P256, ecdsa.Curve.P384, ecdsa.Curve.Secp256k1]);
         for (let curve in curves) {
             last k1 = test.assert_ok(ecdsa.generate_key_pair(curve));
             last k2 = test.assert_ok(ecdsa.generate_key_pair(curve, new drbg.ChaCha20Drbg(seed(4))));
@@ -59,7 +59,7 @@ let MiscTests = module (
         last lenient = new ecdsa.EcdsaVerifier(key.public_key());
         let normalized = 0;
         for (let i = 0; i < 8; i++) {
-            last message: uint8[list] = new([i as uint8]);
+            last message: List<uint8> = new([i as uint8]);
             last a = plain.sign(message);
             last b = low.sign(message);
             test.assert(lenient.verify(message, a));
@@ -79,7 +79,7 @@ let MiscTests = module (
 
     export let test_policies = func {
         // 2^1023 + 1: an odd 1024-bit modulus.
-        let n: uint8[list] = new([128]);
+        let n: List<uint8> = new([128]);
         for (let i = 0; i < 126; i++) {
             n.append(0);
         }

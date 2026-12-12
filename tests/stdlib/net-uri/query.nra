@@ -1,6 +1,6 @@
-let optional = import:Std.Core.Optional;
-let query = import:Std.Net.Core.Query;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import Std.Net.Core.Query as query;
+import Std.Test as test;
 
 // The query-string AST: pairs, lookups, encoding back, and the nested-key tree.
 let QueryTests = module (

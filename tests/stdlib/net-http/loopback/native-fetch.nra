@@ -1,0 +1,184 @@
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Http.Fetch as fetch;
+import Std.Net.Http as http;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
+
+// The Python fixture supplies only loopback URLs. Both public clients must
+// preserve the host's typed errors and finish within the request deadline.
+let NativeFetch = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        if (args[2] == "overlap") {
+            console.print_line(overlap(args[1]));
+            return program.ExitCode.Ok;
+        }
+        if (args[2] == "exit-pending") {
+            exit_pending(args[1]);
+            return program.ExitCode.Failure;
+        }
+        if (args[2] == "cancel-scope") {
+            console.print_line(cancel_scope(args[1]));
+            return program.ExitCode.Ok;
+        }
+        console.print_line(describe(send(args[0], args[1], args[2])));
+        return program.ExitCode.Ok;
+    };
+
+    let describe = func(outcome: result.Result<string>) -> string {
+        match (outcome) {
+            result.Result.Ok(text) => {
+                return "Ok:" + text;
+            },
+            result.Result.Err(problem) => {
+                match (problem) {
+                    errors.Error.Io { kind, message: _, path } => {
+                        // An origin outside the grant is the error's path.
+                        if (kind == errors.IoErrorKind.CapabilityDenied && !strings.contains(path, " ")) {
+                            return "Io:" + kind.to_string() + ":" + path;
+                        }
+                        return "Io:" + kind.to_string();
+                    },
+                    errors.Error.Custom(detail) => {
+                        if (fetch.failure_of(problem) == fetch.FetchFailure.RedirectDenied) {
+                            return "Custom:" + detail.code() + ":" + detail.message();
+                        }
+                        if (fetch.failure_of(problem) == fetch.FetchFailure.NotProcessed) {
+                            return "Custom:" + detail.code() + ":NotProcessed";
+                        }
+                        return "Custom:" + detail.code();
+                    },
+                    _ => {
+                        return "Unexpected:" + errors.message(problem);
+                    },
+                }
+            },
+        }
+    };
+
+    let fetch_one = func(url: string) -> string => describe(send("fetch", url, "get"));
+
+    let overlap = func(base: string) -> string {
+        let reply = "";
+        scope {
+            last first = spawn fetch_one(base + "/first");
+            last second = spawn fetch_one(base + "/second");
+            reply = first.join() + "|" + second.join();
+        }
+        return "Overlap:" + reply;
+    };
+
+    // Ends the process while a task's fetch is parked at a stalled peer. The
+    // host cancels and joins the worker before the TLS library's teardown.
+    let exit_pending = func(url: string) {
+        scope {
+            last pending = spawn fetch_one(url);
+            match (system_clock.create().sleep(duration.of_millis(300))) {
+                result.Result.Ok(_) => {
+                    console.print_line("Exiting");
+                },
+                result.Result.Err(_) => {
+                    console.print_line("sleep failed");
+                },
+            }
+            program.Process.exit(0);
+            console.print_line("Joined:" + pending.join());
+        }
+    };
+
+    let cancel_scope = func(base: string) -> string {
+        let reply = "";
+        scope (pending) {
+            last blocked = spawn fetch_one(base + "/pending");
+            // This response is withheld until the first request is parked at
+            // its live peer. A serialized host invocation cannot reach here.
+            last probe = fetch_one(base + "/probe");
+            if (probe != "Ok:200:pending") {
+                return "Probe:" + probe;
+            }
+            pending.cancel();
+            // Public join is never cancelled, so it observes the fetch's
+            // actual typed cancellation result while the scope drains.
+            reply = blocked.join();
+        }
+        // The peer answers only after the cancelled request's socket closes.
+        // Waiting here keeps the process alive, distinguishing cleanup from
+        // descriptors merely being closed at process exit.
+        return "Cancel:" + reply + "|Cleanup:" + fetch_one(base + "/cancelled");
+    };
+
+    let send = func(api: string, url: string, mode: string) -> result.Result<string> {
+        last limit = if (mode == "deadline") duration.of_millis(400)
+            else if (mode == "short" || mode == "post-blocked") duration.of_millis(200) else duration.of_seconds(3);
+        last method = if (mode == "post-blocked" || mode == "post") "POST" else "GET";
+        let body: List<uint8> = new;
+        if (mode == "post-blocked") {
+            // Larger than a normal TCP send queue; the fixture deliberately
+            // never reads and advertises a small receive window.
+            body = lists.filled<uint8>(4 * 1024 * 1024, 120);
+        } else if (mode == "post") {
+            body.append(112);
+            body.append(105);
+            body.append(110);
+            body.append(103);
+        }
+        last fields: List<(string, string)> = new;
+        if (strings.starts_with(mode, "header:")) {
+            fields.append((strings.slice_from(mode, 7), "test"));
+        }
+        if (mode == "redirect-headers") {
+            fields.append(("Accept", "text/plain"));
+            fields.append(("Accept-Language", "en"));
+            fields.append(("Authorization", "Bearer loopback-test"));
+            fields.append(("Cookie", "test=1"));
+            fields.append(("X-Api-Key", "loopback-test"));
+            fields.append(("Content-Type", "application/octet-stream"));
+        }
+        if (api == "fetch") {
+            let request = fetch.request(method, url).with_timeout(limit).with_body(body);
+            for (let field in fields) {
+                request = request.with_header(field[0], field[1]);
+            }
+            if (mode == "invalid-header") {
+                request = request.with_header("X-Test", "bad\r\nvalue");
+            }
+            if (mode == "duplicate-request-length") {
+                request = request.with_header("Content-Length", "0").with_header("Content-Length", "0");
+            } else if (mode == "request-length-and-transfer") {
+                request = request.with_header("Content-Length", "0").with_header("Transfer-Encoding", "chunked");
+            }
+            last response = request.send()?;
+            if (mode == "body-size") {
+                return result.Result<string>.Ok(body_summary(response.status, response.body));
+            }
+            last text = response.text()?;
+            return result.Result<string>.Ok(response.status.to_string() + ":" + text);
+        }
+        last request = new http.ClientRequest(method, url);
+        request.set_deadline(limit);
+        request.set_body(body);
+        for (let field in fields) {
+            request.headers.add(field[0], field[1]);
+        }
+        if (mode == "duplicate-request-length") {
+            request.headers.add("Content-Length", "0");
+            request.headers.add("Content-Length", "0");
+        } else if (mode == "request-length-and-transfer") {
+            request.headers.add("Content-Length", "0");
+            request.headers.add("Transfer-Encoding", "chunked");
+        }
+        last response = new http.Client().send(request)?;
+        if (mode == "body-size") {
+            return result.Result<string>.Ok(body_summary(response.status, response.body()));
+        }
+        return result.Result<string>.Ok(response.status.to_string() + ":" + response.body_text());
+    };
+
+    let body_summary = func(status: int, body: List<uint8>) -> string =>
+        status.to_string() + ":" + body.length.to_string() + ":" + body[0].to_string() + ":" +
+        body[body.length - 1].to_string();
+);

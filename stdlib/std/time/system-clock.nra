@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Time.Duration;
-let host_error = import:Std.Core.Internal.HostError;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Time.Clock;
+import * from Std.Time.Duration;
+import Std.Core.Internal.HostError as host_error;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief The host's clocks (Stdlib.md section 12.1). Needs the clock capability; without it every member fails
 /// with CapabilityDenied.
@@ -13,15 +13,15 @@ let.promote _ = import:Std.Core.Unit;
 /// version 2 of its host service, so cancelling the task's scope while it sleeps ends it with an Io error of
 /// kind Cancelled, unless the time had already passed. A cancelled sleep has no effect other than ending early.
 /// `now` and `monotonic` read the clock at once and are not cancellable. Without tasks `sleep` waits as before.
-/// @see [Std.Time.SystemClock](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-SystemClock)
-#Since("0.1.0")
+/// @see [Std.Time.SystemClock](https://github.com/libneura/neura/wiki/Stdlib-Time-SystemClock)
+.Since("0.1.0")
 export let SystemClock = module (
     /// @brief Carries the provider's UTC epoch seconds and nanosecond fraction or an error code.
-    let WallOutcome = enum (Ok([int64, int]), Error(uint32));
+    const WallOutcome = enum (Ok((int64, int)), Error(uint32));
     /// @brief Carries a monotonic nanosecond reading or a provider error code.
-    let NanosOutcome = enum (Ok(int64), Error(uint32));
+    const NanosOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests the current wall-clock reading from the provider.
     let wall_clock = func -> WallOutcome host("neura.clock.wall", 1);
     /// @brief Requests the current monotonic reading from the provider.
@@ -33,7 +33,7 @@ export let SystemClock = module (
     /// @brief A clock whose operations use the runtime's clock capability.
     export let SystemClock = class implements Clock (
         /// @brief The host's wall clock as an instant.
-        #NoDiscard
+        .NoDiscard
         export let now = func -> result.Result<instant.Instant> {
             return match (wall_clock()) {
                 WallOutcome.Ok(reading) => result.Result<instant.Instant>.Ok(instant.of_epoch_seconds(reading[0], reading[1])),
@@ -42,7 +42,7 @@ export let SystemClock = module (
         };
 
         /// @brief The host's monotonic clock, from an origin fixed for the run.
-        #NoDiscard
+        .NoDiscard
         export let monotonic = func -> result.Result<Duration> {
             return match (monotonic_clock()) {
                 NanosOutcome.Ok(nanos) => result.Result<Duration>.Ok(of_nanos(nanos)),
@@ -54,17 +54,17 @@ export let SystemClock = module (
         /// nanoseconds. Fails with Cancelled when the task's scope is cancelled first.
         export let sleep = func(span: Duration) -> result.Result<Unit> {
             last nanos = span.to_nanos();
-            return match (sleep_for(nanos < 0 ? 0 : nanos)) {
+            return match (sleep_for(if (nanos < 0) 0 else nanos)) {
                 DoneOutcome.Ok => result.Result<Unit>.Ok(Unit.Value),
                 DoneOutcome.Error(code) => result.Result<Unit>.Err(host_error.io(code, "sleep failed", "")),
             };
         };
 
         /// @brief Names the clock.
-        export let.override to_string = func -> string => "SystemClock";
+        export override let to_string = func -> string => "SystemClock";
     );
 
     /// @brief Creates a clock backed by the host's wall and monotonic clocks.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let create = func -> SystemClock => new;
 );

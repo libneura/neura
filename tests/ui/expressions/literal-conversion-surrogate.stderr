@@ -1,0 +1,10 @@
+error[E0424]: 55296 is not a Unicode scalar value
+ --> $DIR/literal-conversion-surrogate.nra:3:17
+  |
+3 | let surrogate = 55296 as char;
+  |                 ^^^^^
+  |
+  = note: 55296 is U+D800, a surrogate: U+D800 through U+DFFF are not characters
+  = help: a uint32 holds 55296
+
+For more information about this error, try `neura explain E0424`.

@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let idna = import:Std.Net.Core.Idna;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Idna as idna;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // IDNA domain-name conversion: Python-generated vectors, dot variants, length and hyphen rules.
 let IdnaTests = module (
@@ -52,6 +52,24 @@ let IdnaTests = module (
         // Python keeps 'BüCHER.example' for b'XN--BCHER-KVA.example'; this library lowercases ASCII first.
         test.assert_equal_string("bücher.example", unicode("XN--BCHER-KVA.example"));
         test.assert_err<string>(idna.to_unicode("xn--b!.example"));
+        // A decoded label must pass to_ascii's checks (UTS 46 section 4 step 4). The A-labels come from
+        // python3 -I -c "print('xn--' + u.encode('punycode').decode())": 'a\u3002b' (an IDNA dot variant) is
+        // xn--ab-r13a, 'a\u202eb' (a bidi override) xn--ab-g4t, 'a\u2066' (a bidi isolate) xn--a-xln,
+        // '\u0301a' (a leading combining mark) xn--a-wbb, 'b\u00c0' (which UTS 46 maps to 'b\u00e0') xn--b-yda;
+        // and b'a-ecp'.decode('punycode') is 'a\u2488', which UTS 46 maps to 'a1.'.
+        for (let refused in ["xn--ab-r13a.example.com", "xn--ab-g4t.example.com", "xn--a-xln.com", "xn--a-wbb.com",
+                "xn--b-yda.com", "xn--a-ecp.com", "XN--AB-R13A.com"]) {
+            last problem = test.assert_err<string>(idna.to_unicode(refused));
+            test.assert(kind_of(problem) == errors.ParseErrorKind.InvalidCharacter);
+            test.assert_equal_int64(0, offset_of(problem) as int64);
+        }
+        // 'a\u00df' is xn--a-qfa: a deviation scalar, valid in nontransitional processing.
+        test.assert_equal_string("a\u{df}.com", unicode("xn--a-qfa.com"));
+        // A right-to-left label makes CheckBidi apply to the whole name: '1.\u0628' (xn--ngb) fails RFC 5893
+        // rule 1 in its first label, in to_unicode as in to_ascii.
+        test.assert_err<string>(idna.to_ascii("1.\u{628}"));
+        test.assert_err<string>(idna.to_unicode("1.xn--ngb"));
+        test.assert_equal_string("\u{628}.com", unicode("xn--ngb.com"));
         // A final root dot is kept, as in to_ascii.
         test.assert_equal_string("a.b.c.", unicode("a.b.c."));
         test.assert_equal_string("bücher.example.", unicode("xn--bcher-kva.example。"));
@@ -115,6 +133,72 @@ let IdnaTests = module (
         test.assert_err<string>(idna.to_ascii("Рф.ru"));
         // A control character.
         test.assert_err<string>(idna.to_ascii("a\tb.com"));
+    };
+
+    // UTS 46 section 4.1 criteria 1, 5 and 6. Expected A-labels from python3 -I -c "print('faß'.encode('punycode'))"
+    // and the same for each label, with the xn-- prefix added.
+    export let test_validity_criteria = func {
+        // Not in NFC: a and U+0301 compose to U+00E1.
+        last not_nfc = test.assert_err<string>(idna.to_ascii("a\u{301}.com"));
+        test.assert(kind_of(not_nfc) == errors.ParseErrorKind.InvalidCharacter);
+        test.assert_equal<int>(0, offset_of(not_nfc));
+        // A leading combining mark.
+        test.assert(kind_of(test.assert_err<string>(idna.to_ascii("x.\u{301}a"))) == errors.ParseErrorKind.InvalidCharacter);
+        // U+00AD SOFT HYPHEN is ignored by the mapping, so it is not valid in a mapped label.
+        test.assert_err<string>(idna.to_ascii("a\u{AD}b.com"));
+        test.assert_equal_string("ab.com", ascii(idna.map_uts46("a\u{AD}b.com")));
+        // A deviation scalar is kept (nontransitional processing).
+        test.assert_equal_string("xn--fa-hia.de", ascii("faß.de"));
+        // A decoded xn-- label meets the same criteria: xn--a-xbb is Punycode of a and U+0301, not in NFC.
+        test.assert(kind_of(test.assert_err<string>(idna.to_ascii("xn--a-xbb.com"))) == errors.ParseErrorKind.InvalidCharacter);
+    };
+
+    // UTS 46 CheckJoiners (RFC 5892 appendix A): U+200C and U+200D only after a virama, or U+200C between joining
+    // scalars.
+    export let test_check_joiners = func {
+        test.assert_equal_string("xn--11b6iy14e", ascii("\u{915}\u{94D}\u{200D}"));
+        test.assert_equal_string("xn--11b2ezcs70k", ascii("\u{915}\u{94D}\u{200C}\u{937}"));
+        // U+0628 ARABIC LETTER BEH is dual-joining.
+        test.assert_equal_string("xn--ngba799q", ascii("\u{628}\u{200C}\u{628}"));
+        last zwj = test.assert_err<string>(idna.to_ascii("ok.a\u{200D}b"));
+        test.assert(kind_of(zwj) == errors.ParseErrorKind.InvalidCharacter);
+        test.assert_equal<int>(3, offset_of(zwj));
+        test.assert_err<string>(idna.to_ascii("a\u{200C}b"));
+        test.assert_err<string>(idna.to_ascii("\u{915}\u{200D}"));
+    };
+
+    // UTS 46 CheckBidi (RFC 5893 section 2): once a label holds R, AL or AN, every label meets rules 1 to 6.
+    export let test_check_bidi = func {
+        test.assert_equal_string("xn--0ca.xn--4db", ascii("\u{E0}.\u{5D0}"));
+        test.assert_equal_string("example.xn--4dbc", ascii("example.\u{5D0}\u{5D1}"));
+        test.assert_equal_string("xn--+-zhce", ascii("\u{5D0}+\u{5D1}"));
+        // Rule 1: a label starting with a digit, in a right-to-left name only.
+        test.assert_equal_string("0x.com", ascii("0x.com"));
+        last b1 = test.assert_err<string>(idna.to_ascii("abc.0x.\u{5D0}"));
+        test.assert(kind_of(b1) == errors.ParseErrorKind.InvalidCharacter);
+        test.assert_equal<int>(4, offset_of(b1));
+        // Rule 3: a right-to-left label ends with R, AL, EN or AN, then NSM.
+        test.assert_err<string>(idna.to_ascii("\u{5D0}%"));
+        // Rule 4: European and Arabic-Indic digits together.
+        test.assert_err<string>(idna.to_ascii("\u{5D0}0\u{660}"));
+        // Rule 5: a left-to-right label holds no R.
+        test.assert_err<string>(idna.to_ascii("a\u{5D0}"));
+        // Rule 6: a left-to-right label ends with L or EN, then NSM.
+        test.assert_err<string>(idna.to_ascii("a%.\u{5D0}"));
+    };
+
+    // One label checked as a name of its own.
+    export let test_is_valid_label = func {
+        test.assert(idna.is_valid_label("b\u{FC}cher"));
+        test.assert(idna.is_valid_label("xn--bcher-kva"));
+        test.assert(idna.is_valid_label("\u{5D0}\u{5D1}"));
+        test.assert(!idna.is_valid_label("\u{5D0}0\u{660}"));
+        test.assert(!idna.is_valid_label("a\u{200D}b"));
+        test.assert(!idna.is_valid_label("\u{301}a"));
+        test.assert(!idna.is_valid_label("a.b"));
+        test.assert(!idna.is_valid_label("a\u{3002}"));
+        test.assert(!idna.is_valid_label(""));
+        test.assert(!idna.is_valid_label("B\u{DC}CHER"));
     };
 
     export let test_std3_rules = func {

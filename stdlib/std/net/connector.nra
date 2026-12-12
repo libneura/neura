@@ -1,12 +1,12 @@
-let.promote _ = import:Std.Net.Endpoint;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Net.Endpoint;
+import * from Std.Core.Result;
 
 /// @brief An endpoint that opens outbound connections (docs/design/Net030.md).
 ///
 /// `address` is the remote address the connector dials. Like `Listener`, the contract names the address type as
 /// well as the connection type. `Std.Net.Socket.TcpConnector` implements it over the host's TCP service.
-/// @see [Std.Net.Connector](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Connector)
-#Since("0.3.0")
+/// @see [Std.Net.Connector](https://github.com/libneura/neura/wiki/Stdlib-Net-Connector)
+.Since("0.3.0")
 export let Connector = module (
     /// @brief An endpoint directed at `Addr` that opens connections of type `Conn`.
     export let Connector = interface<Addr, Conn>:Endpoint<Addr> (

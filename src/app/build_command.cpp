@@ -4,7 +4,7 @@
 #include "app/project.hpp"
 
 #include "cli/tool.hpp"
-#include "project/files.hpp"
+#include "platform/text.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -40,7 +40,7 @@ namespace {
 
 constexpr std::string_view usage =
     "usage: neura build --project <manifest> --target <name> [--out <directory>] [--update-lock]\n"
-    "                   [--no-optimize] [--no-lift-hints] [--web-runtime <directory>]\n"
+    "                   [--no-optimize] [--no-nil-check-elision] [--no-lift-hints] [--web-runtime <directory>]\n"
     "\n"
     "Builds the target's bundle into dist/<name> of the project (or --out). Without --project the manifest is\n"
     "neura.toml of the current directory. A desktop target builds its web target first and embeds it.\n";
@@ -78,17 +78,19 @@ int project_build_main(const std::vector<std::string>& arguments) {
         } else if (is("--out")) {
             const auto v = value("--out");
             if (!v) return 1;
-            options.out = *v;
+            options.out = platform::path_from_utf8(*v);
         } else if (is("--web-runtime")) {
             const auto v = value("--web-runtime");
             if (!v) return 1;
-            options.web_runtime = *v;
+            options.web_runtime = platform::path_from_utf8(*v);
         } else if (arg == "--update-lock") {
             options.update_lock = true;
         } else if (arg == "--source-map") {
             options.source_map = true;
         } else if (arg == "--no-optimize") {
             options.no_optimize = true;
+        } else if (arg == "--no-nil-check-elision") {
+            options.no_nil_check_elision = true;
         } else if (arg == "--no-lift-hints") {
             options.no_lift_hints = true;
         } else {

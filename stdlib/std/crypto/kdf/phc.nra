@@ -1,49 +1,52 @@
-let builders = import:Std.Core.StringBuilder;
-let base64 = import:Std.Encoding.Base64;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Collections.Sorting as sorting;
+import Std.Text.Strings as strings;
+import Std.Encoding.Base64 as base64;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The PHC string format for password hashes (Stdlib.md section 21.6):
 /// `$<id>[$v=<version>][$<name>=<value>(,<name>=<value>)*][$<salt>[$<hash>]]`, as in
 /// `$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>`.
 ///
-/// Identifiers and parameter names are 1 to 32 characters of a-z, 0-9 and '-'; parameter values are 1 or
-/// more characters of a-z, A-Z, 0-9, '/', '+', '.' and '-'; salt and hash are standard Base64 without
-/// padding ("B64" of the PHC specification).
-/// @see [Std.Crypto.Kdf.Phc](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Phc)
-#Since("0.3.0")
+/// Identifiers and parameter names are 1 to 32 characters of a-z, 0-9 and '-', and a name appears at most once;
+/// parameter values are 1 or more characters of a-z, A-Z, 0-9, '/', '+', '.' and '-'; the version is decimal
+/// without a leading zero; salt and hash are standard Base64 without padding ("B64" of the PHC specification)
+/// in its canonical form, whose unused low bits are zero.
+/// @see [Std.Crypto.Kdf.Phc](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Phc)
+.Since("0.3.0")
 export let Phc = module (
     /// @brief One parsed or built PHC string. A version of -1 means none; an empty salt or hash means the field
     /// is absent (a hash needs a salt). `to_string` gives the canonical encoding, which is also what `equals`
     /// and `hash_code` compare: a PHC string is a stored verifier, not a secret. The constructor copies the
     /// lists it is given; do not change `salt` or `hash` afterwards.
-    #[Final, Since("0.3.0")]
-    export let PhcString = class (
+    .[Since("0.3.0")]
+    export const PhcString = class (
         /// @brief The function identifier, such as "argon2id".
         export last algorithm: string;
         /// @brief The `v=` version, or -1.
         export last version: int;
-        last names: string[list];
-        last values: string[list];
+        last names: List<string>;
+        last values: List<string>;
         /// @brief The salt bytes (empty when absent).
-        export last salt: uint8[list];
+        export last salt: List<uint8>;
         /// @brief The hash bytes (empty when absent).
-        export last hash: uint8[list];
+        export last hash: List<uint8>;
 
         /// @brief Builds a PHC string; parameter names and values are given in order. An invalid identifier,
         /// name or value, lists of different lengths, or a hash without a salt traps with "invalid argument:
         /// PHC ...".
-        export let init = func(id: string, version_number: int, parameter_names: string[list],
-            parameter_values: string[list], salt_bytes: uint8[list], hash_bytes: uint8[list]) {
-            if (not is_name(id)) {
+        export const init = func(id: string, version_number: int, parameter_names: List<string>,
+            parameter_values: List<string>, salt_bytes: List<uint8>, hash_bytes: List<uint8>) {
+            if (!is_name(id)) {
                 trap_with_message("invalid argument: PHC identifier");
             }
             if (parameter_names.length != parameter_values.length) {
                 trap_with_message("invalid argument: PHC parameter lists differ in length");
             }
             for (let i = 0; i < parameter_names.length; i++) {
-                if (not is_name(parameter_names[i]) || not is_value(parameter_values[i])) {
+                if (!is_name(parameter_names[i]) || !is_value(parameter_values[i])) {
                     trap_with_message("invalid argument: PHC parameter");
                 }
             }
@@ -59,7 +62,7 @@ export let Phc = module (
         };
 
         /// @brief The value of the named parameter.
-        export let parameter = func(name: string) -> Optional<string> {
+        export const parameter = func(name: string) -> string? {
             for (let i = 0; i < names.length; i++) {
                 if (names[i] == name) {
                     return Optional<string>.Some(values[i]);
@@ -69,19 +72,19 @@ export let Phc = module (
         };
 
         /// @brief The parameter names, in order.
-        export let parameter_names = func -> string[list] {
-            let out: string[list] = new;
+        export const parameter_names = func -> List<string> {
+            let out: List<string> = new;
             for (let name in names) {
                 out.append(name);
             }
             return out;
         };
 
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             last text = builders.create();
-            text.append("$" .. algorithm);
+            text.append("$" + algorithm);
             if (version >= 0) {
-                text.append("$v=" .. version.to_string());
+                text.append("$v=" + version.to_string());
             }
             if (names.length > 0) {
                 text.append("$");
@@ -89,38 +92,38 @@ export let Phc = module (
                     if (i > 0) {
                         text.append(",");
                     }
-                    text.append(names[i] .. "=" .. values[i]);
+                    text.append(names[i] + "=" + values[i]);
                 }
             }
             if (salt.length > 0) {
-                text.append("$" .. base64.encode_unpadded(salt));
+                text.append("$" + base64.encode_unpadded(salt));
                 if (hash.length > 0) {
-                    text.append("$" .. base64.encode_unpadded(hash));
+                    text.append("$" + base64.encode_unpadded(hash));
                 }
             }
             return text.to_string();
         };
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: PhcString) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: PhcString) {
                 return false;
             }
             return to_string() == that.to_string();
         };
 
-        export let.override hash_code = func -> uint32 => to_string().hash_code();
+        export override const hash_code = func -> uint32 => to_string().hash_code();
     );
 
-    let copy_strings = func(items: string[list]) -> string[list] {
-        let out: string[list] = new;
+    let copy_strings = func(items: List<string>) -> List<string> {
+        let out: List<string> = new;
         for (let item in items) {
             out.append(item);
         }
         return out;
     };
 
-    let copy_bytes = func(items: uint8[list]) -> uint8[list] {
-        let out: uint8[list] = new;
+    let copy_bytes = func(items: List<uint8>) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let item in items) {
             out.append(item);
         }
@@ -133,7 +136,7 @@ export let Phc = module (
         }
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
+            if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
                 return false;
             }
         }
@@ -146,7 +149,7 @@ export let Phc = module (
         }
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 47 || c == 43
+            if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 47 || c == 43
                 || c == 46 || c == 45)) {
                 return false;
             }
@@ -158,14 +161,14 @@ export let Phc = module (
         Result<PhcString>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
     /// @brief Parses a PHC string. A malformed string fails with a `Parse` error at the offending field.
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let parse = func(text: string) -> Result<PhcString> {
         if (text.byte_length == 0 || text.byte_at(0) != 36) {
             return fail(0, "PHC string must start with '$'");
         }
         // Split at '$' into fields, remembering where each starts.
-        let fields: string[list] = new;
-        let starts: int[list] = new;
+        let fields: List<string> = new;
+        let starts: List<int> = new;
         let start = 1;
         for (let i = 1; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 36) {
@@ -174,7 +177,7 @@ export let Phc = module (
                 start = i + 1;
             }
         }
-        if (not is_name(fields[0])) {
+        if (!is_name(fields[0])) {
             return fail(1, "invalid PHC identifier");
         }
         let index = 1;
@@ -188,8 +191,8 @@ export let Phc = module (
             version = parsed;
             index++;
         }
-        let names: string[list] = new;
-        let values: string[list] = new;
+        let names: List<string> = new;
+        let values: List<string> = new;
         if (index < fields.length && contains_equals(fields[index])) {
             last field = fields[index];
             let part_start = 0;
@@ -202,7 +205,7 @@ export let Phc = module (
                     }
                     last name = part.slice(0, at);
                     last value = part.slice(at + 1, part.byte_length);
-                    if (not is_name(name) || not is_value(value)) {
+                    if (!is_name(name) || !is_value(value)) {
                         return fail(starts[index] + part_start, "invalid PHC parameter");
                     }
                     names.append(name);
@@ -210,10 +213,18 @@ export let Phc = module (
                     part_start = i + 1;
                 }
             }
+            // Sorted, so that finding a repeated name costs n log n however many parameters there are.
+            let sorted = copy_strings(names);
+            sorting.sort<string>(sorted, strings.compare);
+            for (let i = 1; i < sorted.length; i++) {
+                if (sorted[i] == sorted[i - 1]) {
+                    return fail(starts[index], "repeated PHC parameter " + sorted[i]);
+                }
+            }
             index++;
         }
-        let salt: uint8[list] = new;
-        let hash: uint8[list] = new;
+        let salt: List<uint8> = new;
+        let hash: List<uint8> = new;
         if (index < fields.length) {
             match (base64.decode_unpadded(fields[index])) {
                 Result.Ok(bytes) => {
@@ -222,6 +233,9 @@ export let Phc = module (
                 Result.Err(e) => {
                     return fail(starts[index], "invalid PHC salt");
                 },
+            }
+            if (base64.encode_unpadded(salt) != fields[index]) {
+                return fail(starts[index], "non-canonical PHC salt encoding");
             }
             if (salt.length == 0) {
                 return fail(starts[index], "empty PHC salt");
@@ -237,6 +251,9 @@ export let Phc = module (
                     return fail(starts[index], "invalid PHC hash");
                 },
             }
+            if (base64.encode_unpadded(hash) != fields[index]) {
+                return fail(starts[index], "non-canonical PHC hash encoding");
+            }
             if (hash.length == 0) {
                 return fail(starts[index], "empty PHC hash");
             }
@@ -248,9 +265,9 @@ export let Phc = module (
         return Result<PhcString>.Ok(new PhcString(fields[0], version, names, values, salt, hash));
     };
 
-    /// @brief A decimal version of at most 9 digits, or -1.
+    /// @brief A decimal version of at most 9 digits without a leading zero, or -1.
     let parse_version = func(digits: string) -> int {
-        if (digits.byte_length < 1 || digits.byte_length > 9) {
+        if (digits.byte_length < 1 || digits.byte_length > 9 || (digits.byte_length > 1 && digits.byte_at(0) == 48)) {
             return -1;
         }
         let value = 0;

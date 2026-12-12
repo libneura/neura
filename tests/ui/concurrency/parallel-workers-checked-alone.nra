@@ -1,0 +1,25 @@
+// Two functions of one type given to Parallel.map by name are each checked
+// alone (E0601): the error is at the call that gives 'plain', whose default
+// to_string uses the object's identity, and the call that gives 'named'
+// passes.
+import Std.Concurrent.Parallel as parallel;
+
+let Named = class (
+    export override let to_string = func -> string => "named";
+);
+
+let Plain = class (
+    export let size: int = 1;
+);
+
+const named = func(n: int) -> int => new Named().to_string().byte_length + n;
+
+const plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+
+let limits = parallel.limits(100000000, 100000);
+
+const run = func(starts: int[]) -> int {
+    last first = parallel.map<int, int>(starts, named, limits);
+    last second = parallel.map<int, int>(starts, plain, limits);
+    return first.length + second.length;
+};

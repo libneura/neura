@@ -1,0 +1,42 @@
+// A call in argument position ends before the outer call begins
+// (Types.md, Exclusivity): arguments are evaluated left to right, an '&'
+// argument is the place itself, so the outer call sees every write the inner
+// call made, through a local, a record's component, an array element and a
+// 'mut' receiver. Each call's borrows are compared only with each other.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int) (
+    export mut const absorb = func(by: int) -> int {
+        x += by;
+        return x;
+    };
+);
+const show = func(total: &int, amount: int) -> string => total.to_string() + "+" + amount.to_string();
+const bump = func(total: &int) -> int {
+    total += 10;
+    return total;
+};
+const look = func(p: &P, seen: int) -> string => p.to_string() + " after " + seen.to_string();
+const touch = func(p: &P) -> int {
+    p.y += 100;
+    return p.y;
+};
+const replace = func(all: P[]) -> int {
+    all[0] = P(9, 9);
+    return all.length;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let n = 1;
+        console.print_line("local " + show(&n, bump(&n)));
+        let p = P(1, 2);
+        console.print_line("record " + look(&p, touch(&p)));
+        console.print_line("receiver " + p.absorb(touch(&p)).to_string() + " " + p.to_string());
+        let xs = [P(1, 2), P(3, 4)];
+        console.print_line("element " + look(&xs[0], replace(xs)));
+        console.print_line("element nested " + look(&xs[1], touch(&xs[1])));
+        return program.ExitCode.Ok;
+    };
+);

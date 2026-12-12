@@ -1,0 +1,60 @@
+// '==' on tuples and payload enums (Types.md, Equality): their parts in
+// order, each as '==' compares its type, so a class part calls its
+// 'equals', an optional part is absent or compared as its payload, and a
+// float part, at any depth, compares by IEEE 754 (0.0 == -0.0, NaN unequal
+// to itself). '.equals()' and 'hash_code()' are field-wise too, a float by
+// its bits. A type parameter part compares as its argument does.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Calls = class ( export static let count: int = 0; );
+
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool {
+        Calls.count = Calls.count + 1;
+        if (other is Key) {
+            return (other as Key).id == id;
+        }
+        return false;
+    };
+    export override let hash_code = func() -> uint32 => id as uint32;
+);
+
+const Shape = enum (
+    Dot,
+    Line(int, string),
+    Held(Key),
+    Maybe(int?),
+    Nested(Shape),
+);
+
+const Sample = enum ( Reading(float64), Empty );
+
+const pair_same = func<T>(a: T, b: T) -> bool => (a, 1) == (b, 1);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let pair = (1, "a", new Key(2));
+        let same = (1, "a", new Key(2));
+        let other = (1, "b", new Key(2));
+        console.print_line($"{pair == same} {pair != other} {pair.equals(same)} {Calls.count}");
+        console.print_line($"{pair.hash_code() == same.hash_code()}");
+        let line = Shape.Line(1, "x");
+        Calls.count = 0;
+        console.print_line($"{line == Shape.Line(1, "x")} {line == Shape.Dot} {Shape.Dot == Shape.Dot} {line != Shape.Line(2, "x")}");
+        console.print_line($"{Shape.Held(new Key(1)) == Shape.Held(new Key(1))} {Calls.count}");
+        let missing: int? = nil;
+        console.print_line($"{Shape.Maybe(missing) == Shape.Maybe(nil)} {Shape.Maybe(3) == Shape.Maybe(missing)} {Shape.Maybe(3) == Shape.Maybe(3)}");
+        console.print_line($"{Shape.Nested(Shape.Maybe(3)) == Shape.Nested(Shape.Maybe(3))}");
+        let optional_part: (int?, string) = (nil, "x");
+        console.print_line($"{optional_part == (nil, "x")} {optional_part.hash_code() == (nil as int?, "x").hash_code()}");
+        let zero = 0.0;
+        let nan = zero / zero;
+        let point = (0.0, 1);
+        console.print_line($"{point == (-0.0, 1)} {(nan, 1) == (nan, 1)} {point.equals((-0.0, 1))} {(nan, 1).equals((nan, 1))}");
+        let reading = Sample.Reading(0.0);
+        console.print_line($"{reading == Sample.Reading(-0.0)} {Sample.Reading(nan) != Sample.Reading(nan)} {reading.equals(Sample.Reading(-0.0))} {Sample.Empty == Sample.Empty}");
+        console.print_line($"{((0.0, 1), 2) == ((-0.0, 1), 2)} {pair_same(0.0, -0.0)} {pair_same(nan, nan)} {pair_same("a", "a")}");
+        return program.ExitCode.Ok;
+    };
+);

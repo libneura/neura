@@ -1,0 +1,10 @@
+error[E0448]: the record N contains itself
+ --> $DIR/contains-generic-through.nra:3:1
+  |
+3 | const N = record <T> (v: T, p: (int, Pair<T, N<T>>));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a record is stored inline, so it would have no finite size
+  |
+  = note: it holds itself through p: (int32, Pair<T, N<T>>), then b: N<T>?
+  = help: link through a class, a list, or an enum of your own, which boxes a payload that holds the enum; a record and 'T?' are never boxed
+
+For more information about this error, try `neura explain E0448`.

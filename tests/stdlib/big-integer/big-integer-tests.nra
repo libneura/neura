@@ -1,10 +1,10 @@
-let big = import:Std.Math.BigInteger;
-let comparable = import:Std.Core.Comparable;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Math.BigInteger as big;
+import Std.Core.Comparable as comparable;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // BigInteger members with literal expectations (Stdlib.md section 10.2).
 let BigIntegerTests = module (
@@ -47,11 +47,11 @@ let BigIntegerTests = module (
         check("0", big.of_int64(0));
         check("18446744073709551615", big.of_uint64(18446744073709551615));
         check("4294967296", big.of_uint64(4294967296));
-        let limbs: uint32[list] = new([1, 2, 0, 0]);
+        let limbs: List<uint32> = new([1, 2, 0, 0]);
         let built = new big.BigInteger(-7, limbs);
         check("-8589934593", built);
         test.assert_equal_int32(-1, built.sign());
-        let empty: uint32[list] = new([0, 0]);
+        let empty: List<uint32> = new([0, 0]);
         test.assert(new big.BigInteger(1, empty).is_zero());
     };
 
@@ -97,7 +97,7 @@ let BigIntegerTests = module (
         check("0", of("6").floor_mod(of("-3")));
         check("-3", of("7").divide(of("-2")));
         check("1", of("7").remainder(of("-2")));
-        let [q, r] = of("-7").divide_and_remainder(of("-2"));
+        let (q, r) = of("-7").divide_and_remainder(of("-2"));
         check("3", q);
         check("-1", r);
         check("0", a.add(of("7")));
@@ -106,6 +106,14 @@ let BigIntegerTests = module (
         // Operands are unchanged.
         check("-7", a);
         check("2", b);
+    };
+
+    let check_inverse = func(expected: string, value: big.BigInteger, modulus: big.BigInteger) -> void {
+        let inverse = value.mod_inverse(modulus);
+        if (inverse == nil) {
+            trap_with_message("expected a modular inverse");
+        }
+        check(expected, inverse);
     };
 
     export let test_pow_gcd_mod = func() -> void {
@@ -121,9 +129,9 @@ let BigIntegerTests = module (
         check("0", of("4").mod_pow(of("13"), big.One));
         check("1", of("4").mod_pow(big.Zero, of("497")));
         check("6", of("-1").mod_pow(of("3"), of("7")));
-        check("5", of("3").mod_inverse(of("7")));
-        check("2", of("-3").mod_inverse(of("7")));
-        check("0", of("3").mod_inverse(big.One));
+        check_inverse("5", of("3"), of("7"));
+        check_inverse("2", of("-3"), of("7"));
+        check_inverse("0", of("3"), big.One);
         test.assert(of("2").mod_inverse(of("4")) == nil);
         test.assert(big.Zero.mod_inverse(of("5")) == nil);
     };
@@ -170,7 +178,6 @@ let BigIntegerTests = module (
         test.assert(of("4294967296").compare_to(of("4294967295")) == ordering.Ordering.Greater);
         test.assert(of("10").equals(big.Ten));
         test.assert(!of("10").equals(of("-10")));
-        test.assert(!big.Ten.equals(nil));
         let other: class = big.Ten;
         test.assert(of("10").equals(other));
         test.assert_equal_uint64(0, big.Zero.hash_code() as uint64);

@@ -13,7 +13,7 @@ Each archive holds the tools of its components, a manifest for each component, a
 On Linux, on macOS, and on Windows inside a WSL 2 distribution:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://github.com/Kayyo321/neura/releases/latest/download/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/libneura/neura/releases/latest/download/install.sh | sh
 ```
 
 The SDK installation includes `neura build`, `run`, `test`, and `decompile`, with the standard library. On Linux it also includes the native launchers for `build --native`. [C imports](#supported-platforms) need system packages, and `neura doctor` names them.
@@ -30,7 +30,7 @@ A release without `neura-components.txt` (0.2 and earlier) is installed from its
 It writes only under the install root and the bin directory, never uses `sudo`, and never edits a shell startup file. It needs `curl`, `tar`, and `sha256sum` or `shasum`. To read the script before running it, download it first:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSLO https://github.com/Kayyo321/neura/releases/latest/download/install.sh
+curl --proto '=https' --tlsv1.2 -fsSLO https://github.com/libneura/neura/releases/latest/download/install.sh
 sh install.sh
 ```
 
@@ -48,20 +48,20 @@ When the script is piped, options follow `sh -s --`, as in `... | sh -s -- --com
 In Windows PowerShell 5.1 or PowerShell 7, install the latest stable release with a Windows archive:
 
 ```powershell
-irm https://github.com/Kayyo321/neura/releases/latest/download/install.ps1 | iex
+irm https://github.com/libneura/neura/releases/latest/download/install.ps1 | iex
 ```
 
 For a release candidate, use its release's `install.ps1` asset and pass the same version explicitly. For example, once `v0.3.0-rc.2` is published:
 
 ```powershell
-& ([scriptblock]::Create((irm https://github.com/Kayyo321/neura/releases/download/v0.3.0-rc.2/install.ps1))) -Version 0.3.0-rc.2
+& ([scriptblock]::Create((irm https://github.com/libneura/neura/releases/download/v0.3.0-rc.2/install.ps1))) -Version 0.3.0-rc.2
 ```
 
 Use the script-block form to pass `-Components runtime` for Neura-runtime, `-Components 'sdk,service'` for both products, `-Force` to reinstall a generation, or `-Source` to read release files from an HTTPS URL or a local directory. The default is `-Components sdk`. To inspect the script before running it, download the `install.ps1` asset to a file with `Invoke-WebRequest -OutFile`.
 
 The release asset is [`packaging/bootstrap.ps1`](../packaging/bootstrap.ps1). It uses Windows' `curl.exe` and `tar.exe`, checks each archive's size and SHA-256 against `neura-components.txt`, and verifies build provenance when `gh` is signed in. It installs into `%LOCALAPPDATA%\Neura` on NTFS without administrator rights. `NEURA_INSTALL_ROOT` overrides the root. The installer adds `<root>\current\bin` to your user `Path`. Open a new terminal, then run `neura --version` and `neura doctor`. Use `-NoPathUpdate` to keep your user `Path` as it is.
 
-Neura 0.3.0's Windows binaries and PowerShell installers are unsigned. Microsoft Defender SmartScreen may warn about unrecognized downloads, and Smart App Control on Windows 11 can block unsigned binaries and DLLs. Verify the [archive checksum and build provenance](CodeSigning.md#what-a-user-can-verify). If your device's policy blocks execution, stop the native install and use a supported environment that permits it, such as the Linux archive in WSL 2 where available. [Microsoft's guidance on app reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
+Neura 0.3.1's Windows binaries and PowerShell installers are unsigned. Microsoft Defender SmartScreen may warn about unrecognized downloads, and Smart App Control on Windows 11 can block unsigned binaries and DLLs. Verify the [archive checksum and build provenance](CodeSigning.md#what-a-user-can-verify). If your device's policy blocks execution, stop the native install and use a supported environment that permits it, such as the Linux archive in WSL 2 where available. [Microsoft's guidance on app reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ## Supported platforms
 
@@ -71,19 +71,19 @@ A release has SDK and runtime archives for each supported target.
 | --- | --- | --- | --- |
 | Linux on x86-64 | `x86_64-linux-gnu` | glibc 2.39 or newer | Every feature. Built and tested on Ubuntu 24.04. |
 | Linux on arm64 | `aarch64-linux-gnu` | glibc 2.39 or newer | Every feature. Built and tested on Ubuntu 24.04. C imports map `char` to `uint8` here, as the platform's C compilers do. |
-| Windows on x86-64 | `x86_64-windows-msvc` | Windows 10 version 2004 (build 19041) or later, Windows 11, or Windows Server 2022 or later | Native SDK and runtime. The interpreter runs `.nvr` images. JIT, `build --native`, desktop hosting, TLS, HTTP/2 and PostgreSQL are deferred. |
+| Windows on x86-64 | `x86_64-windows-msvc` | Windows 10 version 2004 (build 19041) or later, Windows 11, or Windows Server 2022 or later | Native SDK and runtime. The interpreter runs `.nvr` images, and there is no JIT ([NVM](runtime/NVM.md#native-compilation)). `neura build --native` makes a PE executable ([Standalone executables](lang/Standalone.md)), and desktop targets build, run and package as `.zip` ([Desktop applications](apps/Desktop.md)). The server host serves HTTPS and HTTP/2, and SQLite works; there is no PostgreSQL provider ([server host](runtime/ServerHost.md#release-archives)). |
 | macOS on Apple silicon | `aarch64-apple-darwin` | macOS 15 or newer | Built and tested on macOS 15. No native launcher: `neura build --native` reports that and stops. |
 | macOS on Intel | `x86_64-apple-darwin` | macOS 15 or newer | The same. |
 
 The archives need nothing else from the system. On Linux, `neura` and the native launchers carry the C++ runtime and libffi, and the release workflow fails if either file needs a library other than the C library, or a C library newer than glibc 2.39. On macOS, `neura` carries libffi and needs only libraries that are part of macOS, which the workflow also checks. Distributions with an older glibc, such as Debian 12 and Ubuntu 22.04, and distributions with another C library, such as Alpine, are not supported by the archives.
 
-Linux and macOS archives link the server components statically, so [`neura-server-host`](runtime/ServerHost.md#release-archives) serves HTTPS and HTTP/2 and [`Std.Data.Sql`](runtime/Sql.md) reaches PostgreSQL as well as SQLite with nothing more installed. They contain OpenSSL 3.5.9 (TLS for the host, `Std.Net.Tls` and libpq), nghttp2 1.71.0 (HTTP/2) and libpq 18.7, built from the sources [the server component lock](../packaging/server-components.lock.toml) pins. Their licence texts are in `share/doc/neura/third-party`. Their C functions are not exported (on macOS some of OpenSSL's assembly routines still are), so a program that loads its own OpenSSL or libpq through a C import binds to its own copy. The archives' OpenSSL reads its configuration from `/etc/ssl/openssl.cnf` and its trust anchors from `/etc/ssl/cert.pem` and `/etc/ssl/certs`, where Debian and Ubuntu (`/etc/ssl/certs`) and macOS (`/etc/ssl/cert.pem`) keep them. On systems that keep them elsewhere, such as Fedora (`/etc/pki/tls`), set `SSL_CERT_FILE` or `SSL_CERT_DIR` for a client that verifies with the system's trust anchors. `OPENSSL_CONF` names another configuration file. Windows supports HTTP/1.1 and SQLite in 0.3.0.
+The archives of all three targets link OpenSSL and nghttp2 statically, so [`neura-server-host`](runtime/ServerHost.md#release-archives) serves HTTPS and HTTP/2 with nothing more installed. The Linux and macOS archives also link libpq, so [`Std.Data.Sql`](runtime/Sql.md) reaches PostgreSQL as well as SQLite; the Windows archives have SQLite only. The components are OpenSSL 4.1.0 (TLS for the host, `Std.Net.Tls` and, where present, libpq), nghttp2 1.71.0 (HTTP/2) and libpq 18.7, built from the sources [the server component lock](../packaging/server-components.lock.toml) pins. Their licence texts are in `share/doc/neura/third-party`. Their C functions are not exported (on macOS some of OpenSSL's assembly routines still are), so a program that loads its own OpenSSL or libpq through a C import binds to its own copy. The archives' OpenSSL reads its configuration from `/etc/ssl/openssl.cnf` and its trust anchors from `/etc/ssl/cert.pem` and `/etc/ssl/certs`, where Debian and Ubuntu (`/etc/ssl/certs`) and macOS (`/etc/ssl/cert.pem`) keep them. On systems that keep them elsewhere, such as Fedora (`/etc/pki/tls`), set `SSL_CERT_FILE` or `SSL_CERT_DIR` for a client that verifies with the system's trust anchors. `OPENSSL_CONF` names another configuration file. On Windows the TLS provider of `Std.Net.Tls` takes its trust anchors from the Windows `ROOT` store ([NVM](runtime/NVM.md)).
 
 Optional features need more, and `neura doctor` reports each one:
 
 | Feature | Needs |
 | --- | --- |
-| C imports (`import:c`) | libclang and Clang's builtin headers. On Debian and Ubuntu install `libclang1-19` and `libclang-common-19-dev`. On macOS the Xcode Command Line Tools (`xcode-select --install`) supply libclang and the SDK's headers. On Windows use libclang 14–21, for example the DLL from the Visual Studio C++ Clang tools, and set `NEURA_LIBCLANG` to its full path. Windows 0.3.0 supports loading and reading headers with libclang and refuses linking C imports. Linking on Linux and macOS also needs a C compiler. |
+| C imports (`import c(...)`) | libclang and Clang's builtin headers. On Debian and Ubuntu install `libclang1-19` and `libclang-common-19-dev`. On macOS the Xcode Command Line Tools (`xcode-select --install`) supply libclang and the SDK's headers. On Windows use libclang 14–21, for example the DLL from the Visual Studio C++ Clang tools, and set `NEURA_LIBCLANG` to its full path. On Windows, linking takes static x86-64 COFF archives or objects ([Foreign interop](lang/ForeignInterop.md#c-imports)). Linking also needs a C compiler on every target. |
 | GPU execution | The release archives are built without the GPU backend. Build from source with the Vulkan headers and `glslangValidator` to get it. |
 | `neura update` | `curl` and `tar` (the copies in `System32` on Windows), and `gh` to verify build provenance. |
 | The service (`neurad`) | Neura-runtime, installed alone or with the SDK. |
@@ -109,7 +109,7 @@ The `core` files are byte-identical in the archives of one target. The one-line 
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS      # on macOS: shasum -a 256 -c SHA256SUMS
-gh attestation verify neura-sdk-<version>-<target>.tar.gz --repo Kayyo321/neura
+gh attestation verify neura-sdk-<version>-<target>.tar.gz --repo libneura/neura
 tar -xzf neura-sdk-<version>-<target>.tar.gz
 cd neura-sdk-<version>-<target>
 ./install.sh                                    # or: ./install.sh --add ../neura-runtime-<version>-<target>
@@ -148,7 +148,7 @@ The installer refuses to:
 
 A refusal changes nothing. A different version, or another build of the same version, is another generation; the installation switches to it and keeps the one before as the previous generation.
 
-On Windows, download `neura-sdk-<version>-x86_64-windows-msvc.tar.gz` or `neura-runtime-<version>-x86_64-windows-msvc.tar.gz` and `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256 <archive>` and compare the result to the corresponding entry. Run `gh attestation verify <archive> --repo Kayyo321/neura`, then `tar.exe -xzf <archive>`. Run `install.cmd` from the unpacked directory, or run its `install.ps1` if your PowerShell execution policy permits it. Pass `-Add <directory>` to `install.ps1` to add the second archive of the same build or `-NoPathUpdate` to skip the user `Path` change. Archive verification on Windows checks sizes and digests; the POSIX mode fields are retained in manifests for reproducibility.
+On Windows, download `neura-sdk-<version>-x86_64-windows-msvc.tar.gz` or `neura-runtime-<version>-x86_64-windows-msvc.tar.gz` and `SHA256SUMS`. Use `Get-FileHash -Algorithm SHA256 <archive>` and compare the result to the corresponding entry. Run `gh attestation verify <archive> --repo libneura/neura`, then `tar.exe -xzf <archive>`. Run `install.cmd` from the unpacked directory, or run its `install.ps1` if your PowerShell execution policy permits it. Pass `-Add <directory>` to `install.ps1` to add the second archive of the same build or `-NoPathUpdate` to skip the user `Path` change. Archive verification on Windows checks sizes and digests; the POSIX mode fields are retained in manifests for reproducibility.
 
 ## Layout
 
@@ -293,7 +293,7 @@ neura update --nightly
 | --- | --- |
 | `--check` | Report only. |
 | `--nightly` | Include GitHub prereleases when selecting the newest version. Works with `--check` and `--require-attestation`. A non-default `--source` overrides GitHub discovery and continues to read exactly that source's metadata. |
-| `--source <location>` | Where the release metadata and the archives are. An `https://` URL, or a local directory. The default is `https://github.com/Kayyo321/neura/releases/latest/download`. A URL with any other scheme, including `http://`, is rejected. |
+| `--source <location>` | Where the release metadata and the archives are. An `https://` URL, or a local directory. The default is `https://github.com/libneura/neura/releases/latest/download`. A URL with any other scheme, including `http://`, is rejected. |
 | `--require-attestation` | Fail unless build provenance is verified, for every archive fetched. Without `gh` on `PATH` this fails before anything is downloaded, and with a `gh` that is not signed in it fails before anything is installed. With a local directory source, it also runs the check that is otherwise skipped. |
 | `--components <set>` | Change the set: `sdk`, `runtime` (`core` and `service`) or `sdk,service`. Removing a component fetches nothing. Adding one fetches the archive of the installed version from that version's own release (`releases/download/v<version>`, or `--source`) and requires its build to be the installed one; otherwise it stops with `<archive> is build <a>; the installation is build <b>. Update first, then add the component`. Every change of components makes a new generation. |
 | `--terminate` | With `--components` that removes `service`: first stop the applications of this installation's service, as `neura runtime shutdown --terminate` does. Without it, a removal that affects running applications is refused. |
@@ -337,7 +337,7 @@ A failure at steps 3 to 7 removes the staging directory and leaves the installat
 | --- | --- | --- |
 | Size and SHA-256 of each archive against `neura-components.txt` | Always. The metadata arrives over HTTPS. | Always. The metadata is read from the directory. |
 | Every file against the component manifests | Always | Always |
-| Build provenance: `gh attestation verify <file> --repo Kayyo321/neura` | When `gh` is on `PATH`. A failure aborts the update. | Only with `--require-attestation`. |
+| Build provenance: `gh attestation verify <file> --repo libneura/neura` | When `gh` is on `PATH`. A failure aborts the update. | Only with `--require-attestation`. |
 | Without `gh`, or with `gh` not signed in | A line says that build provenance was not verified and that integrity rests on the SHA-256 from the metadata fetched over HTTPS. With `--require-attestation` the update stops with status 1. | The same line, or with `--require-attestation` status 1. |
 
 The update prints which verifications ran. A SHA-256 taken from the same place as the archive detects corruption and tampering in transit. It does not detect a replaced release, because whoever can replace the archive can replace the digest. Build provenance covers that case: it proves the file was produced by the repository's workflow. Install `gh` and run `neura doctor` to see whether it is available.
@@ -437,7 +437,7 @@ It prints the line only when all of these hold:
 - `<root>/update-check.txt` records a newer version than the running one;
 - the command is not `run`, `test`, `update`, `uninstall`, `doctor`, `help`, or `--version`, and it succeeded.
 
-On an unmigrated installation the line is the migration instruction instead, and nothing is written. `update-check.txt` holds `neura-update-check 1`, `checked <unix seconds>`, and `latest <version>`. Under the same conditions, at most once every 7 days, `neura` refreshes it after the command's own work is done. The refresh is one HTTPS GET of `https://github.com/Kayyo321/neura/releases/latest/download/neura-release.txt`, made by `curl` with a 2 second limit. The request carries `curl`'s default headers and no identifier, no install ID, and no data from your machine, and Neura collects nothing. GitHub sees the request as it sees any download. A failure is silent and still records the time of the attempt.
+On an unmigrated installation the line is the migration instruction instead, and nothing is written. `update-check.txt` holds `neura-update-check 1`, `checked <unix seconds>`, and `latest <version>`. Under the same conditions, at most once every 7 days, `neura` refreshes it after the command's own work is done. The refresh is one HTTPS GET of `https://github.com/libneura/neura/releases/latest/download/neura-release.txt`, made by `curl` with a 2 second limit. The request carries `curl`'s default headers and no identifier, no install ID, and no data from your machine, and Neura collects nothing. GitHub sees the request as it sees any download. A failure is silent and still records the time of the attempt.
 
 To turn the notice and the check off, set `NEURA_NO_UPDATE_CHECK=1` in your environment. `CI=1` has the same effect, and neither runs when the streams are not terminals. `neura doctor` shows whether notices are on in the environment it runs in.
 
@@ -459,7 +459,7 @@ To turn the notice and the check off, set `NEURA_NO_UPDATE_CHECK=1` in your envi
 
 The CTest entries above run on Linux and macOS, on x86-64 and arm64. The release workflow then runs [the lifecycle checks](ReleaseProcess.md#what-the-release-workflow-checks) on the packed archives, including the update from the published `v0.2.1-rc.3` and `v0.2.0` with their own 0.2 clients, and for a release candidate runs the one-line install command against the published files, which covers a download over HTTPS and `gh attestation verify`.
 
-On Linux and macOS the release workflow also runs the server host's HTTPS, HTTP/2 and h2c checks through `curl` (check 15). Windows qualification runs on `windows-2022` and checks the native installer and installed archives. The [release process](ReleaseProcess.md#what-the-release-workflow-checks) lists the Windows exceptions. The workflow uses a local release source for `neura update`, so the HTTPS update download, update notice in a terminal, and interactive `uninstall` prompt are manual checks.
+The release workflow also runs the server host's HTTPS, HTTP/2 and h2c checks through `curl` (check 15) on all three targets; on Windows the same check requires a `postgresql://` pool to be refused as the Windows limit. Windows qualification runs on `windows-2022` and checks the native installer, the installed archives and a `--native` executable. The [release process](ReleaseProcess.md#what-the-release-workflow-checks) lists the Windows exceptions. The workflow uses a local release source for `neura update`, so the HTTPS update download, update notice in a terminal, and interactive `uninstall` prompt are manual checks.
 
 ## Build from source
 

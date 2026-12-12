@@ -1,0 +1,6 @@
+// An initializer cannot call a method of its class.
+let Window = class (
+    export let width: int = 4;
+    export let area: int = measure();
+    export let measure = func() -> int => width * 2;
+);

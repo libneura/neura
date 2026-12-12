@@ -1,0 +1,9 @@
+error[E0602]: a value of type H is not transferable, so it cannot be given to a spawned task
+  --> $DIR/task-holder.nra:17:23
+   |
+17 |         spawn replace(h);
+   |                       ^ not transferable
+   |
+   = note: tasks may share an instance of a class marked .Immutable, or of a monitor, whose exported methods are 'synchronized'
+
+For more information about this error, try `neura explain E0602`.

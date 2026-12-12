@@ -1,6 +1,6 @@
 # Neura documentation
 
-This documentation describes Neura 0.2.0. `neura --version` prints the installed version ([Install](Install), [Tooling](Tooling#version-install-and-update)); a build from a checkout reports the version in the repository's `VERSION` file with `-dev` added. The [changelog](https://github.com/Kayyo321/neura/blob/main/CHANGELOG.md) lists what changed in each version.
+This documentation describes Neura 0.3.1. `neura --version` prints the installed version ([Install](Install), [Tooling](Tooling#version-install-and-update)); a build from a checkout reports the version in the repository's `VERSION` file with `-dev` added. The [changelog](https://github.com/libneura/neura/blob/main/CHANGELOG.md) lists what changed in each version.
 
 Neura is a statically typed language whose compiler translates programs into deterministic neuron circuits. Its toolchain builds executable images, runs them in the Neura Virtual Machine, and provides tools to inspect and decompile those images.
 
@@ -25,4 +25,4 @@ The [project design](Project) describes stage boundaries and the execution model
 
 ## Reading this documentation
 
-The repository's [language specification](https://github.com/Kayyo321/neura/tree/main/docs/lang) and [project design](https://github.com/Kayyo321/neura/blob/main/docs/Project.md) are the source of truth. This wiki presents those documents for navigation and includes a circuit introduction. When the wiki and repository differ, consult the repository files. The [feature status](Status) page lists what is supported, what is outside this release, and the open language decisions; examples illustrate the language and are not conformance guarantees unless backed by tests. The [release checklist](Release) maps features to verification.
+The repository's [language specification](https://github.com/libneura/neura/tree/main/docs/lang) and [project design](https://github.com/libneura/neura/blob/main/docs/Project.md) are the source of truth. This wiki presents those documents for navigation and includes a circuit introduction. When the wiki and repository differ, consult the repository files. The [feature status](Status) page lists what is supported, what is outside this release, and the open language decisions; examples illustrate the language and are not conformance guarantees unless backed by tests. The [release checklist](Release) maps features to verification.

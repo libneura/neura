@@ -1,0 +1,7 @@
+// A record declared in another file has its components in a pattern: the
+// positional form lists all of them (E0426).
+import Lib.Pub as pub;
+
+const read = func(a: pub.Account) -> int => match (a) {
+    pub.Account(id) => id,
+};

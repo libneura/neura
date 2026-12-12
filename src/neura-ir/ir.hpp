@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,6 +15,7 @@
 namespace neura {
 
 struct ParsedFile;
+struct Expr;
 struct LinkedImports;
 
 using SymbolId = std::size_t;
@@ -24,7 +26,21 @@ enum class TypeKind {
     Tuple,
     // NeuraIR 1.12 (docs/design/Matching030.md): one value of a fixed set
     // of types together with which type it is (any.hpp).
-    Any
+    Any,
+    // NeuraIR minor nir_char_minor (docs/lang/Types.md, Characters): one Unicode scalar
+    // value, a code point in 0..0x10FFFF that is not a surrogate. It is not
+    // an integer: no arithmetic, and `as` converts it only to and from
+    // uint32. The converter gives it one uint32 word.
+    Char,
+    // NeuraIR nir_value_records_minor (value_record.hpp): a value record,
+    // a nominal value type whose words are its components'. `symbol` is the
+    // record's declaration (a class symbol carrying class.record) and
+    // `arguments` its type arguments (none after specialization, which
+    // names the record's instance). Its words are laid out as the tuple of
+    // its components' types.
+    // Its kind follows Char so that a file without records keeps its bytes;
+    // the reader checks each kind against its own minor (type_minor).
+    Record
 };
 
 struct IrType {
@@ -36,6 +52,10 @@ struct IrType {
     bool operator==(const IrType&) const = default;
 };
 
+#include "law_records.inc"
+
+inline constexpr std::size_t default_proof_fuel = 1000000;
+
 // Callable references to named declarations and built-in methods have no
 // structural signature. Function values list parameter types then the result.
 inline bool is_function_value(const IrType& type) {
@@ -44,12 +64,21 @@ inline bool is_function_value(const IrType& type) {
 
 enum class SymbolKind {
     File, Module, Class, Alias, Import, Field, Function, Parameter, Local, Global,
-    TypeParameter, Enum, Variant, Interface
+    TypeParameter, Enum, Variant, Interface, Law
 };
 
 struct IrHostBinding {
     std::string name;
     std::uint32_t version = 0;
+    // NeuraIR 1.20: a starting binding, whose declared result is
+    // Std.Concurrent.Internal.Started.Started<T>. Its call starts the request
+    // without waiting (NVR request-start) and yields the request's uint64
+    // handle, which lowering wraps in Started<T>; the service succeeds with
+    // `success`, T or void when T is Unit, and fails with a uint32 code.
+    // Specialization replaces Started<T> with an instance class, so the
+    // binding keeps T itself.
+    bool started = false;
+    IrType success{TypeKind::Void, "void", no_symbol, {}};
 };
 
 enum class VariadicKind { None, Typed, Untyped };
@@ -117,7 +146,6 @@ struct IrSymbol {
     // Source-level signatures needed when another compilation imports this IR.
     SymbolId overload_group = no_symbol;
     VariadicKind variadic = VariadicKind::None;
-    bool user_cast = false;
     SymbolId singleton_instance = no_symbol;
     // NeuraIR 1.10. Registered attributes in the order they were attached.
     std::vector<IrAttribute> attributes{};
@@ -128,6 +156,11 @@ struct IrSymbol {
 // Class-owned namespace for class-level storage and receiver-free functions.
 inline constexpr const char* static_scope_name = "$static";
 
+// The text lowering gave an omitted nil default while a class parameter
+// could default to nil; IR written then may still carry it, and a nil
+// default is no default now (Lowering::has_default).
+inline constexpr std::string_view default_argument_nil = "$default_nil";
+
 inline bool is_static_scope(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Module && symbol.name == static_scope_name;
 }
@@ -136,6 +169,10 @@ inline bool is_static_initializer(const IrSymbol& symbol) {
     return symbol.kind == SymbolKind::Function && symbol.name == "$static_init";
 }
 
+// An operation that transfers control out of the region it stands in, as
+// Return, Yield, Break and Continue do, must also be named by `leaving` in
+// verifier.cpp, which keeps a derived constructor from leaving before its
+// base's constructor runs.
 enum class IrOp {
     Initialize, Store, Load, Reference, Receiver, Field, Index, Collection,
     Integer, Float, String, Boolean, Unary, Binary, ShortCircuit,
@@ -168,12 +205,9 @@ enum class IrOp {
     // for the operation its text names; the scheduler defines each
     // operation's arguments and result.
     TaskScope, Spawn, SchedulerCall,
-    // Class hooks (docs/design/Hooks030.md). Present only after
-    // elaborate_class_hooks and never written to .nir. HookRead is one read
-    // event on its operand's value; HookAdmit is one admission of its
-    // operand to a destination of the node's type, whose previous value is
-    // what its parent writes over, or the field `symbol` names.
-    HookRead, HookAdmit,
+    // 64 and 65 are retired and never reused: they were the class hook
+    // events HookRead and HookAdmit, which no .nir file holds. The reader
+    // refuses both tags (nir_format.cpp).
     // NeuraIR 1.12 (docs/design/Matching030.md, any.hpp). AnyPack has one
     // operand of a type an `any` can hold and yields an `any`. AnyTag
     // yields the uint32 tag of its `any` operand. AnyUnpack yields the
@@ -181,7 +215,7 @@ enum class IrOp {
     // a constant local inside the region that a Branch or SelectValue
     // selects when that local's AnyTag equals the tag of the node's type; a
     // reference is unpacked as the root class.
-    AnyPack, AnyTag, AnyUnpack,
+    AnyPack = 66, AnyTag, AnyUnpack,
     // NeuraIR nir_records_minor (docs/design/Records030.md, Static interface
     // requirements). A call of a static requirement through a type: its
     // symbol is the bodyless static function of an interface, its one type
@@ -216,7 +250,18 @@ enum class IrOp {
     // prepare_reflection makes it from the call before specialization and
     // expand_reflection replaces it with existing operations after it, so it
     // is never written to .nir and never reaches conversion.
-    Reflect = 75
+    Reflect = 75,
+    // NeuraIR 1.17. Produces an independently owned, private handle to the
+    // storage of a live Std.Core.Cell. Its result and operand share a type.
+    RetainCellStorage = 76,
+    // NeuraIR 1.18. Produces a private handle to the storage of a live class
+    // instance that a shared pointer owns, so that destroy through another
+    // handle cannot invalidate it. Its result and operand share a type.
+    RetainObjectStorage = 77,
+    // NeuraIR 1.19. Registers the soft-pointer cell of a shared target with
+    // the runtime, which clears the cell when the heap limit would otherwise
+    // be exceeded. Its result is its operand.
+    RegisterSoftCell = 78
 };
 
 // A MakeClosure (or its specialized Allocate) carries the written
@@ -224,6 +269,11 @@ enum class IrOp {
 // function; a bare bound value records the receiver form for diagnostics.
 inline constexpr std::string_view bound_closure = "$bound";
 inline constexpr std::string_view owned_lambda = "$new_func";
+// The reason of the trap that ends a match with no arm for the value
+// (Types.md, Match). Every value of the subject's type matches an arm, so
+// only a forged artifact reaches it. A law's prover decides the trap's
+// branch from its own facts, never from this text (law_core.cpp).
+inline constexpr std::string_view unmatched_trap_reason = "no match arm matches the value";
 // A bare generator expression (docs/design/Lifetime030.md): a capturing one
 // that escapes needs `new iterator` (E0479). `new iterator` is owned_lambda.
 inline constexpr std::string_view generator_closure = "$iterator";
@@ -292,6 +342,11 @@ struct IrStaticConstant {
     IrNode value;
 };
 
+// The directory of the virtual file names of the modules the C import stage
+// generates: <c-import>/<header's path>.<Module>.nra. A name starting with '<'
+// is synthetic, so no source map takes a directory from it.
+inline constexpr std::string_view c_import_directory = "<c-import>";
+
 // What a C import needs linked into the image (ForeignInterop.md): the
 // header, the static libraries and object files given with it, the C source
 // of wrappers for its static inline functions, and the symbols its
@@ -341,6 +396,14 @@ struct IrBundleFile {
     std::string contents;
 };
 
+// A specialized instance of a generic declaration, or a function-value class
+// (generic no_symbol) with its signature's types (IrProgram::instances).
+struct IrInstance {
+    SymbolId instance = no_symbol;
+    SymbolId generic = no_symbol;
+    std::vector<IrType> arguments;
+};
+
 struct IrProgram {
     std::vector<IrSymbol> symbols;
     std::vector<IrBody> bodies;
@@ -358,15 +421,50 @@ struct IrProgram {
     // information from lowering, for navigation and rename; not part of a
     // .nir file, and later stages leave it as lowering wrote it.
     std::vector<std::pair<Span, SymbolId>> name_uses{};
-    // Set by elaborate_class_hooks on a program whose events it derived; not
-    // part of a .nir file.
-    bool hooks_elaborated = false;
+    // Set by erase_value_records (value_record.hpp), after which a record
+    // is built by Tuple and read by Project; not part of a .nir file.
+    bool records_erased = false;
     std::vector<DerivedCodec> derived_codecs{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not
     // part of a .nir file: a build from source writes them.
     std::vector<IrBundleFile> bundle_files{};
     std::vector<std::string> stylesheet_links{};
+    // Checked in lowering and on artifact input, then removed before execution.
+    std::vector<IrLawRecord> laws{};
+    // Each specialized class of the trusted Std.Core.Pointer module and its
+    // type argument, the pointee, which the class's own type no longer
+    // carries after specialization. Set by specialization; not part of a
+    // .nir file, which holds IR as lowered.
+    std::vector<std::pair<SymbolId, IrType>> pointer_pointees{};
+    // Set by erase_reference_optionals, never written to .nir: the symbols
+    // whose declared type was a C? that the pass made one word (its type is
+    // now C), ascending. The converter records them as possibly nil in the
+    // image's OPTN section.
+    std::vector<SymbolId> one_word_optional_symbols{};
+    // The symbol count when that pass ran, or no_symbol if it did not: a
+    // later symbol, such as one a later pass adds, was not seen by it, and
+    // the converter records no nullability for it.
+    SymbolId one_word_optional_seen = no_symbol;
+    // Each specialized instance of the library's Optional and its written
+    // payload type, set by specialization (never written to .nir). Later
+    // stages read optionality from here and do not recognise the library
+    // declaration themselves.
+    std::map<SymbolId, IrType> optional_instances{};
+    // Where the program instantiated each instance of a generic declaration
+    // and each body specialization copied, at the start of its chain of
+    // instantiations. Set by specialization (never written to .nir), read
+    // only to report a diagnostic at the program's code.
+    std::map<SymbolId, Span> instantiation_sites{};
+    // Each specialized instance of a generic class, interface or enum, with
+    // the generic declaration it copies and its type arguments, which the
+    // instance's own type no longer carries, and each class that holds a
+    // function value of one signature, with no generic declaration and the
+    // signature's parameter and result types. Set by specialization;
+    // reflection keeps an instance of a library-internal declaration or with
+    // a library-internal argument out of its universe. Not part of a .nir
+    // file.
+    std::vector<IrInstance> instances{};
 };
 
 // The source loader can supply this trusted library file and retry lowering.
@@ -391,9 +489,16 @@ bool uses_tasks(const IrProgram& program);
 void insert_polls(IrProgram& program);
 
 IrProgram lower(const std::vector<ParsedFile>& files);
-IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked);
+IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked,
+                std::size_t proof_fuel = default_proof_fuel);
+// For tests only: `probe` is called with each expression lowering lowers,
+// before it is lowered (null, the default, for none). A test uses it to
+// report a retired form (report_retired_form) at a chosen expression.
+void set_lowering_probe_for_testing(void (*probe)(const Expr& expr));
 IrProgram builtin_class_ir();
 IrProgram builtin_reference_ir(const std::string& name, const Span& span);
 void print_ir(std::ostream& output, const IrProgram& program);
+// The text form of an operation in the IR listing.
+std::string_view ir_op_spelling(IrOp op);
 
 } // namespace neura

@@ -1,16 +1,16 @@
 // sizes: 10240 20480
 // scaling: 2.1
 // Hashes n bytes with Sha256.of and checks the digest length.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let sha256 = import:Std.Digest.Sha256;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Digest.Sha256 as sha256;
 
 export let Sha256Benchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let i = 0; i < n; i = i + 1) {
             bytes.append((i % 251) as uint8);
         }

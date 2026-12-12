@@ -1,0 +1,2 @@
+// A component may be written `let`; it is assigned only through a writable place.
+const P = record (let x: int);

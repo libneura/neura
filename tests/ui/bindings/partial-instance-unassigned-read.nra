@@ -1,0 +1,9 @@
+// A constructor reads a field through 'instance' only after assigning it.
+let Box = class (
+    export let size: int;
+    export let twice: int;
+    export let init = func(start: int) {
+        twice = instance.size * 2;
+        size = start;
+    };
+);

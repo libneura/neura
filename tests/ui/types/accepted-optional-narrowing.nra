@@ -1,0 +1,66 @@
+// A read of an optional local or parameter that a test proves present has
+// the payload type (Types.md, Narrowing): after `!= nil`, `== nil` with an
+// early return, `&&`, `||`, `!`, the arms of an `if` expression, a loop
+// test, a `match` guard, a loop left by `break`, and across `yield`.
+import * from Std.Core.Optional;
+
+let Node = class (
+    export let value: int = 0;
+    export let next: Node? = nil;
+);
+
+const not_nil = func(x: int?) -> int {
+    if (x != nil) { return x + 1; }
+    return 0;
+};
+const early = func(x: int?) -> int {
+    if (x == nil) { return 0; }
+    return x + 2;
+};
+const both = func(x: int?) -> bool => x != nil && x > 3;
+const either = func(x: int?) -> bool => x == nil || x > 3;
+const pick = func(x: int?) -> int => if (x != nil) x else -1;
+const negated = func(x: int?) -> int {
+    if (!(x == nil)) { return x; }
+    return -2;
+};
+const sum = func(first: Node?) -> int {
+    let total = 0;
+    let node = first;
+    while (node != nil) {
+        total += node.value;
+        node = node.next;
+    }
+    return total;
+};
+const set_first = func(node: Node?) {
+    if (node != nil) { node.value = 40; }
+};
+const local = func() -> int {
+    let y: int? = 4;
+    if (y == nil) { return 0; }
+    let g = y * 2;
+    return g;
+};
+
+const guard = func(x: int?, k: int?) -> int => match (k) {
+    Optional.Some(v) if (x != nil) => x + v,
+    _ => 0,
+};
+const arms = func(x: int?) -> int => if (x == nil) 0 else x + 1;
+const gen = iterator(x: int?) -> int {
+    if (x == nil) {
+        return;
+    }
+    yield x;
+    yield x + 1;
+};
+const found = func(x: int?) -> int {
+    loop {
+        if (x != nil) {
+            break;
+        }
+        return 0;
+    }
+    return x;
+};

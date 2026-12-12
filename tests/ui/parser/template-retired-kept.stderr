@@ -1,0 +1,9 @@
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+ --> $DIR/template-retired-kept.nra:9:17
+  |
+9 |                 unless c;
+  |                 ^^^^^^ retired guard after the value
+  |
+  = help: write the guard first, as in 'return unless (ready) value;'
+
+For more information about this error, try `neura explain E0280`.

@@ -1,0 +1,25 @@
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-commented.nra:4:5
+  |
+4 |     import:Std.Time.Duration;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-commented.nra:6:15
+  |
+6 |     results = import:Std.Core.Result;
+  |               ^^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-commented.nra:7:15
+  |
+7 | let console = import:Std.Io.Console // before the end
+  |               ^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+For more information about this error, try `neura explain E0275`.

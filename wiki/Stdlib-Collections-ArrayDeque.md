@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.ArrayDeque`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.ArrayDeque`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,51 +17,51 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **ArrayDeque** · [`export let ArrayDeque = class<T> implements Deque<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L13)
-  A double-ended queue with constant-time indexing and amortized constant-time end operations. Tagged `#NotThreadSafe`.
-- **ArrayDeque.ArrayDeque** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L30)
+- **ArrayDeque** · [`export let ArrayDeque = class<T> implements Deque<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L13)
+  A double-ended queue with constant-time indexing and amortized constant-time end operations. Tagged `.NotThreadSafe`.
+- **ArrayDeque.ArrayDeque** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L30)
   Returns the number of elements.
-- **ArrayDeque.ArrayDeque** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L33)
+- **ArrayDeque.ArrayDeque** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L33)
   Returns true when there are no elements.
-- **ArrayDeque.ArrayDeque** · [`export let get = func(index: int) -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L36)
+- **ArrayDeque.ArrayDeque** · [`export let get = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L36)
   Returns the element at zero-based `index` in constant time. An invalid index causes a bounds trap.
-- **ArrayDeque.ArrayDeque** · [`export let add_first = func(value: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L42)
+- **ArrayDeque.ArrayDeque** · [`export let add_first = func(value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L42)
   Inserts `value` at the front.
-- **ArrayDeque.ArrayDeque** · [`export let add_last = func(value: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L48)
+- **ArrayDeque.ArrayDeque** · [`export let add_last = func(value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L48)
   Appends `value` at the back.
-- **ArrayDeque.ArrayDeque** · [`export let enqueue = func(value: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L54)
+- **ArrayDeque.ArrayDeque** · [`export let enqueue = func(value: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L54)
   Appends `value` at the back.
-- **ArrayDeque.ArrayDeque** · [`export let remove_first = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L99)
+- **ArrayDeque.ArrayDeque** · [`export let remove_first = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L99)
   Removes and returns the first element. Traps with `no such element` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let remove_last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L114)
+- **ArrayDeque.ArrayDeque** · [`export let remove_last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L114)
   Removes and returns the last element. Traps with `no such element` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let dequeue = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L129)
+- **ArrayDeque.ArrayDeque** · [`export let dequeue = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L129)
   Removes and returns the first element. Traps with `no such element` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let first = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L132)
+- **ArrayDeque.ArrayDeque** · [`export let first = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L132)
   Returns the first element. Traps with `no such element` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let last = func -> T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L143)
+- **ArrayDeque.ArrayDeque** · [`export let last = func -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L143)
   Returns the last element. Traps with `no such element` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let peek = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L155)
-  The first element, or None when empty. Tagged `#NoDiscard`.
-- **ArrayDeque.ArrayDeque** · [`export let try_dequeue = func -> optional.Optional<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L166)
+- **ArrayDeque.ArrayDeque** · [`export let peek = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L155)
+  The first element, or None when empty. Tagged `.NoDiscard`.
+- **ArrayDeque.ArrayDeque** · [`export let try_dequeue = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L166)
   Removes the first element and returns it as `Some`, or returns `None` when empty.
-- **ArrayDeque.ArrayDeque** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L174)
+- **ArrayDeque.ArrayDeque** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L174)
   Removes all elements from both halves of the deque.
-- **ArrayDeque.ArrayDeque** · [`export let contains = func(value: T) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L183)
+- **ArrayDeque.ArrayDeque** · [`export let contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L183)
   Tests membership with `value.equals(element)`.
-- **ArrayDeque.ArrayDeque** · [`export let to_list = func -> T[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L198)
+- **ArrayDeque.ArrayDeque** · [`export let to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L198)
   A new built-in list from first to last.
-- **ArrayDeque.ArrayDeque** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L212)
+- **ArrayDeque.ArrayDeque** · [`export let iterator = func -> iterators.Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L212)
   Returns a fail-fast iterator from the front to the back.
-- **ArrayDeque.ArrayDeque** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L217)
+- **ArrayDeque.ArrayDeque** · [`export let for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L217)
   Calls `action` from the front to the back. The action leaves the deque structure unchanged.
-- **ArrayDeque.ArrayDeque** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L231)
+- **ArrayDeque.ArrayDeque** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L231)
   Traps with "invalid state: ..." when iteration and indexing disagree or the size is inconsistent.
-- **ArrayDeque.ArrayDeque** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L251)
+- **ArrayDeque.ArrayDeque** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L251)
   Formats elements as `[a, b, c]` from first to last. The deque prints "(this collection)" where its own text reaches it again.
-- **ArrayDeque** · [`export let create = func<T> -> ArrayDeque<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L312)
+- **ArrayDeque** · [`export let create = func<T> -> ArrayDeque<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L312)
   Creates an empty deque.
-- **ArrayDeque** · [`export let of = func<T>(items: T[list]) -> ArrayDeque<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/array-deque.nra#L315)
+- **ArrayDeque** · [`export let of = func<T>(items: List<T>) -> ArrayDeque<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/array-deque.nra#L315)
   Creates a deque from a shallow copy of `items`, in list order.
 <!-- END SOURCE API -->
 
@@ -77,11 +77,11 @@ These are the intended source-module contracts. Compiler support for the operati
 | --- | --- | --- | --- | --- |
 | Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
 | Array, list | Built in, structural (G3a) | No | Built-in for-each | |
-| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Module functions; payload enums have no built-in equality | No | No | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -100,7 +100,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -124,7 +124,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -134,8 +134,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -146,7 +146,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 

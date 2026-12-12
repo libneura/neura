@@ -1,0 +1,1840 @@
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Error;
+import Std.Net.Http.Internal.Hpack as hpack;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Http.Internal.RequestTarget as targets;
+import Std.Text.Strings as strings;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
+
+/// @brief The HTTP/2 connection engine (RFC 9113) behind `Std.Net.Http.H2`'s client and server: framing, the
+/// stream states, flow control, HPACK, field checks and connection errors, over any byte
+/// `Std.Net.Transport`. Library-internal.
+///
+/// A `Session` belongs to one task. It reads no clock: waits are the transport's own timeouts. Every size a
+/// peer controls is bounded:
+///
+/// - a received frame is at most 16,384 octets (SETTINGS_MAX_FRAME_SIZE is never raised);
+/// - a header block, HEADERS and CONTINUATION together, is at most four times the header-list limit: a larger
+///   one cannot decode within the limit, since a coded octet never decodes to less than a quarter octet;
+/// - the decoded header list is at most the limit this end advertised (SETTINGS_MAX_HEADER_LIST_SIZE);
+/// - at most `max_streams` streams the peer opened are open at once; another is refused with REFUSED_STREAM;
+/// - a stream's body is at most its body limit; past it the stream is reset with CANCEL;
+/// - the body buffered and not yet taken, over all streams of a connection, is at most the connection buffer;
+///   DATA that would pass it resets its stream: with REFUSED_STREAM on a server, before the handler runs, and with
+///   CANCEL on a client. A stream's window is refilled as its data is taken, or as data arrives while the
+///   connection's buffered octets are under the connection buffer (and the stream under its body limit);
+/// - a header block has at most `MaxContinuations` CONTINUATION frames;
+/// - more than `ControlFloodLimit` control frames in a row end the connection with ENHANCE_YOUR_CALM. Control
+///   frames are WINDOW_UPDATE, CONTINUATION, SETTINGS, PRIORITY, RST_STREAM, GOAWAY, PING acknowledgments,
+///   frames of unknown types, DATA with no octet of content and no END_STREAM, and late DATA on a stream this end
+///   reset past the window the peer had then. A WINDOW_UPDATE is a control frame unless it raises the window that
+///   limited this end's waiting DATA: the stream's, or the connection's. The run ends at a HEADERS that opens a
+///   stream (received or sent), at an END_STREAM (received or sent), and after `ProgressOctets` of DATA content
+///   sent or received since it last ended. PINGs that ask for an answer have a run of their own, of at most
+///   `PingFloodLimit`, which only a stream-opening HEADERS ends.
+///
+/// Frames that arrive on a stream after this end reset it are discarded (section 5.1): their header blocks are
+/// still decoded, so the HPACK table stays in step, and their DATA still counts against the connection window,
+/// which is refilled. The session remembers the last `RecentResets` streams it reset, or four times its stream
+/// limit if that is more; late DATA on an older one counts in octets, one control frame per 16,384 and at least
+/// one per frame of 1,024 octets or more, or per frame a server answers with RST_STREAM. A late header block, a HEADERS on any other closed stream and DATA
+/// without content on one each count as a control frame too. DATA or HEADERS after the peer's END_STREAM on a
+/// stream is a connection error STREAM_CLOSED (section 5.1), as it is on the last streams that closed so, as many as
+/// the reset record holds. A frame on a closed stream it no longer remembers is not a connection error: a client
+/// discards it after decoding its header block, and a server answers it with RST_STREAM STREAM_CLOSED.
+///
+/// A connection error sends GOAWAY with the error's code and the last stream it processed, closes the
+/// transport, and fails with the Custom error whose code is the HTTP/2 error name (`PROTOCOL_ERROR`,
+/// `COMPRESSION_ERROR`, ...). A stream error sends RST_STREAM and fails only that stream.
+.Since("0.3.1")
+export let H2Session = module (
+    /// @brief The client connection preface (section 3.4).
+    export const Preface: string = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /// @brief The largest frame payload this end accepts and sends.
+    export const MaxFrameSize: int = 16384;
+    /// @brief The default header-list limit, 16 KiB.
+    export const DefaultHeaderListLimit: int = 16384;
+    /// @brief The largest header-list limit a session takes, 64 KiB.
+    export const HardHeaderListLimit: int = 65536;
+    /// @brief The default limit on streams the peer opens at once.
+    export const DefaultMaxStreams: int = 100;
+    /// @brief The initial flow-control window of RFC 9113, 2^16-1.
+    export const InitialWindow: int64 = 65535;
+    /// @brief The connection window this end grants once the connection is open, 1 MiB.
+    export const ConnectionWindow: int64 = 1048576;
+    /// @brief The largest flow-control window, 2^31-1.
+    export const MaxWindow: int64 = 2147483647;
+    /// @brief Control frames in a row that end the connection with ENHANCE_YOUR_CALM.
+    export const ControlFloodLimit: int = 1000;
+    /// @brief PINGs that ask for an answer, in a row, that end the connection with ENHANCE_YOUR_CALM.
+    export const PingFloodLimit: int = 10000;
+    /// @brief The most CONTINUATION frames of one header block.
+    export const MaxContinuations: int = 64;
+    /// @brief The fewest streams this end reset whose late frames are recognized and discarded; a session keeps
+    /// at least four times its stream limit.
+    export const RecentResets: int = 1024;
+    /// @brief DATA octets of real progress that end the control-frame run.
+    export const ProgressOctets: int64 = 1024;
+    /// @brief The largest connection buffer, 64 MiB.
+    export const MaxConnectionBuffer: int = 67108864;
+    /// @brief The most frames a server reads, after a send found the connection reset, looking for the GOAWAY.
+    export const MaxFramesAfterReset: int = 4096;
+
+    /// @brief Frame types (section 6).
+    export const Data: int = 0;
+    export const Headers: int = 1;
+    export const Priority: int = 2;
+    export const RstStream: int = 3;
+    export const Settings: int = 4;
+    export const PushPromise: int = 5;
+    export const Ping: int = 6;
+    export const Goaway: int = 7;
+    export const WindowUpdate: int = 8;
+    export const Continuation: int = 9;
+
+    /// @brief Error codes (section 7).
+    export const NoError: int = 0;
+    export const ProtocolError: int = 1;
+    export const InternalError: int = 2;
+    export const FlowControlError: int = 3;
+    export const StreamClosed: int = 5;
+    export const FrameSizeError: int = 6;
+    export const RefusedStream: int = 7;
+    export const Cancel: int = 8;
+    /// @brief The kind of the no-op frame a read that reset a stalled stream yields; no frame type has it.
+    const StallMarker: int = -1;
+    export const CompressionError: int = 9;
+    export const EnhanceYourCalm: int = 11;
+
+    /// @brief The code of the Custom error of a peer that closed the connection.
+    export const ClosedCode: string = "http.h2_closed";
+    /// @brief The code of the Custom error of a stream the peer reset or the session refused.
+    export const ResetCode: string = "http.h2_reset";
+    /// @brief The code of the Custom error of a stream the peer will not process (GOAWAY): safe to retry.
+    export const NotProcessedCode: string = "http.NotProcessed";
+    /// @brief The code of the Custom error of a body past its limit.
+    export const BodyLimitCode: string = "http.body_limit";
+    /// @brief The code of the Custom error of a stream reset with CANCEL because the peer let it stall: its body or
+    /// the window this end waited for did not come within the connection's timeout.
+    export const StalledCode: string = "http.h2_stalled";
+
+    /// @brief The name of an HTTP/2 error code, "UNKNOWN_ERROR" for an unassigned one.
+    .Pure
+    export let error_name = func(code: int) -> string {
+        last names: string[] = ["NO_ERROR", "PROTOCOL_ERROR", "INTERNAL_ERROR", "FLOW_CONTROL_ERROR",
+            "SETTINGS_TIMEOUT", "STREAM_CLOSED", "FRAME_SIZE_ERROR", "REFUSED_STREAM", "CANCEL", "COMPRESSION_ERROR",
+            "CONNECT_ERROR", "ENHANCE_YOUR_CALM", "INADEQUATE_SECURITY", "HTTP_1_1_REQUIRED"];
+        return if (code >= 0 && code < names.length) names[code] else "UNKNOWN_ERROR";
+    };
+
+    /// @brief What a session advertises and enforces.
+    .[Immutable]
+    export const Limits = class (
+        /// @brief SETTINGS_MAX_HEADER_LIST_SIZE, 1 through `HardHeaderListLimit`.
+        export last header_list_limit: int;
+        /// @brief SETTINGS_MAX_CONCURRENT_STREAMS for streams the peer opens.
+        export last max_streams: int;
+        /// @brief SETTINGS_INITIAL_WINDOW_SIZE: what the peer may send on a stream before this end reads it.
+        export last stream_window: int;
+        /// @brief The largest body a stream buffers.
+        export last max_body: int;
+        /// @brief The most body octets buffered and not yet taken, over all streams.
+        export last connection_buffer: int;
+
+        /// @brief Checked limits. A header-list limit outside 1 through 65,536, streams below 1, a window
+        /// outside 1 through 2^31-1, a negative body limit or a connection buffer outside 1 through
+        /// `MaxConnectionBuffer` traps with "invalid argument: h2 limits".
+        export const init = func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
+            if (list_limit < 1 || list_limit > HardHeaderListLimit || streams < 1 || window < 1 || body < 0
+                || buffer < 1 || buffer > MaxConnectionBuffer || buffer < body
+                || (window as int64) * (streams as int64) > (buffer as int64)) {
+                trap_with_message("invalid argument: h2 limits");
+            }
+            connection_buffer = buffer;
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+        };
+
+        /// @brief The fields by name.
+        export override const to_string = func -> string => "H2Session.Limits{list=" + header_list_limit.to_string()
+            + ", streams=" + max_streams.to_string() + ", window=" + stream_window.to_string() + ", body="
+            + max_body.to_string() + ", buffer=" + connection_buffer.to_string() + "}";
+    );
+
+    /// @brief One received frame.
+    export const Frame = class (
+        /// @brief The frame type.
+        export last kind: int;
+        /// @brief The flags.
+        export last flags: int;
+        /// @brief The stream identifier.
+        export last stream: int;
+        /// @brief The payload.
+        export last payload: List<uint8>;
+
+        /// @brief The parts.
+        export const init = func(frame_kind: int, frame_flags: int, frame_stream: int, data: List<uint8>) {
+            kind = frame_kind;
+            flags = frame_flags;
+            stream = frame_stream;
+            payload = data;
+        };
+
+        /// @brief "Frame(TYPE, FLAGS, STREAM, LENGTH)".
+        export override const to_string = func -> string => "Frame(" + kind.to_string() + ", " + flags.to_string()
+            + ", " + stream.to_string() + ", " + payload.length.to_string() + ")";
+    );
+
+    /// @brief Stream states (section 5.1) as far as a session tracks them.
+    export const StreamState = enum (Open, HalfClosedLocal, HalfClosedRemote, Closed);
+
+    /// @brief One stream's state, buffers and outcome.
+    .[NotThreadSafe]
+    export const Stream = class (
+        /// @brief The stream identifier.
+        export last id: int;
+        /// @brief The state.
+        export let state: StreamState = StreamState.Open;
+        /// @brief What this end may still send on the stream.
+        export let send_window: int64 = 0;
+        /// @brief What the peer may still send on the stream.
+        export let receive_window: int64 = 0;
+        /// @brief The final header fields once received, pseudo-fields first.
+        export let fields: List<(string, string)> = new;
+        /// @brief Whether the final header fields arrived.
+        export let has_fields: bool = false;
+        /// @brief The trailer fields, empty when none arrived.
+        export let trailers: List<(string, string)> = new;
+        /// @brief The body received and not yet taken.
+        export let data: List<uint8> = new;
+        /// @brief The whole body received so far, taken or not.
+        export let received: int64 = 0;
+        /// @brief The DATA octets this end has sent on the stream.
+        export let sent: int64 = 0;
+        /// @brief The largest body the stream buffers.
+        export let max_body: int = 0;
+        /// @brief Whether END_STREAM arrived.
+        export let ended: bool = false;
+        /// @brief Whether a server has handed the request to its handler.
+        export let handled: bool = false;
+        /// @brief Whether the body is read as it arrives (a streaming call): it has no total limit, and its window
+        /// comes back only as its data is taken, so at most one window is ever buffered for it.
+        export let incremental: bool = false;
+        /// @brief Whether the peer reset the stream.
+        export let reset_by_peer: bool = false;
+        /// @brief Whether the program bounds the stream's reads itself, with a read timeout or a deadline: a guard's
+        /// body-idle timeout then leaves the stream alone.
+        export let own_wait: bool = false;
+        /// @brief The error code of the peer's RST_STREAM, or -1; a code of 2^31 or more reads as INTERNAL_ERROR.
+        export let reset_code: int = -1;
+        /// @brief Whether the stream was granted the initial 65,535 octets because this end's lower stream window
+        /// was not acknowledged yet; the acknowledgment then lowers its window as the peer lowers it.
+        export let granted_before_ack: bool = false;
+        /// @brief The request's method, for a stream this end opened.
+        export let method: string = "";
+        /// @brief The received message's content-length, or -1 when it has none.
+        export let expected_length: int64 = -1;
+        /// @brief Whether the received response has no content: a HEAD response, 204 or 304 (RFC 9110 section 6.4.1).
+        export let no_content: bool = false;
+        /// @brief Why the stream failed, or `None`.
+        export let failure: Error? = Optional<Error>.None;
+
+        /// @brief A new open stream.
+        export const init = func(stream_id: int, send: int64, receive: int64, body: int) {
+            id = stream_id;
+            send_window = send;
+            receive_window = receive;
+            max_body = body;
+        };
+
+        /// @brief Whether the request or response is complete: fields and END_STREAM, or a failure.
+        export const complete = func -> bool => (has_fields && ended) || optional_failed();
+
+        /// @brief Whether the stream failed.
+        export const optional_failed = func -> bool => match (failure) {
+            Optional.Some(_) => true,
+            Optional.None => false,
+        };
+
+        /// @brief "Stream(ID, STATE)".
+        export override const to_string = func -> string => "Stream(" + id.to_string() + ", " + state.to_string() + ")";
+    );
+
+    /// @brief Asked before each read of a session's transport: it sets how long the read may wait, or fails it with a
+    /// wait failure (an Io TimedOut), which leaves the connection usable as a read timeout does. Also told before
+    /// each write of a stream's frames, so it can bound how long the write may wait; a write is never failed
+    /// before it starts, since a frame left unsent (a SETTINGS or PING acknowledgement) would break the connection.
+    export let TransportGuard = interface (
+        /// @brief Prepares the next read, with `open_streams` streams open on the connection.
+        let before_read = func(open_streams: int) -> Result<Unit>;
+        /// @brief Called after each read, whatever its outcome, to put back what `before_read` changed.
+        let after_read = func;
+        /// @brief The stream whose stall limit passed, 0 when none: before a read (`timed_out` false), one that
+        /// passed already; after a read that timed out, the stream whose limit the read waited for. Asking clears it.
+        let stalled_stream = func(timed_out: bool) -> int;
+        /// @brief Prepares the next write.
+        let before_write = func;
+    );
+
+    /// @brief One HTTP/2 connection, client or server side.
+    .[NotThreadSafe]
+    export const Session = class (
+        /// @brief The byte transport.
+        last wire: Transport<List<uint8>, List<uint8>>;
+        /// @brief Whether this end is the server.
+        export last server: bool;
+        /// @brief What this end advertises.
+        export last limits: Limits;
+        /// @brief The HPACK decoder of received blocks.
+        last decoder: hpack.Decoder;
+        /// @brief The HPACK encoder of sent blocks.
+        last encoder: hpack.Encoder;
+        /// @brief Received bytes not yet parsed, from `input_at`.
+        let input: List<uint8> = new;
+        let input_at: int = 0;
+        /// @brief The peer's settings.
+        let peer_max_frame: int = MaxFrameSize;
+        let peer_initial_window: int64 = InitialWindow;
+        let peer_max_streams: int64 = MaxWindow;
+        let peer_list_limit: int64 = MaxWindow;
+        /// @brief The connection windows: what this end may send, and what the peer may still send.
+        let send_window: int64 = InitialWindow;
+        let receive_window: int64 = InitialWindow;
+        /// @brief The open streams, oldest first.
+        export let streams: List<Stream> = new;
+        /// @brief The highest stream the peer opened, and the next one this end opens.
+        let highest_peer: int = 0;
+        let next_local: int = 1;
+        /// @brief The last stream identifier of a received GOAWAY, or -1.
+        export let goaway_last: int = -1;
+        /// @brief Whether the connection is closed.
+        export let closed: bool = false;
+        /// @brief Whether the peer ended the connection in order: its data ended at a frame boundary, or, on a server,
+        /// the transport reported the connection reset after the client's GOAWAY.
+        export let peer_ended: bool = false;
+        /// @brief The failed write that closed the connection, if one did.
+        export let write_failure: Error? = Optional<Error>.None;
+        /// @brief Control frames since the last stream-opening HEADERS or DATA with content.
+        let control_run: int = 0;
+        /// @brief PINGs asking for an answer since then.
+        let ping_run: int = 0;
+        /// @brief Whether `send_data` is waiting for window, and on which stream: a WINDOW_UPDATE that arrives
+        /// then is progress, not a control frame.
+        let blocked: bool = false;
+        let blocked_stream: int = 0;
+        /// @brief Which window was the limit while waiting: the stream's, the connection's, or both when equal.
+        let blocked_on_stream: bool = false;
+        let blocked_on_connection: bool = false;
+        /// @brief DATA content octets since the control-frame run last ended.
+        let progress_octets: int64 = 0;
+        /// @brief Octets of late DATA on streams no longer in the reset record, short of a counted unit.
+        let evicted_octets: int64 = 0;
+        /// @brief CONTINUATION frames of the header block being assembled.
+        let block_frames: int = 0;
+        /// @brief Whether the header block being assembled declared its own stream as its dependency.
+        let block_self_dependent: bool = false;
+        /// @brief The streams this end reset most recently, at most `record_limit()`.
+        let recent_resets: List<int> = new;
+        /// @brief For each, the DATA octets the peer may still have in flight: the stream's receive window at the
+        /// reset. Late DATA within it is not counted as a control frame.
+        let reset_allowance: List<int64> = new;
+        /// @brief The peer's streams that ended with its END_STREAM and were then dropped, at most `record_limit()`.
+        let recent_ends: List<int> = new;
+        /// @brief Body octets buffered and not yet taken, over all streams.
+        export let buffered: int64 = 0;
+        /// @brief Whether the peer's first SETTINGS arrived.
+        export let peer_settings_received: bool = false;
+        /// @brief Whether the peer allows extended CONNECT (SETTINGS_ENABLE_CONNECT_PROTOCOL, RFC 8441).
+        export let peer_connect_protocol: bool = false;
+        /// @brief Whether a stream whose handler has not started keeps only its initial window (a server of
+        /// `serve_streams`): then the streams queued behind a running handler buffer at most a window each, which
+        /// `stream_window` × `max_streams` ≤ `connection_buffer` bounds, and never crowd out a live stream.
+        export let hold_queued: bool = false;
+        /// @brief Asked before each read of the transport, when set.
+        export let guard: TransportGuard? = Optional<TransportGuard>.None;
+        /// @brief Whether the peer acknowledged this end's SETTINGS: until then a stream window this end lowered
+        /// still allows the initial 65,535 octets (section 6.5.3).
+        let settings_acked: bool = false;
+        /// @brief The stream whose header block CONTINUATION frames are completing, 0 when none.
+        let block_stream: int = 0;
+        /// @brief Header blocks of the peer that took more than one frame, so far.
+        export let header_blocks: int = 0;
+        /// @brief WINDOW_UPDATEs that raised the window `send_data` waited for, so far.
+        export let window_raises: int = 0;
+        /// @brief Whether a read just reset a stalled stream, which `read_frame` reports as a no-op frame.
+        let stalled_now: bool = false;
+        let block: List<uint8> = new;
+        let block_end_stream: bool = false;
+
+        /// @brief A session over `transport`; `start` opens it.
+        export const init = func(transport: Transport<List<uint8>, List<uint8>>, is_server: bool, advertised: Limits) {
+            wire = transport;
+            server = is_server;
+            limits = advertised;
+            decoder = new hpack.Decoder(4096);
+            encoder = new hpack.Encoder();
+            next_local = if (is_server) 2 else 1;
+        };
+
+        /// @brief Sends the preface (a client) or checks the client's (a server), then SETTINGS and the connection
+        /// WINDOW_UPDATE.
+        .NoDiscard
+        export const start = func -> Result<Unit> {
+            last out: List<uint8> = new;
+            if (server) {
+                last expected = strings.to_bytes(Preface);
+                while (input.length - input_at < expected.length) {
+                    if (!fill()?) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "the client closed before its preface"));
+                    }
+                }
+                for (let i = 0; i < expected.length; i++) {
+                    if (input[input_at + i] != expected[i]) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "invalid connection preface"));
+                    }
+                }
+                input_at += expected.length;
+            } else {
+                for (let b in strings.to_bytes(Preface)) {
+                    out.append(b);
+                }
+            }
+            last settings: List<uint8> = new;
+            if (!server) {
+                append_setting(settings, 2, 0);
+            } else {
+                append_setting(settings, 3, limits.max_streams as int64);
+            }
+            if ((limits.stream_window as int64) != InitialWindow) {
+                append_setting(settings, 4, limits.stream_window as int64);
+            }
+            append_setting(settings, 6, limits.header_list_limit as int64);
+            append_frame(out, Settings, 0, 0, settings);
+            append_frame(out, WindowUpdate, 0, 0, window_payload(ConnectionWindow - InitialWindow));
+            receive_window = ConnectionWindow;
+            return wire.send(out);
+        };
+
+        /// @brief Reads and processes one frame: false when the peer closed the connection at a frame boundary.
+        /// A connection error has closed the session.
+        .NoDiscard
+        export const pump = func -> Result<bool> {
+            return unless (!closed) Result<bool>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
+            match (read_frame()?) {
+                Optional.None => {
+                    closed = true;
+                    let _ = wire.close();
+                    if (block_stream != 0) {
+                        return Result<bool>.Err(custom(ClosedCode, "the peer closed inside a header block"));
+                    }
+                    peer_ended = true;
+                    return Result<bool>.Ok(false);
+                },
+                Optional.Some(frame) => {
+                    if (frame.kind != StallMarker) {
+                        process(frame)?;
+                    }
+                    return Result<bool>.Ok(true);
+                },
+            }
+        };
+
+        /// @brief The stream `id`, or `None` once it is closed and dropped.
+        export const find = func(id: int) -> Stream? {
+            for (let stream in streams) {
+                if (stream.id == id) {
+                    return Optional<Stream>.Some(stream);
+                }
+            }
+            return Optional<Stream>.None;
+        };
+
+        /// @brief Opens a stream with a request's header fields (a client), with `max_body` as its response limit.
+        .NoDiscard
+        export const open = func(fields: List<(string, string)>, end_stream: bool, max_body: int) -> Result<Stream> {
+            return unless (!closed) Result<Stream>.Err(custom(ClosedCode, "the HTTP/2 connection is closed"));
+            if (goaway_last >= 0) {
+                return Result<Stream>.Err(custom(NotProcessedCode, "the server sent GOAWAY"));
+            }
+            if ((streams.length as int64) >= peer_max_streams) {
+                return Result<Stream>.Err(custom("http.h2_streams",
+                    "the server's limit of concurrent streams is reached"));
+            }
+            if (next_local > 2147483645) {
+                return Result<Stream>.Err(custom(NotProcessedCode, "the connection has used every stream identifier"));
+            }
+            last stream = new Stream(next_local, peer_initial_window, granted_window(), max_body);
+            stream.granted_before_ack = granted_window() != (limits.stream_window as int64);
+            next_local += 2;
+            for (let field in fields) {
+                let (name, value) = field;
+                if (name == ":method") {
+                    stream.method = value;
+                }
+            }
+            streams.append(stream);
+            match (send_fields(stream, fields, end_stream)) {
+                Result.Ok(_) => {
+                    end_runs();
+                    return Result<Stream>.Ok(stream);
+                },
+                Result.Err(problem) => {
+                    // Nothing was sent when the list was too large; a failed send has closed the connection.
+                    drop(stream);
+                    return Result<Stream>.Err(problem);
+                },
+            }
+        };
+
+        /// @brief Sends a header block (HEADERS and CONTINUATION) on `stream`, ending it when `end_stream`.
+        .NoDiscard
+        export const send_fields = func(stream: Stream, fields: List<(string, string)>, end_stream: bool) -> Result<Unit> {
+            if (stream.state == StreamState.Closed) {
+                // A stream this end or the peer reset: no frame but PRIORITY may follow (section 5.1).
+                return Result<Unit>.Err(match (stream.failure) {
+                    Optional.Some(problem) => problem,
+                    Optional.None => custom(ClosedCode, "stream " + stream.id.to_string() + " is closed"),
+                });
+            }
+            let size: int64 = 0;
+            for (let field in fields) {
+                let (name, value) = field;
+                size += (name.byte_length + value.byte_length + 32) as int64;
+            }
+            if (size > peer_list_limit) {
+                return Result<Unit>.Err(custom("http.header_list_size", "the header list is larger than the peer's limit of "
+                    + peer_list_limit.to_string() + " octets"));
+            }
+            last encoded = encoder.encode(fields);
+            last out: List<uint8> = new;
+            let at = 0;
+            let first = true;
+            while (first || at < encoded.length) {
+                last end = if (at + peer_max_frame < encoded.length) at + peer_max_frame else encoded.length;
+                last piece = bytes.copy_range(encoded, at, end);
+                last flags = (if (end == encoded.length) 4 else 0) | (if (first && end_stream) 1 else 0);
+                append_frame(out, if (first) Headers else Continuation, flags, stream.id, piece);
+                at = end;
+                first = false;
+            }
+            transmit(out)?;
+            if (end_stream) {
+                close_local(stream);
+            }
+            return bytes.ok();
+        };
+
+        /// @brief Sends `data` on `stream` within the flow-control windows, waiting for WINDOW_UPDATE frames as
+        /// needed, and ends the stream when `end_stream`. An empty final DATA frame needs no window (section
+        /// 6.9.1), so it goes out whatever the windows are, a negative stream window included.
+        .NoDiscard
+        export const send_data = func(stream: Stream, data: List<uint8>, end_stream: bool) -> Result<Unit> {
+            let at = 0;
+            while (true) {
+                fail_if_reset(stream)?;
+                if (at == data.length) {
+                    if (end_stream) {
+                        last out: List<uint8> = new;
+                        append_frame(out, Data, 1, stream.id, new);
+                        transmit(out)?;
+                        close_local(stream);
+                    }
+                    return bytes.ok();
+                }
+                let room: int64 = (data.length - at) as int64;
+                if (room > send_window) {
+                    room = send_window;
+                }
+                if (room > stream.send_window) {
+                    room = stream.send_window;
+                }
+                if (room > (peer_max_frame as int64)) {
+                    room = peer_max_frame as int64;
+                }
+                if (room <= 0) {
+                    blocked = true;
+                    blocked_stream = stream.id;
+                    blocked_on_stream = stream.send_window <= send_window;
+                    blocked_on_connection = send_window <= stream.send_window;
+                    last pumped = pump();
+                    blocked = false;
+                    if (!pumped?) {
+                        return Result<Unit>.Err(custom(ClosedCode, "the peer closed while this end was sending"));
+                    }
+                    continue;
+                }
+                last size = room as int;
+                last piece = bytes.copy_range(data, at, at + size);
+                at += size;
+                last last_piece = end_stream && at == data.length;
+                last out: List<uint8> = new;
+                append_frame(out, Data, if (last_piece) 1 else 0, stream.id, piece);
+                transmit(out)?;
+                progress(room);
+                send_window -= room;
+                stream.send_window -= room;
+                stream.sent += room;
+                if (last_piece) {
+                    close_local(stream);
+                    return bytes.ok();
+                }
+            }
+        };
+
+        /// @brief Takes the body received on `stream` so far.
+        .NoDiscard
+        export const take_data = func(stream: Stream) -> List<uint8> {
+            last got = stream.data;
+            stream.data = new;
+            buffered -= got.length as int64;
+            // A stream read as it arrives gets its window back as its data is taken.
+            if (!stream.ended && stream.state != StreamState.Closed && !closed
+                && stream.receive_window * 2 <= (limits.stream_window as int64)) {
+                last increment = (limits.stream_window as int64) - stream.receive_window;
+                stream.receive_window += increment;
+                last out: List<uint8> = new;
+                append_frame(out, WindowUpdate, 0, stream.id, window_payload(increment));
+                let _ = transmit(out);
+            }
+            return got;
+        };
+
+        /// @brief Resets `stream` with `code` and drops it; the peer's late frames on it are then discarded.
+        export const reset = func(stream: Stream, code: int) {
+            if (!closed && stream.state != StreamState.Closed) {
+                last out: List<uint8> = new;
+                append_frame(out, RstStream, 0, stream.id, code_payload(code));
+                let _ = transmit(out);
+                remember_reset(stream.id, stream.receive_window);
+            }
+            drop(stream);
+        };
+
+        /// @brief Drops a stream this end has finished with, and the body it still buffers.
+        export const drop = func(stream: Stream) {
+            if (stream.ended && !stream.reset_by_peer && !recently_reset(stream.id) && !recently_ended(stream.id)) {
+                recent_ends.append(stream.id);
+                if (recent_ends.length > record_limit()) {
+                    last kept_ids: List<int> = new;
+                    for (let i = recent_ends.length - record_limit(); i < recent_ends.length; i++) {
+                        kept_ids.append(recent_ends[i]);
+                    }
+                    recent_ends = kept_ids;
+                }
+            }
+            buffered -= stream.data.length as int64;
+            stream.data = new;
+            stream.state = StreamState.Closed;
+            last kept: List<Stream> = new;
+            for (let other in streams) {
+                if (other.id != stream.id) {
+                    kept.append(other);
+                }
+            }
+            streams = kept;
+        };
+
+        /// @brief Sends GOAWAY with NO_ERROR and closes the transport. Closing again does nothing.
+        .NoDiscard
+        export const close = func -> Result<Unit> {
+            return unless (!closed) bytes.ok();
+            goaway();
+            return wire.close();
+        };
+
+        /// @brief Sends GOAWAY with NO_ERROR and ends the session, leaving the transport open for its owner to drain
+        /// and close. Does nothing once the session is closed.
+        export const goaway = func {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            last out: List<uint8> = new;
+            append_frame(out, Goaway, 0, 0, goaway_payload(highest_peer, NoError));
+            let _ = wire.send(out);
+        };
+
+        /// @brief Ends the connection with GOAWAY `code` and returns the Custom error of the connection error.
+        export const fail_connection = func(code: int, reason: string) -> Error {
+            if (!closed) {
+                closed = true;
+                last out: List<uint8> = new;
+                append_frame(out, Goaway, 0, 0, goaway_payload(highest_peer, code));
+                let _ = wire.send(out);
+                let _ = wire.close();
+            }
+            return custom(error_name(code), reason);
+        };
+
+        /// @brief The transport the connection runs over.
+        export const transport = func -> Transport<List<uint8>, List<uint8>> => wire;
+
+        /// @brief Ends the connection after an operation's wait failed (`pump` leaves it open then): GOAWAY with
+        /// INTERNAL_ERROR if the wire still takes it, then the wire is closed. Returns `problem`.
+        export const end_after = func(problem: Error) -> Error => abort(InternalError, problem);
+
+        /// @brief Ends the connection after the wire failed or the peer stopped mid-frame: GOAWAY with `code` if the
+        /// wire still takes it, then the wire is closed. Returns `problem`.
+        const abort = func(code: int, problem: Error) -> Error {
+            if (!closed) {
+                closed = true;
+                last out: List<uint8> = new;
+                append_frame(out, Goaway, 0, 0, goaway_payload(highest_peer, code));
+                let _ = wire.send(out);
+                let _ = wire.close();
+            }
+            return problem;
+        };
+
+        /// @brief Sends `out`; a failed send closes the connection. On a server, a send that found the connection
+        /// reset first reads what the client sent before it went, for its GOAWAY (`read_after_reset`).
+        const transmit = func(out: List<uint8>) -> Result<Unit> {
+            match (guard) {
+                Optional.Some(asked) => {
+                    asked.before_write();
+                },
+                Optional.None => {},
+            }
+            match (wire.send(out)) {
+                Result.Ok(_) => {
+                    return bytes.ok();
+                },
+                Result.Err(problem) => {
+                    // Only the first failure is recorded and followed by the reads; a send after it changes nothing.
+                    if (!closed) {
+                        closed = true;
+                        write_failure = Optional<Error>.Some(problem);
+                        if (server && is_reset(problem)) {
+                            read_after_reset();
+                        }
+                    }
+                    let _ = wire.close();
+                    return Result<Unit>.Err(problem);
+                },
+            }
+        };
+
+        /// @brief After a send found the connection reset, reads the frames the client sent before it went, until its
+        /// data ends, a read fails, or `MaxFramesAfterReset` frames: a GOAWAY among them, or the end of its data at a
+        /// frame boundary, means the client ended the connection in order (`peer_ended`). Only GOAWAY is applied; the
+        /// other frames are discarded unprocessed, as the session is closed. A reset connection has nothing left to
+        /// wait for, so these reads end at once.
+        const read_after_reset = func {
+            for (let frames = 0; frames < MaxFramesAfterReset; frames++) {
+                match (read_frame()) {
+                    Result.Ok(found) => {
+                        match (found) {
+                            Optional.None => {
+                                peer_ended = block_stream == 0 || goaway_last >= 0;
+                                return;
+                            },
+                            Optional.Some(frame) => {
+                                if (frame.kind == Goaway && frame.stream == 0 && frame.payload.length >= 8) {
+                                    last last_id = (((frame.payload[0] & 127) as int) << 24)
+                                        | ((frame.payload[1] as int) << 16) | ((frame.payload[2] as int) << 8)
+                                        | (frame.payload[3] as int);
+                                    goaway_last = if (goaway_last < 0 || last_id < goaway_last) last_id else goaway_last;
+                                }
+                            },
+                        }
+                    },
+                    Result.Err(_) => {
+                        return;
+                    },
+                }
+            }
+        };
+
+        /// @brief How many reset streams the session remembers: `RecentResets`, or four times its stream limit.
+        const record_limit = func -> int => if (limits.max_streams * 4 > RecentResets) limits.max_streams * 4 else RecentResets;
+
+        /// @brief Records a stream this end reset, forgetting the oldest beyond `record_limit()`.
+        const remember_reset = func(id: int, allowance: int64) {
+            recent_resets.append(id);
+            reset_allowance.append(if (allowance > 0) allowance else 0);
+            if (recent_resets.length > record_limit()) {
+                last kept_ids: List<int> = new;
+                last kept_allowances: List<int64> = new;
+                for (let i = recent_resets.length - record_limit(); i < recent_resets.length; i++) {
+                    kept_ids.append(recent_resets[i]);
+                    kept_allowances.append(reset_allowance[i]);
+                }
+                recent_resets = kept_ids;
+                reset_allowance = kept_allowances;
+            }
+        };
+
+        /// @brief Charges `length` octets of late DATA on the recently reset stream `id`; true when they pass the
+        /// window that was outstanding at the reset.
+        const past_allowance = func(id: int, length: int64) -> bool {
+            for (let i = 0; i < recent_resets.length; i++) {
+                if (recent_resets[i] == id) {
+                    reset_allowance[i] -= length;
+                    return reset_allowance[i] < 0;
+                }
+            }
+            return true;
+        };
+
+        /// @brief Whether this end recently reset stream `id`.
+        const recently_reset = func(id: int) -> bool {
+            for (let other in recent_resets) {
+                if (other == id) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        /// @brief Whether stream `id` recently closed after the peer's END_STREAM.
+        const recently_ended = func(id: int) -> bool {
+            for (let other in recent_ends) {
+                if (other == id) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        /// @brief Whether the peer's header block is incomplete: its HEADERS came without END_HEADERS.
+        export const in_header_block = func -> bool => block_stream != 0;
+
+        /// @brief The stream `send_data` waits for window on, or 0.
+        export const window_wait_stream = func -> int => if (blocked) blocked_stream else 0;
+
+        /// @brief "H2Session(client|server, N streams)".
+        export override const to_string = func -> string => "H2Session(" + (if (server) "server" else "client") + ", "
+            + streams.length.to_string() + " streams)";
+
+        /// @brief Reads more bytes into the input; false at the end of the peer's data.
+        const fill = func -> Result<bool> {
+            if (input_at > 0 && input_at * 2 > input.length) {
+                input = bytes.copy_range(input, input_at, input.length);
+                input_at = 0;
+            }
+            let received: List<uint8>? = Optional<List<uint8>>.None;
+            match (guard) {
+                Optional.Some(asked) => {
+                    asked.before_read(streams.length)?;
+                    if (stall(asked.stalled_stream(false))) {
+                        return Result<bool>.Ok(true);
+                    }
+                },
+                Optional.None => {},
+            }
+            last outcome = wire.receive();
+            match (guard) {
+                Optional.Some(asked) => {
+                    asked.after_read();
+                },
+                Optional.None => {},
+            }
+            match (outcome) {
+                Result.Ok(got) => {
+                    received = got;
+                },
+                Result.Err(problem) => {
+                    if (is_wait_failure(problem)) {
+                        match (guard) {
+                            Optional.Some(asked) => {
+                                if (stall(asked.stalled_stream(true))) {
+                                    return Result<bool>.Ok(true);
+                                }
+                            },
+                            Optional.None => {},
+                        }
+                    }
+                    // A client that sent GOAWAY and closed may have its system answer this end's late frames with a
+                    // reset, which some systems report in place of the end of its data: it ended the connection.
+                    if (server && goaway_last >= 0 && is_reset(problem)) {
+                        return Result<bool>.Ok(false);
+                    }
+                    // A read that timed out or was cancelled consumed nothing: it fails the operation that waited,
+                    // and the connection stays usable.
+                    return Result<bool>.Err(if (is_wait_failure(problem)) problem else abort(InternalError, problem));
+                },
+            }
+            match (received) {
+                Optional.None => {
+                    return Result<bool>.Ok(false);
+                },
+                Optional.Some(chunk) => {
+                    for (let b in chunk) {
+                        input.append(b);
+                    }
+                    return Result<bool>.Ok(true);
+                },
+            }
+        };
+
+        /// @brief Resets the stream `id`, when it is open, with CANCEL because the peer let it stall, and fails it with
+        /// `StalledCode`; whether it did.
+        const stall = func(id: int) -> bool {
+            return unless (id != 0) false;
+            match (find(id)) {
+                Optional.Some(stream) => {
+                    if (stream.state == StreamState.Closed) {
+                        return false;
+                    }
+                    stream.failure = Optional<Error>.Some(custom(StalledCode,
+                        "the peer let stream " + id.to_string() + " stall"));
+                    reset(stream, Cancel);
+                    stalled_now = true;
+                    return true;
+                },
+                Optional.None => {
+                    return false;
+                },
+            }
+        };
+
+        /// @brief A no-op frame: a read reset a stalled stream, and the operation that waited looks at its streams
+        /// again.
+        const stall_marker = func -> Result<Frame?> {
+            stalled_now = false;
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(StallMarker, 0, 0, new)));
+        };
+
+        /// @brief The next frame, or `None` at the end of the peer's data between frames.
+        const read_frame = func -> Result<Frame?> {
+            while (input.length - input_at < 9) {
+                if (!fill()?) {
+                    if (input.length == input_at) {
+                        return Result<Frame?>.Ok(Optional<Frame>.None);
+                    }
+                    return Result<Frame?>.Err(
+                        abort(ProtocolError, custom(ClosedCode, "the peer closed inside a frame")));
+                }
+                return unless (!stalled_now) stall_marker();
+            }
+            last length = ((input[input_at] as int) << 16) | ((input[input_at + 1] as int) << 8)
+                | (input[input_at + 2] as int);
+            if (length > MaxFrameSize) {
+                return Result<Frame?>.Err(fail_connection(FrameSizeError,
+                    "a frame of " + length.to_string() + " octets is larger than 16,384"));
+            }
+            while (input.length - input_at < 9 + length) {
+                if (!fill()?) {
+                    return Result<Frame?>.Err(
+                        abort(ProtocolError, custom(ClosedCode, "the peer closed inside a frame")));
+                }
+                return unless (!stalled_now) stall_marker();
+            }
+            last kind = input[input_at + 3] as int;
+            last flags = input[input_at + 4] as int;
+            last stream = (((input[input_at + 5] & 127) as int) << 24) | ((input[input_at + 6] as int) << 16)
+                | ((input[input_at + 7] as int) << 8) | (input[input_at + 8] as int);
+            last payload = bytes.copy_range(input, input_at + 9, input_at + 9 + length);
+            input_at += 9 + length;
+            return Result<Frame?>.Ok(Optional<Frame>.Some(new Frame(kind, flags, stream, payload)));
+        };
+
+        /// @brief Applies one frame (section 6).
+        const process = func(frame: Frame) -> Result<Unit> {
+            if (block_stream != 0 && (frame.kind != Continuation || frame.stream != block_stream)) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "a frame interrupted a header block"));
+            }
+            if (!peer_settings_received && frame.kind != Settings) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "the first frame is not SETTINGS"));
+            }
+            if (frame.kind == Ping && (frame.flags & 1) == 0) {
+                ping_run++;
+                if (ping_run > PingFloodLimit) {
+                    return Result<Unit>.Err(fail_connection(EnhanceYourCalm, "too many PINGs"));
+                }
+            } else if (frame.kind == Headers) {
+                if (server && frame.stream % 2 == 1 && frame.stream > highest_peer) {
+                    end_runs();
+                }
+            } else if (frame.kind == WindowUpdate) {
+                // Progress when this end is waiting for that window; otherwise a control frame.
+                // Progress only when it raises the window that was the limit.
+                last raises_limit = blocked && ((frame.stream == 0 && blocked_on_connection)
+                    || (frame.stream == blocked_stream && blocked_on_stream));
+                if (raises_limit) {
+                    window_raises++;
+                } else {
+                    count_control()?;
+                }
+            } else if (frame.kind != Data) {
+                count_control()?;
+            }
+            if (frame.kind == Data) {
+                return on_data(frame);
+            }
+            if (frame.kind == Headers) {
+                return on_headers(frame);
+            }
+            if (frame.kind == Continuation) {
+                return on_continuation(frame);
+            }
+            if (frame.kind == Settings) {
+                return on_settings(frame);
+            }
+            if (frame.kind == WindowUpdate) {
+                return on_window_update(frame);
+            }
+            if (frame.kind == Ping) {
+                if (frame.stream != 0) {
+                    return Result<Unit>.Err(fail_connection(ProtocolError, "PING on a stream"));
+                }
+                if (frame.payload.length != 8) {
+                    return Result<Unit>.Err(fail_connection(FrameSizeError, "PING is not 8 octets"));
+                }
+                if ((frame.flags & 1) == 0) {
+                    last out: List<uint8> = new;
+                    append_frame(out, Ping, 1, 0, frame.payload);
+                    return transmit(out);
+                }
+                return bytes.ok();
+            }
+            if (frame.kind == RstStream) {
+                return on_reset(frame);
+            }
+            if (frame.kind == Goaway) {
+                if (frame.stream != 0) {
+                    return Result<Unit>.Err(fail_connection(ProtocolError, "GOAWAY on a stream"));
+                }
+                if (frame.payload.length < 8) {
+                    return Result<Unit>.Err(fail_connection(FrameSizeError, "GOAWAY is shorter than 8 octets"));
+                }
+                last last_id = (((frame.payload[0] & 127) as int) << 24) | ((frame.payload[1] as int) << 16)
+                    | ((frame.payload[2] as int) << 8) | (frame.payload[3] as int);
+                goaway_last = if (goaway_last < 0 || last_id < goaway_last) last_id else goaway_last;
+                for (let stream in streams) {
+                    if (!server && stream.id > goaway_last && !stream.complete()) {
+                        stream.failure = Optional<Error>.Some(
+                            custom(NotProcessedCode, "the server will not process the stream (GOAWAY)"));
+                    }
+                }
+                return bytes.ok();
+            }
+            if (frame.kind == Priority) {
+                if (frame.stream == 0) {
+                    return Result<Unit>.Err(fail_connection(ProtocolError, "PRIORITY on stream 0"));
+                }
+                if (frame.payload.length != 5) {
+                    if (idle(frame.stream)) {
+                        return Result<Unit>.Err(fail_connection(FrameSizeError, "PRIORITY is not 5 octets"));
+                    }
+                    return stream_error(frame.stream, FrameSizeError, "PRIORITY is not 5 octets");
+                }
+                if (dependency_of(frame.payload) == frame.stream) {
+                    if (idle(frame.stream)) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "a stream that depends on itself"));
+                    }
+                    return stream_error(frame.stream, ProtocolError, "a stream that depends on itself");
+                }
+                return bytes.ok();
+            }
+            if (frame.kind == PushPromise) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "PUSH_PROMISE is not enabled"));
+            }
+            // Frames of unknown types are ignored (section 4.1).
+            return bytes.ok();
+        };
+
+        const on_data = func(frame: Frame) -> Result<Unit> {
+            if (frame.stream == 0) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "DATA on stream 0"));
+            }
+            last length = frame.payload.length as int64;
+            if (length > receive_window) {
+                return Result<Unit>.Err(fail_connection(FlowControlError, "DATA beyond the connection window"));
+            }
+            receive_window -= length;
+            replenish_connection()?;
+            last body = unpad(frame)?;
+            last ends = (frame.flags & 1) != 0;
+            if (recently_reset(frame.stream)) {
+                // Late DATA on a stream this end reset (section 5.1): discarded, and a control frame only past the
+                // window the peer had when the stream was reset.
+                // Empty DATA there is a control frame too.
+                last past = past_allowance(frame.stream, length);
+                return if (past || body.length == 0) count_control() else bytes.ok();
+            }
+            if (recently_ended(frame.stream)) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "DATA after END_STREAM"));
+            }
+            match (find(frame.stream)) {
+                Optional.None => {
+                    if (idle(frame.stream)) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "DATA on an idle stream"));
+                    }
+                    // A closed stream no longer in the reset record: counted in octets, one unit per 16,384, and at
+                    // least one for a frame of 1,024 octets or more.
+                    let units = length / 16384;
+                    if (length >= 1024) {
+                        if (units == 0) {
+                            units = 1;
+                        }
+                    } else {
+                        evicted_octets += length;
+                        units = evicted_octets / 16384;
+                        evicted_octets = evicted_octets % 16384;
+                    }
+                    if (body.length == 0 || (server && units == 0)) {
+                        // Empty DATA, and on a server each frame it answers with RST_STREAM, is a unit too.
+                        units++;
+                    }
+                    for (let i: int64 = 0; i < units; i++) {
+                        count_control()?;
+                    }
+                    if (!server && frame.stream % 2 == 1) {
+                        // A stream this end opened and finished, or reset longer ago than the record reaches.
+                        return bytes.ok();
+                    }
+                    return stream_error(frame.stream, StreamClosed, "DATA on a closed stream");
+                },
+                Optional.Some(stream) => {
+                    if (!stream.has_fields) {
+                        return stream_error(frame.stream, ProtocolError, "DATA before HEADERS");
+                    }
+                    if (stream.state == StreamState.HalfClosedRemote || stream.ended) {
+                        return Result<Unit>.Err(fail_connection(StreamClosed, "DATA after END_STREAM"));
+                    }
+                    if (stream.state == StreamState.Closed && !stream.reset_by_peer) {
+                        return stream_error(frame.stream, StreamClosed, "DATA on a closed stream");
+                    }
+                    if (length > stream.receive_window) {
+                        return stream_error(frame.stream, FlowControlError, "DATA beyond the stream window");
+                    }
+                    stream.receive_window -= length;
+                    if (body.length > 0) {
+                        progress(body.length as int64);
+                    } else if (!ends) {
+                        count_control()?;
+                    }
+                    if (body.length > 0 && stream.no_content) {
+                        return stream_error(frame.stream, ProtocolError, "content in a response that has none");
+                    }
+                    stream.received += body.length as int64;
+                    if (stream.expected_length >= 0 && stream.received > stream.expected_length) {
+                        return stream_error(frame.stream, ProtocolError, "more DATA than the content-length");
+                    }
+                    if (!stream.incremental && stream.received > (stream.max_body as int64)) {
+                        stream.failure = Optional<Error>.Some(custom(BodyLimitCode,
+                            "the body is larger than " + stream.max_body.to_string() + " octets"));
+                        reset(stream, Cancel);
+                        return bytes.ok();
+                    }
+                    if (buffered + (body.length as int64) > (limits.connection_buffer as int64)) {
+                        last reason = "the connection buffers " + limits.connection_buffer.to_string() + " octets at most";
+                        if (server && !stream.incremental) {
+                            // Before its handler ran, so never processed: the client may retry (section 8.7).
+                            return stream_error(frame.stream, RefusedStream, reason);
+                        }
+                        stream.failure = Optional<Error>.Some(custom(BodyLimitCode, reason));
+                        reset(stream, Cancel);
+                        return bytes.ok();
+                    }
+                    for (let b in body) {
+                        stream.data.append(b);
+                    }
+                    buffered += body.length as int64;
+                    if (ends) {
+                        return finish_remote(stream);
+                    }
+                    // The window comes back as data arrives while the connection can still buffer, and otherwise as it
+                    // is taken (take_data): so a client blocked in send_data keeps granting window.
+                    if (!stream.incremental && !(hold_queued && !stream.handled)
+                        && stream.receive_window * 2 <= (limits.stream_window as int64)
+                        && buffered < (limits.connection_buffer as int64) && stream.received < (stream.max_body as int64)) {
+                        last increment = (limits.stream_window as int64) - stream.receive_window;
+                        stream.receive_window += increment;
+                        last out: List<uint8> = new;
+                        append_frame(out, WindowUpdate, 0, stream.id, window_payload(increment));
+                        return transmit(out);
+                    }
+                    return bytes.ok();
+                },
+            }
+        };
+
+        const on_headers = func(frame: Frame) -> Result<Unit> {
+            if (frame.stream == 0) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "HEADERS on stream 0"));
+            }
+            last unpadded = unpad(frame)?;
+            block_self_dependent = false;
+            if ((frame.flags & 32) != 0) {
+                if (unpadded.length < 5) {
+                    return Result<Unit>.Err(fail_connection(ProtocolError, "HEADERS has no room for its priority"));
+                }
+                block_self_dependent = dependency_of(unpadded) == frame.stream;
+                block = bytes.copy_range(unpadded, 5, unpadded.length);
+            } else {
+                block = unpadded;
+            }
+            block_end_stream = (frame.flags & 1) != 0;
+            block_frames = 0;
+            if ((frame.flags & 4) == 0) {
+                block_stream = frame.stream;
+                header_blocks++;
+                return check_block_size();
+            }
+            return on_block(frame.stream);
+        };
+
+        const on_continuation = func(frame: Frame) -> Result<Unit> {
+            if (block_stream == 0 || frame.stream != block_stream) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "CONTINUATION without a header block"));
+            }
+            block_frames++;
+            if (block_frames > MaxContinuations) {
+                return Result<Unit>.Err(fail_connection(EnhanceYourCalm, "a header block of more than 64 CONTINUATION frames"));
+            }
+            for (let b in frame.payload) {
+                block.append(b);
+            }
+            check_block_size()?;
+            if ((frame.flags & 4) != 0) {
+                last id = block_stream;
+                block_stream = 0;
+                return on_block(id);
+            }
+            return bytes.ok();
+        };
+
+        const check_block_size = func -> Result<Unit> {
+            if ((block.length as int64) > (limits.header_list_limit as int64) * 4) {
+                return Result<Unit>.Err(fail_connection(EnhanceYourCalm,
+                    "a header block larger than four times the header-list limit"));
+            }
+            return bytes.ok();
+        };
+
+        /// @brief A complete header block for stream `id`.
+        const on_block = func(id: int) -> Result<Unit> {
+            last decoded = decoder.decode(block, limits.header_list_limit);
+            block = new;
+            let fields: List<(string, string)> = new;
+            let problem = "";
+            match (decoded) {
+                Result.Ok(list) => {
+                    fields = list;
+                },
+                Result.Err(failure) => {
+                    last code = match (failure) {
+                        Error.Custom(detail) => detail.code(),
+                        _ => hpack.CompressionErrorCode,
+                    };
+                    if (code == hpack.CompressionErrorCode) {
+                        return Result<Unit>.Err(fail_connection(CompressionError, message(failure)));
+                    }
+                    problem = code;
+                },
+            }
+            if (recently_reset(id)) {
+                // A late header block on a stream this end reset: decoded above, discarded (section 5.1), and a
+                // control frame.
+                return count_control();
+            }
+            if (recently_ended(id)) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
+            }
+            match (find(id)) {
+                Optional.Some(stream) => {
+                    if (problem != "") {
+                        return stream_error(id, ProtocolError, "header block: " + problem);
+                    }
+                    if (block_self_dependent) {
+                        return stream_error(id, ProtocolError, "a stream that depends on itself");
+                    }
+                    return on_more_fields(stream, fields);
+                },
+                Optional.None => {},
+            }
+            if (!server && id % 2 == 1 && id < next_local) {
+                // A stream this end opened and finished, or reset longer ago than the record reaches: decoded
+                // above, discarded, and a control frame.
+                return count_control();
+            }
+            if (server && id % 2 == 1 && id <= highest_peer) {
+                // A stream the client opened earlier and that is closed now: a stream error (sections 5.1, 5.4.2),
+                // and a control frame.
+                count_control()?;
+                return stream_error(id, StreamClosed, "HEADERS on a closed stream");
+            }
+            // A new stream: only a client opens one, with an odd identifier above every earlier one.
+            if (!server || id % 2 == 0 || id <= highest_peer) {
+                return Result<Unit>.Err(fail_connection(if (id <= highest_peer) StreamClosed else ProtocolError,
+                    "HEADERS on a stream that cannot be opened"));
+            }
+            highest_peer = id;
+            if (streams.length >= limits.max_streams) {
+                stream_error(id, RefusedStream, "too many concurrent streams")?;
+                remember_reset(id, granted_window());
+                return bytes.ok();
+            }
+            last stream = new Stream(id, peer_initial_window, granted_window(), limits.max_body);
+            stream.granted_before_ack = granted_window() != (limits.stream_window as int64);
+            streams.append(stream);
+            if (problem != "") {
+                // The table is in step, so a 431 or a reset can answer: the server answers 431. The request's
+                // remaining frames are then discarded after the answer's RST_STREAM NO_ERROR.
+                stream.failure = Optional<Error>.Some(custom(problem, "the request's header list was refused"));
+                stream.has_fields = true;
+                if (block_end_stream) {
+                    end_remote(stream);
+                }
+                return bytes.ok();
+            }
+            if (block_self_dependent) {
+                return stream_error(id, ProtocolError, "a stream that depends on itself");
+            }
+            last reason = check_fields(fields, true, false);
+            if (reason != "") {
+                return stream_error(id, ProtocolError, reason);
+            }
+            last length = content_length(fields);
+            if (length < -1) {
+                return stream_error(id, ProtocolError, "an invalid content-length");
+            }
+            stream.expected_length = length;
+            stream.fields = fields;
+            stream.has_fields = true;
+            if (block_end_stream) {
+                return finish_remote(stream);
+            }
+            return bytes.ok();
+        };
+
+        /// @brief A header block on an open stream: a response's (a client), or trailers.
+        const on_more_fields = func(stream: Stream, fields: List<(string, string)>) -> Result<Unit> {
+            if (stream.ended || stream.state == StreamState.HalfClosedRemote) {
+                return Result<Unit>.Err(fail_connection(StreamClosed, "HEADERS after END_STREAM"));
+            }
+            if (stream.has_fields) {
+                if (!block_end_stream) {
+                    return stream_error(stream.id, ProtocolError, "trailers without END_STREAM");
+                }
+                last reason = check_fields(fields, false, true);
+                if (reason != "") {
+                    return stream_error(stream.id, ProtocolError, reason);
+                }
+                stream.trailers = fields;
+                return finish_remote(stream);
+            }
+            last reason = check_fields(fields, false, false);
+            if (reason != "") {
+                return stream_error(stream.id, ProtocolError, reason);
+            }
+            last status = fields[0];
+            let (_, code) = status;
+            if (code.byte_at(0) == b'1') {
+                // An informational response (section 8.1): skipped; the final one follows.
+                if (block_end_stream || code == "101") {
+                    return stream_error(stream.id, ProtocolError, "an invalid informational response");
+                }
+                return bytes.ok();
+            }
+            stream.no_content = stream.method == "HEAD" || code == "204" || code == "304";
+            if (!stream.no_content) {
+                last length = content_length(fields);
+                if (length < -1) {
+                    return stream_error(stream.id, ProtocolError, "an invalid content-length");
+                }
+                stream.expected_length = length;
+            }
+            stream.fields = fields;
+            stream.has_fields = true;
+            if (block_end_stream) {
+                return finish_remote(stream);
+            }
+            return bytes.ok();
+        };
+
+        /// @brief END_STREAM on `stream`: a content-length must match the DATA received (section 8.1.1).
+        const finish_remote = func(stream: Stream) -> Result<Unit> {
+            if (stream.expected_length >= 0 && stream.received != stream.expected_length) {
+                return stream_error(stream.id, ProtocolError, "the DATA does not match the content-length");
+            }
+            end_remote(stream);
+            return bytes.ok();
+        };
+
+        /// @brief Counts one control frame; past `ControlFloodLimit` in a row the connection ends.
+        const count_control = func -> Result<Unit> {
+            control_run++;
+            if (control_run > ControlFloodLimit) {
+                return Result<Unit>.Err(fail_connection(EnhanceYourCalm, "too many control frames"));
+            }
+            return bytes.ok();
+        };
+
+        /// @brief A HEADERS that opens a stream, received or sent: both flood runs start again.
+        const end_runs = func {
+            control_run = 0;
+            ping_run = 0;
+            progress_octets = 0;
+        };
+
+        /// @brief DATA content sent or received: the control-frame run ends after `ProgressOctets` of it.
+        const progress = func(octets: int64) {
+            progress_octets += octets;
+            if (progress_octets >= ProgressOctets) {
+                control_run = 0;
+                progress_octets = 0;
+            }
+        };
+
+        /// @brief END_STREAM sent or received: the control-frame run ends.
+        const ended_a_stream = func {
+            control_run = 0;
+            progress_octets = 0;
+        };
+
+        const on_settings = func(frame: Frame) -> Result<Unit> {
+            if (frame.stream != 0) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "SETTINGS on a stream"));
+            }
+            if ((frame.flags & 1) != 0) {
+                if (frame.payload.length != 0) {
+                    return Result<Unit>.Err(fail_connection(FrameSizeError, "a SETTINGS acknowledgment with a payload"));
+                }
+                settings_acked = true;
+                // The peer applied the lower SETTINGS_INITIAL_WINDOW_SIZE to every stream before it acknowledged
+                // it (section 6.9.2): follow it, and give back what the stream can now take.
+                last delta = (limits.stream_window as int64) - InitialWindow;
+                for (let stream in streams) {
+                    if (stream.granted_before_ack) {
+                        stream.granted_before_ack = false;
+                        stream.receive_window += delta;
+                        if (stream.receive_window * 2 <= (limits.stream_window as int64) && !stream.ended
+                            && buffered < (limits.connection_buffer as int64)) {
+                            last increment = (limits.stream_window as int64) - stream.receive_window;
+                            stream.receive_window += increment;
+                            last out: List<uint8> = new;
+                            append_frame(out, WindowUpdate, 0, stream.id, window_payload(increment));
+                            transmit(out)?;
+                        }
+                    }
+                }
+                return bytes.ok();
+            }
+            if (frame.payload.length % 6 != 0) {
+                return Result<Unit>.Err(fail_connection(FrameSizeError, "SETTINGS length is not a multiple of 6"));
+            }
+            for (let at = 0; at < frame.payload.length; at += 6) {
+                last id = ((frame.payload[at] as int) << 8) | (frame.payload[at + 1] as int);
+                last value = ((frame.payload[at + 2] as int64) << 24) | ((frame.payload[at + 3] as int64) << 16)
+                    | ((frame.payload[at + 4] as int64) << 8) | (frame.payload[at + 5] as int64);
+                if (id == 2 && (value > 1 || (!server && value == 1))) {
+                    return Result<Unit>.Err(fail_connection(ProtocolError, "invalid SETTINGS_ENABLE_PUSH"));
+                }
+                if (id == 3) {
+                    peer_max_streams = value;
+                }
+                if (id == 4) {
+                    if (value > MaxWindow) {
+                        return Result<Unit>.Err(fail_connection(FlowControlError, "initial window size above 2^31-1"));
+                    }
+                    last delta = value - peer_initial_window;
+                    for (let stream in streams) {
+                        if (stream.send_window + delta > MaxWindow) {
+                            return Result<Unit>.Err(fail_connection(FlowControlError, "a stream window above 2^31-1"));
+                        }
+                        stream.send_window += delta;
+                    }
+                    peer_initial_window = value;
+                }
+                if (id == 5) {
+                    if (value < 16384 || value > 16777215) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "max frame size out of range"));
+                    }
+                    // This end sends at most 16,384 octets per frame whatever the peer allows.
+                }
+                if (id == 6) {
+                    peer_list_limit = value;
+                }
+                if (id == 8) {
+                    if (value > 1) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "invalid SETTINGS_ENABLE_CONNECT_PROTOCOL"));
+                    }
+                    peer_connect_protocol = value == 1;
+                }
+            }
+            peer_settings_received = true;
+            last out: List<uint8> = new;
+            append_frame(out, Settings, 1, 0, new);
+            return transmit(out);
+        };
+
+        const on_window_update = func(frame: Frame) -> Result<Unit> {
+            if (frame.payload.length != 4) {
+                return Result<Unit>.Err(fail_connection(FrameSizeError, "WINDOW_UPDATE is not 4 octets"));
+            }
+            last increment = (((frame.payload[0] & 127) as int64) << 24) | ((frame.payload[1] as int64) << 16)
+                | ((frame.payload[2] as int64) << 8) | (frame.payload[3] as int64);
+            if (frame.stream == 0) {
+                if (increment == 0) {
+                    return Result<Unit>.Err(fail_connection(ProtocolError, "a zero connection window increment"));
+                }
+                if (send_window + increment > MaxWindow) {
+                    return Result<Unit>.Err(fail_connection(FlowControlError, "the connection window above 2^31-1"));
+                }
+                send_window += increment;
+                return bytes.ok();
+            }
+            match (find(frame.stream)) {
+                Optional.None => {
+                    if (idle(frame.stream)) {
+                        return Result<Unit>.Err(fail_connection(ProtocolError, "WINDOW_UPDATE on an idle stream"));
+                    }
+                    return bytes.ok();
+                },
+                Optional.Some(stream) => {
+                    if (increment == 0) {
+                        return stream_error(stream.id, ProtocolError, "a zero stream window increment");
+                    }
+                    if (stream.send_window + increment > MaxWindow) {
+                        return stream_error(stream.id, FlowControlError, "a stream window above 2^31-1");
+                    }
+                    stream.send_window += increment;
+                    return bytes.ok();
+                },
+            }
+        };
+
+        const on_reset = func(frame: Frame) -> Result<Unit> {
+            if (frame.stream == 0) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "RST_STREAM on stream 0"));
+            }
+            if (frame.payload.length != 4) {
+                return Result<Unit>.Err(fail_connection(FrameSizeError, "RST_STREAM is not 4 octets"));
+            }
+            if (idle(frame.stream)) {
+                return Result<Unit>.Err(fail_connection(ProtocolError, "RST_STREAM on an idle stream"));
+            }
+            let code = ((frame.payload[0] as int) << 24) | ((frame.payload[1] as int) << 16)
+                | ((frame.payload[2] as int) << 8) | (frame.payload[3] as int);
+            if (code < 0) {
+                // A code of 2^31 or more does not fit an int: unknown codes may be read as INTERNAL_ERROR (section 7).
+                code = InternalError;
+            }
+            match (find(frame.stream)) {
+                Optional.Some(stream) => {
+                    stream.reset_by_peer = true;
+                    stream.reset_code = code;
+                    if (!stream.complete()) {
+                        stream.failure = Optional<Error>.Some(custom(if (code == RefusedStream) NotProcessedCode else ResetCode,
+                            "the peer reset the stream with " + error_name(code)));
+                    }
+                    stream.state = StreamState.Closed;
+                },
+                Optional.None => {},
+            }
+            return bytes.ok();
+        };
+
+        /// @brief Resets stream `id` with `code`: the stream fails with `reason`, the connection goes on.
+        const stream_error = func(id: int, code: int, reason: string) -> Result<Unit> {
+            last out: List<uint8> = new;
+            append_frame(out, RstStream, 0, id, code_payload(code));
+            transmit(out)?;
+            match (find(id)) {
+                Optional.Some(stream) => {
+                    if (stream.state != StreamState.Closed) {
+                        remember_reset(id, stream.receive_window);
+                    }
+                    stream.failure = Optional<Error>.Some(custom(error_name(code), reason));
+                    if (server) {
+                        drop(stream);
+                    } else {
+                        stream.state = StreamState.Closed;
+                    }
+                },
+                Optional.None => {},
+            }
+            return bytes.ok();
+        };
+
+        /// @brief The receive window of a new stream.
+        const granted_window = func -> int64 => if (!settings_acked && (limits.stream_window as int64) < InitialWindow)
+            InitialWindow else limits.stream_window as int64;
+
+        /// @brief Whether stream `id` was never opened, by either end.
+        const idle = func(id: int) -> bool {
+            last peer_opens = (id % 2 == 1) == server;
+            return if (peer_opens) id > highest_peer else id >= next_local;
+        };
+
+        /// @brief The frame's payload without its padding (section 6.1).
+        const unpad = func(frame: Frame) -> Result<List<uint8>> {
+            if ((frame.flags & 8) == 0) {
+                return Result<List<uint8>>.Ok(frame.payload);
+            }
+            if (frame.payload.length < 1 || (frame.payload[0] as int) >= frame.payload.length) {
+                return Result<List<uint8>>.Err(fail_connection(ProtocolError, "padding longer than the frame"));
+            }
+            return Result<List<uint8>>.Ok(
+                bytes.copy_range(frame.payload, 1, frame.payload.length - (frame.payload[0] as int)));
+        };
+
+        /// @brief Grants the peer the connection window back once half of it is used.
+        const replenish_connection = func -> Result<Unit> {
+            if (receive_window < ConnectionWindow / 2) {
+                last increment = ConnectionWindow - receive_window;
+                receive_window = ConnectionWindow;
+                last out: List<uint8> = new;
+                append_frame(out, WindowUpdate, 0, 0, window_payload(increment));
+                return transmit(out);
+            }
+            return bytes.ok();
+        };
+
+        const close_local = func(stream: Stream) {
+            ended_a_stream();
+            stream.state = if (stream.state == StreamState.HalfClosedRemote) StreamState.Closed else StreamState.HalfClosedLocal;
+        };
+
+        const end_remote = func(stream: Stream) {
+            ended_a_stream();
+            stream.ended = true;
+            stream.state = if (stream.state == StreamState.HalfClosedLocal) StreamState.Closed else StreamState.HalfClosedRemote;
+        };
+
+        const fail_if_reset = func(stream: Stream) -> Result<Unit> => match (stream.failure) {
+            Optional.Some(problem) => Result<Unit>.Err(problem),
+            Optional.None => if (stream.reset_by_peer)
+                Result<Unit>.Err(custom(ResetCode, "the peer reset the stream")) else bytes.ok(),
+        };
+    );
+
+    /// @brief Whether a transport failure is a wait that ended: a read timeout or a cancellation, which consumed
+    /// nothing.
+    .NoDiscard
+    export let is_wait_failure = func(problem: Error) -> bool => match (problem) {
+        Error.Io { kind, message: _, path: _ } => kind == IoErrorKind.TimedOut || kind == IoErrorKind.Cancelled,
+        _ => false,
+    };
+
+    /// @brief Whether a transport failure says the connection was reset: Io ConnectionReset, which a reset, an abort
+    /// and a broken pipe all give.
+    .NoDiscard
+    export let is_reset = func(problem: Error) -> bool => match (problem) {
+        Error.Io { kind, message: _, path: _ } => kind == IoErrorKind.ConnectionReset,
+        _ => false,
+    };
+
+    /// @brief Why `fields` is a malformed request, response or trailer section (RFC 9113 section 8.2 and 8.3), or "".
+    /// A response's first field is `:status`.
+    ///
+    /// A request's `:path` is origin form of visible ASCII without a fragment, or `*` for OPTIONS only; its
+    /// `:authority` and `host` are a host and port without userinfo, at most one `host`, which names the same
+    /// authority (compared without regard to ASCII case) when both are present (section 8.3.1).
+    .NoDiscard
+    export let check_fields = func(fields: List<(string, string)>, request: bool, trailers: bool) -> string {
+        let regular = false;
+        let method = "";
+        let method_seen = false;
+        let scheme = false;
+        let path = false;
+        let path_value = "";
+        let authority = false;
+        let authority_value = "";
+        let hosts = 0;
+        let host_value = "";
+        let status = false;
+        for (let field in fields) {
+            let (name, value) = field;
+            if (name.byte_length == 0) {
+                return "an empty field name";
+            }
+            for (let i = 0; i < value.byte_length; i++) {
+                last b = value.byte_at(i);
+                if (b == 0 || b == 10 || b == 13) {
+                    return "a field value with NUL, CR or LF";
+                }
+            }
+            if (value.byte_length > 0 && (value.byte_at(0) == b' ' || value.byte_at(0) == b'\t'
+                || value.byte_at(value.byte_length - 1) == b' ' || value.byte_at(value.byte_length - 1) == b'\t')) {
+                return "a field value with leading or trailing whitespace";
+            }
+            if (name.byte_at(0) == b':') {
+                if (regular || trailers) {
+                    return "a pseudo-header after a regular field or in trailers";
+                }
+                if (request && name == ":method" && !method_seen) {
+                    method_seen = true;
+                    method = value;
+                } else if (request && name == ":scheme" && !scheme) {
+                    scheme = true;
+                } else if (request && name == ":path" && !path) {
+                    if (value.byte_length == 0) {
+                        return "an empty :path";
+                    }
+                    path = true;
+                    path_value = value;
+                } else if (request && name == ":authority" && !authority) {
+                    authority = true;
+                    authority_value = value;
+                } else if (!request && name == ":status" && !status) {
+                    if (value.byte_length != 3 || value.byte_at(0) < b'1' || value.byte_at(0) > b'5'
+                        || value.byte_at(1) < b'0' || value.byte_at(1) > b'9' || value.byte_at(2) < b'0'
+                        || value.byte_at(2) > b'9') {
+                        return "an invalid :status";
+                    }
+                    status = true;
+                } else {
+                    return "an unknown or repeated pseudo-header " + name;
+                }
+                continue;
+            }
+            regular = true;
+            for (let i = 0; i < name.byte_length; i++) {
+                last b = name.byte_at(i);
+                if (b >= b'A' && b <= b'Z') {
+                    return "an uppercase field name";
+                }
+            }
+            if (!is_token(name)) {
+                return "a field name that is not a token";
+            }
+            if (name == "connection" || name == "keep-alive" || name == "proxy-connection" || name == "transfer-encoding"
+                || name == "upgrade") {
+                return "a connection-specific field " + name;
+            }
+            if (name == "te" && value != "trailers") {
+                return "te other than trailers";
+            }
+            if (name == "host") {
+                hosts++;
+                host_value = value;
+            }
+        }
+        if (trailers) {
+            return "";
+        }
+        if (request) {
+            if (!method_seen || method == "") {
+                return "no :method";
+            }
+            if (method == "CONNECT") {
+                return "CONNECT is not supported";
+            }
+            if (!scheme || !path) {
+                return "no :scheme or :path";
+            }
+            if (path_value == "*") {
+                return if (method == "OPTIONS") "" else "a :path of * outside OPTIONS";
+            }
+            if (path_value.byte_at(0) != b'/') {
+                return "a :path that is not origin form";
+            }
+            for (let i = 0; i < path_value.byte_length; i++) {
+                last b = path_value.byte_at(i);
+                if (b <= 32 || b >= 127 || b == b'#') {
+                    return "a :path with a byte outside visible ASCII or a fragment";
+                }
+            }
+            if (authority && !targets.is_host_value(authority_value)) {
+                return "an :authority that is not a host and port, such as one with userinfo";
+            }
+            if (hosts > 1) {
+                return "more than one host field";
+            }
+            if (hosts == 1) {
+                if (!targets.is_host_value(host_value)) {
+                    return "a host field that is not a host and port";
+                }
+                if (authority && !strings.equals_ignore_ascii_case(host_value, authority_value)) {
+                    return "a host field that differs from :authority";
+                }
+            }
+            return "";
+        }
+        return if (status) "" else "no :status";
+    };
+
+    /// @brief Whether `name` is a token (RFC 9110 section 5.6.2).
+    let is_token = func(name: string) -> bool {
+        for (let i = 0; i < name.byte_length; i++) {
+            last b = name.byte_at(i);
+            if (!((b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'z') || b == b'!' || b == b'#' || b == b'$' || b == b'%'
+                || b == b'&' || b == b'\'' || b == b'*' || b == b'+' || b == b'-' || b == b'.' || b == b'^' || b == b'_'
+                || b == b'`' || b == b'|' || b == b'~')) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    /// @brief The stream a PRIORITY payload, or the priority part of HEADERS, depends on.
+    let dependency_of = func(payload: List<uint8>) -> int => (((payload[0] & 127) as int) << 24)
+        | ((payload[1] as int) << 16) | ((payload[2] as int) << 8) | (payload[3] as int);
+
+    /// @brief The content-length of `fields` (section 8.1.1): -1 when there is none, -2 when it is invalid. Repeated
+    /// values must be equal.
+    .NoDiscard
+    export let content_length = func(fields: List<(string, string)>) -> int64 {
+        let found: int64 = -1;
+        for (let field in fields) {
+            let (name, value) = field;
+            if (name != "content-length") {
+                continue;
+            }
+            if (value.byte_length == 0 || value.byte_length > 18) {
+                return -2;
+            }
+            let parsed: int64 = 0;
+            for (let i = 0; i < value.byte_length; i++) {
+                last b = value.byte_at(i);
+                if (b < b'0' || b > b'9') {
+                    return -2;
+                }
+                parsed = parsed * 10 + ((b - b'0') as int64);
+            }
+            if (found >= 0 && found != parsed) {
+                return -2;
+            }
+            found = parsed;
+        }
+        return found;
+    };
+
+    /// @brief Appends a frame to `out`.
+    export let append_frame = func(out: List<uint8>, kind: int, flags: int, stream: int, payload: List<uint8>) {
+        last length = payload.length;
+        out.append((length >> 16) as uint8);
+        out.append(((length >> 8) & 255) as uint8);
+        out.append((length & 255) as uint8);
+        out.append(kind as uint8);
+        out.append(flags as uint8);
+        out.append(((stream >> 24) & 127) as uint8);
+        out.append(((stream >> 16) & 255) as uint8);
+        out.append(((stream >> 8) & 255) as uint8);
+        out.append((stream & 255) as uint8);
+        for (let b in payload) {
+            out.append(b);
+        }
+    };
+
+    let append_setting = func(out: List<uint8>, id: int, value: int64) {
+        out.append((id >> 8) as uint8);
+        out.append((id & 255) as uint8);
+        out.append(((value >> 24) & 255) as uint8);
+        out.append(((value >> 16) & 255) as uint8);
+        out.append(((value >> 8) & 255) as uint8);
+        out.append((value & 255) as uint8);
+    };
+
+    let window_payload = func(increment: int64) -> List<uint8> => new([((increment >> 24) & 127) as uint8,
+        ((increment >> 16) & 255) as uint8, ((increment >> 8) & 255) as uint8, (increment & 255) as uint8]);
+
+    let code_payload = func(code: int) -> List<uint8> => new([((code >> 24) & 255) as uint8,
+        ((code >> 16) & 255) as uint8, ((code >> 8) & 255) as uint8, (code & 255) as uint8]);
+
+    let goaway_payload = func(last_stream: int, code: int) -> List<uint8> {
+        last out = window_payload(last_stream as int64);
+        for (let b in code_payload(code)) {
+            out.append(b);
+        }
+        return out;
+    };
+);

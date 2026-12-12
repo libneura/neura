@@ -1,6 +1,6 @@
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let strings = import:Std.Text.Strings;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import Std.Text.Strings as strings;
 
 /// @brief One server-sent event (WHATWG HTML section 9.2), as the parser dispatches it and the emitter writes it.
 ///
@@ -8,15 +8,15 @@ let strings = import:Std.Text.Strings;
 /// when the event was dispatched: it carries over from earlier events until an `id` field changes it, and the
 /// empty string means there is none. `retry` is the reconnection time in milliseconds that the event's block
 /// set, if any.
-/// @see [Std.Net.Realtime.Sse.SseEvent](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Sse-SseEvent)
-#Since("0.3.0")
+/// @see [Std.Net.Realtime.Sse.SseEvent](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Sse-SseEvent)
+.Since("0.3.0")
 export let SseEvent = module (
     /// @brief The type an event has when its stream names none.
     export const DefaultType: string = "message";
 
     /// @brief An immutable event: type, data, last event ID and an optional reconnection time.
-    #[Final, Immutable]
-    export let SseEvent = class (
+    .[Immutable]
+    export const SseEvent = class (
         /// @brief The event type; `message` by default.
         export last event_type: string;
         /// @brief The data: the `data` lines joined with LF.
@@ -24,10 +24,10 @@ export let SseEvent = module (
         /// @brief The last event ID at dispatch; empty when none.
         export last id: string;
         /// @brief The reconnection time in milliseconds set by this event's block, if any.
-        export last retry: Optional<int64>;
+        export last retry: int64?;
 
         /// @brief Stores the fields.
-        export let init = func(kind: string, payload: string, identifier: string, retry_millis: Optional<int64>) {
+        export const init = func(kind: string, payload: string, identifier: string, retry_millis: int64?) {
             event_type = kind;
             data = payload;
             id = identifier;
@@ -35,8 +35,8 @@ export let SseEvent = module (
         };
 
         /// @brief Equal when the type, data, identifier and reconnection time are equal.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not event: SseEvent) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is event: SseEvent) {
                 return false;
             }
             return event_type == event.event_type && data == event.data && id == event.id
@@ -44,7 +44,7 @@ export let SseEvent = module (
         };
 
         /// @brief Combines the hashes of the four fields in order.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, strings.hash(event_type));
             hash = hashing.combine(hash, strings.hash(data));
             hash = hashing.combine(hash, strings.hash(id));
@@ -55,34 +55,34 @@ export let SseEvent = module (
         };
 
         /// @brief `SseEvent(type, id "...", data "...")`, with the reconnection time when set.
-        export let.override to_string = func -> string {
-            let text = "SseEvent(" .. event_type .. ", id \"" .. id .. "\", data \"" .. data .. "\"";
+        export override const to_string = func -> string {
+            let text = "SseEvent(" + event_type + ", id \"" + id + "\", data \"" + data + "\"";
             match (retry) {
                 Optional.Some(millis) => {
-                    text ..= ", retry " .. millis.to_string();
+                    text += ", retry " + millis.to_string();
                 },
                 Optional.None => {},
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
     /// @brief An event of type `message` with the data and no identifier or reconnection time.
-    #NoDiscard
+    .NoDiscard
     export let message = func(payload: string) -> SseEvent =>
         new SseEvent(DefaultType, payload, "", Optional<int64>.None);
 
     /// @brief An event with the type, data and identifier and no reconnection time.
-    #NoDiscard
+    .NoDiscard
     export let of = func(kind: string, payload: string, identifier: string) -> SseEvent =>
         new SseEvent(kind, payload, identifier, Optional<int64>.None);
 
     /// @brief Whether two optional reconnection times are equal.
-    let optional_equals = func(a: Optional<int64>, b: Optional<int64>) -> bool => match (a) {
+    let optional_equals = func(a: int64?, b: int64?) -> bool => match (a) {
         Optional.Some(x) => match (b) {
             Optional.Some(y) => x == y,
             Optional.None => false,
         },
-        Optional.None => not is_some<int64>(b),
+        Optional.None => !is_some<int64>(b),
     };
 );

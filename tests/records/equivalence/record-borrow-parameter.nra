@@ -1,0 +1,54 @@
+// An '&R' parameter borrows the caller's record in place: a local, a class
+// field and a global. A write through it is seen at once through any other
+// path to the same storage, and a borrow is passed on with its own '&'.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+const H = class (export let p: P);
+let g: P = P(7, 8);
+
+const shift = func(p: &P, by: int) {
+    p.x += by;
+    p.y = p.x * 2;
+};
+
+const watch = func(p: &P, h: H) -> string {
+    const before = h.p.x;
+    p.x = 100;
+    return before.to_string() + " " + h.p.x.to_string() + " " + p.x.to_string();
+};
+
+const swap = func(a: &P, b: &P) {
+    const t = a;
+    a.x = b.x;
+    a.y = b.y;
+    b.x = t.x;
+    b.y = t.y;
+};
+
+const B = record<T> (let v: T);
+const grow = func(b: &B<string>) { b.v += "!"; };
+const pass_on = func(p: &P) { shift(&p, 1000); };
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = P(1, 2);
+        shift(&p, 3);
+        console.print_line(p.to_string());
+        let h = new H(P(5, 6));
+        shift(&h.p, 1);
+        console.print_line(h.p.to_string());
+        console.print_line(watch(&h.p, h));
+        shift(&g, 2);
+        console.print_line(g.to_string());
+        let q = P(0, 0);
+        swap(&p, &q);
+        console.print_line(p.to_string() + " " + q.to_string());
+        let b = B<string>("hi");
+        grow(&b);
+        pass_on(&q);
+        console.print_line(b.to_string() + " " + q.to_string());
+        return program.ExitCode.Ok;
+    };
+);

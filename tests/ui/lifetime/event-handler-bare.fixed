@@ -1,17 +1,17 @@
 // Case 84: a retained capturing handler without new requires E0453.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let events = import:Std.Events.Event;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Events.Event as events;
 let Counter = class (
     export let total: int = 0;
 );
-let attach = func(event: events.Event<int>, counter: Counter) -> events.Subscription {
+const attach = func(event: events.Event<int>, counter: Counter) -> events.Subscription {
     return event.subscribe(new func(value: int) {
         counter.total += value;
     });
 };
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let event = new events.Event<int>();
         let counter = new Counter();
         let token = attach(event, counter);

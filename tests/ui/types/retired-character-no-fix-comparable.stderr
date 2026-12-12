@@ -1,0 +1,10 @@
+error[E0587]: the class Character is retired; write 'char'
+ --> $DIR/retired-character-no-fix-comparable.nra:4:44
+  |
+4 | const same = func<T: comparable.Comparable<character.Character>>(a: T) -> T => a;
+  |                                            ^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: a char does not satisfy Comparable<T>; it is Ordered, so bound or convert to Ordered<char> instead
+
+For more information about this error, try `neura explain E0587`.

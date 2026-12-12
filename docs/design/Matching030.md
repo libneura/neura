@@ -4,9 +4,11 @@ This note fixes the design of the 0.3.0 matching milestone before it is implemen
 
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the same day for steps 2 to 8 and 10 of the [order of work](#order-of-work). The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; a row marked "implemented, proposed" is in the compiler and still awaits it. Step 7 implements the executable representation. Step 8 displays named `any` values in the debugger. Step 11 derives the selected pattern-binding hook events. The remaining qualification includes the full step 9 mode matrix. Later changes to a row are made here, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Types](../lang/Types.md) states the current form.
+
 Only `any` adds to NeuraIR: one type kind and three operations. Nothing is added to NVR, NVM or the tiers: an `any` uses the runtime’s existing word types. A program that uses no feature of this note builds the image it builds today, byte for byte.
 
-A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events).
+A reference read or admission in these rules runs the event defined by the [class-hook contract](Hooks030.md#events) in 0.3.0; class hooks were removed in 0.3.1, and it runs none.
 
 ## What exists at the baseline
 
@@ -27,7 +29,7 @@ Checked against the code of the milestone branch on 2026-11-17.
 
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
-let describe = func(value: any) -> string {
+let describe = func(value: any?) -> string {
     return match.is (value) {
         count: int64 => "an integer",
         float64 => "a float",
@@ -57,15 +59,15 @@ let describe = func(value: any) -> string {
 
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
-let Shape = enum (Dot, Line(int), Box { size: [int, int], label: Optional<string> });
+let Shape = enum (Dot, Line(int), Box { size: (int, int), label: string? });
 
 let area = func(shape: Shape) -> int {
     return match (shape) {
         Shape.Dot => 0,
         Shape.Line(length) if length < 0 => 0,
         Shape.Line(length) => length,
-        Shape.Box { size: [width, height], label: Optional.Some(_) } => width * height,
-        Shape.Box { size: [width, _], label: Optional.None } => width,
+        Shape.Box { size: (width, height), label: Optional.Some(_) } => width * height,
+        Shape.Box { size: (width, _), label: Optional.None } => width,
     };
 };
 ```
@@ -74,7 +76,7 @@ let area = func(shape: Shape) -> int {
 | --- | --- |
 | An arm is `pattern if condition => result`. The guard is a `bool` expression that sees the arm's bindings. It is evaluated only after the whole pattern has matched and its bindings are made. If it is false the next arm is tried; its effects have happened. | implemented, proposed |
 | A payload position holds a sub-pattern: `_`, a name, a variant pattern, or a tuple pattern. A single identifier is always a binding; a dotted name is always a variant. | implemented, proposed |
-| A tuple pattern is `[p, q, ...]` with one sub-pattern per element. The subject of a `match` may be a tuple, and then each arm's pattern is a tuple pattern or `_`. | implemented, proposed |
+| A tuple pattern is `(p, q, ...)` with one sub-pattern per element. The subject of a `match` may be a tuple, and then each arm's pattern is a tuple pattern or `_`. | implemented, proposed |
 | Type patterns appear only as the whole pattern of a `match.is` arm. Literal, range, list, rest and property patterns, and user-defined deconstruction, are not part of 0.3.0. | implemented, proposed |
 | A name is bound at most once in a pattern. Bindings are constants of the arm. | implemented, proposed |
 | Within an arm, sub-patterns are handled in written order, depth first: the payload or element is projected, and then tested if the sub-pattern is a variant or tuple pattern, or bound if it is a name. A projection of a class reference is one read, and its binding one admission. An arm that fails at a later sub-pattern has performed the projections and bindings before it. | implemented, proposed |
@@ -153,10 +155,10 @@ The root reference has one additional `uint32` nil-policy word when the linked p
 <!-- example: fragment: a 0.3.0 design; the form does not compile yet -->
 ```neura
 let Owner = class ( export let name: string = ""; );
-let Pet = class ( export let owner: Owner = nil; );
+let Pet = class ( export let owner: Owner? = nil; );
 
 let owner_name = func(pet: Pet) -> string {
-    return pet?.owner?.name ?? "nobody";
+    return (pet as Pet?)?.owner?.name ?? "nobody";
 };
 ```
 
@@ -237,8 +239,8 @@ coalesce     := or-expression [ "??" coalesce ]
 | `a?.m` lowers to a `ScopedValue` that saves the receiver, compares it with nil, and selects `EnumConstruct` of `Some` around the member read or call, or of `None`. `a ?? b` saves `a` and selects by a nil comparison or by `EnumTag`, with `EnumProject` for the payload. `r?` saves `r`, branches on `EnumTag` to a `Return` of `EnumConstruct` of `Err` around `EnumProject` of the error, and yields `EnumProject` of the payload. | implemented, proposed |
 | The compiler resolves `Std.Core.Optional`, `Std.Core.Unit` and `Std.Core.Result` from the trusted library by path, as it resolves primitive companions (`Lowering::library_module`), so a file needs no import to use the operators. | implemented, proposed |
 | NeuraIR gains the type kind `Any` and the operations `AnyPack` (one operand of a holdable type; the result is an `any`), `AnyTag` (an `any`; the result is its `uint32` tag) and `AnyUnpack` (an `any`; the result is the node's type, which names the payload). They use ordinals 66 to 68 in NeuraIR 1.12. Scoped returns also require this minor. | implemented, proposed |
-| `value is T` on an `any` lowers to a `ScopedValue` that saves the value in a hidden constant local and yields a `SelectValue` on its tag: for a scalar or string type, the comparison of `AnyTag` with that type's tag; for a class or interface, `ClassIs` of the `AnyUnpack` of the reference when the tag is 0, and `false` otherwise. A `nil` arm is the same shape with a comparison to `Nil`. Every `AnyUnpack` the compiler emits is therefore inside a region selected by a tag test of a constant local. | implemented, proposed |
-| The verifier checks that `AnyPack`'s operand type is holdable, and that an `AnyUnpack` reads a constant local inside the selected region of a `Branch` or `SelectValue` whose condition compares that local's `AnyTag` with the tag of the unpacked type. A `.nir` file that breaks either rule is rejected. | implemented, proposed |
+| `value is T` on an `any` lowers to a `ScopedValue` that saves the value in a hidden constant local and yields a `SelectValue` on its tag: for a scalar or string type, the comparison of `AnyTag` with that type's tag; for a class or interface, `ClassIs` of the `AnyUnpack` of the reference when the tag is 0, and `false` otherwise. A `nil` arm is the same shape with a comparison to `Nil`. Every `AnyUnpack` the compiler emits is therefore inside a region selected by a tag test of a constant local. In a generator, a `match.is` or a narrowing `if` on an `any` whose arms unpack it and are followed by a `yield` saves the subject in a block that holds only the save and the tests, so that the saved subject is a frame local, not a field of the generator's state; the binding, which the arm reads, is kept in the state. | implemented, proposed |
+| The verifier checks that `AnyPack`'s operand type is holdable, and that an `AnyUnpack` reads a constant local that is not a deferred `last` binding inside the selected region of a `Branch` or `SelectValue` whose condition compares that local's `AnyTag` with the tag of the unpacked type. A `.nir` file that breaks either rule is rejected. | implemented, proposed |
 | The converter (`src/backend/converter.cpp`) gives `Any` the four value words above through `value_words` and the aggregate layout of elements. `AnyPack` writes the tag constant and routes the operand to its word, a scalar zero-extended from its own encoding; the other words are constants. `AnyTag` reads the tag word. `AnyUnpack` selects the low lanes of the bits word, or the text or reference word. | implemented, proposed |
 | The converter routes a float’s lanes into the unsigned bits word. At native tier 3, observing those bits requires the reference encoding under V9. With zero supplied at run time, the hot test ran 1,000 iterations with the canonical float64 NaN under `NEURA_TIER3_VERIFY=1`. The compiled loop placed a float64 `Canon` between its deferred divide and the integer comparison of the packed bits. Exhaustive float16 and bfloat16 payload tests also agree with tier 0, including paths the native tier hands back to the reference executor. | implemented, proposed |
 | NVR, NVM, the collector and the tiers do not change, and the NVR version of an image is not raised by `any`. A block the lifter cannot recognize runs at tier 1; native lowering of such a block follows the performance gate. | implemented, proposed |
@@ -279,7 +281,7 @@ Each case is a test. "Accept" gives the result, "reject" the code.
 `match.is`:
 
 1. A subject of type `class` with arms `Circle`, `shape: Shape`, `nil`, `_`: accept; a `Circle` takes the first arm.
-2. The same without `_`: reject, `E0410`, also when the class is `#Final`.
+2. The same without `_`: reject, `E0410`, also when the class is `.Final`.
 3. `Shape` before `Circle` where `Circle` extends `Shape`: reject, `E0491` at `Circle`. With a guard on the `Shape` arm: accept.
 4. An arm after `_`: reject, `E0491`. `_ if ready => ...` followed by `_`: accept.
 5. A nil subject: takes `nil`, or `_` when there is no `nil` arm; never a type arm.
@@ -307,15 +309,15 @@ Guards and nested patterns:
 24. `Shape.Line(length) if length < 0 => 0` then `Shape.Line(length) => length`: accept.
 25. Only guarded arms for a variant: reject, `E0410`, showing the variant.
 26. `Tree.Node(Tree.Leaf(a), b)` with a nested variant: accept; `Tree.Node(Tree.Leaf(a), _)` alone: reject, `E0410`, showing `Tree.Node(Tree.Node(_, _), _)`.
-27. `Shape.Box { size: [width, height], label }`: accept; the shorthand `label` binds the field.
-28. A tuple subject `match ([a, b]) { [Light.Red, _] => 1, [_, Light.Red] => 2, _ => 3 }`: accept. Without the last arm: reject, `E0410`.
+27. `Shape.Box { size: (width, height), label }`: accept; the shorthand `label` binds the field.
+28. A tuple subject `match ((a, b)) { (Light.Red, _) => 1, (_, Light.Red) => 2, _ => 3 }`: accept. Without the last arm: reject, `E0410`.
 29. A tuple pattern with the wrong number of elements: reject, `E0426`.
-30. `Shape.Line(1)`, `Shape.Line(0 .. 9)`, `[first, ...rest]`: reject, `E0231`.
+30. `Shape.Line(1)`, `Shape.Line(0 .. 9)`, `(first, ...rest)`: reject, `E0231`.
 31. `Shape.Line(n: int)` in a `match`: reject, `E0231`.
-32. `Shape.Line(length, length)` and `[a, a]`: reject, `E0301`.
+32. `Shape.Line(length, length)` and `(a, a)`: reject, `E0301`.
 33. `Optional.Some(Optional.Some(value))` on an `Optional<Optional<int>>`: accept.
 34. A second identical unguarded arm: reject, `E0412` in today's form, `E0491` when nested.
-35. `[_, _]` before `[Light.Red, _]`: reject, `E0491`.
+35. `(_, _)` before `(Light.Red, _)`: reject, `E0491`.
 36. A guard that is not `bool`: reject, `E0403`. A guard with a call that has an effect, then a false result: the effect happens and the next arm is tried.
 37. A guard `if` with no condition, `Shape.Dot if => 0`: reject, `E0204`.
 38. A match whose arms are all in today's form: accept, with today's NeuraIR and image.
@@ -336,12 +338,12 @@ Guards and nested patterns:
 50. A `Wrapper` class holding a list, packed as a reference: accept.
 51. `v + 1`, `v.name`, `v as int64`, `v == nil`, `v.to_string()`, `$"{v}"`: reject, `E0493`.
 52. `v is int64` and `v is Shape`: accept, a `bool`.
-53. `any[]`, `any[list]`, `[any, int]`, `Optional<any>`, a field and a global of type `any`: accept. `&any`: reject, `E0428`.
+53. `any[]`, `any[list]`, `(any, int)`, `Optional<any>`, a field and a global of type `any`: accept. `&any`: reject, `E0428`.
 54. `new any[list]([1, "a", nil])`: accept; three packings in written order.
 55. `func(items: ...any)` called with mixed arguments: accept; an untyped `...` parameter keeps `Argument`.
 56. Overloads `f(x: int32)` and `f(x: any)` with an `int32`: the first. With a `string`: the second.
 57. `identity(7)` with `func<T>(value: T)`: `T` is `int32`, never `any`. `identity<any>(7)`: accept.
-58. `let pick = ready ? 1 : "x";`: reject, `E0403`; with `let pick: any = ready ? 1 : "x";`: accept.
+58. `let pick = if (ready) 1 else "x";`: reject, `E0403`; with `let pick: any = if (ready) 1 else "x";`: accept.
 59. A generic `func<T>(value: T) -> any => value as any` instantiated with `int[]`: reject, `E0492`, at the instantiating call.
 60. `spawn work(v)` with an `any` argument, and a channel of `any`: reject, `E0602`. A spawned function that returns `any`: reject, `E0498`.
 61. An `any` holding the only reference to an object across a collection: the object survives. An `any` holding an integer equal to a live handle's bits: it keeps nothing alive.
@@ -384,7 +386,7 @@ Guards and nested patterns:
 95. `!check()?` and `-total()?`: the propagation applies before the prefix operator.
 96. `f(a: load()?, b: next())`: an `Err` from `load` returns before `next` is evaluated.
 97. `$"{load()?}"`: accept. `$"{a ?? b}"`: accept.
-98. `write(text)?;` as a statement for a `Result<Unit>`: accept; the `#NoDiscard` rule is satisfied.
+98. `write(text)?;` as a statement for a `Result<Unit>`: accept; the `.NoDiscard` rule is satisfied.
 
 ## Order of work
 
@@ -439,7 +441,7 @@ For the migration guide of the release:
 | An `any` is rejected at the boundaries that box a multi-word value, including a task's result. | The alternative is a box the program did not ask for. |
 | A scope-bound value cannot be converted to `class` or an interface at all. | Tracking the fact through erasure would need a second kind of reference; rejecting the erasing conversion is the stricter of the two permitted choices. |
 | A subject of a bare type-parameter type is rejected in `match.is`. | Its domain is only known after specialization; `as any` states the intent. |
-| `match.is` on a class, interface or `any` always needs `_`, also for a `#Final` class. | Exhaustiveness over classes is left for a later release; one rule now. |
+| `match.is` on a class, interface or `any` always needs `_`, also for a `.Final` class. | Exhaustiveness over classes is left for a later release; one rule now. |
 | Type patterns are not nested in `match` patterns. | It keeps enum coverage separate from open type tests in the first version. |
 | A single identifier in a pattern is a binding and a dotted name a variant. | Variants are written qualified today, so no lookup decides the grammar. |
 | Coverage of nested patterns is computed, with an uncovered value shown; a guarded arm covers nothing. | A required `_` on every nested match would hide missing variants. |

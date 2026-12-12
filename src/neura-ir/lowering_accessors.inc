@@ -17,21 +17,21 @@
 // once, then calls the getter, computes, and calls the setter.
 
 constexpr const char* misplaced_hook_note =
-    "a '|' clause after a member is an accessor clause of that member; class hooks are written after the "
-    "class's '(', before its first member";
+    "a '|' clause after a member is an accessor clause of that member; a class has no hook clauses";
 
 namespace accessor_text {
 
 inline std::string kind_word(bool setter) { return setter ? "set" : "get"; }
 
 inline std::string member_kind(const Declaration& decl) {
-    if (decl.cast_target) return "a cast";
     switch (decl.kind) {
     case DeclKind::Function: return "a function";
     case DeclKind::Class: return "a class";
     case DeclKind::Module: return "a module";
     case DeclKind::Enum: return "an enum";
     case DeclKind::Interface: return "an interface";
+    case DeclKind::Law: return "a law";
+    case DeclKind::LawProof: return "a law fulfillment";
     case DeclKind::Binding: break;
     }
     return "a field";
@@ -48,7 +48,7 @@ void Lowering::check_accessor_member(const Declaration& decl, SymbolId owner) co
     if (owner_kind == SymbolKind::Interface) {
         // A property requirement (lowering_properties.inc).
         check_property_requirement(decl);
-        if (decl.kind == DeclKind::Binding && !decl.cast_target && decl.overloads.empty()) return;
+        if (decl.kind == DeclKind::Binding && decl.overloads.empty()) return;
     }
     if (owner_kind != SymbolKind::Class && owner_kind != SymbolKind::Interface)
         throw Diagnostic(first.span, "accessors are only allowed on class fields").with_code("E0519")
@@ -56,7 +56,7 @@ void Lowering::check_accessor_member(const Declaration& decl, SymbolId owner) co
             .label(name, "'" + decl.name + "' is a member of a " +
                              (owner_kind == SymbolKind::Module ? std::string("module") : std::string("file")))
             .help("move the field into a class, or declare a function that computes the value");
-    if (decl.kind != DeclKind::Binding || decl.cast_target || !decl.overloads.empty())
+    if (decl.kind != DeclKind::Binding || !decl.overloads.empty())
         throw Diagnostic(first.span, "accessors require a field, but '" + decl.name + "' is " +
                                          accessor_text::member_kind(decl)).with_code("E0518")
             .label("accessor clause on " + accessor_text::member_kind(decl))
@@ -188,15 +188,7 @@ void Lowering::lower_accessors(SymbolId field) {
             expected_origin_ = ExpectedOrigin{name_span(field), "'" + name + "' has type " + describe(field_type) +
                                                                     ", which its getter returns"};
             auto result = node(IrOp::Return, clause.expression->span);
-            try {
-                result.operands.push_back(value(*clause.expression, ctx, &field_type));
-            } catch (Diagnostic& error) {
-                // `| get: instance;` after a member reads as a class hook
-                // written in the wrong place.
-                if (clause.expression->kind == ExprKind::Name && clause.expression->text == "instance")
-                    error.note(misplaced_hook_note);
-                throw;
-            }
+            result.operands.push_back(value(*clause.expression, ctx, &field_type));
             instructions.push_back(std::move(result));
         } else {
             const auto* declaration = entries_[field].declaration;

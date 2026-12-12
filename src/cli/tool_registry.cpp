@@ -26,7 +26,7 @@ namespace neura::tool {
 namespace {
 
 
-constexpr std::array<std::string_view, 3> compiler_words{"build", "check", "emit-ir"};
+constexpr std::array<std::string_view, 4> compiler_words{"build", "check", "prove", "emit-ir"};
 constexpr std::array<std::string_view, 3> run_words{"run", "runtime", "serve"};
 constexpr std::array<std::string_view, 1> test_words{"test"};
 constexpr std::array<std::string_view, 2> inspect_words{"inspect", "inspect-image"};
@@ -76,8 +76,9 @@ constexpr std::array<Tool, 21> tool_table{{
 
 // Every `neura` command that a tool serves. version, help and capabilities
 // are built into `neura` itself.
-constexpr std::array<Command, 27> command_table{{
+constexpr std::array<Command, 28> command_table{{
     {"check", "neurac", "check", Component::Sdk},
+    {"prove", "neurac", "prove", Component::Sdk},
     {"docs", "neura-doc", "docs", Component::Sdk},
     {"emit-ir", "neurac", "emit-ir", Component::Sdk},
     {"build", "neurac", "build", Component::Sdk},
@@ -294,12 +295,16 @@ const char* usage_text() {
            "       neura capabilities --json\n"
            "       neura rename [-I source-root] <file.nra> <line>:<column> <new-name>\n"
            "       neura check [-I source-root] [--task-safety | --fix | --show-derived[=Name]] <file.nra>...\n"
+           "       neura check --fix --syntax-only [--dry-run] [--fix-only=CODE,...] --stdin-filepath <name>\n"
+           "       neura prove [-I source-root] [--proof-fuel N] <file.nra>... | <file.nir>\n"
            "       neura docs <file.nra>... [-o <file.json>]\n"
            "       neura docs --doxygen <file.nra>\n"
            "       neura emit-ir [-I source-root] [--no-optimize] <file.nra>... [-o <file.nir>]\n"
            "       neura emit-ir [--no-optimize] <file.nir>\n"
-           "       neura build [-I source-root] [--no-optimize] [--no-source-map] [--no-lift-hints] <file.nra>... -o <file.nvr>\n"
-           "       neura build [--no-optimize] [--no-source-map] [--no-lift-hints] <file.nir> -o <file.nvr>\n"
+           "       neura build [-I source-root] [--no-optimize] [--no-nil-check-elision]\n"
+           "                   [--no-source-map] [--no-lift-hints] <file.nra>... -o <file.nvr>\n"
+           "       neura build [--no-optimize] [--no-nil-check-elision]\n"
+           "                   [--no-source-map] [--no-lift-hints] <file.nir> -o <file.nvr>\n"
            "       neura build --project <neura.toml> --target <name> [--out <directory>] [--update-lock]\n"
            "       neura dev --project <neura.toml> --target <name> [--port <n>] [-- host arguments...]\n"
            "       neura package --project <neura.toml> --target <name> [--format tar.gz|deb|zip] [-o <file>]\n"
@@ -317,7 +322,7 @@ const char* usage_text() {
            "       neura runtime start | status [--json] | ps [--json] [--all] | inspect <id> [--json]\n"
            "                 | stop <id> [--grace=<seconds>] | shutdown [--terminate] [--timeout=<seconds>]\n"
            "                 | enable | disable | cache clear\n"
-           "       neura test [-I source-root] [--no-optimize] [--max-steps N] [--max-frames N]\n"
+           "       neura test [-I source-root] [--no-optimize] [--no-nil-check-elision] [--max-steps N] [--max-frames N]\n"
            "                  [--list --format=json] [--filter <exact-id>] [--reporter=json]\n"
            "                  [--workspace-root <directory>]\n"
            "                  [--max-heap-cells N] [--max-stack-cells N] [--stats] [--tier=0|1|2] [--jit=off|on|auto]\n"
@@ -343,11 +348,13 @@ const char* usage_text() {
            "update and uninstall exit with status 3 for an install that neura did not make, and update --check\n"
            "exits with status 4 when a newer version is available.\n"
            "\n"
-           "capabilities: run and test, and the policy that build --native records, grant every host\n"
-           "service by default: files, network, environment, clock, entropy, and native code. A denied\n"
+           "capabilities: run and test, and the policy that build --native records, grant files, network,\n"
+           "environment, clock, entropy, and native code by default. Raw IP sockets and HTTP clients need explicit grants. A denied\n"
            "service fails with error 14 (CapabilityDenied). Options apply in command-line order.\n"
            "  --deny-fs                files and directories\n"
-           "  --deny-net               TCP connections and listeners\n"
+           "  --deny-net               network connections and listeners\n"
+           "  --allow-raw, --deny-raw  grant or deny raw IP sockets, which also need network access\n"
+           "  --allow-http-client[=origin,...], --deny-http-client  grant or deny outgoing HTTP requests\n"
            "  --deny-env               environment variables\n"
            "  --deny-clock             wall and monotonic clocks and sleeping\n"
            "  --deny-entropy           operating-system entropy\n"
@@ -359,7 +366,9 @@ const char* usage_text() {
            "  Run an image you do not trust with --deny-all, plus the --allow options it needs.\n"
            "  --sql-pool <name>=<url>  (run, test) an SQL pool for Std.Data.Sql: sqlite:<path>, sqlite::memory:,\n"
            "                           or postgresql://...; <name>.migrations=<dir> applies a migration directory,\n"
-           "                           <name>.password_env=<variable> reads the password\n"
+           "                           <name>.password_env=<variable> reads the password, <name>.max_value_bytes=<n>\n"
+           "                           bounds one value\n"
+           "  --sql-memory-bytes <n>   (run, test) the bound on SQLite's memory for every pool (default 256 MiB)\n"
            "  --record <file>          (run) write every host request and response to a trace\n"
            "  --profile                (run) print the steps each function took\n"
            "  --tier=0|1|2             the highest execution tier: 0 evaluates every graph by reference, 1 also\n"
@@ -386,6 +395,8 @@ const char* usage_text() {
            "  --task-quantum N         polls per turn for a concurrent image\n"
            "  --max-queued-messages N  bound the values buffered in all channels\n"
            "  --max-pending-requests N bound the overlapping host requests in flight\n"
+           "  --max-held-answer-cells N bound the cells of started requests' untaken answers\n"
+           "                           (default: --max-heap-cells)\n"
            "  --parallel-workers N     threads that evaluate the items of a parallel map (default 1)\n"
            "  --task-dump[=text|json]  print every task when one traps; SIGQUIT prints a dump at any time\n"
            "  --virtual-time           timers, deadlines, and the clock follow a clock that moves only when\n"
@@ -397,14 +408,14 @@ const char* usage_text() {
            "  --trace-events FILE      write one JSON line per scheduler event (run only)\n"
            "  --trace-wall-time        add wall-clock times to --trace-events\n"
            "\n"
-           "c-options: check, emit-ir, build, test, and c-bindings accept these for import:c(...)\n"
+           "c-options: check, prove, emit-ir, build, test, and c-bindings accept these for import c(...)\n"
            "  --c-include <dir>        search a directory for C headers\n"
            "  --c-define <name[=value]> define a macro while reading C headers\n"
            "  --libclang <file>        the libclang library to load (default: NEURA_LIBCLANG, then a search)\n"
            "  --cc <compiler>          the C compiler that links the native library (default: $CC, then cc)\n"
            "  --c-link-arg <arg>       pass an argument to that link\n"
            "\n"
-           "diagnostics: every command accepts the first two; the others apply to check, emit-ir, build, and test\n"
+           "diagnostics: every command accepts the first two; the others apply to check, prove, emit-ir, build, and test\n"
            "  --error-format=human|short|json\n"
            "                           human (default) shows source snippets; short is one stable line\n"
            "                           per diagnostic, file:line:column: error[CODE]: message; json is one\n"
@@ -417,7 +428,11 @@ const char* usage_text() {
            "  -W<name>, -Wno-<name>    enable or disable the warning <name>\n"
            "  -Werror                  report every warning as an error\n"
            "  --warn-library           also report warnings in the standard library\n"
-           "  --fix                    (check) apply machine-applicable suggestions to the source files\n";
+           "  --fix                    (check) apply machine-applicable suggestions to the source files\n"
+           "  --fix-only=CODE,...      (check --fix) apply only the suggestions of these codes\n"
+           "  --dry-run                (check --fix, --swap-equality) print the edits instead of writing them\n"
+           "  --fix-library            (check --fix) also edit this source tree's own stdlib/\n"
+           "  --swap-equality          (check) swap class '==' and '===' in files written for 0.3.0\n";
 }
 
 } // namespace neura::tool

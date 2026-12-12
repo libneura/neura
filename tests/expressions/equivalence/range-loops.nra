@@ -5,8 +5,8 @@
 // reversed and stepped ranges, and with `break`, `continue`, closures and
 // bounds evaluated once. range-loops.expected was produced by the compiler
 // that built every range, before the counted loop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Log = class (
     export let text: string = "";
@@ -21,11 +21,11 @@ let Limit = class (
     export let stop: int = 0;
 );
 
-let compare = func(label: string, counted: string, built: string) -> void {
-    console.print_line(label + ":" + counted + (counted == built ? "" : " MISMATCH" + built));
+const compare = func(label: string, counted: string, built: string) -> void {
+    console.print_line(label + ":" + counted + (if (counted == built) "" else " MISMATCH" + built));
 };
 
-let first_square_above = func(limit: int) -> int {
+const first_square_above = func(limit: int) -> int {
     for (let value in 0 ..= limit) {
         if (value * value > limit) {
             return value;
@@ -34,7 +34,7 @@ let first_square_above = func(limit: int) -> int {
     return -1;
 };
 
-let up_to = func(limit: Limit, fallback: int) -> string {
+const up_to = func(fallback: int, limit: Limit? = nil) -> string {
     let text = "";
     for (let value in 0 ..= limit?.stop ?? fallback) {
         text = text + " " + value.to_string();
@@ -43,7 +43,7 @@ let up_to = func(limit: Limit, fallback: int) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         {
             let counted = "";
             for (let value in 0 .. 5) {
@@ -468,10 +468,10 @@ export let Main = module : program.Entry (
         }
         {
             let counted = "";
-            for (let value in 'a' ..= 'e') {
+            for (let value in b'a' ..= b'e') {
                 counted = counted + " " + value.to_string();
             }
-            let range = 'a' ..= 'e';
+            let range = b'a' ..= b'e';
             let built = "";
             for (let value in range) {
                 built = built + " " + value.to_string();
@@ -548,7 +548,7 @@ export let Main = module : program.Entry (
             compare("continue at the top", counted, " 2147483644 2147483646 2147483647");
         }
         {
-            let actions: (func() -> int)[list] = new;
+            let actions: List<(func() -> int)> = new;
             for (let value in 0 .. 4) {
                 actions.append(new func() -> int => value * value);
             }
@@ -559,7 +559,7 @@ export let Main = module : program.Entry (
             for (let action in actions) {
                 counted = counted + " " + action().to_string();
             }
-            let built_actions: (func() -> int)[list] = new;
+            let built_actions: List<(func() -> int)> = new;
             let squares = 0 .. 4;
             for (let value in squares) {
                 built_actions.append(new func() -> int => value * value);
@@ -577,7 +577,7 @@ export let Main = module : program.Entry (
         {
             let top: int64 = 9223372036854775807;
             let low: uint8 = 253;
-            let counted_actions: (func() -> string)[list] = new;
+            let counted_actions: List<(func() -> string)> = new;
             for (let value in 0 .. 9 : 4) {
                 counted_actions.append(new func() -> string => value.to_string());
             }
@@ -597,7 +597,7 @@ export let Main = module : program.Entry (
             for (let action in counted_actions) {
                 counted = counted + " " + action();
             }
-            let built_actions: (func() -> string)[list] = new;
+            let built_actions: List<(func() -> string)> = new;
             let stepped = 0 .. 9 : 4;
             for (let value in stepped) {
                 built_actions.append(new func() -> string => value.to_string());
@@ -644,7 +644,7 @@ export let Main = module : program.Entry (
         {
             let limit = new Limit();
             limit.stop = 4;
-            compare("coalesced stop", up_to(nil, 2) + " /" + up_to(limit, 2), " 0 1 2 / 0 1 2 3 4");
+            compare("coalesced stop", up_to(2, nil) + " /" + up_to(2, limit), " 0 1 2 / 0 1 2 3 4");
             compare("return", " " + first_square_above(10).to_string() + " " + first_square_above(-1).to_string(),
                 " 4 -1");
         }

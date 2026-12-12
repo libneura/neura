@@ -1,8 +1,8 @@
-let cidr = import:Std.Net.Core.CidrBlock;
-let ips = import:Std.Net.Core.IpAddr;
-let optional = import:Std.Core.Optional;
-let tries = import:Std.Net.Core.PrefixTrie;
-let test = import:Std.Test;
+import Std.Net.Core.CidrBlock as cidr;
+import Std.Net.Core.IpAddr as ips;
+import Std.Core.Optional as optional;
+import Std.Net.Core.PrefixTrie as tries;
+import Std.Test as test;
 
 // PrefixTrie: longest-prefix match over IPv4 and IPv6 blocks, exact lookup, replace, remove and size.
 let PrefixTrieTests = module (

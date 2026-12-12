@@ -1,0 +1,4 @@
+element P(x: 1001, y: 2000, q: Q(n: 3000, s: newe))
+nested element P(x: 1001, y: 2001, q: Q(n: 3008, s: newe2))
+through &R element P(x: 1001, y: 2001, q: Q(n: 3008, s: newe2))
+mut element P(x: 1001, y: 2001, q: Q(n: 3008, s: newe2)) P(x: 11, y: 21, q: Q(n: 31, s: e1))

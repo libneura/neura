@@ -1,0 +1,3 @@
+let Other = module (
+    export extension const shout = func(text: string) -> string => text + "?";
+);

@@ -1,0 +1,12 @@
+error[E0452]: reference to a local captured by a closure (held in a value of type 'S')
+  --> $DIR/reference-in-payload-spawn.nra:16:25
+   |
+14 |         let local: int = 41;
+   |         -------------------- borrow starts here
+15 |         scope {
+16 |             last task = spawn peek(S.Borrow(&local));
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

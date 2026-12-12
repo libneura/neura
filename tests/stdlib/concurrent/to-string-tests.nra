@@ -1,9 +1,9 @@
-let atomic = import:Std.Concurrent.AtomicInt64;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
-let parallel = import:Std.Concurrent.Parallel;
-let semaphore = import:Std.Concurrent.Semaphore;
-let test = import:Std.Test;
+import Std.Concurrent.AtomicInt64 as atomic;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+import Std.Concurrent.Semaphore as semaphore;
+import Std.Test as test;
 
 let ToStringTests = module (
     export let test_atomic_shows_its_value = func() -> void {
@@ -13,7 +13,7 @@ let ToStringTests = module (
     };
 
     export let test_channel_ends_and_handles_have_names = func() -> void {
-        const [sender, receiver, closer] = channels.open<int>(1);
+        const (sender, receiver, closer) = channels.open<int>(1);
         test.assert_equal_string("Sender", sender.to_string());
         test.assert_equal_string("Receiver", receiver.to_string());
         test.assert_equal_string("Closer", closer.to_string());

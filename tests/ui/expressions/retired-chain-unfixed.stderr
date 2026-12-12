@@ -1,0 +1,46 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-unfixed.nra:9:12
+  |
+9 |     while (next() == 1 or 2) {
+  |            ^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+  = note: a loop's condition is evaluated each time round the loop, so its subject cannot be read once before it; write the subject's value in a 'const' inside the loop
+  = help: read the subject once: write 'const value = next();' and then 'value == 1 || value == 2'
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain-unfixed.nra:14:16
+   |
+14 |     } else if (next() == 3 or 4) {
+   |                ^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+   = note: the subject is read once, and the chain is not in a statement before which its value could be kept; write the subject's value in a 'const' first
+   = help: read the subject once: write 'const value = next();' and then 'value == 3 || value == 4'
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain-unfixed.nra:17:25
+   |
+17 |     let after = flag && next() == 5 or 6;
+   |                         ^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+   = note: the subject is read once, and is not the first thing its statement evaluates, so keeping it in a 'const' before the statement would change when it is read
+   = help: read the subject once: write 'const value = next();' and then 'value == 5 || value == 6'
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain-unfixed.nra:18:25
+   |
+18 |     let arm = if (flag) next() == 7 or 8 else false;
+   |                         ^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+   = note: the subject is read once, and is not the first thing its statement evaluates, so keeping it in a 'const' before the statement would change when it is read
+   = help: read the subject once: write 'const value = next();' and then 'value == 7 || value == 8'
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain-unfixed.nra:22:32
+   |
+22 | const body = func() -> bool => next() == 9 or 10;
+   |                                ^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+   = note: the subject is read once, and the chain is not in a statement before which its value could be kept; write the subject's value in a 'const' first
+   = help: read the subject once: write 'const value = next();' and then 'value == 9 || value == 10'
+
+For more information about this error, try `neura explain E0292`.

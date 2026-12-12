@@ -1,0 +1,10 @@
+error[E0593]: 'instance' is used in the arguments of 'super.init'
+ --> $DIR/super-init-argument-instance.nra:6:29
+  |
+6 |         super.init(register(instance));
+  |                             ^^^^^^^^ the base is not initialized while these arguments are evaluated
+  |         ---------- the base constructor is called here
+  |
+  = help: compute the argument from the constructor's parameters, globals or statics
+
+For more information about this error, try `neura explain E0593`.

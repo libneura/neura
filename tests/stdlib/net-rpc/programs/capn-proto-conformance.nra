@@ -1,0 +1,272 @@
+// args: @AREA_DIR@/data/capnproto/binary @AREA_DIR@/data/capnproto/flat @AREA_DIR@/data/capnproto/segmented
+import Std.Net.Rpc.CapnProtoWire as capnp;
+import Std.Io.Console as console;
+import Std.Fs.Fs as fs;
+import Std.Core.Optional as optional;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+
+// Cap'n Proto 1.5.0's own test messages (data/capnproto, provenance in its PROVENANCE.md): `binary` (one segment,
+// framed), `flat` (the same segment without its table) and `segmented` (the message split over segments, with far
+// pointers). Each is read into the values of the TestAllTypes message in the reference's testdata/pretty.txt, and
+// this library's builder, called in the order of the reference's genericInitTestMessage (test-util.c++), must give
+// `flat` byte for byte.
+//
+// The TestAllTypes layout (test.capnp, 6 data words and 20 pointers), as the reference schema compiler places it and
+// `flat` shows: bool bit 0; int8 byte 1; int16, int32 and int64 at 1 in their units; uint8 byte 16; uint16 at 9;
+// uint32 at 5; uint64 at 3; float32 at 8; float64 at 5; the enum (16 bits) at 18. Pointers: text 0, data 1, struct
+// 2, then the lists of void, bool, int8, int16, int32, int64, uint8, uint16, uint32, uint64, float32, float64,
+// text, data, struct and enum at 3 to 18, and the interface list at 19.
+export let Main = module:program.Entry (
+    const Words: int = 6;
+    const Pointers: int = 20;
+
+    let failures: List<string> = new;
+
+    let expect = func(ok: bool, what: string) {
+        if (!ok) {
+            failures.append(what);
+        }
+    };
+
+    let bytes_of = func(text: string) -> List<uint8> => strings.to_bytes(text);
+
+    // Text in pointer `index`, or "<none>" or "<error>".
+    let text_of = func(s: capnp.CapnpStruct, index: int) -> string => match (s.text_at(index)) {
+        result.Result.Ok(optional.Optional.Some(value)) => value,
+        result.Result.Ok(optional.Optional.None) => "<none>",
+        result.Result.Err(_) => "<error>",
+    };
+
+    let data_text = func(s: capnp.CapnpStruct, index: int) -> string => match (s.data_at(index)) {
+        result.Result.Ok(optional.Optional.Some(value)) => string.from_utf8(value)[1],
+        _ => "<none>",
+    };
+
+    // A missing list, struct or value stops the run: the expected output is not printed.
+    let list_of = func(s: capnp.CapnpStruct, index: int) -> capnp.CapnpList {
+        match (s.list_at(index)) {
+            result.Result.Ok(optional.Optional.Some(list)) => {
+                return list;
+            },
+            _ => {},
+        }
+        trap_with_message("missing list " + index.to_string());
+        return list_of(s, index);
+    };
+
+    let struct_of = func(s: capnp.CapnpStruct, index: int) -> capnp.CapnpStruct {
+        match (s.struct_at(index)) {
+            result.Result.Ok(optional.Optional.Some(child)) => {
+                return child;
+            },
+            _ => {},
+        }
+        trap_with_message("missing struct " + index.to_string());
+        return struct_of(s, index);
+    };
+
+    let ok_of = func<T>(outcome: result.Result<T>) -> T {
+        match (outcome) {
+            result.Result.Ok(value) => {
+                return value;
+            },
+            result.Result.Err(problem) => {
+                trap_with_message("read failed: " + problem.to_string());
+            },
+        }
+        return ok_of<T>(outcome);
+    };
+
+    // The values of pretty.txt.
+    let check_root = func(name: string, root: capnp.CapnpStruct) {
+        expect(root.bool_at(0, false), name + ": boolField");
+        expect(root.int8_at(1, 0) == -123, name + ": int8Field");
+        expect(root.int16_at(1, 0) == -12345, name + ": int16Field");
+        expect(root.int32_at(1, 0) == -12345678, name + ": int32Field");
+        expect(root.int64_at(1, 0) == -123456789012345, name + ": int64Field");
+        expect(root.uint8_at(16, 0) == 234, name + ": uInt8Field");
+        expect(root.uint16_at(9, 0) == 45678, name + ": uInt16Field");
+        expect(root.uint32_at(5, 0) == 3456789012, name + ": uInt32Field");
+        expect(root.uint64_at(3, 0) == 12345678901234567890, name + ": uInt64Field");
+        expect(root.float32_at(8, 0.0) == 1234.5, name + ": float32Field");
+        expect(root.float64_at(5, 0.0) == -1.23e47, name + ": float64Field");
+        expect(text_of(root, 0) == "foo", name + ": textField");
+        expect(data_text(root, 1) == "bar", name + ": dataField");
+        expect(root.uint16_at(18, 0) == 5, name + ": enumField corge");
+        last sub = struct_of(root, 2);
+        expect(sub.bool_at(0, false) && sub.int8_at(1, 0) == -12 && sub.int16_at(1, 0) == 3456
+            && sub.int32_at(1, 0) == -78901234 && sub.int64_at(1, 0) == 56789012345678, name + ": structField signed");
+        expect(sub.uint8_at(16, 0) == 90 && sub.uint16_at(9, 0) == 1234 && sub.uint32_at(5, 0) == 56789012
+            && sub.uint64_at(3, 0) == 345678901234567890, name + ": structField unsigned");
+        expect(sub.float32_at(8, 0.0) == -1.25e-10 && sub.float64_at(5, 0.0) == 345.0, name + ": structField floats");
+        expect(text_of(sub, 0) == "baz" && data_text(sub, 1) == "qux", name + ": structField blobs");
+        expect(text_of(struct_of(sub, 2), 0) == "nested", name + ": nested");
+        expect(text_of(struct_of(struct_of(sub, 2), 2), 0) == "really nested", name + ": really nested");
+        expect(sub.uint16_at(18, 0) == 2, name + ": structField enum baz");
+        expect(list_of(sub, 3).length == 3 && list_of(sub, 3).element_code == 0, name + ": voidList");
+        last bools = list_of(sub, 4);
+        expect(bools.length == 5 && !ok_of<bool>(bools.bool_at(0)) && ok_of<bool>(bools.bool_at(1))
+            && ok_of<bool>(bools.bool_at(4)), name + ": boolList");
+        last int8s = list_of(sub, 5);
+        expect(ok_of<int8>(int8s.int8_at(1)) == -34 && ok_of<int8>(int8s.int8_at(2)) == -128, name + ": int8List");
+        expect(ok_of<int16>(list_of(sub, 6).int16_at(2)) == -32768, name + ": int16List");
+        expect(ok_of<int32>(list_of(sub, 7).int32_at(1)) == -90123456, name + ": int32List");
+        expect(ok_of<int64>(list_of(sub, 8).int64_at(2)) == -9223372036854775807 - 1, name + ": int64List");
+        expect(ok_of<uint8>(list_of(sub, 9).uint8_at(3)) == 255, name + ": uInt8List");
+        expect(ok_of<uint16>(list_of(sub, 10).uint16_at(3)) == 65535, name + ": uInt16List");
+        expect(ok_of<uint32>(list_of(sub, 11).uint32_at(3)) == 4294967295, name + ": uInt32List");
+        expect(ok_of<uint64>(list_of(sub, 12).uint64_at(3)) == 18446744073709551615, name + ": uInt64List");
+        expect(ok_of<float32>(list_of(sub, 13).float32_at(2)) == 1e37, name + ": float32List");
+        expect(ok_of<float64>(list_of(sub, 14).float64_at(4)) == 1e-306, name + ": float64List");
+        last texts = list_of(sub, 15);
+        expect(texts.length == 3 && optional.value_or<string>(ok_of<string?>(texts.text_at(2)), "")
+            == "grault", name + ": textList");
+        last blobs = list_of(sub, 16);
+        expect(string.from_utf8(optional.value_or<List<uint8>>(ok_of<List<uint8>?>(blobs.data_at(1)),
+            bytes_of("")))[1] == "waldo", name + ": dataList");
+        last structs = list_of(sub, 17);
+        expect(structs.length == 3 && text_of(ok_of<capnp.CapnpStruct>(structs.struct_at(2)), 0) == "x structlist 3",
+            name + ": structList");
+        last enums = list_of(sub, 18);
+        expect(ok_of<uint16>(enums.uint16_at(0)) == 3 && ok_of<uint16>(enums.uint16_at(2)) == 6, name + ": enumList");
+        expect(list_of(root, 3).length == 6, name + ": root voidList");
+        expect(ok_of<bool>(list_of(root, 4).bool_at(3)), name + ": root boolList");
+        expect(ok_of<int64>(list_of(root, 8).int64_at(1)) == -1111111111111111111, name + ": root int64List");
+        expect(ok_of<uint64>(list_of(root, 12).uint64_at(0)) == 11111111111111111111, name + ": root uInt64List");
+        last root_floats = list_of(root, 13);
+        expect(ok_of<float32>(root_floats.float32_at(0)) == 5555.5
+            && ok_of<float32>(root_floats.float32_at(1)).to_bits() == 2139095040
+            && ok_of<float32>(root_floats.float32_at(3)) != ok_of<float32>(root_floats.float32_at(3)),
+            name + ": root float32List");
+        expect(ok_of<float64>(list_of(root, 14).float64_at(0)) == 7777.75, name + ": root float64List");
+        expect(optional.value_or<string>(ok_of<string?>(list_of(root, 15).text_at(1)), "") == "xyzzy",
+            name + ": root textList");
+        expect(text_of(ok_of<capnp.CapnpStruct>(list_of(root, 17).struct_at(0)), 0) == "structlist 1",
+            name + ": root structList");
+        expect(ok_of<uint16>(list_of(root, 18).uint16_at(1)) == 7, name + ": root enumList garply");
+        // A field this schema does not have, past the data section, reads as its default.
+        expect(root.uint64_at(40, 77) == 77 && text_of(root, 25) == "<none>", name + ": fields past the struct");
+    };
+
+    // The message, built in the order of the reference's genericInitTestMessage.
+    let build = func -> List<uint8> {
+        last b = new capnp.CapnpBuilder();
+        last root = b.init_root(Words, Pointers);
+        root.set_bool(0, true, false);
+        root.set_int8(1, -123, 0);
+        root.set_int16(1, -12345, 0);
+        root.set_int32(1, -12345678, 0);
+        root.set_int64(1, -123456789012345, 0);
+        root.set_uint8(16, 234, 0);
+        root.set_uint16(9, 45678, 0);
+        root.set_uint32(5, 3456789012, 0);
+        root.set_uint64(3, 12345678901234567890, 0);
+        root.set_float32(8, 1234.5, 0.0);
+        root.set_float64(5, -123e45, 0.0);
+        root.set_text(0, "foo");
+        root.set_data(1, bytes_of("bar"));
+        last sub = root.init_struct(2, Words, Pointers);
+        sub.set_bool(0, true, false);
+        sub.set_int8(1, -12, 0);
+        sub.set_int16(1, 3456, 0);
+        sub.set_int32(1, -78901234, 0);
+        sub.set_int64(1, 56789012345678, 0);
+        sub.set_uint8(16, 90, 0);
+        sub.set_uint16(9, 1234, 0);
+        sub.set_uint32(5, 56789012, 0);
+        sub.set_uint64(3, 345678901234567890, 0);
+        sub.set_float32(8, -1.25e-10, 0.0);
+        sub.set_float64(5, 345.0, 0.0);
+        sub.set_text(0, "baz");
+        sub.set_data(1, bytes_of("qux"));
+        last nested = sub.init_struct(2, Words, Pointers);
+        nested.set_text(0, "nested");
+        nested.init_struct(2, Words, Pointers).set_text(0, "really nested");
+        sub.set_uint16(18, 2, 0);
+        sub.set_void_list(3, 3);
+        sub.set_bool_list(4, new([false, true, false, true, true]));
+        sub.set_int8_list(5, new([12, -34, -128, 127]));
+        sub.set_int16_list(6, new([1234, -5678, -32768, 32767]));
+        sub.set_int32_list(7, new([12345678, -90123456, -2147483648, 2147483647]));
+        sub.set_int64_list(8, new([123456789012345, -678901234567890, -9223372036854775807 - 1, 9223372036854775807]));
+        sub.set_uint8_list(9, new([12, 34, 0, 255]));
+        sub.set_uint16_list(10, new([1234, 5678, 0, 65535]));
+        sub.set_uint32_list(11, new([12345678, 90123456, 0, 4294967295]));
+        sub.set_uint64_list(12, new([123456789012345, 678901234567890, 0, 18446744073709551615]));
+        sub.set_float32_list(13, new([0.0, 1234567.0, 1e37, -1e37, 1e-37, -1e-37]));
+        sub.set_float64_list(14, new([0.0, 123456789012345.0, 1e306, -1e306, 1e-306, -1e-306]));
+        sub.set_text_list(15, new(["quux", "corge", "grault"]));
+        sub.set_data_list(16, new([bytes_of("garply"), bytes_of("waldo"), bytes_of("fred")]));
+        last sub_structs = sub.init_struct_list(17, 3, Words, Pointers);
+        sub_structs.get(0).set_text(0, "x structlist 1");
+        sub_structs.get(1).set_text(0, "x structlist 2");
+        sub_structs.get(2).set_text(0, "x structlist 3");
+        sub.set_uint16_list(18, new([3, 1, 6]));
+        root.set_uint16(18, 5, 0);
+        root.set_void_list(3, 6);
+        root.set_bool_list(4, new([true, false, false, true]));
+        root.set_int8_list(5, new([111, -111]));
+        root.set_int16_list(6, new([11111, -11111]));
+        root.set_int32_list(7, new([111111111, -111111111]));
+        root.set_int64_list(8, new([1111111111111111111, -1111111111111111111]));
+        root.set_uint8_list(9, new([111, 222]));
+        root.set_uint16_list(10, new([33333, 44444]));
+        root.set_uint32_list(11, new([3333333333]));
+        root.set_uint64_list(12, new([11111111111111111111]));
+        // kj::inf(), -kj::inf() and kj::nan(): the IEEE 754 infinities and the default quiet NaN.
+        root.set_float32_list(13, new([5555.5, float32.from_bits(2139095040), float32.from_bits(4286578688),
+            float32.from_bits(2143289344)]));
+        root.set_float64_list(14, new([7777.75, float64.from_bits(9218868437227405312),
+            float64.from_bits(18442240474082181120), float64.from_bits(9221120237041090560)]));
+        root.set_text_list(15, new(["plugh", "xyzzy", "thud"]));
+        root.set_data_list(16, new([bytes_of("oops"), bytes_of("exhausted"), bytes_of("rfc3092")]));
+        last structs = root.init_struct_list(17, 3, Words, Pointers);
+        structs.get(0).set_text(0, "structlist 1");
+        structs.get(1).set_text(0, "structlist 2");
+        structs.get(2).set_text(0, "structlist 3");
+        root.set_uint16_list(18, new([0, 7]));
+        return b.to_segment();
+    };
+
+    let read_file = func(name: string) -> List<uint8> => ok_of<List<uint8>>(fs.read_bytes(path.of(name)));
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last binary = read_file(args[0]);
+        last flat = read_file(args[1]);
+        last segmented = read_file(args[2]);
+        check_root("binary", ok_of<capnp.CapnpStruct>(capnp.read(binary)));
+        check_root("segmented", ok_of<capnp.CapnpStruct>(capnp.read(segmented)));
+        // `flat` is one segment without its table: frame it.
+        last framed: List<uint8> = new([0, 0, 0, 0]);
+        last words = flat.length / 8;
+        for (let k = 0; k < 4; k++) {
+            framed.append(((words >> (k * 8)) & 255) as uint8);
+        }
+        for (let b in flat) {
+            framed.append(b);
+        }
+        check_root("flat", ok_of<capnp.CapnpStruct>(capnp.read(framed)));
+        last built = build();
+        let first_difference = -1;
+        for (let i = 0; i < built.length && i < flat.length && first_difference < 0; i++) {
+            if (built[i] != flat[i]) {
+                first_difference = i;
+            }
+        }
+        expect(built.length == flat.length && first_difference < 0, "built: differs from flat at byte "
+            + first_difference.to_string() + " (" + built.length.to_string() + " against " + flat.length.to_string()
+            + " bytes)");
+        check_root("built", ok_of<capnp.CapnpStruct>(capnp.read(framed)));
+        for (let f in failures) {
+            console.print_line("FAIL " + f);
+        }
+        if (failures.length > 0) {
+            return program.ExitCode.Failure;
+        }
+        console.print_line("Cap'n Proto 1.5.0 testdata: binary, flat and segmented read as pretty.txt; the builder gives flat");
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,15 +1,16 @@
-let.promote error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
+import Std.Core.Error as error;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
 
 /// @brief The one representation of a fallible outcome (Stdlib.md section 6.2). An operation with no value
 /// returns Result<Unit>.
-/// @see [Std.Core.Result](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Result)
-#Since("0.1.0")
+/// @see [Std.Core.Result](https://github.com/libneura/neura/wiki/Stdlib-Core-Result)
+.Since("0.1.0")
 export let Result = module (
     /// @brief Represents a successful payload (Ok) or an expected failure (Err).
-    #Since("0.1.0")
-    export let Result = enum<T> (Ok(T), Err(Error));
+    .Since("0.1.0")
+    export const Result = enum<T> (Ok(T), Err(Error));
 
     /// @brief Reports whether the result holds a success payload.
     export let is_ok = func<T>(r: Result<T>) -> bool => match (r) {
@@ -36,41 +37,41 @@ export let Result = module (
                 return value;
             },
             Result.Err(failure) => {
-                trap_with_message(detail .. ": " .. error.message(failure));
+                trap_with_message(detail + ": " + error.message(failure));
             },
         }
     };
 
     /// @brief Returns Some for success and discards an error by returning None.
-    #NoDiscard
-    export let to_optional = func<T>(r: Result<T>) -> Optional<T> => match (r) {
+    .NoDiscard
+    export let to_optional = func<T>(r: Result<T>) -> T? => match (r) {
         Result.Ok(value) => Optional<T>.Some(value),
         Result.Err(_) => Optional<T>.None,
     };
 
     /// @brief Wraps an Err in a Context error; returns an Ok unchanged.
-    #NoDiscard
+    .NoDiscard
     export let with_context = func<T>(r: Result<T>, message: string) -> Result<T> => match (r) {
         Result.Ok(_) => r,
         Result.Err(failure) => Result<T>.Err(error.context(failure, message)),
     };
 
     /// @brief Transforms only a successful payload, preserving an error unchanged.
-    #NoDiscard
+    .NoDiscard
     export let map = func<T, U>(r: Result<T>, f: func(T) -> U) -> Result<U> => match (r) {
         Result.Ok(value) => Result<U>.Ok(f(value)),
         Result.Err(failure) => Result<U>.Err(failure),
     };
 
     /// @brief Calls the function on success and returns its result, or propagates the original error.
-    #NoDiscard
+    .NoDiscard
     export let and_then = func<T, U>(r: Result<T>, f: func(T) -> Result<U>) -> Result<U> => match (r) {
         Result.Ok(value) => f(value),
         Result.Err(failure) => Result<U>.Err(failure),
     };
 
     /// @brief Transforms only the error payload, preserving success unchanged.
-    #NoDiscard
+    .NoDiscard
     export let map_error = func<T>(r: Result<T>, f: func(Error) -> Error) -> Result<T> => match (r) {
         Result.Ok(_) => r,
         Result.Err(failure) => Result<T>.Err(f(failure)),
@@ -81,7 +82,7 @@ export let Result = module (
         match (a) {
             Result.Ok(value) => {
                 return match (b) {
-                    Result.Ok(other) => value === other,
+                    Result.Ok(other) => value.equals(other),
                     Result.Err(_) => false,
                 };
             },
@@ -102,7 +103,7 @@ export let Result = module (
 
     /// @brief Formats the success value or the error with its variant name.
     export let to_string = func<T>(r: Result<T>) -> string => match (r) {
-        Result.Ok(value) => "Ok(" .. value.to_string() .. ")",
-        Result.Err(failure) => "Err(" .. error.message(failure) .. ")",
+        Result.Ok(value) => "Ok(" + value.to_string() + ")",
+        Result.Err(failure) => "Err(" + error.message(failure) + ")",
     };
 );

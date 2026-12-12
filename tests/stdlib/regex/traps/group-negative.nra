@@ -1,16 +1,19 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: no such group
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (regex.compile("(a)b")) {
             result.Result.Ok(r) => {
                 console.print_line("before");
                 let m = r.find("ab");
+                if (m == nil) {
+                    trap_with_message("expected the group test input to match");
+                }
                 let value = m.group(-1);
                 console.print_line("after");
             },

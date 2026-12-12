@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Collections.Collection;
+import * from Std.Collections.Collection;
 
 /// @brief Structural changes common to lists and sets. Set insertion reports duplicates.
-/// @see [Std.Collections.MutableCollection](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-MutableCollection)
-#Since("0.1.0")
+/// @see [Std.Collections.MutableCollection](https://github.com/libneura/neura/wiki/Stdlib-Collections-MutableCollection)
+.Since("0.1.0")
 export let MutableCollection = module (
     /// @brief Common insertion and removal operations for lists and sets.
     export let MutableCollection = interface<T>:Collection<T> (
@@ -22,7 +22,7 @@ export let MutableCollection = module (
         let retain_if = func(keep: func(T) -> bool) -> int;
 
         /// @brief Adds each element of `items` in its list order.
-        let add_all = func(items: T[list]) {
+        let add_all = func(items: List<T>) {
             for (let item in items) {
                 add(item);
             }

@@ -1,0 +1,12 @@
+error[E0913]: method 'settle' overrides a method declared 'const'
+  --> $DIR/init-calls-const-method-overridden.nra:21:27
+   |
+11 |     export const settle = func() {
+   |            ----- 'settle' is declared 'const' here
+...
+21 |     export override const settle = func() {
+   |                           ^^^^^^ overrides a method declared 'const'
+   |
+   = help: give the method another name, or declare the base method with 'let'
+
+For more information about this error, try `neura explain E0913`.

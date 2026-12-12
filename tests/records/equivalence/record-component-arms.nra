@@ -1,0 +1,51 @@
+// Component stores the .nir reader verifies in the forms the unified match
+// and a 'mut' method put around them: the 'instance.' multiple assignment,
+// a component stored from a guarded match expression, and a 'mut' call and
+// an '&' borrow in a guarded match's expression arms.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int) (
+    export mut const swap = func() {
+        instance.x, instance.y = instance.y, instance.x;
+    };
+    export mut const bump = func() -> int {
+        x++;
+        return x;
+    };
+);
+
+const lift = func(p: &P) -> int {
+    p.y += 100;
+    return p.y;
+};
+
+const choose = func(p: P, k: int) -> P {
+    let q = p;
+    q.x = match (k) {
+        0 => q.y,
+        n: int if n > 5 => n * 2,
+        _ => -1,
+    };
+    let r = match (k) {
+        0 => q.bump(),
+        n: int if n > 5 => lift(&q),
+        _ => -7,
+    };
+    q.y += r;
+    return q;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = P(1, 2);
+        p.swap();
+        console.print_line(p.x.to_string() + " " + p.y.to_string());
+        let a = choose(P(3, 4), 0);
+        let b = choose(P(3, 4), 9);
+        let c = choose(P(3, 4), 2);
+        console.print_line(a.x.to_string() + "," + a.y.to_string() + " " + b.x.to_string() + "," + b.y.to_string() + " " +
+                           c.x.to_string() + "," + c.y.to_string());
+        return program.ExitCode.Ok;
+    };
+);

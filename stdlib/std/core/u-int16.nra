@@ -1,16 +1,16 @@
-let integer_kernels = import:Std.Internal.Kernels.IntegerText;
-let integer_text = import:Std.Core.Internal.IntegerText;
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Core.Result;
+import Std.Internal.Kernels.IntegerText as integer_kernels;
+import Std.Core.Internal.IntegerText as integer_text;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import * from Std.Core.Result;
 
 /// @brief Companion functions for uint16 (Stdlib.md section 7.1).
 ///
 /// Every operation uses checked arithmetic; the wrapping forms follow the recipes of section 7.2, so no
 /// intermediate value leaves its type.
-/// @see [Std.Core.UInt16](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-UInt16)
-#Since("0.1.0")
+/// @see [Std.Core.UInt16](https://github.com/libneura/neura/wiki/Stdlib-Core-UInt16)
+.Since("0.1.0")
 export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, Ordered<uint16>, Parseable<uint16> (
     /// @brief The smallest value representable by this integer type.
     export const Min: uint16 = 0;
@@ -20,19 +20,19 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
     export const Bits: int = 16;
 
     /// @brief Returns zero for zero and one for every other value.
-    #[Pure, ThreadSafe]
-    export let sign = func(v: uint16) -> int => v == 0 ? 0 : 1;
+    .[Pure, ThreadSafe]
+    export let sign = func(v: uint16) -> int => if (v == 0) 0 else 1;
 
     /// @brief Returns the smaller of the two operands.
-    #[Pure, ThreadSafe]
-    export let min = func(a: uint16, b: uint16) -> uint16 => b < a ? b : a;
+    .[Pure, ThreadSafe]
+    export let min = func(a: uint16, b: uint16) -> uint16 => if (b < a) b else a;
 
     /// @brief Returns the larger of the two operands.
-    #[Pure, ThreadSafe]
-    export let max = func(a: uint16, b: uint16) -> uint16 => b > a ? b : a;
+    .[Pure, ThreadSafe]
+    export let max = func(a: uint16, b: uint16) -> uint16 => if (b > a) b else a;
 
     /// @brief Traps with "invalid argument: low exceeds high".
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let clamp = func(v: uint16, low: uint16, high: uint16) -> uint16 {
         if (low > high) {
             trap_with_message("invalid argument: low exceeds high");
@@ -40,23 +40,23 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
         if (v < low) {
             return low;
         }
-        return if (v > high) -> high else -> v;
+        return if (v > high) high else v;
     };
 
     /// @brief The natural order; usable as a comparator.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let compare = func(a: uint16, b: uint16) -> Ordering {
         if (a < b) {
             return Ordering.Less;
         }
-        return if (a > b) -> Ordering.Greater else -> Ordering.Equal;
+        return if (a > b) Ordering.Greater else Ordering.Equal;
     };
 
     /// @brief Square-and-multiply with checked multiplication (an overflow traps with reason 1).
     ///
     /// The factor is squared only while exponent bits remain, so each intermediate divides the result. A
     /// negative exponent traps; pow(0, 0) is 1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let pow = func(base: uint16, exponent: int) -> uint16 {
         if (exponent < 0) {
             trap_with_message("invalid argument: negative exponent");
@@ -77,7 +77,7 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
     };
 
     /// @brief Euclid's algorithm. gcd(0, 0) is 0.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let gcd = func(a: uint16, b: uint16) -> uint16 {
         let x = a;
         let y = b;
@@ -90,85 +90,85 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
     };
 
     /// @brief None where the operator would trap. Each test runs before the operation, so nothing overflows.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_add = func(a: uint16, b: uint16) -> Optional<uint16> {
-        return if (b > Max - a) -> Optional<uint16>.None else -> Optional<uint16>.Some(a + b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_add = func(a: uint16, b: uint16) -> uint16? {
+        return if (b > Max - a) Optional<uint16>.None else Optional<uint16>.Some(a + b);
     };
 
     /// @brief Returns the difference in Some, or None when it falls outside the type's range.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_sub = func(a: uint16, b: uint16) -> Optional<uint16> {
-        return if (a < b) -> Optional<uint16>.None else -> Optional<uint16>.Some(a - b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_sub = func(a: uint16, b: uint16) -> uint16? {
+        return if (a < b) Optional<uint16>.None else Optional<uint16>.Some(a - b);
     };
 
     /// @brief Returns the product in Some, or None when it falls outside the type's range.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_mul = func(a: uint16, b: uint16) -> Optional<uint16> {
-        return if (a != 0 && b > Max / a) -> Optional<uint16>.None else -> Optional<uint16>.Some(a * b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_mul = func(a: uint16, b: uint16) -> uint16? {
+        return if (a != 0 && b > Max / a) Optional<uint16>.None else Optional<uint16>.Some(a * b);
     };
 
     /// @brief Returns the quotient in Some, or None when the divisor is zero.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_div = func(a: uint16, b: uint16) -> Optional<uint16> {
-        return if (b == 0) -> Optional<uint16>.None else -> Optional<uint16>.Some(a / b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_div = func(a: uint16, b: uint16) -> uint16? {
+        return if (b == 0) Optional<uint16>.None else Optional<uint16>.Some(a / b);
     };
 
     /// @brief Returns the remainder in Some, or None when the divisor is zero.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let checked_rem = func(a: uint16, b: uint16) -> Optional<uint16> {
-        return if (b == 0) -> Optional<uint16>.None else -> Optional<uint16>.Some(a % b);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let checked_rem = func(a: uint16, b: uint16) -> uint16? {
+        return if (b == 0) Optional<uint16>.None else Optional<uint16>.Some(a % b);
     };
 
     /// @brief The result modulo 2^Bits (section 7.2): the operands are widened to uint64, where a sum is below
     /// 2^33 and a product below 2^64, and the result is masked to the width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_add = func(a: uint16, b: uint16) -> uint16 =>
         (((a as uint64) + (b as uint64)) & 65535) as uint16;
 
     /// @brief 2^Bits is added before subtracting, so the uint64 difference stays non-negative.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_sub = func(a: uint16, b: uint16) -> uint16 =>
         (((a as uint64) + 65536 - (b as uint64)) & 65535) as uint16;
 
     /// @brief Multiplies modulo two raised to the type's bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_mul = func(a: uint16, b: uint16) -> uint16 =>
         (((a as uint64) * (b as uint64)) & 65535) as uint16;
 
     /// @brief Negates modulo two raised to the type's bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let wrapping_neg = func(a: uint16) -> uint16 => wrapping_sub(0, a);
 
     /// @brief Clamp to Min or Max instead of overflowing.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let saturating_add = func(a: uint16, b: uint16) -> uint16 {
-        return if (b > Max - a) -> Max else -> a + b;
+        return if (b > Max - a) Max else a + b;
     };
 
     /// @brief Subtracts and clamps an out-of-range result to the nearest representable bound.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let saturating_sub = func(a: uint16, b: uint16) -> uint16 {
-        return if (a < b) -> Min else -> a - b;
+        return if (a < b) Min else a - b;
     };
 
     /// @brief Multiplies and clamps an out-of-range result to the nearest representable bound.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let saturating_mul = func(a: uint16, b: uint16) -> uint16 {
-        return if (a != 0 && b > Max / a) -> Max else -> a * b;
+        return if (a != 0 && b > Max / a) Max else a * b;
     };
 
     /// @brief For unsigned operands these are the ordinary quotient and remainder. A zero divisor traps (reason
     /// 1).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let floor_div = func(a: uint16, b: uint16) -> uint16 => a / b;
 
     /// @brief Returns the unsigned remainder. A zero divisor traps.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let floor_mod = func(a: uint16, b: uint16) -> uint16 => a % b;
 
     /// @brief Bit counts over Bits bits by masks and shifts. Each step adds neighbouring fields whose sums fit
     /// in the wider field, so nothing overflows.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let count_ones = func(v: uint16) -> int {
         let x = v;
         x = (x & 21845) + ((x >> 1) & 21845);
@@ -180,7 +180,7 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
 
     /// @brief A binary search for the highest set bit: a left shift only discards bits already known to be
     /// zero.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let leading_zeros = func(v: uint16) -> int {
         if (v == 0) {
             return Bits;
@@ -207,7 +207,7 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
     };
 
     /// @brief Counts zero bits from the least significant end. Zero returns the full bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let trailing_zeros = func(v: uint16) -> int {
         if (v == 0) {
             return Bits;
@@ -235,25 +235,25 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
 
     /// @brief `n` is reduced to 0 through Bits - 1 first. A rotation by 0 returns `v`; otherwise both shift
     /// counts are between 1 and Bits - 1.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let rotate_left = func(v: uint16, n: int) -> uint16 {
         last count = rotation(n);
-        return if (count == 0) -> v else -> (v << count) | (v >> (Bits - count));
+        return if (count == 0) v else (v << count) | (v >> (Bits - count));
     };
 
     /// @brief Rotates the bits right, reducing the distance modulo the bit width.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let rotate_right = func(v: uint16, n: int) -> uint16 {
         last count = rotation(n);
-        return if (count == 0) -> v else -> (v >> count) | (v << (Bits - count));
+        return if (count == 0) v else (v >> count) | (v << (Bits - count));
     };
 
     /// @brief The identity: every integer module has both conversions.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_unsigned = func(v: uint16) -> uint16 => v;
 
     /// @brief The same-width signed type with the same bit pattern (section 7.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_signed = func(v: uint16) -> int16 {
         if (v < 32768) {
             return v as int16;
@@ -264,28 +264,28 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
 
     /// @brief Section 5.2: the two's complement pattern as a uint32; the 64-bit types fold the high half into
     /// the low half.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let hash = func(v: uint16) -> uint32 => v.hash_code();
 
     /// @brief Decimal, with `-` for negative values (section 5.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_string = func(v: uint16) -> string => v.to_string();
 
     /// @brief Lowercase digits. A radix outside 2 through 36 traps. The neura.integer.format_u64 kernel
     /// writes the digits.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_string_radix = func(v: uint16, radix: int) -> string =>
         integer_kernels.format_u64(v as uint64, radix as int64);
 
     /// @brief to_string_radix, left-padded with copies of `pad` to `min_width` characters, sign included. A `0`
     /// pad goes after the sign. `pad` must be one scalar value.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let format = func(v: uint16, radix: int, min_width: int, pad: string) -> string =>
         integer_text.pad_number(to_string_radix(v, radix), min_width, pad);
 
     /// @brief Parses a base-10 integer, returning an error for invalid text or a value outside the type's
     /// range.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Result<uint16> => parse_radix(text, 10);
 
     /// @brief An optional `+` or `-`, then one or more digits of the radix in either case.
@@ -296,9 +296,9 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
     ///
     /// The neura.integer.parse_u64 kernel parses the text as uint64, and the value is then checked
     /// against the type's range.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse_radix = func(text: string, radix: int) -> Result<uint16> {
-        let [status, offset, value] = integer_kernels.parse_u64(text, radix as int64);
+        let (status, offset, value) = integer_kernels.parse_u64(text, radix as int64);
         if (status != kernel_status.Ok) {
             return Result<uint16>.Err(kernel_status.parse_error(status, offset, "uint16"));
         }
@@ -311,22 +311,22 @@ export let UInt16 = module implements Additive<uint16>, Multiplicative<uint16>, 
     /// @brief `n` modulo Bits, between 0 and Bits - 1.
     let rotation = func(n: int) -> int {
         last count = n % Bits;
-        return if (count < 0) -> count + Bits else -> count;
+        return if (count < 0) count + Bits else count;
     };
 
     /// @brief The additive identity, 0 (Std.Core.Arithmetic.Additive).
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let zero = func() -> uint16 => 0;
 
     /// @brief The sum `left + right`, at the type's width; traps (reason 1) on overflow.
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let add = func(left: uint16, right: uint16) -> uint16 => left + right;
 
     /// @brief The multiplicative identity, 1 (Std.Core.Arithmetic.Multiplicative).
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let one = func() -> uint16 => 1;
 
     /// @brief The product `left * right`, at the type's width; traps (reason 1) on overflow.
-    #[Pure, ThreadSafe, Since("0.3.0")]
+    .[Pure, ThreadSafe, Since("0.3.0")]
     export let multiply = func(left: uint16, right: uint16) -> uint16 => left * right;
 );

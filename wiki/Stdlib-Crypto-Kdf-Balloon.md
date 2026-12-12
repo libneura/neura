@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Crypto.Kdf.Balloon`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/balloon.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Crypto.Kdf.Balloon`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/balloon.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,8 +17,8 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Balloon** · [`export let derive = func<H: StreamingDigest<H>>(password: uint8[list], salt: uint8[list], space_cost: int, time_cost: int) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/kdf/balloon.nra#L20)
-  The H-length Balloon hash of the password and salt with `space_cost` blocks of memory and `time_cost` mixing rounds; a cost below 1 traps with "invalid argument: Balloon costs". Tagged `#NoDiscard`. Since 0.3.0.
+- **Balloon** · [`export let derive = func<H: StreamingDigest<H>>(password: List<uint8>, salt: List<uint8>, space_cost: int, time_cost: int) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/kdf/balloon.nra#L20)
+  The H-length Balloon hash of the password and salt with `space_cost` blocks of memory and `time_cost` mixing rounds; a cost below 1 traps with "invalid argument: Balloon costs". Tagged `.NoDiscard`. Since 0.3.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts

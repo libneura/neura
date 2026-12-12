@@ -1,0 +1,3 @@
+// '===' on an optional value (E0597) whose payload '==' compares as
+// '===' did: the fix writes '=='.
+const same = func(a: int?, b: int?) -> bool => a == b;

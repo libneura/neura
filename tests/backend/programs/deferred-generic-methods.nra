@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // A method of a generic class whose signature names a larger instance of its
 // own class (Box<T>.pair() -> Box<[int, T]>) is specialized only when the
@@ -16,18 +16,18 @@ let DeferredGenericMethods = module:program.Entry (
         export let init = func(item: T) -> void {
             value = item;
         };
-        export let pair = func() -> Box<[int, T]> {
-            let item: [int, T] = [1, value];
-            return new Box<[int, T]>(item);
+        export let pair = func() -> Box<(int, T)> {
+            let item: (int, T) = (1, value);
+            return new Box<(int, T)>(item);
         };
-        export let nest = func() -> Box<T[list]> {
-            let items: T[list] = new([value, value]);
-            return new Box<T[list]>(items);
+        export let nest = func() -> Box<List<T>> {
+            let items: List<T> = new([value, value]);
+            return new Box<List<T>>(items);
         };
         export let name = func() -> string {
             return "box " + value.to_string();
         };
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "Box(" + value.to_string() + ")";
         };
     );
@@ -36,7 +36,7 @@ let DeferredGenericMethods = module:program.Entry (
         return item.name();
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let box = new Box<int>(7);
         let paired = box.pair();
         console.print_line(paired.value.to_string());

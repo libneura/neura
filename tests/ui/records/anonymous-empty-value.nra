@@ -1,0 +1,4 @@
+const nothing = func() -> int {
+    let value = record { };
+    return 0;
+};

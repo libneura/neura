@@ -1,15 +1,15 @@
 // test-options: --gpu=off --max-steps 100000000 --deny-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Crypto.Algorithm;
-let signer = import:Std.Crypto.Enclave.CryptoSigner;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let memory = import:Std.Crypto.Enclave.MemoryKeyStore;
-let test = import:Std.Test;
-let vectors = import:EnvelopeVectors;
+import * from Std.Core.Error;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Enclave.CryptoSigner as signer;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Enclave.MemoryKeyStore as memory;
+import Std.Test as test;
+import EnvelopeVectors as vectors;
 
 let MemoryKeyStoreTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code = func(cause: Error) -> string => match (cause) {
         Error.Custom(detail) => detail.code(),
@@ -22,10 +22,10 @@ let MemoryKeyStoreTests = module (
         last imported = bytes(values[0]);
         last wrap = test.assert_ok(store.import_key(Algorithm.Aes512Siv, "encryption", imported));
         imported[0] = 255;
-        last sealed = test.assert_ok(store.wrap_key(wrap, bytes(values[2]), bytes(values[3])));
-        test.assert_equal_string(values[4], hex.encode(sealed));
-        test.assert_equal_string(values[2], hex.encode(test.assert_ok(store.unwrap_key(wrap, sealed, bytes(values[3])))));
-        test.assert_equal_string("crypto.authentication", code(test.assert_err(store.unwrap_key(wrap, sealed, new))));
+        last sealed_bytes = test.assert_ok(store.wrap_key(wrap, bytes(values[2]), bytes(values[3])));
+        test.assert_equal_string(values[4], hex.encode(sealed_bytes));
+        test.assert_equal_string(values[2], hex.encode(test.assert_ok(store.unwrap_key(wrap, sealed_bytes, bytes(values[3])))));
+        test.assert_equal_string("crypto.authentication", code(test.assert_err(store.unwrap_key(wrap, sealed_bytes, new))));
         test.assert_equal_string("crypto.key_usage", code(test.assert_err(store.sign(wrap, new))));
 
         last ed = test.assert_ok(store.import_key(Algorithm.Ed25519, "signature", bytes(values[5])));

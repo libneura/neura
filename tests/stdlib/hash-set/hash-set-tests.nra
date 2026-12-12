@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let hash_set = import:Std.Collections.HashSet;
-let mutable_set = import:Std.Collections.MutableSet;
-let set_interface = import:Std.Collections.Set;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.Set as hash_set;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Collections.SetView as set_interface;
+import Std.Test as test;
 
 let HashSetTests = module (
     // Value equality on the code; the hash keeps only its parity.
@@ -11,18 +11,18 @@ let HashSetTests = module (
         export let init = func(value: int) -> void {
             code = value;
         };
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Code && (other as Code).code == code;
         };
-        export let.override hash_code = func() -> uint32 {
+        export override let hash_code = func() -> uint32 {
             return (code % 2) as uint32;
         };
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "#" + code.to_string();
         };
     );
 
-    let of = func(items: int[list]) -> hash_set.HashSet<int> {
+    let of = func(items: List<int>) -> hash_set.Set<int> {
         let set = hash_set.create<int>();
         set.add_all(items);
         return set;
@@ -146,14 +146,13 @@ let HashSetTests = module (
         let strings: class = hash_set.create<string>();
         test.assert(!hash_set.create<string>().equals(of(new)));
         test.assert(!a.equals(strings));
-        test.assert(!a.equals(nil));
         let words = hash_set.create<string>();
         words.add_all(new(["a", "b"]));
         test.assert_equal_uint64(("a".hash_code() + "b".hash_code()) as uint64, words.hash_code() as uint64);
     };
 
     export let test_class_elements_and_nil = func() -> void {
-        let set = hash_set.create<Code>();
+        let set = hash_set.create<Code?>();
         test.assert(set.add(new Code(1)));
         test.assert(set.add(new Code(3)));
         test.assert(!set.add(new Code(1)));
@@ -168,7 +167,7 @@ let HashSetTests = module (
     };
 
     export let test_self_text = func() -> void {
-        let set = hash_set.create<class>();
+        let set = hash_set.create<class?>();
         set.add(set);
         set.add(nil);
         test.assert_equal_string("{(this collection), nil}", set.to_string());
@@ -205,7 +204,7 @@ let HashSetTests = module (
 
     export let test_interfaces = func() -> void {
         let set = of(new([1, 2]));
-        let view: set_interface.Set<int> = set;
+        let view: set_interface.SetView<int> = set;
         test.assert(view.contains(2));
         let mutable: mutable_set.MutableSet<int> = set;
         test.assert(mutable.add(3));

@@ -2,7 +2,7 @@
 
 This page owns the host services and protocols of the application hosts that [the application platform](../design/Apps030.md#owning-pages) adds in 0.3.0. It starts with the browser: the interface between `nvm.wasm` and its adapter `hosts/web/nvm.js`, the services a browser binds, how a browser run waits, and the byte encodings of the UI services. [Desktop host services](#desktop-host-services) follow: the channel between a desktop window host and its native child, and the services it carries. The services every host shares, and the overlap and cancellation rules they follow, stay in [the NVM page](NVM.md#host-services) and [Concurrency](../lang/Concurrency.md#104-host-io).
 
-*Status: implemented in the browser runtime on 2026-11-17 by autonomous agents, awaiting owner confirmation; the desktop section has its own status line.* The model host of `neura run --ui-host=model` is not implemented yet; the server host's services are in [Server host](ServerHost.md). `neura.http.fetch` is served in the browser only.
+*Status: implemented in the browser runtime on 2026-11-17 by autonomous agents, awaiting owner confirmation; the desktop section has its own status line.* The model host of `neura run --ui-host=model` is not implemented yet; the server host's services are in [Server host](ServerHost.md). `neura.http.fetch` is served in the browser here and by the native runner under `--allow-http-client` ([Native HTTP client services](NVM.md#http-client-services)).
 
 ## Browser adapter interface
 
@@ -51,23 +51,23 @@ All have a `uint32` error. The adapter key is the `host` member of `new NvmExecu
 | Service | Version | Arguments | Result | Overlaps | Key |
 | --- | --- | --- | --- | --- | --- |
 | `neura.console.write_line` | 1 | text | none | no | `console` |
-| `neura.console.write` | 1 | `int32` stream (1 stdout, 2 stderr), `uint8[list]` bytes | `int32` count | no | `consoleWrite` |
+| `neura.console.write` | 1 | `int32` stream (1 stdout, 2 stderr), `List<uint8>` bytes | `int32` count | no | `consoleWrite` |
 | `neura.clock.wall` | 1 | none | `[int64 seconds, int32 nanos]` | no | `clockWall` |
 | `neura.clock.monotonic` | 1 | none | `int64` nanoseconds | no | `clockMonotonic` |
 | `neura.clock.sleep` | 1, 2 | `int64` nanoseconds | none | yes; version 2 can be cancelled | `sleep` |
-| `neura.entropy.fill` | 1 | `int32` count, at most 1 MiB | `uint8[list]` | no | `entropy` |
+| `neura.entropy.fill` | 1 | `int32` count, at most 1 MiB | `List<uint8>` | no | `entropy` |
 | `neura.ui.root.open` | 1 | selector text | `int64` root | no | `ui` |
 | `neura.ui.root.close` | 1 | `int64` root | none | no | `ui` |
 | `neura.ui.template` | 1 | `int64` root, descriptor text | `int64` template | no | `ui` |
-| `neura.ui.commit` | 1 | `int64` root, `uint8[list]` operations | none | no | `ui` |
-| `neura.ui.event.next` | 1 | `int64` root, `int32` maximum | `uint8[list]` events | yes, can be cancelled | `ui` |
+| `neura.ui.commit` | 1 | `int64` root, `List<uint8>` operations | none | no | `ui` |
+| `neura.ui.event.next` | 1 | `int64` root, `int32` maximum | `List<uint8>` events | yes, can be cancelled | `ui` |
 | `neura.ui.stats` | 1 | `int64` root | `[int64 nodes, int64 listeners, int64 templates, int64 queued]` | no | `ui` |
 | `neura.ui.focus` | 1 | `int64` root, element `id` text | none | no | `ui` |
 | `neura.history.current` | 1 | none | path text | no | `history` |
 | `neura.history.push`, `replace` | 1 | path text | the current path | no | `history` |
 | `neura.history.next` | 1 | none | path text | yes, can be cancelled | `history` |
 | `neura.history.link` | 1 | path text | the `href` text | no | `history` |
-| `neura.http.fetch` | 1 | method text, URL text, headers (text list), body (`uint8[list]`), `int64` timeout in nanoseconds, `uint32` credentials | `[uint32 status, text list headers, uint8[list] body]` | yes, can be cancelled | `http` |
+| `neura.http.fetch` | 1 | method text, URL text, headers (text list), body (`List<uint8>`), `int64` timeout in nanoseconds, `uint32` credentials | `[uint32 status, text list headers, List<uint8> body]` | yes, can be cancelled | `http` |
 
 The runtime answers two kinds of service itself, without reporting a request to the adapter:
 
@@ -103,10 +103,10 @@ A function program formed while some of its blocks wait for a proof runs those b
 
 | Service | Behavior | Errors |
 | --- | --- | --- |
-| `root.open` | Opens a root on the first element the selector matches | 1: no element; 3: the element is inside, or contains, another root; 4: an invalid selector; 100: `U-9` roots are open |
+| `root.open` | Opens a root on the first element the selector matches | 1: no element; 3: the element is inside, or contains, another root, or is a form or inside one; 4: an invalid selector; 100: `U-9` roots are open |
 | `root.close` | Empties the element, detaches every listener, clears the queue, and answers a waiting `event.next` with an empty batch | 4 |
 | `template` | Checks that the descriptor is JSON with `encoding` 1 and within `U-1` (4,096 nodes), `U-2` (depth 64) and `U-3` (1,024 slots), and returns a handle | 4 |
-| `commit` | Decodes the batch, validates all of it, then applies it; marks `neura:first-commit` once and `neura:commit-end` after each | 4: undecodable or rejected batch, nothing changed; 100: the browser failed while applying, and the root is faulted |
+| `commit` | Decodes the batch, validates all of it, then applies it; marks `neura:first-commit` once and `neura:commit-end` after each | 4: undecodable or rejected batch, every batch while the root is inside a form included, nothing changed; 100: the browser failed while applying, and the root is faulted |
 | `event.next` | Answers at once when events are queued, or waits for the next; at most `maximum` (1 to 65,536) records | 3: another `event.next` is waiting on the root; 4; 15: cancelled |
 | `stats` | Managed nodes (the container excluded), installed listeners, registered templates, queued events | 4 |
 | `focus` | Moves the keyboard focus to the element whose `id` is the text, when the root's element contains it (the root's own element excluded); the browser fires the element's `focus` and `blur` events as for any focus change. Added in 0.3.0 for `ui.FocusHost` | 1: the root holds no such element; 4: an unknown root or an empty `id` |
@@ -193,23 +193,25 @@ The answer is the response's status, its headers in the browser's order (lowerca
 | 17 | `Busy`: W-4 (16) fetches are in flight |
 | 18 | `OutcomeUnknown`: the browser reports a network failure, a CORS refusal, a policy refusal, or a body that ended early. It does not say which, nor whether the server acted on the request |
 
+The browser serves versions 1 and 2 of the service (0.3.1) with the same exchange. Version 2 adds a fourth success field, the origin a native grant's origin list refused ([HTTP client services](NVM.md#http-client-services)); the browser refuses an origin with 14 as above, so its fourth field is always empty.
+
 The host's promise never rejects, so a failed exchange fails the call, never the run. `FetchHost` takes `body` and `inFlight` to change W-3 and W-4 within their maxima (256 MiB and 256), `origins: null` to leave the origin check to the browser and the page's policy, and `fetch` to substitute the function. Requests go out with `mode: "cors"` and `redirect: "follow"`; the browser's cache rules apply as for any `fetch`. Requests for the same URL may not overlap: Chromium holds a second request for a URL until the first has finished, so three tasks fetching one URL take three times as long as three fetching three URLs. A bundle grants the group with `--http-client` or `--connect ORIGIN` ([Web bundles](#web-bundles)).
 
 The browser enforces CORS: a cross-origin backend must answer the request (and its preflight, for a method other than `GET`, `HEAD` or `POST`, or a header outside the safelisted ones, such as `Content-Type: application/json`) with `Access-Control-Allow-Origin` naming the page's origin, and, for credentials `include`, `Access-Control-Allow-Credentials: true`. Without them the call answers 18. A response the page cannot read is never delivered in part.
 
 ### Fetch in Neura
 
-`import:Std.Net.Http.Fetch` is the binding. `request(method, url)` makes a `Request` with no headers or body, a 30-second timeout and `SameOrigin` credentials; `with_header`, `with_body`, `with_text`, `with_timeout` and `with_credentials` return changed copies, and `send()` returns `Result<Response>`. `get(url)` and `post_text(url, content_type, text)` are shorthands. A `Response` has `status`, `body`, `ok()`, `header(name)` (ASCII case-insensitive), `headers()` and `text()`.
+`import Std.Net.Http.Fetch;` is the binding. `request(method, url)` makes a `Request` with no headers or body, a 30-second timeout and `SameOrigin` credentials; `with_header`, `with_body`, `with_text`, `with_timeout` and `with_credentials` return changed copies, and `send()` returns `Result<Response>`. `get(url)` and `post_text(url, content_type, text)` are shorthands. A `Response` has `status`, `body`, `ok()`, `header(name)` (ASCII case-insensitive), `headers()` and `text()`.
 
 <!-- example: check -->
 ```neura
-let http = import:Std.Net.Http.Fetch;
-let result = import:Std.Core.Result;
+import Std.Net.Http.Fetch as http;
+import Std.Core.Result as result;
 
-let load_projects = func -> string {
+const load_projects = func -> string {
     return match (http.request("GET", "https://api.example.com/projects")
             .with_header("Accept", "application/json").send()) {
-        result.Result.Ok(response) => response.ok() ? result.value_or<string>(response.text(), "") : "",
+        result.Result.Ok(response) => if (response.ok()) result.value_or<string>(response.text(), "") else "",
         result.Result.Err(problem) => "failed: " + http.failure_of(problem).to_string(),
     };
 };
@@ -217,7 +219,7 @@ let load_projects = func -> string {
 
 Errors with codes 1 to 15 are I/O errors of the same kind, as for every host service; 16, 17 and 18 are custom errors whose codes are `http.TooLarge`, `http.Busy` and `http.OutcomeUnknown`. `failure_of(error)` classifies either as a `FetchFailure`. In a program with tasks a fetch overlaps: the calling task waits and the other tasks run, and cancelling its scope aborts the exchange.
 
-A native `neura run` does not serve `neura.http.fetch` yet; an image that calls it fails to bind there ([Not provided](#not-provided-in-the-browser-yet)). `tests/apps/web/fetch-check.py` runs the cases above from a bundle in headless Chromium and Firefox against a page origin and a second, CORS-enabled origin.
+`tests/apps/web/fetch-check.py` runs the browser cases from a bundle in headless Chromium and Firefox against a page origin and a second, CORS-enabled origin. The native runner uses the same version 1 binding with its own network policy, deadline and transport limits. [Native HTTP client services](NVM.md#http-client-services)
 
 ## Gesture actions (proposed)
 
@@ -261,13 +263,13 @@ The boot module fetches the image and `nvm.wasm` with their `integrity`, and the
 ## Not provided in the browser yet
 
 - Recording and replaying a browser run. The design, a native trace file written by `nvm.wasm`, is in [Apps030](../design/Apps030.md#browser-traces-design-not-implemented).
-- Gesture actions ([proposed above](#gesture-actions-proposed)), and a model host for `neura run`. The native runner binds the UI and history services and answers each with error 14, so an image that imports `Std.Web` loads natively and `web.mount` returns `Err`; it does not register `neura.http.fetch`, so a native run of an image that imports it fails to bind.
+- Gesture actions ([proposed above](#gesture-actions-proposed)), and a model host for `neura run`. The native runner binds the UI and history services and answers each with error 14, so an image that imports `Std.Web` loads natively and `web.mount` returns `Err`; it registers `neura.http.fetch` too, with its own network policy ([Native HTTP client services](NVM.md#http-client-services)), so a native run of an image that imports it answers a request with error 14 unless `--allow-http-client` grants it.
 
 ## Desktop host services
 
 This page is the reference for the host services that the window host of a desktop application provides to its native child, and for the channel that carries them. It holds the rows of the [desktop design](../design/Desktop030.md) that are implemented; that note keeps the rules still proposed and the reasons. The child's side is [`Std.Desktop`](../lang/Stdlib.md#115-stddesktop); building and running an application is in [Desktop applications](../apps/Desktop.md).
 
-*Status:* implemented in Neura 0.3.0 and qualified on Linux x86-64 under Xvfb with Electron 45.3.3, by autonomous agents, awaiting owner confirmation. Windows and macOS are not built or qualified.
+*Status:* implemented in Neura 0.3.1 and qualified on Linux x86-64 under Xvfb with Electron 45.3.3, by autonomous agents, awaiting owner confirmation. The Win64 build, run and dev commands use the same host with a PE child and await desktop session qualification; macOS is not built or qualified.
 
 ### The channel
 

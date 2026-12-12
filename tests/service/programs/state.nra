@@ -2,11 +2,11 @@
 // text to the file the second argument names, then waits for a line of
 // input and prints both counts. Every application starts from zero: two
 // runs at once, or one after another, never see each other's counts.
-let console = import:Std.Io.Console;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let launches = 0;
 
@@ -15,7 +15,7 @@ let Counter = class (
 );
 
 export let State = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         launches = launches + 1;
         let i = 0;
         while (i < 1000) {

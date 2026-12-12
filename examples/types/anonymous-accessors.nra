@@ -1,12 +1,12 @@
-// Accessors on the fields of an anonymous class (Types.md, Anonymous
-// classes). A body with accessor clauses is a class of its own, so its
-// fields may leave out their types and its own initializers run at `new`.
-// Outside the body, every read and write goes through the accessors.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+// Accessors on fields whose types come from their initializers (Types.md,
+// Accessors), in a class declared beside its one use: the retired anonymous
+// class wrote it in place. Outside the body, every read and write goes
+// through the accessors.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Failure as failure;
 
-let my_data: class (
+let MyData = class (
     export let data: string = "";
         | set: data = value;
         | get: data;
@@ -22,10 +22,12 @@ let my_data: class (
             }
             non_zero = value;
         };
-) = new;
+);
+
+let my_data: MyData = new;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         my_data.data = "payload";
         let my_var = my_data.data;
         console.print_line(my_var);

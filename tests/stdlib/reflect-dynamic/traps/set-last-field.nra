@@ -1,16 +1,16 @@
 // status: 134
 // stderr: reflection: field x of Point is not writable
 // A record's fields are `last`: Variant.set_field traps (docs/design/Reflect030.md, edge case 6).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let variants = import:Std.Reflect.Dynamic.Variant;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
-        variants.of(new Point(1, 2)).set_field_named("x", variants.of(5 as int32));
+        variants.of(Point(1, 2)).set_field_named("x", variants.of(5 as int32));
         console.print_line("after");
         return program.ExitCode.Ok;
     };

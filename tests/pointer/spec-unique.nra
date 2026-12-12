@@ -1,0 +1,36 @@
+// The UniquePointer example of docs/lang/Neura0.3.1.md (section 2.4), as
+// written there, inside a program that prints its result.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let y: int64 = 0;
+
+    export let init = func(px: int64, py: int64) {
+        x = px;
+        y = py;
+    };
+);
+
+import * from Std.Core.Pointer;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let owner: UniquePointer<Point> = new(new Point(1, 2));
+
+        owner.with_mut(func(point: Point) {
+            point.x = 10;
+        });
+
+        let transferred = owner.move();
+
+        // owner is now moved and cannot be used.
+
+        let x = transferred.with_read<int64>(
+            func(point: Point) -> int64 => point.x
+        );
+        console.println("{}", x);
+        return program.ExitCode.Ok;
+    };
+);

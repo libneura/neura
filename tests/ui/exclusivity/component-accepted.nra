@@ -1,0 +1,35 @@
+// Borrows of a record's scalar 'let' components check without a diagnostic
+// (Types.md, Exclusivity): two components of one record, a component beside
+// another record's, a component of an element beside a local, a component in
+// a 'mut' method and through an '&R', and a component beside the record
+// passed by value.
+const Q = record (let n: int, let label: string);
+const P = record (let x: int, let y: int, let inner: Q) (
+    export mut const twice = func() { swap(&x, &y); };
+    export mut const translate = func(by: &int) { x += by; };
+);
+const swap = func(a: &int, b: &int) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const tag = func(s: &string) { s = s + "!"; };
+const read = func(v: &int, p: P) -> int => v + p.x;
+const through = func(p: &P) {
+    swap(&p.x, &p.inner.n);
+};
+const f = func(xs: P[]) -> int {
+    let p = P(1, 2, Q(3, "a"));
+    let point = P(4, 5, Q(6, "b"));
+    swap(&p.x, &p.y);
+    swap(&p.x, &point.x);
+    swap(&p.inner.n, &p.y);
+    tag(&p.inner.label);
+    let k = 0;
+    swap(&xs[0].x, &k);
+    through(&p);
+    let by = point.x;
+    point.translate(&by);
+    point.translate(&p.x);
+    return read(&p.x, p);
+};

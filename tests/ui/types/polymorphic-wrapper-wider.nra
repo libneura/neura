@@ -1,0 +1,5 @@
+// A wider generic wrapper, E<W<W<T, T>, W<T, T>>> inside E<T>: before the size bound counted the wrapper's
+// arguments, `neura check` ran out of host memory. E0808 at once.
+const W = enum<A, B> (P(A), Q(B));
+const E = enum<T> (Leaf(T), Node(E<W<W<T, T>, W<T, T>>>));
+let x = E<int>.Leaf(1);

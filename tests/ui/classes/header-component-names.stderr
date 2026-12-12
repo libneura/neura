@@ -1,0 +1,66 @@
+error[E0202]: a header component takes no 'const'
+ --> $DIR/header-component-names.nra:3:16
+  |
+3 | let A = class (const x: int);
+  |                ^^^^^ not a component's word
+  |
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
+
+error[E0202]: a header component takes no 'static'
+ --> $DIR/header-component-names.nra:4:16
+  |
+4 | let B = class (static x: int);
+  |                ^^^^^^ not a component's word
+  |
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
+
+error[E0202]: a header component takes no 'last'
+ --> $DIR/header-component-names.nra:5:16
+  |
+5 | let C = class (last x: int);
+  |                ^^^^ not a component's word
+  |
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
+
+error[E0202]: a header component takes no 'last'
+ --> $DIR/header-component-names.nra:6:23
+  |
+6 | let D = class (export last x: int);
+  |                       ^^^^ not a component's word
+  |
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
+
+error[E0311]: a header component cannot be named 'last'
+ --> $DIR/header-component-names.nra:7:16
+  |
+7 | let E = class (last: int);
+  |                ^^^^ 'last' is a declaration's word
+  |
+  = help: rename the component
+
+error[E0311]: a header component cannot be named 'if'
+ --> $DIR/header-component-names.nra:8:24
+  |
+8 | let F = class (x: int, if: int);
+  |                        ^^ 'if' is a keyword
+  |
+  = help: rename the component
+
+error[E0311]: a header component cannot be named 'init'
+ --> $DIR/header-component-names.nra:9:16
+  |
+9 | let G = class (init: int);
+  |                ^^^^ 'init' is the constructor that the header declares
+  |
+  = help: rename the component
+
+error[E0311]: a header component cannot be named 'instance'
+  --> $DIR/header-component-names.nra:10:16
+   |
+10 | let H = class (instance: int);
+   |                ^^^^^^^^ the constructor's parameter 'instance' would hide the receiver
+   |
+   = help: rename the component
+
+Some errors have detailed explanations: E0202, E0311.
+For more information about an error, try `neura explain E0202`.

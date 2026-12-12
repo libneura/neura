@@ -1,21 +1,21 @@
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Collections.Deque;
-let iterators = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
+import Std.Core.Cell as cell;
+import * from Std.Collections.Deque;
+import Std.Collections.Iterator as iterators;
+import Std.Core.Optional as optional;
 
 /// @brief Double-ended queues backed by two built-in lists used as stacks.
 /// Removal drops the vacated slot, and equality and hashing use identity.
-/// @see [Std.Collections.ArrayDeque](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-ArrayDeque)
-#Since("0.1.0")
+/// @see [Std.Collections.ArrayDeque](https://github.com/libneura/neura/wiki/Stdlib-Collections-ArrayDeque)
+.Since("0.1.0")
 export let ArrayDeque = module (
     /// @brief A double-ended queue with constant-time indexing and amortized constant-time end operations.
-    #NotThreadSafe
+    .NotThreadSafe
     export let ArrayDeque = class<T> implements Deque<T> (
         /// @brief The first part of the deque in reverse order: its last element is
         /// the deque's first.
-        let front: T[list] = new;
+        let front: List<T> = new;
         /// @brief The rest of the deque in order.
-        let back: T[list] = new;
+        let back: List<T> = new;
         /// @brief The structural modification count shared with iterators.
         last modifications: cell.Cell<uint64> = cell.of<uint64>(0);
         /// @brief Whether this instance's text conversion is running.
@@ -35,7 +35,7 @@ export let ArrayDeque = module (
         /// @brief Returns the element at zero-based `index` in constant time. An invalid index causes a bounds trap.
         export let get = func(index: int) -> T {
             last split = front.length;
-            return (index < split) ? front[split - 1 - index] : back[index - split];
+            return if (index < split) front[split - 1 - index] else back[index - split];
         };
 
         /// @brief Inserts `value` at the front.
@@ -151,8 +151,8 @@ export let ArrayDeque = module (
         };
 
         /// @brief The first element, or None when empty.
-        #NoDiscard
-        export let peek = func -> optional.Optional<T> {
+        .NoDiscard
+        export let peek = func -> T? {
             if (front.length > 0) {
                 return optional.Optional<T>.Some(front[front.length - 1]);
             }
@@ -163,7 +163,7 @@ export let ArrayDeque = module (
         };
 
         /// @brief Removes the first element and returns it as `Some`, or returns `None` when empty.
-        export let try_dequeue = func -> optional.Optional<T> {
+        export let try_dequeue = func -> T? {
             if (front.length == 0 && back.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -172,8 +172,8 @@ export let ArrayDeque = module (
 
         /// @brief Removes all elements from both halves of the deque.
         export let clear = func {
-            last empty_front: T[list] = new;
-            last empty_back: T[list] = new;
+            last empty_front: List<T> = new;
+            last empty_back: List<T> = new;
             front = empty_front;
             back = empty_back;
             changed();
@@ -182,12 +182,12 @@ export let ArrayDeque = module (
         /// @brief Tests membership with `value.equals(element)`.
         export let contains = func(value: T) -> bool {
             for (let element in front) {
-                if (value === element) {
+                if (value.equals(element)) {
                     return true;
                 }
             }
             for (let element in back) {
-                if (value === element) {
+                if (value.equals(element)) {
                     return true;
                 }
             }
@@ -195,8 +195,8 @@ export let ArrayDeque = module (
         };
 
         /// @brief A new built-in list from first to last.
-        export let to_list = func -> T[list] {
-            last result: T[list] = new;
+        export let to_list = func -> List<T> {
+            last result: List<T> = new;
             let i = front.length - 1;
             while (i >= 0) {
                 result.append(front[i]);
@@ -233,10 +233,10 @@ export let ArrayDeque = module (
             if (count != front.length + back.length || count < 0) {
                 trap_with_message("invalid state: deque size");
             }
-            last walk = iterator();
+            last walk = instance.iterator();
             let i = 0;
             while (walk.has_next()) {
-                if (i >= count || not walk.next().equals(get(i))) {
+                if (i >= count || !walk.next().equals(get(i))) {
                     trap_with_message("invalid state: deque order");
                 }
                 i += 1;
@@ -248,7 +248,7 @@ export let ArrayDeque = module (
 
         /// @brief Formats elements as `[a, b, c]` from first to last. The deque prints "(this collection)"
         /// where its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -263,9 +263,9 @@ export let ArrayDeque = module (
     /// modification count before every step.
     let ArrayDequeIterator = class<T> implements iterators.Iterator<T> (
         /// @brief The first half of the deque stored in reverse order.
-        last front: T[list];
+        last front: List<T>;
         /// @brief The remaining deque elements stored in forward order.
-        last back: T[list];
+        last back: List<T>;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
@@ -274,7 +274,7 @@ export let ArrayDeque = module (
         let position: int = 0;
 
         /// @brief Captures both deque halves and the current modification count.
-        export let init = func(first_part: T[list], rest: T[list], count: cell.Cell<uint64>) {
+        export let init = func(first_part: List<T>, rest: List<T>, count: cell.Cell<uint64>) {
             front = first_part;
             back = rest;
             modifications = count;
@@ -300,19 +300,19 @@ export let ArrayDeque = module (
                 trap_with_message("no such element");
             }
             position += 1;
-            return if (index < split) -> front[split - 1 - index] else -> back[index - split];
+            return if (index < split) front[split - 1 - index] else back[index - split];
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
-            "ArrayDequeIterator(position " .. position.to_string() .. ")";
+        export override let to_string = func -> string =>
+            "ArrayDequeIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Creates an empty deque.
     export let create = func<T> -> ArrayDeque<T> => new;
 
     /// @brief Creates a deque from a shallow copy of `items`, in list order.
-    export let of = func<T>(items: T[list]) -> ArrayDeque<T> {
+    export let of = func<T>(items: List<T>) -> ArrayDeque<T> {
         last result = new ArrayDeque<T>();
         for (let item in items) {
             result.add_last(item);

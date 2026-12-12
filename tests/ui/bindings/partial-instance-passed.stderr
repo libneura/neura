@@ -1,0 +1,13 @@
+error[E0593]: 'init' uses 'instance' as a value before every field is assigned
+ --> $DIR/partial-instance-passed.nra:6:26
+  |
+4 |     export let label: string;
+  |                ----- declared here without a value
+5 |     export let init = func(text: string) {
+6 |         let shown = show(instance);
+  |                          ^^^^^^^^ 'instance' is passed, stored or returned here, before 'label' is assigned
+  |
+  = note: until every field is assigned, 'instance' may only assign a field and read one already assigned
+  = help: assign 'label' first; a helper that computes a value can take parameters and return it for 'init' to assign
+
+For more information about this error, try `neura explain E0593`.

@@ -1,6 +1,7 @@
 #include "ir.hpp"
 #include "attributes.hpp"
 
+#include <algorithm>
 #include <ostream>
 #include <string_view>
 
@@ -23,6 +24,7 @@ std::string_view spelling(SymbolKind kind) {
     case SymbolKind::Enum: return "enum";
     case SymbolKind::Variant: return "variant";
     case SymbolKind::Interface: return "interface";
+    case SymbolKind::Law: return "law";
     }
     return "<invalid>";
 }
@@ -43,6 +45,8 @@ std::string_view spelling(TypeKind kind) {
     case TypeKind::Callable: return "callable";
     case TypeKind::Tuple: return "tuple";
     case TypeKind::Any: return "any";
+    case TypeKind::Record: return "record";
+    case TypeKind::Char: return "char";
     }
     return "<invalid>";
 }
@@ -116,8 +120,6 @@ std::string_view spelling(IrOp op) {
     case IrOp::AnyPack: return "any_pack";
     case IrOp::AnyTag: return "any_tag";
     case IrOp::AnyUnpack: return "any_unpack";
-    case IrOp::HookRead: return "hook_read";
-    case IrOp::HookAdmit: return "hook_admit";
     case IrOp::ConformanceCall: return "conformance_call";
     case IrOp::Cleanup: return "cleanup";
     case IrOp::Pending: return "pending";
@@ -125,6 +127,9 @@ std::string_view spelling(IrOp op) {
     case IrOp::ConcatText: return "concat_text";
     case IrOp::TypeOf: return "type_of";
     case IrOp::Reflect: return "reflect";
+    case IrOp::RetainCellStorage: return "retain_cell_storage";
+    case IrOp::RetainObjectStorage: return "retain_object_storage";
+    case IrOp::RegisterSoftCell: return "register_soft_cell";
     }
     return "<invalid>";
 }
@@ -246,11 +251,19 @@ void print_references(std::ostream& output, std::string_view label, const std::v
     output << ']';
 }
 
-void print_symbol(std::ostream& output, SymbolId id, const IrSymbol& symbol) {
+// Whether `id` was declared with a C? that erase_reference_optionals made one
+// word: its type now reads C, and the listing adds the `?` it was written with.
+bool one_word_optional(const IrProgram& program, SymbolId id) {
+    return id != no_symbol && program.one_word_optional_seen != no_symbol && id < program.one_word_optional_seen &&
+           std::ranges::binary_search(program.one_word_optional_symbols, id);
+}
+
+void print_symbol(std::ostream& output, const IrProgram& program, SymbolId id, const IrSymbol& symbol) {
     output << "  %" << id << ' ' << spelling(symbol.kind) << ' ';
     print_quoted(output, symbol.name);
     output << " : ";
     print_type(output, symbol.type);
+    if (one_word_optional(program, id)) output << '?';
     print_reference(output, "owner=", symbol.owner);
     print_reference(output, "base=", symbol.base);
     print_reference(output, "overrides=", symbol.overrides);
@@ -268,6 +281,7 @@ void print_symbol(std::ostream& output, SymbolId id, const IrSymbol& symbol) {
         output << " host=";
         print_quoted(output, symbol.host_binding->name);
         output << " version=" << symbol.host_binding->version;
+        if (symbol.host_binding->started) output << " started";
     }
     if (symbol.bound) {
         output << " bound=";
@@ -298,19 +312,20 @@ void print_symbol(std::ostream& output, SymbolId id, const IrSymbol& symbol) {
     output << '\n';
 }
 
-void print_nodes(std::ostream& output, const std::vector<IrNode>& nodes, std::size_t depth);
+void print_nodes(std::ostream& output, const IrProgram& program, const std::vector<IrNode>& nodes, std::size_t depth);
 
-void print_region(std::ostream& output, std::string_view name, const std::vector<IrNode>& nodes, std::size_t depth) {
+void print_region(std::ostream& output, const IrProgram& program, std::string_view name, const std::vector<IrNode>& nodes,
+                  std::size_t depth) {
     if (nodes.empty()) {
         return;
     }
     const std::string indent(depth * 2, ' ');
     output << indent << name << " {\n";
-    print_nodes(output, nodes, depth + 1);
+    print_nodes(output, program, nodes, depth + 1);
     output << indent << "}\n";
 }
 
-void print_nodes(std::ostream& output, const std::vector<IrNode>& nodes, std::size_t depth) {
+void print_nodes(std::ostream& output, const IrProgram& program, const std::vector<IrNode>& nodes, std::size_t depth) {
     const std::string indent(depth * 2, ' ');
     for (const IrNode& node : nodes) {
         output << indent << spelling(node.op);
@@ -331,25 +346,34 @@ void print_nodes(std::ostream& output, const std::vector<IrNode>& nodes, std::si
         }
         output << " : ";
         print_type(output, node.type);
+        // A one-word C? read from a declaration or field that had it, a call
+        // that returns it, or the absent value itself.
+        const bool reads = node.op == IrOp::Load || node.op == IrOp::Field || node.op == IrOp::Reference ||
+                           node.op == IrOp::Call || node.op == IrOp::VirtualCall;
+        if ((node.op == IrOp::Nil && node.type.kind == TypeKind::Object) || (reads && one_word_optional(program, node.symbol) &&
+                                     node.type == program.symbols[node.symbol].type))
+            output << '?';
         print_span(output, node.span);
         output << '\n';
-        print_region(output, "operands", node.operands, depth + 1);
-        print_region(output, "body", node.body, depth + 1);
-        print_region(output, node.op == IrOp::Loop ? "latch" : "else", node.alternative, depth + 1);
+        print_region(output, program, "operands", node.operands, depth + 1);
+        print_region(output, program, "body", node.body, depth + 1);
+        print_region(output, program, node.op == IrOp::Loop ? "latch" : "else", node.alternative, depth + 1);
     }
 }
 
 } // namespace
 
+std::string_view ir_op_spelling(IrOp op) { return spelling(op); }
+
 void print_ir(std::ostream& output, const IrProgram& program) {
     output << "neura.ir\nsymbols {\n";
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
-        print_symbol(output, id, program.symbols[id]);
+        print_symbol(output, program, id, program.symbols[id]);
     }
     output << "}\n";
     for (const IrBody& body : program.bodies) {
         output << "body %" << body.owner << " {\n";
-        print_nodes(output, body.instructions, 1);
+        print_nodes(output, program, body.instructions, 1);
         output << "}\n";
     }
 }

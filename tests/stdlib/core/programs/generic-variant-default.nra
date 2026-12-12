@@ -1,0 +1,20 @@
+// E0899 regression: a parameter whose default is the payload-free variant of
+// the library's generic Optional, called without the argument. `neura check`
+// accepted it, and `neura build` failed NeuraIR verification after
+// specialization, because the default still named the generic enum's variant.
+import Std.Io.Console as console;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+
+let Repro = module:program.Entry (
+    let pick = func(value: int? = optional.Optional<int>.None) -> int => match (value) {
+        optional.Optional.None => 0,
+        optional.Optional.Some(item) => item,
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("omitted " + pick().to_string());
+        console.print_line("passed " + pick(optional.Optional<int>.Some(4)).to_string());
+        return if (pick() == 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

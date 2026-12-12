@@ -1,0 +1,12 @@
+// An annotation that writes the optional is the binding's type, and it may
+// be absent: the error names the annotation.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+const work = func(found: Resource?) -> Result<int> {
+    using (const source: Resource? = found) {}
+    return Result<int>.Ok(0);
+};

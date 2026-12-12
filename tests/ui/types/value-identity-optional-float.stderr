@@ -1,0 +1,10 @@
+error[E0597]: '===' is not defined for float64?
+ --> $DIR/value-identity-optional-float.nra:4:58
+  |
+4 | const same = func(a: float64?, b: float64?) -> bool => a === b;
+  |                                                          ^^^ float64? is a value and has no identity
+  |
+  = note: '==' tests absence first and compares two present values as '==' compares float64, which differs from '.equals()' for a float
+  = help: write '==', or test both for absence and compare the present values with '.equals()'
+
+For more information about this error, try `neura explain E0597`.

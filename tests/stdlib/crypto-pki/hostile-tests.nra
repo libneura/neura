@@ -1,0 +1,201 @@
+// test-options: --gpu=off --max-steps 400000000
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Ocsp as ocsp;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Test as test;
+import TestVerifiers as verifiers;
+import HostileVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+
+// Hostile inputs whose cost must stay inside a documented bound. The file's step limit is part of the test: before
+// these bounds, the policy chain alone cost billions of steps.
+let HostileTests = module (
+    let Now: int64 = 1780000000;
+
+    let at = func -> instant.Instant => instant.of_epoch_seconds(Now, 0);
+
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
+
+    let code_of = func(e: Error) -> string {
+        match (e) {
+            Error.Custom(detail) => {
+                return detail.code();
+            },
+            _ => {
+                return "not custom";
+            },
+        }
+        return "";
+    };
+
+    /// @brief The certificates of the budget table of this kind, in order.
+    let certs = func(kind: string) -> List<certificate.Certificate> {
+        let out: List<certificate.Certificate> = new;
+        last rows = vectors.budget;
+        for (let i = 0; i < rows.length; i += 2) {
+            if (rows[i] == kind) {
+                out.append(test.assert_ok(certificate.parse(decode(rows[i + 1]))));
+            }
+        }
+        return out;
+    };
+
+    let one = func(kind: string) -> certificate.Certificate => certs(kind)[0];
+
+    /// @brief Validates the leaf through the pool to the hostile root with a counting verifier around `inner`.
+    let run = func(leaf: string, pool: List<certificate.Certificate>, counting: verifiers.Counting, budget: int,
+        max_bits: int) -> Error {
+        let options = new paths.ValidationOptions(at(), counting);
+        options.signature_budget = budget;
+        options.max_rsa_bits = max_bits;
+        return test.assert_err(paths.validate(one(leaf), pool, new([one("root")]), options));
+    };
+
+    export let test_rsa_public_exponent_has_at_most_33_bits = func {
+        last rows = vectors.exponents;
+        for (let i = 0; i < rows.length; i += 4) {
+            last bits = rows[i];
+            last parsed = certificate.parse(decode(rows[i + 1]));
+            last key = rsa.parse_public_key(decode(rows[i + 2]), decode(rows[i + 3]));
+            if (bits == "17" || bits == "33") {
+                let _ = test.assert_ok(parsed);
+                let _ = test.assert_ok(key);
+            } else {
+                last e = test.assert_err(parsed);
+                test.assert_with(e.to_string().contains("RSA public exponent must have at most 33 bits"), e.to_string());
+                last k = test.assert_err(key);
+                test.assert_equal_string("crypto.invalid_key", code_of(k));
+                test.assert_with(k.to_string().contains("RSA public exponent must have at most 33 bits"), k.to_string());
+            }
+        }
+        test.assert_equal_int32(33, rsa.MaxExponentBits);
+    };
+
+    export let test_signature_costs = func {
+        test.assert_equal_int32(32, paths.signature_cost(one("rsa8192").public_key));
+        test.assert_equal_int32(128, paths.signature_cost(one("rsa16384").public_key));
+        test.assert_equal_int32(2, paths.signature_cost(one("rsa2048").public_key));
+        test.assert_equal_int32(1, paths.signature_cost(one("expired").public_key));
+        test.assert_equal_int32(1, paths.signature_cost(one("root").public_key));
+    };
+
+    export let test_signature_budget_counts_key_cost = func {
+        // Four 8192-bit candidates with 33-bit exponents cost 32 units each: two fit the default budget of 64.
+        let counting = new verifiers.Counting(new verifiers.RefuseAll());
+        let _ = run("leaf", certs("rsa8192"), counting, 64, 8192);
+        test.assert_equal_int32(2, counting.calls);
+        test.assert_equal_int32(64, counting.units);
+        // Forty 2048-bit candidates with 33-bit exponents cost 2 units each: 32 checks.
+        counting = new verifiers.Counting(new verifiers.RefuseAll());
+        let _ = run("leaf", certs("rsa2048"), counting, 64, 8192);
+        test.assert_equal_int32(32, counting.calls);
+        test.assert_equal_int32(64, counting.units);
+        // A budget too small for the first check makes none.
+        counting = new verifiers.Counting(new verifiers.RefuseAll());
+        test.assert_equal_string("pki.budget", code_of(run("leaf", certs("rsa8192"), counting, 31, 8192)));
+        test.assert_equal_int32(0, counting.calls);
+    };
+
+    export let test_issuer_rsa_modulus_is_bounded = func {
+        let counting = new verifiers.Counting(new verifiers.RefuseAll());
+        last e = run("leaf", certs("rsa16384"), counting, 64, 8192);
+        test.assert_equal_string("pki.key_size", code_of(e));
+        test.assert_equal_int32(0, counting.calls);
+        // Allowed by the option, a 16384-bit check costs 128 units: over the default budget, within a larger one.
+        counting = new verifiers.Counting(new verifiers.RefuseAll());
+        test.assert_equal_string("pki.budget", code_of(run("leaf", certs("rsa16384"), counting, 64, 16384)));
+        test.assert_equal_int32(0, counting.calls);
+        counting = new verifiers.Counting(new verifiers.RefuseAll());
+        let _ = run("leaf", certs("rsa16384"), counting, 128, 16384);
+        test.assert_equal_int32(1, counting.calls);
+    };
+
+    export let test_issuer_checks_come_before_signatures = func {
+        last expected: string[] = ["expired", "pki.validity", "not-ca", "pki.not_ca", "no-key-cert-sign", "pki.key_usage"];
+        for (let i = 0; i < expected.length; i += 2) {
+            let counting = new verifiers.Counting(new verifiers.AcceptAll());
+            test.assert_equal_string(expected[i + 1], code_of(run("leaf", certs(expected[i]), counting, 64, 8192)));
+            test.assert_equal_int32(0, counting.calls);
+        }
+    };
+
+    export let test_path_building_is_bounded = func {
+        // Six self-issued certificates that could all issue each other, every signature accepted: the search stops
+        // after MaxPartialPaths partial paths, having checked each of the 42 edges at most once.
+        let counting = new verifiers.Counting(new verifiers.AcceptAll());
+        last e = run("loop-leaf", certs("loop"), counting, 1000, 8192);
+        test.assert_equal_string("pki.budget", code_of(e));
+        test.assert_with(e.to_string().contains("path building"), e.to_string());
+        test.assert(counting.calls <= 42);
+        test.assert_equal_int32(1024, paths.MaxPartialPaths);
+    };
+
+    export let test_library_verifier_work_follows_the_budget = func {
+        // The library verifier under a budget of 8 units: four checks of 2 units, then pki.budget.
+        let counting = new verifiers.Counting(new algorithm_verifier.AlgorithmVerifier());
+        let _ = run("leaf", certs("rsa2048"), counting, 8, 8192);
+        test.assert_equal_int32(4, counting.calls);
+    };
+
+    export let test_policy_tree_stops_at_its_caps = func {
+        last rows = vectors.policy;
+        let chain: List<certificate.Certificate> = new;
+        for (let i = 0; i < rows.length; i += 2) {
+            chain.append(test.assert_ok(certificate.parse(decode(rows[i + 1]))));
+        }
+        last options = new paths.ValidationOptions(at(), new verifiers.AcceptAll());
+        options.dns_name = "example.com";
+        last e = test.assert_err(paths.validate(chain[4], new([chain[3], chain[2], chain[1]]), new([chain[0]]), options));
+        test.assert_equal_string("pki.policy", code_of(e));
+        test.assert_with(e.to_string().contains("policy tree too large"), e.to_string());
+    };
+
+    export let test_validity_dates_use_the_rfc_5280_time_type = func {
+        last rows = vectors.validity;
+        for (let i = 0; i < rows.length; i += 3) {
+            last parsed = certificate.parse(decode(rows[i + 1]));
+            if (rows[i + 2] == "valid") {
+                let _ = test.assert_ok(parsed);
+            } else {
+                last e = test.assert_err(parsed);
+                test.assert_with(e.to_string().contains("a validity date before 2050 must be a UTCTime"),
+                    rows[i] + ": " + e.to_string());
+            }
+        }
+    };
+
+    export let test_ocsp_extensions_and_maximum_age = func {
+        last rows = vectors.ocsp;
+        last issuer = test.assert_ok(certificate.parse(decode(rows[1])));
+        last leaf = test.assert_ok(certificate.parse(decode(rows[4])));
+        for (let i = 6; i < rows.length; i += 3) {
+            last parsed = ocsp.parse_response(decode(rows[i + 1]));
+            if (rows[i + 2] == "parse") {
+                let _ = test.assert_err(parsed);
+                continue;
+            }
+            last result = ocsp.verify(test.assert_ok(parsed), leaf, issuer, at(), 0, new);
+            if (rows[i + 2] == "good") {
+                test.assert_with(test.assert_ok(result).status == ocsp.CertStatus.Good, rows[i]);
+            } else {
+                last e = test.assert_err(result);
+                test.assert_with(code_of(e) == rows[i + 2], rows[i] + ": " + e.to_string());
+            }
+        }
+        // The maximum age is an option: ten years allows the ten-year-old response without nextUpdate.
+        for (let i = 6; i < rows.length; i += 3) {
+            if (rows[i] == "no nextUpdate, ten years old") {
+                last response = test.assert_ok(ocsp.parse_response(decode(rows[i + 1])));
+                last verifier = new algorithm_verifier.AlgorithmVerifier();
+                let _ = test.assert_ok(ocsp.verify(response, leaf, issuer, verifier, at(), 0, new, 3650 * 86400));
+                let _ = test.assert_err(ocsp.verify(response, leaf, issuer, verifier, at(), 0, new, 3649 * 86400));
+            }
+        }
+        test.assert_equal_int64(604800, ocsp.DefaultMaxAgeSeconds);
+    };
+);

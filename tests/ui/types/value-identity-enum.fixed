@@ -1,0 +1,3 @@
+// '!==' on a payload enum without a float (E0597): the fix writes '!='.
+const Shape = enum ( Dot, Line(int, string) );
+const differ = func(a: Shape, b: Shape) -> bool => a != b;

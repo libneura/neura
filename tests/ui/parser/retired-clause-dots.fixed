@@ -1,0 +1,18 @@
+// The retired dot forms of accessor clauses (E0273): '.virtual' and
+// '.override' move before 'get' or 'set'.
+let Shape = class (
+    export let label: string = "shape";
+        | virtual get: label;
+        | virtual set: label = value;
+);
+let Ring = class : Shape (
+    export override let label: string;
+        | override get: "ring, " + label;
+);
+// A comment between the dot and the word stays.
+let Spaced = class (
+    export let name: string = "s";
+        | virtual get 
+            // the slot
+            : name;
+);

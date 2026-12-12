@@ -1,0 +1,10 @@
+// E0599: a 'mut' receiver in a class field against the same field as an argument.
+const P = record (let x: int, let y: int) (
+    export mut const take = func(o: &P) { x += o.x; };
+);
+let H = class (
+    export let p: P = P(1, 2);
+);
+const f = func(h: H) {
+    h.p.take(&h.p);
+};

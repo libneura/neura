@@ -1,0 +1,19 @@
+// E0461: an owner read from a field cannot be passed on as a value.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+let Holder = class (
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+const run = func(holder: Holder) -> int64 => take(holder.owner as UniquePointer<Point>);

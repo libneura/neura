@@ -1,0 +1,15 @@
+error[E0305]: unknown or inaccessible member 'helper' of Derived
+  --> $DIR/private-member-outside-subclass.nra:11:55
+   |
+ 8 |     let helper = func() -> int => 2;
+   |         ------ 'helper' is declared here without 'export'
+...
+11 | const through_derived = func(item: Derived) -> int => item.helper();
+   |                                                       ^^^^^^^^^^^ 'helper' is not exported
+   |
+help: consider exporting it
+   |
+ 8 |     export let helper = func() -> int => 2;
+   |     +++++++
+
+For more information about this error, try `neura explain E0305`.

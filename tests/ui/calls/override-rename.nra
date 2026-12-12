@@ -3,5 +3,5 @@ let Shape = class (
     export let scale = func(factor: int) -> int => factor;
 );
 let Square = class : Shape (
-    export let.override scale = func(by: int) -> int => by * 2;
+    export override let scale = func(by: int) -> int => by * 2;
 );

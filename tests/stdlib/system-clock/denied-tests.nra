@@ -1,10 +1,10 @@
 // test-options: --deny-clock
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let instant = import:Std.Time.Instant;
-let system_clock = import:Std.Time.SystemClock;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.Instant as instant;
+import Std.Time.SystemClock as system_clock;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // With --deny-clock every member fails with CapabilityDenied.
 let SystemClockDeniedTests = module (

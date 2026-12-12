@@ -1,0 +1,9 @@
+error[E0585]: a record is constructed without 'new'
+ --> $DIR/new-target-typed.nra:3:26
+  |
+3 | const f = func() -> P => new(1, 2);
+  |                          ^^^ this 'new' would construct the record P
+  |
+  = help: write the record's name in place of 'new', as in 'Point(1, 2)'
+
+For more information about this error, try `neura explain E0585`.

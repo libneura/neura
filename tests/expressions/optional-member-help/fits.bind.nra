@@ -1,0 +1,13 @@
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export let owner: Owner? = nil;
+);
+const name = func(pet: Pet) -> string? {
+    const value = pet.owner;
+    if (value != nil) {
+        return value.name;
+    }
+    return nil;
+};

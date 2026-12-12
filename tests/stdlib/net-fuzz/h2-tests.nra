@@ -1,0 +1,131 @@
+// test-options: --max-steps 64000000
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Net.Http.Message as messages;
+import Mutator as mutator;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import * from Std.Net.Transport;
+import * from Std.Core.Unit;
+
+// Mutation fuzzing of an HTTP/2 server connection, its frames and HPACK (support/mutator.nra): a client's
+// preface, SETTINGS, a HEADERS and CONTINUATION block with Huffman strings and dynamic-table entries, a padded
+// HEADERS and DATA, PING, PRIORITY, WINDOW_UPDATE and GOAWAY, served by `serve_connection` from a scripted
+// transport in random pieces. Each input must end the connection with Ok or Err, never a trap.
+let H2FuzzTests = module (
+    // The requests the handler answered.
+    let served: int = 0;
+    // A transport that gives the client's bytes in pieces, then the end, and keeps what the server sends.
+    .[NotThreadSafe]
+    const Scripted = class implements Transport<List<uint8>, List<uint8>> (
+        let chunks: List<List<uint8>> = new;
+        let next: int = 0;
+
+        export const init = func(parts: List<List<uint8>>) {
+            chunks = parts;
+        };
+
+        export const receive = func -> Result<List<uint8>?> {
+            if (next < chunks.length) {
+                next++;
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunks[next - 1]));
+            }
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
+        };
+
+        export const send = func(data: List<uint8>) -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+
+        export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+    );
+
+    let frame = func(out: List<uint8>, kind: int, flags: int, stream: int, payload_hex: string) {
+        last payload = test.assert_ok<List<uint8>>(hex.decode(payload_hex));
+        last length = payload.length;
+        for (let b in [(length >> 16) & 255, (length >> 8) & 255, length & 255, kind, flags, (stream >> 24) & 127,
+            (stream >> 16) & 255, (stream >> 8) & 255, stream & 255]) {
+            out.append(b as uint8);
+        }
+        for (let b in payload) {
+            out.append(b);
+        }
+    };
+
+    let client = func -> List<uint8> {
+        last out = strings.to_bytes(h2.Preface);
+        // SETTINGS: header table 4096, max concurrent 100, initial window 65535, max frame 16384.
+        frame(out, 4, 0, 0, "000100001000000300000064000400" + "00ffff000500004000");
+        frame(out, 8, 0, 0, "000003e8");
+        // HEADERS (END_STREAM, no END_HEADERS): GET https /, :authority www.example.com in Huffman, indexed.
+        frame(out, 1, 1, 1, "828784418cf1e3c2e5f23a6ba0ab90f4ff");
+        // CONTINUATION (END_HEADERS): x-a: b, indexed.
+        frame(out, 9, 4, 1, "4003782d610162");
+        // HEADERS (END_HEADERS, PADDED): POST https / with both dynamic entries and content-length: 5.
+        frame(out, 1, 12, 3, "02838784bfbe0f0d01350000");
+        // DATA (END_STREAM, PADDED): "hello" and one octet of padding.
+        frame(out, 0, 9, 3, "0168656c6c6f00");
+        frame(out, 6, 0, 0, "0102030405060708");
+        frame(out, 2, 0, 5, "0000000110");
+        frame(out, 8, 0, 3, "00000400");
+        frame(out, 7, 0, 0, "0000000000000000");
+        return out;
+    };
+
+    let handler = func(request: messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>> {
+        served++;
+        return Result<messages.HttpResponse<List<uint8>>>.Ok(new messages.HttpResponse<List<uint8>>(200, new headers.Headers(),
+            strings.to_bytes("ok"), messages.Version.Http2));
+    };
+
+    let serve = func(bytes: List<uint8>) -> bool {
+        last random = new mutator.Random(bytes.length as int64);
+        last peer = new Scripted(mutator.pieces(bytes, random));
+        return match (h2.serve_connection(peer, handler, new h2.H2Settings())) {
+            Result.Ok(_) => true,
+            Result.Err(_) => false,
+        };
+    };
+
+    let settings = func(bytes: List<uint8>) -> bool => match (h2.decode_settings(bytes)) {
+        Result.Ok(_) => true,
+        Result.Err(_) => false,
+    };
+
+    let frame_header = func(bytes: List<uint8>) -> bool => match (h2.decode_frame_header(bytes, 0)) {
+        Result.Ok(_) => true,
+        Result.Err(_) => false,
+    };
+
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("server-connections", new func -> List<uint8> => client(), 2, 1200, 21, serve, 171),
+        new mutator.Campaign("settings", new func -> List<uint8> => test.assert_ok<List<uint8>>(
+            hex.decode("000100001000000300000064000400" + "00ffff000500004000")), 1, 500, 22, settings, 12),
+        new mutator.Campaign("frame-headers", new func -> List<uint8> => test.assert_ok<List<uint8>>(
+            hex.decode("00000c010500000001")), 1, 300, 23, frame_header, 3)
+    ]);
+
+    export let test_server_connection = func {
+        test.assert(serve(client()));
+        test.assert_equal<int>(2, served);
+        test.assert(mutator.run(mutator.named(campaigns(), "server-connections")) > 0);
+    };
+
+    export let test_frame_headers_and_settings = func {
+        last all = campaigns();
+        test.assert(settings(mutator.named(all, "settings").seed()));
+        test.assert(mutator.run(mutator.named(all, "settings")) > 0);
+        test.assert(frame_header(mutator.named(all, "frame-headers").seed()));
+        test.assert(mutator.run(mutator.named(all, "frame-headers")) > 0);
+    };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let H2FuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(H2FuzzTests.campaigns(), args);
+);

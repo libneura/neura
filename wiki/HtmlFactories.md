@@ -1,13 +1,13 @@
 <!-- Generated from docs/apps/Html.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # HTML factories
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 An `html` expression defines a function that constructs a task-local `Std.Ui.View`. Its parameters are visible in the template, and the return type is inferred from the form. A named declaration can supply alternatives joined by `or html`.
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 let entry = html(label: string, count: int32) {
     <div data-count={count}>
@@ -35,9 +35,9 @@ Every expression in a template runs while the view is built, so it must not chan
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
-let total = func(counts: int32[]) -> int32 {
+const total = func(counts: int32[]) -> int32 {
     let sum: int32 = 0;
     for (let count in counts) {
         sum += count;

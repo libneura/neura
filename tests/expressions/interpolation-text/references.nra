@@ -1,0 +1,94 @@
+// Holes of class and interface references and of optionals: a reference,
+// which is never absent, is written by its static type's to_string, an
+// absent optional as nil and a present one as its value, an optional
+// scalar or string as its value, and every hole is evaluated before any
+// object is turned into text, also where a hole has a specification. The
+// same holes in a .Pure function and in the worker of a parallel map.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+
+    .Pure
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+let Shape = interface (
+    let sides = func() -> int;
+);
+
+let Square = class implements Shape (
+    export let sides = func() -> int => 4;
+    export override let to_string = func -> string => "square";
+);
+
+let Counter = class (
+    export override let to_string = func -> string {
+        console.print_line("text of counter");
+        return "counter";
+    };
+);
+
+let Plain = class (
+    export let n: int = 1;
+);
+
+const Light = enum (Red, Green);
+
+const note = func(text: string) -> string {
+    console.print_line("evaluate " + text);
+    return text;
+};
+
+const maybe_size = func(n: int) -> Size? {
+    if (n % 2 == 0) {
+        return nil;
+    }
+    return new Size(n);
+};
+
+.Pure
+const describe = func(size: Size, maybe: Size?, count: int?) -> string => $"pure {size} {maybe} {count}";
+
+const label = func(n: int) -> string {
+    last size = new Size(n);
+    last maybe = maybe_size(n);
+    last count: int? = if (n > 1) n else nil;
+    return $"worker {n}: {size} {maybe} {count}";
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last size = new Size(4);
+        last shape: Shape = new Square();
+        last absent: Size? = nil;
+        last present: Size? = new Size(5);
+        last absent_plain: Plain? = nil;
+        last no_number: int? = nil;
+        last number: int? = -3;
+        last no_text: string? = nil;
+        last text: string? = "x";
+        console.print_line($"reference {size} {shape}");
+        console.print_line($"optional reference {absent} {present} {absent_plain}");
+        console.print_line($"optional int {no_number} {number}");
+        console.print_line($"optional string {no_text} {text}");
+        console.print_line($"enum {Light.Green} {Light.Red}");
+        last counter: Counter? = new Counter();
+        last plain_counter = new Counter();
+        console.print_line($"{counter} {note("after optional")} {plain_counter} {note("after reference")}");
+        console.print_line($"[{absent:>5}] {counter} {note("spec"):>6}");
+        console.print_line(describe(new Size(9), nil, nil));
+        console.print_line(describe(new Size(2), new Size(3), 0));
+        let starts: int[] = [1, 2, 3];
+        last labels = parallel.map<int, string>(starts, label, parallel.limits(100000000, 100000));
+        for (let i = 0; i < labels.length; i++) {
+            console.print_line(labels[i]);
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let GenericClosures = module:program.Entry (
     let apply = func<T, U>(transform: func(T) -> U, value: T) -> U {
@@ -31,14 +31,14 @@ let GenericClosures = module:program.Entry (
         };
     };
 
-    let Action = enum (Callback(func() -> int));
-    let Deferred = enum<T> (Callback(func() -> T));
+    const Action = enum (Callback(func() -> int));
+    const Deferred = enum<T> (Callback(func() -> T));
 
     let remember_action = func<T>(value: T) -> Action {
         return Action.Callback(read_later<T>(value));
     };
 
-    let defer = func<T>(value: T) -> Deferred<T> {
+    let defer_ = func<T>(value: T) -> Deferred<T> {
         return Deferred<T>.Callback(remember<T>(value));
     };
 
@@ -56,9 +56,9 @@ let GenericClosures = module:program.Entry (
         export let read = func(value: T) -> T {
             return transform(value);
         };
-        export let bind = func<U>(suffix: U) -> func(T) -> [T, U] {
-            return new func(value: T) -> [T, U] {
-                return [transform(value), suffix];
+        export let bind = func<U>(suffix: U) -> func(T) -> (T, U) {
+            return new func(value: T) -> (T, U) {
+                return (transform(value), suffix);
             };
         };
     );
@@ -71,13 +71,10 @@ let GenericClosures = module:program.Entry (
         return new bound(callback.read);
     };
 
-    let Holder = class<T> (
-        export let value: T;
-    );
+    let Holder = class<T> (export let value: T);
 
     let hold_callback = func<T>(callback: func(T) -> T) -> Holder<func(T) -> T> {
-        let result = new Holder<func(T) -> T>();
-        result.value = callback;
+        let result = new Holder<func(T) -> T>(callback);
         return result;
     };
 
@@ -87,7 +84,7 @@ let GenericClosures = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let number = remember<int>(4);
         let message = remember<string>("typed capture");
         report(number() == 4);
@@ -101,12 +98,12 @@ let GenericClosures = module:program.Entry (
         match (remember_action<bool>(true)) {
             Action.Callback(run) => { report(run() == 5); }
         }
-        match (defer<int>(7)) {
+        match (defer_<int>(7)) {
             Deferred.Callback(run) => { report(run() == 7); }
         }
         let callback = wrap<int>(identity);
         report(bound_read<int>(callback)(17) == 17);
-        let [value, suffix] = callback.bind<string>("method capture")(12);
+        let (value, suffix) = callback.bind<string>("method capture")(12);
         report(value == 12);
         console.print_line(suffix);
         let holder = hold_callback<int>(identity);

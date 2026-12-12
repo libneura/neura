@@ -1,12 +1,12 @@
 // A generator that advances its own sequence from its body traps
 // (docs/design/Lifetime030.md, edge case 70).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let sequences = import:Std.Collections.Sequence;
-let.promote _ = import:Std.Collections.Iterator;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.Sequence as sequences;
+import * from Std.Collections.Iterator;
 
 let Holder = class (
-    export let items: Iterator<int> = nil;
+    export let items: Iterator<int>? = nil;
 );
 
 let GeneratorReentry = module:program.Entry (
@@ -15,13 +15,18 @@ let GeneratorReentry = module:program.Entry (
     let looping = iterator() -> int {
         yield 1;
         console.print_line("advancing itself");
-        yield holder.items.next();
+        last items = holder.items;
+        if (!items) {
+            trap_with_message("expected a generator iterator");
+        }
+        yield (items as Iterator<int>).next();
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        holder.items = looping().iterator();
-        console.print_line(holder.items.next().to_string());
-        console.print_line(holder.items.next().to_string());
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last items = looping().iterator();
+        holder.items = items;
+        console.print_line(items.next().to_string());
+        console.print_line(items.next().to_string());
         return program.ExitCode.Ok;
     };
 );

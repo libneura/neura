@@ -1,0 +1,6 @@
+let Example = module (
+    export override let Reflexive = law (
+        claim: { true == true : bool };
+    );
+        | proof: {==};
+);

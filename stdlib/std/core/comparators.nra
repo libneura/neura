@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Ordering;
+import * from Std.Core.Ordering;
 
 /// @brief Comparator combinators (Stdlib.md section 5.3). A comparator is a native function value of type (T,
 /// T) -> Ordering that defines a total order.
-/// @see [Std.Core.Comparators](https://github.com/Kayyo321/neura/wiki/Stdlib-Core-Comparators)
-#Since("0.1.0")
+/// @see [Std.Core.Comparators](https://github.com/libneura/neura/wiki/Stdlib-Core-Comparators)
+.Since("0.1.0")
 export let Comparators = module (
     /// @brief The opposite order of `c`.
     export let reversed = func<T>(c: func(T, T) -> Ordering) -> func(T, T) -> Ordering {
@@ -26,7 +26,7 @@ export let Comparators = module (
         -> func(T, T) -> Ordering {
         return new func(a: T, b: T) -> Ordering {
             last order = first(a, b);
-            return if (order != Ordering.Equal) -> order else -> second(a, b);
+            return if (order != Ordering.Equal) order else second(a, b);
         };
     };
 );

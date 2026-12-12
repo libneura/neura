@@ -2,26 +2,26 @@
 // in sends that hold a string each, 40 more strings sit in a buffer, and the root allocates and drops a great
 // deal of garbage. Every parked task's frames and every held or buffered value are roots, so a run under a small
 // --max-heap-cells (programs.cmake) must collect the garbage and still deliver every message intact.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
 
 const Parked = 120;
 const Buffered = 40;
 
-let note = func(id: int) -> string {
+const note = func(id: int) -> string {
     return "message " + id.to_string() + " " + "padding".slice(0, 3 + id % 4);
 };
 
-let send_note = func(out: channels.Sender<string>, id: int) -> void {
+const send_note = func(out: channels.Sender<string>, id: int) -> void {
     out.send(note(id));
 };
 
 // Allocates lists and strings that are dead as soon as the round ends.
-let churn = func(rounds: int) -> int {
+const churn = func(rounds: int) -> int {
     let kept = 0;
     for (let round: int = 0; round < rounds; round++) {
-        let garbage: string[list] = new;
+        let garbage: List<string> = new;
         for (let i: int = 0; i < 20; i++) {
             garbage.append("garbage " + round.to_string() + " " + i.to_string());
         }
@@ -31,9 +31,9 @@ let churn = func(rounds: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let [out, incoming, closer] = channels.open<string>(0);
-        let [stock, stocked, stock_closer] = channels.open<string>(Buffered);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let (out, incoming, closer) = channels.open<string>(0);
+        let (stock, stocked, stock_closer) = channels.open<string>(Buffered);
         for (let id: int = 1000; id < 1000 + Buffered; id++) {
             stock.send(note(id));
         }

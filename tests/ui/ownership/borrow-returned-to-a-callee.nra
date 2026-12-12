@@ -1,0 +1,19 @@
+// E0462: a function value made in the callback returns the target to a
+// callee, which may keep what it returns.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let kept: Point? = nil;
+
+const stash_result = func(body: func() -> Point) {
+    kept = body();
+};
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        stash_result(func() -> Point => point);
+    });
+};

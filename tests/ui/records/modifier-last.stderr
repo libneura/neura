@@ -1,9 +1,9 @@
-error[E0570]: invalid record declaration
- --> $DIR/modifier-last.nra:2:17
+error[E0202]: a header component takes no 'last'
+ --> $DIR/modifier-last.nra:2:19
   |
-2 | let P = record (last x: int);
-  |                 ^^^^ a record component takes no 'last'
+2 | const P = record (last x: int);
+  |                   ^^^^ not a component's word
   |
-  = help: remove it, or declare a class instead of a record
+  = help: a component is 'name: Type', 'let name: Type' for one that can be assigned, and 'export' before either to export its field
 
-For more information about this error, try `neura explain E0570`.
+For more information about this error, try `neura explain E0202`.

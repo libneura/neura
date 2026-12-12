@@ -4,6 +4,8 @@
 #include "containment.hpp"
 #include "float.hpp"
 #include "integer.hpp"
+#include "optional_layout.hpp"
+#include "value_record.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -33,13 +35,21 @@ std::string type_identity(const IrType& type) {
 }
 
 bool inline_value(const IrProgram& program, const IrType& type) {
-    if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Any) return true;
-    if (type.kind == TypeKind::Object) return HookIndex(program).carrying(type);
+    if (is_aggregate(type) || type.kind == TypeKind::Any) return true;
     return type.kind == TypeKind::Enum && type.symbol < program.symbols.size() &&
            has_enum_payload(program, type.symbol);
 }
 
-ValueLayouts::ValueLayouts(const IrProgram& program) : program_(program), hooks_(program) {
+IrType box_word(const IrType& payload) { return IrType{TypeKind::Object, "$box", no_symbol, {payload}}; }
+
+const IrType* boxed_payload(const IrType& word) {
+    if (word.kind != TypeKind::Object || word.symbol != no_symbol || word.name != "$box" || word.arguments.size() != 1)
+        return nullptr;
+    return &word.arguments.front();
+}
+
+ValueLayouts::ValueLayouts(const IrProgram& program)
+    : program_(program), boxed_(recursive_payloads(program)) {
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind == SymbolKind::Class && item.name == "$class") any_reference_ = item.type;
@@ -50,8 +60,12 @@ ValueLayouts::ValueLayouts(const IrProgram& program) : program_(program), hooks_
 }
 
 bool ValueLayouts::inline_value(const IrType& type) const {
-    if (type.kind == TypeKind::Tuple || type.kind == TypeKind::Any) return true;
-    return hooks_.carrying(type) || (type.kind == TypeKind::Enum && payload_enums_.contains(type.symbol));
+    if (is_aggregate(type) || type.kind == TypeKind::Any) return true;
+    return type.kind == TypeKind::Enum && payload_enums_.contains(type.symbol);
+}
+
+bool ValueLayouts::boxed(SymbolId variant, std::size_t payload) const {
+    return boxed_.contains(RecursivePayload{variant, payload});
 }
 
 const std::vector<SymbolId>& ValueLayouts::variants(SymbolId enumeration) const {
@@ -72,12 +86,17 @@ std::string ValueLayouts::word_key(const IrType& word) {
         return "?" + word.name;
     case TypeKind::Bool:
         return "b";
+    case TypeKind::Char:
+        // A character is one uint32 word.
+        return "u32";
     case TypeKind::String:
         return "t";
     case TypeKind::Enum:
         // A fieldless enum is its uint32 ordinal.
         return "u32";
     case TypeKind::Object:
+        // Boxes of one payload type share a pool; a box is never a class.
+        if (const auto* payload = boxed_payload(word)) return "B[" + type_identity(*payload) + "]";
         return "o" + std::to_string(word.symbol);
     case TypeKind::Array:
     case TypeKind::List: {
@@ -87,7 +106,13 @@ std::string ValueLayouts::word_key(const IrType& word) {
         if (!inline_value(element)) return prefix + "(" + word_key(element) + ")";
         // A tuple of one word is stored as that word.
         const IrType* single = &element;
-        while (single->kind == TypeKind::Tuple && single->arguments.size() == 1) single = &single->arguments.front();
+        IrType single_storage;
+        while (is_aggregate(*single)) {
+            auto parts = aggregate_parts(program_, *single);
+            if (parts.size() != 1) break;
+            single_storage = std::move(parts.front());
+            single = &single_storage;
+        }
         if (!inline_value(*single)) return prefix + "(" + word_key(*single) + ")";
         // The element's aggregate is named by the element's type: it may hold
         // a collection of itself, which a key built from its words could not.
@@ -101,11 +126,14 @@ std::string ValueLayouts::word_key(const IrType& word) {
 
 void ValueLayouts::enter(SymbolId enumeration) {
     if (active_.insert(enumeration).second) return;
-    // The enum holds itself inline. The containment check reports this
-    // first; a conversion route that skips it still never recurses forever.
-    const auto cycles = find_containment_cycles(program_);
-    if (!cycles.empty()) throw containment_diagnostic(program_, cycles.front());
-    throw std::logic_error("an enum contains itself: " + program_.symbols[enumeration].name);
+    // Boxing every recursive payload leaves no enum that holds itself inline,
+    // so meeting one again is a defect in recursive_payloads, not a program
+    // error; the walk stops instead of recursing forever.
+    std::string path;
+    if (const auto cycles = find_containment_cycles(program_); !cycles.empty())
+        path = ": " + describe_containment_cycle(program_, cycles.front());
+    throw std::logic_error("an enum or record holds itself inline after boxing: " + program_.symbols[enumeration].name +
+                           path);
 }
 
 ValueLayouts::Counts ValueLayouts::counts(const IrType& type) {
@@ -128,13 +156,22 @@ ValueLayouts::Counts ValueLayouts::counts(const IrType& type) {
         for (const auto& element : type.arguments) add(result, counts(element));
         return result;
     }
+    if (type.kind == TypeKind::Record) {
+        // E0448 leaves no record that holds itself inline.
+        enter(type.symbol);
+        for (const auto& component : record_component_types(program_, type)) add(result, counts(component));
+        active_.erase(type.symbol);
+        return result;
+    }
     if (const auto found = enum_counts_.find(type.symbol); found != enum_counts_.end()) return found->second;
     enter(type.symbol);
     // Each type's pool holds as many words as the variant that needs the most.
     Counts pools;
     for (const auto variant : variants(type.symbol)) {
         Counts own;
-        for (const auto& payload : program_.symbols[variant].payload_types) add(own, counts(payload));
+        const auto& payloads = program_.symbols[variant].payload_types;
+        for (std::size_t p = 0; p < payloads.size(); ++p)
+            add(own, counts(boxed(variant, p) ? box_word(payloads[p]) : payloads[p]));
         for (const auto& [key, count] : own) {
             const auto found = std::ranges::find(pools, key, &Counts::value_type::first);
             if (found == pools.end()) pools.emplace_back(key, count);
@@ -162,10 +199,20 @@ const ValueLayout& ValueLayouts::layout(const IrType& type, const Span& where) {
     return layouts_.emplace(std::move(key), std::move(built)).first->second;
 }
 
+bool ValueLayouts::library_optional(SymbolId symbol) {
+    if (!optional_instances_) {
+        auto& found = optional_instances_.emplace();
+        for (const auto& instance : program_.instances)
+            if (is_library_optional(program_, instance.generic)) found.insert(instance.instance);
+    }
+    return optional_instances_->contains(symbol);
+}
+
 ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
     ValueLayout result;
     if (!inline_value(type)) {
         result.words = {type};
+        result.characters = {type.kind == TypeKind::Char};
         result.suffixes = {""};
         return result;
     }
@@ -174,33 +221,25 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.words = {tag_type, IrType{TypeKind::Integer, "uint64", no_symbol, {}},
                         IrType{TypeKind::String, "string", no_symbol, {}}, any_reference_};
         result.suffixes = {".$any.tag", ".bits", ".text", ".reference"};
-        result.carries_policy = hooks_.carrying(any_reference_);
-        if (result.carries_policy) {
-            result.words.push_back(tag_type);
-            result.suffixes.push_back(".reference.policy");
-        }
+        result.characters.assign(result.words.size(), false);
         return result;
     }
-    if (type.kind == TypeKind::Object) {
-        result.form = ValueLayout::Form::Reference;
-        result.carries_policy = true;
-        result.words = {type, tag_type};
-        result.suffixes = {"", ".policy"};
-        return result;
-    }
-    if (type.kind == TypeKind::Tuple) {
+    if (is_aggregate(type)) {
+        // A record is laid out as the tuple of its components.
+        if (type.kind == TypeKind::Record) enter(type.symbol);
         result.form = ValueLayout::Form::Tuple;
-        result.parts = type.arguments;
-        for (std::size_t i = 0; i < type.arguments.size(); ++i) {
-            const auto& inner = layout(type.arguments[i], where);
-            result.carries_policy |= inner.carries_policy;
+        result.parts = aggregate_parts(program_, type);
+        for (std::size_t i = 0; i < result.parts.size(); ++i) {
+            const auto& inner = layout(result.parts[i], where);
             auto& positions = result.elements.emplace_back();
             for (std::size_t word = 0; word < inner.words.size(); ++word) {
                 positions.push_back(result.words.size());
                 result.words.push_back(inner.words[word]);
+                result.characters.push_back(inner.characters[word]);
                 result.suffixes.push_back("." + std::to_string(i) + inner.suffixes[word]);
             }
         }
+        if (type.kind == TypeKind::Record) active_.erase(type.symbol);
         if (result.words.empty()) throw Diagnostic(where, "a tuple without elements has no value").with_code("E0802");
         return result;
     }
@@ -222,15 +261,18 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         std::size_t payload;
         std::size_t pool;
         std::string suffix;
+        bool character;
     };
     std::vector<std::vector<Word>> uses(result.variants.size());
     for (std::size_t v = 0; v < result.variants.size(); ++v) {
         const auto& variant = program_.symbols[result.variants[v]];
         std::vector<std::size_t> own;
         for (std::size_t p = 0; p < variant.payload_types.size(); ++p) {
+            // `parts` keeps the declared payload type, boxed or not.
             result.parts.push_back(variant.payload_types[p]);
-            const auto& inner = layout(variant.payload_types[p], where);
-            result.carries_policy |= inner.carries_policy;
+            const auto& inner = layout(boxed(result.variants[v], p) ? box_word(variant.payload_types[p])
+                                                                     : variant.payload_types[p],
+                                       where);
             for (std::size_t w = 0; w < inner.words.size(); ++w) {
                 const auto key = word_key(inner.words[w]);
                 auto found = std::ranges::find(pools, key, &Pool::key);
@@ -241,7 +283,8 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
                 const auto pool = static_cast<std::size_t>(found - pools.begin());
                 if (own.size() <= pool) own.resize(pool + 1, 0);
                 found->count = std::max(found->count, ++own[pool]);
-                uses[v].push_back({p, pool, variant.name + "." + std::to_string(p) + inner.suffixes[w]});
+                uses[v].push_back({p, pool, variant.name + "." + std::to_string(p) + inner.suffixes[w],
+                                   inner.characters[w]});
             }
         }
     }
@@ -252,6 +295,8 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
         result.words.insert(result.words.end(), pool.count, pool.type);
     }
     std::vector<std::vector<std::string>> names(result.words.size());
+    // A word is a character's when every use of it is one.
+    std::vector<int> characters(result.words.size(), -1);
     for (std::size_t v = 0; v < result.variants.size(); ++v) {
         auto& payloads = result.payloads.emplace_back(program_.symbols[result.variants[v]].payload_types.size());
         std::vector<std::size_t> cursor(pools.size(), 0);
@@ -259,9 +304,11 @@ ValueLayout ValueLayouts::build(const IrType& type, const Span& where) {
             const auto position = pools[use.pool].start + cursor[use.pool]++;
             payloads[use.payload].push_back(position);
             names[position].push_back(use.suffix);
+            characters[position] = (characters[position] != 0 && use.character) ? 1 : 0;
         }
     }
-    result.suffixes.push_back(".tag");
+    for (const auto character : characters) result.characters.push_back(character == 1);
+    result.suffixes.push_back(library_optional(type.symbol) ? ".$optional.tag" : ".tag");
     for (std::size_t i = 1; i < names.size(); ++i) {
         std::string suffix = ".";
         for (std::size_t u = 0; u < names[i].size(); ++u) suffix += (u == 0 ? "" : "|") + names[i][u];

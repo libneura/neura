@@ -1,0 +1,29 @@
+// The same chain written as an if with a return in each arm.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+const pick = func(n: int) -> int {
+    if (n < 1) {
+        return note("a", 1);
+    } else if (n < 2) {
+        return note("b", 2);
+    } else if (n < 3) {
+        return note("c", 3);
+    } else {
+        return note("d", 4);
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        for (let i = 0; i < 5; i++) {
+            console.print_line(pick(note("condition", i)).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

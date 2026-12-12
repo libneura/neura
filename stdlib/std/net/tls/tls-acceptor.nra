@@ -1,32 +1,43 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Net.Tls.TlsConfig;
-let tls_connector = import:Std.Net.Tls.TlsConnector;
-let.promote _ = import:Std.Net.Tls.TlsStream;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.AcceptedConnection;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.Handoff as handoff;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.Tls.TlsConfig;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import * from Std.Net.Tls.TlsStream;
+import * from Std.Core.Unit;
 
 /// @brief A `Std.Net.Listener` of TLS server streams: a TCP listener whose accepted connections complete a TLS
 /// handshake with the configuration's certificate and key. Needs the net and fs capabilities.
 ///
 /// `bind` listens with the base runtime's TCP service and works today; the server picks the first of its ALPN
 /// protocols that the client offers. Each `accept` uses the host's `neura.net.tls.accept`, which a build
-/// configured with `NEURA_ENABLE_SERVER_TLS` has; in another build it fails with Unsupported. Requiring client certificates (a client-CA file) or a
-/// narrower version range needs an extended host service that no runtime offers yet. For certificate rotation,
+/// configured with `NEURA_ENABLE_SERVER_TLS` has. The extended service supports client certificate requirements,
+/// exact version ranges and a kernel TLS request. For certificate rotation,
 /// build a new acceptor from `DynamicCertResolver.current()`; streams already accepted keep their certificate.
-/// @see [Std.Net.Tls.TlsAcceptor](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-TlsAcceptor)
-#Since("0.3.0")
+///
+/// `accept_handle` takes only the TCP connection and returns an `AcceptedConnection` that carries the acceptor's
+/// settings. The task that adopts it with `TlsStream.adopt` runs the handshake, so one slow client delays only
+/// that task, never the accepting one (Concurrency.md section 8.4). `accept`, by contrast, handshakes before it
+/// returns, and the host's `neura.net.tls.accept` does not overlap: every task waits for it.
+/// @see [Std.Net.Tls.TlsAcceptor](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-TlsAcceptor)
+.Since("0.3.0")
 export let TlsAcceptor = module (
+    /// @brief The handshake deadline of an adopted connection when the configuration's timeout is zero: 30 s.
+    const DefaultHandshakeNanos: int64 = 30000000000;
+
     /// @brief A listening socket that accepts TLS streams.
-    #[Final, NoDiscard(reason: "an acceptor must be closed"), NotThreadSafe]
-    export let TlsAcceptor = class implements Listener<SocketAddr, TlsStream> (
+    /// Made by `bind` of this module; its constructor is internal.
+    .[NoDiscard(reason: "an acceptor must be closed"), NotThreadSafe]
+    export const TlsAcceptor = class implements Listener<SocketAddr, TlsStream> (
         /// @brief The host's listener ID.
         last id: int64;
         /// @brief The bound address with the chosen port.
@@ -36,39 +47,88 @@ export let TlsAcceptor = module (
         /// @brief Tracks whether the acceptor may still use the host ID.
         let open_now: bool = true;
 
+        /// @brief The most connections `accept_handle` keeps accepted and not yet adopted; at the limit it fails
+        /// with `AcceptedConnection.LimitCode` and takes no connection. 64 by default; a value outside 1 through
+        /// 65,536 traps with "invalid argument: max_unadopted".
+        .Since("0.3.1")
+        export let max_unadopted: int = DefaultMaxUnadopted;
+            | get: max_unadopted;
+            | set: {
+                if (value < 1 || value > 65536) {
+                    trap_with_message("invalid argument: max_unadopted");
+                }
+                max_unadopted = value;
+            };
+
         /// @brief Use `bind`; the handle comes from the library.
-        export let init = func(opened: socket.Handle, address: SocketAddr, server: TlsConfig) {
+        .Internal
+        export const init = func(opened: socket.Handle, address: SocketAddr, server: TlsConfig) {
             id = opened.id;
             bound = address;
             config = server;
         };
 
         /// @brief The bound address; its port is the one the host chose for a bind to port 0.
-        export let address = func -> SocketAddr => bound;
+        export const address = func -> SocketAddr => bound;
 
         /// @brief Accepts one connection and completes the TLS handshake (`neura.net.tls.accept`); fails with
         /// Unsupported in a build without TLS, and with Closed after close.
-        #NoDiscard
-        export let accept = func -> Result<TlsStream> {
-            return Result<TlsStream>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+        .NoDiscard
+        export const accept = func -> Result<TlsStream> {
+            return unless (open_now) Result<TlsStream>.Err(bytes.closed("listener", bound.to_string()));
             last nanos = support.timeout_nanos(config.handshake_timeout);
-            last outcome = config.is_mutual() || not config.allows_both_versions()
-                ? host.tls_accept_mutual(id, config.certificate_file, config.key_file, config.alpn(), nanos,
+            last outcome = if (config.is_mutual() || !config.allows_both_versions() || config.kernel_offload)
+                host.tls_accept_mutual(id, config.certificate_file, config.key_file, config.alpn(), nanos,
                 tls_connector.version_code(config.min_version), tls_connector.version_code(config.max_version),
-                config.client_ca_file)
-                : host.tls_accept(id, config.certificate_file, config.key_file, config.alpn(), nanos);
+                config.client_ca_file, config.kernel_offload)
+                else host.tls_accept(id, config.certificate_file, config.key_file, config.alpn(), nanos);
             return match (outcome) {
                 host.TlsOutcome.Ok(opened) => Result<TlsStream>.Ok(stream_of(opened, bound)),
                 host.TlsOutcome.Error(code) => Result<TlsStream>.Err(
-                    host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                        ? "TLS operation is unavailable in this runtime"
-                        : "TLS accept failed", bound.to_string())),
+                    host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                        "TLS operation is unavailable in this runtime"
+                        else "TLS accept failed", bound.to_string())),
             };
         };
 
+        /// @brief Waits for the next TCP connection without a handshake and returns it as a handle for another task
+        /// to adopt with `TlsStream.adopt`, which runs the handshake within this acceptor's `handshake_timeout`
+        /// (30 seconds when it is zero). The wait overlaps and is cancellable, as `TcpListener.accept` is. Fails
+        /// with `AcceptedConnection.LimitCode` at once, taking no connection, while `max_unadopted` connections it
+        /// accepted are still unadopted and open.
+        .[NoDiscard, Since("0.3.1")]
+        export const accept_handle = func -> Result<AcceptedConnection> {
+            return unless (open_now) Result<AcceptedConnection>.Err(bytes.closed("listener", bound.to_string()));
+            handoff.check_limit(handoff.KindTcp, id, max_unadopted, bound.to_string())?;
+            last nanos = support.timeout_nanos(config.handshake_timeout);
+            last accepted: int64;
+            last peer: string;
+            match (host.accept(id)) {
+                host.PeerOutcome.Ok(connection) => {
+                    let (connection_id, address, port) = connection;
+                    accepted = connection_id;
+                    peer = socket.peer_label(address, port);
+                },
+                host.PeerOutcome.Error(code) => {
+                    return Result<AcceptedConnection>.Err(host_error.io(code, "accept failed", bound.to_string()));
+                },
+            }
+            match (handoff.detach(handoff.KindTcp, accepted, id)) {
+                host.DoneOutcome.Ok => {},
+                host.DoneOutcome.Error(code) => {
+                    host.close(accepted);
+                    return Result<AcceptedConnection>.Err(host_error.io(code, "accept failed", bound.to_string()));
+                },
+            }
+            return Result<AcceptedConnection>.Ok(new AcceptedConnection(new socket.Handle(accepted, peer),
+                config.certificate_file, config.key_file, handoff.pack(config.alpn()),
+                if (nanos == 0) DefaultHandshakeNanos else nanos, tls_connector.version_code(config.min_version),
+                tls_connector.version_code(config.max_version), config.client_ca_file, config.kernel_offload));
+        };
+
         /// @brief Releases the listener. Closing again returns Ok.
-        export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+        export const close = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -78,13 +138,13 @@ export let TlsAcceptor = module (
         };
 
         /// @brief Text such as "TlsAcceptor(127.0.0.1:8443)".
-        export let.override to_string = func -> string => "TlsAcceptor(" .. bound.to_string() .. ")";
+        export override const to_string = func -> string => "TlsAcceptor(" + bound.to_string() + ")";
     );
 
     /// @brief Listens on `address` (port 0 asks for a free port) for TLS connections with a server
     /// configuration; a client configuration traps with "invalid argument: a TLS acceptor needs a server
     /// configuration". Works today; accepting does not.
-    #NoDiscard
+    .NoDiscard
     export let bind = func(address: SocketAddr, server: TlsConfig) -> Result<TlsAcceptor> {
         if (server.role != TlsRole.Server) {
             trap_with_message("invalid argument: a TLS acceptor needs a server configuration");
@@ -112,8 +172,8 @@ export let TlsAcceptor = module (
     };
 
     /// @brief A stream from the host's [ID, ALPN].
-    let stream_of = func(opened: [int64, string], bound: SocketAddr) -> TlsStream {
-        let [id, alpn] = opened;
+    let stream_of = func(opened: (int64, string), bound: SocketAddr) -> TlsStream {
+        let (id, alpn) = opened;
         return new TlsStream(new socket.Handle(id, bound.to_string()), Optional<SocketAddr>.None, alpn);
     };
 );

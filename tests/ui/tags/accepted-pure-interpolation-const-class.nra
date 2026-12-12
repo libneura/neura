@@ -1,0 +1,19 @@
+// An interpolated hole of a 'const' class runs that class's own to_string,
+// which no subclass replaces: when it is pure, so is the interpolation,
+// written directly or through a type parameter the class instantiates.
+const Size = class (
+    export last width: int;
+    export const init = func(width: int) {
+        instance.width = width;
+    };
+    export override const to_string = func -> string => "size " + width.to_string();
+);
+
+.Pure
+const describe = func(name: string, size: Size) -> string => $"{name} at {size}";
+
+.Pure
+const shown = func<T>(x: T) -> string => $"<{x}>";
+
+.Pure
+const both = func(size: Size) -> string => describe("box", size) + shown<Size>(size);

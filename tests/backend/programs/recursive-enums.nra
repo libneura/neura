@@ -1,0 +1,191 @@
+// A payload whose type holds its own enum by value is boxed: the enum keeps one reference word, and the payload's
+// words live in an object that is never written again (docs/Backend.md, "Tuples and enums are words"). This program
+// builds each kind of recursive enum and checks that it behaves as a value: construction, nested and guarded matches,
+// copies that do not alias, storage in each place a value is kept, and the value members. Deep values are in
+// recursive-enums-deep.nra, and the boundaries between tasks in recursive-enums-tasks.nra.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Direct recursion: both subtrees are boxed.
+const Tree = enum (Empty, Leaf(int), Node(Tree, Tree));
+
+// A list: the tail is boxed, the head stays inline.
+const Ints = enum (Nil, Cons(int, Ints));
+
+// Mutual recursion: A.X's payload and B.Y's payload are boxed.
+const A = enum (Stop, X(B));
+const B = enum (Y(A), Z(int));
+
+// Through a tuple: each tuple payload is one box, shared by Sum and Product as a pool word.
+const Expression = enum (Number(int), Sum((Expression, Expression)), Product((Expression, Expression)));
+
+// Through a generic instance: Node's payload and Maybe<Branchy>'s Some are boxed.
+const Maybe = enum<T> (None, Some(T));
+const Branchy = enum (Tip, Node { label: string, child: Maybe<Branchy> });
+
+// A generic enum recursive in itself, decided per instance.
+const Chain = enum<T> (End, Link(T, Chain<T>));
+
+// Named payloads, with a non-recursive payload beside the boxed one.
+const Repeat = enum (Atom(int), Many { item: Repeat, min: int, max: int });
+
+// A spine, the last payload of the enum's own type, through a positional and a named variant: the generated
+// members walk it with a loop and write the closing brackets in reverse.
+const Mixed = enum (End, Plain(int, Mixed), Named { value: int, next: Mixed });
+
+// A record may hold a recursive enum.
+const Holder = record (tree: Tree, name: string);
+
+let Box = class (
+    export let tree: Tree = Tree.Empty;
+);
+
+let global_tree: Tree = Tree.Leaf(0);
+
+const sum = func(tree: Tree) -> int => match (tree) {
+    Tree.Empty => 0,
+    Tree.Leaf(value) => value,
+    Tree.Node(left, right) => sum(left) + sum(right),
+};
+
+const leftmost = func(tree: Tree) -> int => match (tree) {
+    Tree.Node(Tree.Leaf(value), _) if value >= 0 => value,
+    Tree.Node(left, _) => leftmost(left),
+    Tree.Leaf(value) => value,
+    Tree.Empty => -1,
+};
+
+const mirror = func(tree: Tree) -> Tree => match (tree) {
+    Tree.Node(left, right) => Tree.Node(mirror(right), mirror(left)),
+    _ => tree,
+};
+
+const length = func(list: Ints) -> int {
+    let count = 0;
+    let cursor = list;
+    let walking = true;
+    while (walking) {
+        match (cursor) {
+            Ints.Cons(_, rest) => {
+                count += 1;
+                cursor = rest;
+            },
+            Ints.Nil => {
+                walking = false;
+            },
+        }
+    }
+    return count;
+};
+
+const depth_a = func(value: A) -> int => match (value) {
+    A.Stop => 0,
+    A.X(inner) => 1 + depth_b(inner),
+};
+
+const depth_b = func(value: B) -> int => match (value) {
+    B.Y(inner) => 1 + depth_a(inner),
+    B.Z(_) => 1,
+};
+
+const evaluate = func(expression: Expression) -> int => match (expression) {
+    Expression.Number(value) => value,
+    Expression.Sum((left, right)) => evaluate(left) + evaluate(right),
+    Expression.Product(pair) => evaluate(pair[0]) * evaluate(pair[1]),
+};
+
+const labels = func(tree: Branchy) -> string => match (tree) {
+    Branchy.Tip => "",
+    Branchy.Node { label, child: Maybe.Some(inner) } => label + labels(inner),
+    Branchy.Node { label, child: Maybe.None } => label,
+};
+
+const chain_sum = func(chain: Chain<int>) -> int => match (chain) {
+    Chain.End => 0,
+    Chain.Link(value, rest) => value + chain_sum(rest),
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Construction and matching.
+        let tree = Tree.Node(Tree.Node(Tree.Leaf(1), Tree.Leaf(2)), Tree.Node(Tree.Empty, Tree.Leaf(4)));
+        console.print_line("sum " + sum(tree).to_string());
+        console.print_line("leftmost " + leftmost(tree).to_string());
+        console.print_line("mirror leftmost " + leftmost(mirror(tree)).to_string());
+        console.print_line(tree.to_string());
+
+        // A copy shares boxes but behaves as a separate value: rebinding one changes nothing in the other.
+        let copy = tree;
+        copy = Tree.Node(copy, Tree.Leaf(10));
+        console.print_line("copy " + sum(copy).to_string() + " original " + sum(tree).to_string());
+        console.print_line("same " + (tree == mirror(mirror(tree))).to_string());
+        console.print_line("hash " + (tree.hash_code() == mirror(mirror(tree)).hash_code()).to_string());
+        console.print_line("differs " + (tree == mirror(tree)).to_string());
+
+        // A list built in a loop, and walked by a loop.
+        let list = Ints.Nil;
+        for (let i in 0 .. 10) {
+            list = Ints.Cons(i, list);
+        }
+        console.print_line("length " + length(list).to_string());
+        console.print_line(Ints.Cons(1, Ints.Cons(2, Ints.Nil)).to_string());
+
+        // Mutual recursion.
+        let chain = A.X(B.Y(A.X(B.Z(7))));
+        console.print_line("depth " + depth_a(chain).to_string());
+        console.print_line(chain.to_string());
+
+        // Through a tuple.
+        let expression = Expression.Sum((Expression.Number(2), Expression.Product((Expression.Number(3), Expression.Number(4)))));
+        console.print_line("evaluate " + evaluate(expression).to_string());
+        console.print_line(expression.to_string());
+
+        // Through a generic instance.
+        let branchy = Branchy.Node {
+            label: "a",
+            child: Maybe<Branchy>.Some(Branchy.Node { label: "b", child: Maybe<Branchy>.None }),
+        };
+        console.print_line("labels " + labels(branchy));
+
+        // A generic instance.
+        let numbers = Chain<int>.Link(1, Chain<int>.Link(2, Chain<int>.Link(3, Chain<int>.End)));
+        console.print_line("chain " + chain_sum(numbers).to_string());
+
+        // Named payloads around a boxed one.
+        let repeat = Repeat.Many { item: Repeat.Many { min: 0, item: Repeat.Atom(5), max: 1 }, min: 2, max: 3 };
+        match (repeat) {
+            Repeat.Many { item: Repeat.Many { item: Repeat.Atom(inner), min, max: _ }, min: outer, max } => {
+                console.print_line("repeat " + inner.to_string() + " " + min.to_string() + " " + outer.to_string() + " " +
+                    max.to_string());
+            },
+            _ => {
+                console.print_line("repeat no match");
+            },
+        }
+        console.print_line(repeat.to_string());
+
+        // Every place a value is kept: a field, a global, a list element, a closure capture and a record.
+        let box = new Box();
+        box.tree = tree;
+        global_tree = Tree.Node(global_tree, Tree.Leaf(5));
+        let trees: List<Tree> = new([tree, Tree.Leaf(6), global_tree]);
+        let captured = new func() -> int => sum(tree);
+        let holder = Holder(tree, "h");
+        let other = Holder(mirror(mirror(tree)), "h");
+        console.print_line("field " + sum(box.tree).to_string() + " global " + sum(global_tree).to_string());
+        console.print_line("list " + sum(trees[0]).to_string() + " " + sum(trees[1]).to_string() + " " +
+            sum(trees[2]).to_string());
+        console.print_line("captured " + captured().to_string());
+        console.print_line("record " + (holder == other).to_string() + " " + holder.equals(other).to_string());
+        let mixed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
+        let same = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(3, Mixed.End) });
+        let changed = Mixed.Plain(1, Mixed.Named { value: 2, next: Mixed.Plain(4, Mixed.End) });
+        console.print_line(mixed.to_string() + " " + (mixed == same).to_string() + " " +
+            (mixed.hash_code() == same.hash_code()).to_string() + " " + (mixed == changed).to_string() + " " +
+            (mixed.hash_code() == changed.hash_code()).to_string());
+        // The recursive hash: a node is h * 31 + hash(tail), h = (variant index + 1) * 31 + value, End is 1:
+        // Plain(3, End) 2016, Named{2, ...} 95 * 31 + 2016 = 4961, Plain(1, ...) 63 * 31 + 4961 = 6914.
+        console.print_line("mixed hash " + mixed.hash_code().to_string());
+        return program.ExitCode.Ok;
+    };
+);

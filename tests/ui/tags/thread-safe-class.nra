@@ -1,11 +1,10 @@
 // A #ThreadSafe class that tasks cannot share (E0609): one of its exported
 // methods is not synchronized, so it is not a monitor.
-#ThreadSafe
+.ThreadSafe
 let Stats = class (
     let hits: int64 = 0;
 
-    #Synchronized
-    export let record = func() -> int64 {
+    export synchronized let record = func() -> int64 {
         hits = hits + 1;
         return hits;
     };

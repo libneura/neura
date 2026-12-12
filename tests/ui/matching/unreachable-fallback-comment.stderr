@@ -1,0 +1,68 @@
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-comment.nra:14:5
+   |
+13 |     t: Shape => t.sides, // every shape
+   |     -------- this earlier arm covers every value it matches
+14 |     _ => -1, // never
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-comment.nra:19:5
+   |
+18 |     Shape => 2,
+   |     ----- this earlier arm covers every value it matches
+19 |     _ => -1 // never
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-comment.nra:24:5
+   |
+23 |     Shape => 2,
+   |     ----- this earlier arm covers every value it matches
+24 |     _ => -1
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-comment.nra:29:5
+   |
+27 |     Shape => 2,
+   |     ----- this earlier arm covers every value it matches
+28 |
+29 |     _ =>
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-comment.nra:34:5
+   |
+33 |     m: int => m,
+   |     ------ this earlier arm covers every value it matches
+34 |     _ => 0,
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-comment.nra:40:9
+   |
+39 |         Shape => { return 2; },
+   |         ----- this earlier arm covers every value it matches
+40 |         _ => { },
+   |         ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+For more information about this error, try `neura explain E0491`.

@@ -1,11 +1,11 @@
 <!-- Generated from docs/runtime/Kernels.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Kernels
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 A kernel is a deterministic, pure C function that the Neura runtime can call in place of standard library code
 written in Neura, which runs as a neuron circuit and is slow for coarse operations such as hashing a buffer or
-sorting an array. The kernels live in [`src/kernels/`](https://github.com/Kayyo321/neura/tree/main/src/kernels) and build into the static library
+sorting an array. The kernels live in [`src/kernels/`](https://github.com/libneura/neura/tree/main/src/kernels) and build into the static library
 `neura_kernels`. Each one replaces the body of a function of the standard library and keeps its results,
 errors, and traps exactly; the Neura implementation stays as its test oracle.
 
@@ -25,7 +25,7 @@ they would replace; they are kept for completeness and as oracles. An image that
 ## ABI rules
 
 The authoritative text is the comment at the top of
-[`src/kernels/neura_kernel.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_kernel.h). In short:
+[`src/kernels/neura_kernel.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_kernel.h). In short:
 
 - **Pure.** A kernel reads only its arguments and writes only the buffers, state, and result pointers it is
   given. It has no global mutable state, never allocates, never calls back into the runtime, and never reads the
@@ -53,11 +53,11 @@ The authoritative text is the comment at the top of
 | `neura_i8` ... `neura_u64`, `neura_f32`, `neura_f64` | scalar | A Neura integer or float of the same width |
 | `neura_bool` | bool | A Neura `bool`: 0 is false; kernels return 0 or 1 |
 | `neura_text` | text view | A Neura `string`, valid UTF-8, read-only |
-| `neura_bytes` | bytes view | A `uint8[list]` or `uint8[]`, any bytes, read-only |
+| `neura_bytes` | bytes view | A `List<uint8>` or `uint8[]`, any bytes, read-only |
 | `neura_view_T` | T view | A read-only array of T |
 | `neura_mut_T` | writable T view | An array of T the kernel changes in place |
 | `neura_out_text*` | text output | A buffer for new text, which becomes a `string` |
-| `neura_out_bytes*` | bytes output | A buffer for a new `uint8[list]` |
+| `neura_out_bytes*` | bytes output | A buffer for a new `List<uint8>` |
 | `neura_state*` | state | Bytes the caller keeps between calls, in the layout the kernel family documents |
 | `neura_work*` | work budget | The budget of a data-dependent kernel |
 | `neura_T*` for a scalar T | T result | Where the kernel stores an additional result |
@@ -89,7 +89,9 @@ A bodyless function of a trusted standard library module binds a kernel by endin
 
 <!-- example: fragment: a member of a trusted standard library module; user code cannot bind a kernel -->
 ```neura
-export let sha256 = func(bytes: uint8[list]) -> uint8[list] kernel("neura.digest.sha256", 1);
+let Digest = module (
+    export let sha256 = func(bytes: List<uint8>) -> List<uint8> kernel("neura.digest.sha256", 1);
+);
 ```
 
 Only library source may bind a kernel (`E0780` elsewhere). Lowering looks the kernel up in the compiler's table
@@ -98,7 +100,7 @@ parameter and result kinds give (`E0781`, which spells out the expected signatur
 `kernel.binding` attribute ([NeuraIR 1.10](NirFormat)). A call compiles to a kernel state operation, not
 to a host request. `scripts/gen-kernels.py` writes one such declaration per kernel into
 `stdlib/std/internal/kernels/<header>.nra`, the internal module `Std.Internal.Kernels.<Header>`, which only
-library code may import; [`src/kernels/kernel_binding.hpp`](https://github.com/Kayyo321/neura/blob/main/src/kernels/kernel_binding.hpp) holds the same
+library code may import; [`src/kernels/kernel_binding.hpp`](https://github.com/libneura/neura/blob/main/src/kernels/kernel_binding.hpp) holds the same
 rules for the compiler, the loader, and the runtime.
 
 Each C parameter has one role:
@@ -107,20 +109,20 @@ Each C parameter has one role:
 | --- | --- | --- |
 | Integer, float, or `neura_bool` scalar | Argument | The Neura scalar of the same width and signedness: `int8` ... `uint64`, `float32`, `float64`, `bool` |
 | `neura_text` | Argument | `string`, viewed in place |
-| `neura_bytes` | Argument | `uint8[list]` (an array `uint8[]` also binds) |
-| `neura_view_T` | Argument | `T[list]` or `T[]` |
-| `neura_mut_T` without a buffer size | Argument | `T[list]` or `T[]`, written in place |
+| `neura_bytes` | Argument | `List<uint8>` (an array `uint8[]` also binds) |
+| `neura_view_T` | Argument | `List<T>` or `T[]` |
+| `neura_mut_T` without a buffer size | Argument | `List<T>` or `T[]`, written in place |
 | `neura_mut_T` with a buffer size | Scratch | Nothing: the runtime supplies the scratch space |
-| `neura_state*` | Argument | `uint8[list]` (or `uint8[]`) of exactly the declared size, written in place |
+| `neura_state*` | Argument | `List<uint8>` (or `uint8[]`) of exactly the declared size, written in place |
 | `neura_out_text*` | Result | `string` |
-| `neura_out_bytes*` | Result | `uint8[list]` |
+| `neura_out_bytes*` | Result | `List<uint8>` |
 | `neura_T*` named `error_offset` | Error offset | The second element of the outcome tuple |
 | Any other `neura_T*` | Result | The scalar `T` |
 | `neura_work*` | None | The kernel has no binding yet: the runtime does not supply a work budget |
 
 The function's result is the kernel's value: its scalar C result, or its one result parameter, or `void` when
 it has neither. A kernel with more than one value has no binding. A kernel with an `error_offset` returns the
-**outcome tuple** `[uint32, int64, T]`, or `[uint32, int64]` without a value: the status, 0 for success or the
+**outcome tuple** `(uint32, int64, T)`, or `(uint32, int64)` without a value: the status, 0 for success or the
 `NEURA_ERR_*` code, then the error offset (0 on success), then the value, which is zero or empty after an error.
 The standard library wrapper turns the outcome into a `Result`, with the message of
 `neura_kernel_status_message`. A `NEURA_TRAP_*` status is the program trap (reason 3) with the message of
@@ -183,7 +185,7 @@ Each table gives a header's kernels: the name and ABI version, the parameters in
 is `neura_k_` and the name after `neura.` with `.` turned into `_`), the result, the step charge, and the
 buffer sizes. The notes under each table come from the comments in the header.
 
-### [`neura_digest.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_digest.h)
+### [`neura_digest.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_digest.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
@@ -201,7 +203,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.digest.crc32`: Crc32.of: the checksum of the bytes.
 - `neura.digest.crc32_update`: Crc32.update on the running register, which a Crc32 keeps without the final exclusive-or (initially 0xFFFFFFFF; value() is register ^ 0xFFFFFFFF). Returns the advanced register.
 
-### [`neura_encoding.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_encoding.h)
+### [`neura_encoding.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_encoding.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
@@ -221,7 +223,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.encoding.hex_encode`: Hex.encode: two lowercase digits per byte.
 - `neura.encoding.hex_decode`: Hex.decode: either case. Errors: NEURA_ERR_INVALID_HEX_DIGIT at the digit, NEURA_ERR_ODD_HEX_DIGITS at the text's length.
 
-### [`neura_hash.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_hash.h)
+### [`neura_hash.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_hash.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
@@ -247,7 +249,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.hash.list_u64`: hash_code of a uint64 array or list.
 - `neura.hash.list_f64`: hash_code of a float64 array or list.
 
-### [`neura_integer_text.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_integer_text.h)
+### [`neura_integer_text.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_integer_text.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
@@ -261,7 +263,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.integer.parse_i64`: Int64.parse_radix.
 - `neura.integer.parse_u64`: UInt64.parse_radix.
 
-### [`neura_math.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_math.h)
+### [`neura_math.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_math.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
@@ -311,7 +313,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.math.to_radians`: Math.to_radians: degrees to radians.
 - `neura.math.to_degrees`: Math.to_degrees: radians to degrees.
 
-### [`neura_sort.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_sort.h)
+### [`neura_sort.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_sort.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |
@@ -323,7 +325,7 @@ buffer sizes. The notes under each table come from the comments in the header.
 - `neura.sort.u64`: Sorting.sort of a uint64 list with UInt64.compare.
 - `neura.sort.f64`: Sorting.sort of a float64 list with Float64.total_compare.
 
-### [`neura_text.h`](https://github.com/Kayyo321/neura/blob/main/src/kernels/neura_text.h)
+### [`neura_text.h`](https://github.com/libneura/neura/blob/main/src/kernels/neura_text.h)
 
 | Kernel | Version | Parameters | Result | Step charge | Buffers |
 | --- | --- | --- | --- | --- | --- |

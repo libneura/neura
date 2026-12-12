@@ -1,9 +1,7 @@
 error[E0421]: 'limit' is not a type
- --> $DIR/named-call.nra:5:23
+ --> $DIR/named-call.nra:5:25
   |
-5 | let x = record(count: limit);
-  |                       ^^^^^
-  |
-  = help: if 'record(...)' is meant as a call, write '(record)(...)'
+5 | const x = record(count: limit);
+  |                         ^^^^^
 
 For more information about this error, try `neura explain E0421`.

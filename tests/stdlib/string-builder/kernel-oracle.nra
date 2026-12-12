@@ -1,7 +1,7 @@
-let builders = import:Std.Core.StringBuilder;
-let random = import:Std.Random.Random;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.StringBuilder as builders;
+import Std.Random.Random as random;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). StringBuilder's
 // hash_code runs the neura.hash.list_u8 kernel over its bytes; the code it

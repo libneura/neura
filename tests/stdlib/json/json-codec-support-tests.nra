@@ -1,13 +1,13 @@
-let error = import:Std.Core.Error;
-let json = import:Std.Encoding.Json;
-let support = import:Std.Encoding.JsonCodecSupport;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let float16s = import:Std.Core.Float16;
-let bfloat16s = import:Std.Core.BFloat16;
-let float32s = import:Std.Core.Float32;
-let float64s = import:Std.Core.Float64;
+import Std.Core.Error as error;
+import Std.Encoding.Json as json;
+import Std.Encoding.JsonCodecSupport as support;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Float16 as float16s;
+import Std.Core.BFloat16 as bfloat16s;
+import Std.Core.Float32 as float32s;
+import Std.Core.Float64 as float64s;
 
 let JsonCodecSupportTests = module (
     const Path: string = "$.owner.id";
@@ -39,7 +39,7 @@ let JsonCodecSupportTests = module (
     };
 
     export let test_preserves_parse_errors = func() {
-        last malformed: string[list] = new;
+        last malformed: List<string> = new;
         malformed.append("");
         malformed.append(" \t\r\n");
         malformed.append("[ 0, ]");
@@ -164,7 +164,7 @@ let JsonCodecSupportTests = module (
         test.assert_equal_uint64(9223372036854775809,
         test.assert_ok<uint64>(support.decode_uint64(number("9223372036854775809"), Path)));
         test.assert_equal_uint64(0, test.assert_ok<uint64>(support.decode_uint64(number("-0"), Path)));
-        last invalid: string[list] = new;
+        last invalid: List<string> = new;
         invalid.append("1.0");
         invalid.append("1e2");
         invalid.append("1E+2");

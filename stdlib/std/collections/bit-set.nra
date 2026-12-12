@@ -1,10 +1,10 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableSet;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableSet;
 
 /// @brief Sets of non-negative integers stored as packed 32-bit words. Iteration is in ascending order.
-/// @see [Std.Collections.BitSet](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-BitSet)
-#Since("0.1.0")
+/// @see [Std.Collections.BitSet](https://github.com/libneura/neura/wiki/Stdlib-Collections-BitSet)
+.Since("0.1.0")
 export let BitSet = module (
     /// @brief A mask with every bit set in a 32-bit word.
     const AllBits: uint32 = 4294967295;
@@ -38,7 +38,7 @@ export let BitSet = module (
     };
 
     /// @brief The least member at or after `from`, or -1.
-    let next_in = func(words: uint32[list], from: int) -> int {
+    let next_in = func(words: List<uint32>, from: int) -> int {
         let index = from / 32;
         if (index >= words.length) {
             return -1;
@@ -55,10 +55,10 @@ export let BitSet = module (
     };
 
     /// @brief A mutable set of non-negative integers that iterates in ascending order. Negative element arguments trap with `invalid argument: negative element`.
-    #NotThreadSafe
+    .NotThreadSafe
     export let BitSet = class implements MutableSet<int> (
         /// @brief Membership bits grouped into 32 consecutive integers per word.
-        let words: uint32[list] = new;
+        let words: List<uint32> = new;
         /// @brief The number of set bits across all stored words.
         let count: int = 0;
         /// @brief The structural modification count shared with iterators.
@@ -80,7 +80,7 @@ export let BitSet = module (
 
         /// @brief The word at `index`, zero beyond the last word.
         let word_at = func(index: int) -> uint32 {
-            return if (index < words.length) -> words[index] else -> 0;
+            return if (index < words.length) words[index] else 0;
         };
 
         /// @brief Appends zero words until the storage has at least `length` words.
@@ -91,19 +91,19 @@ export let BitSet = module (
         };
 
         /// @brief Returns the number of distinct elements.
-        #Pure
+        .Pure
         export let size = func -> int => count;
 
         /// @brief Returns true when there are no distinct elements.
-        #Pure
+        .Pure
         export let is_empty = func -> bool => count == 0;
 
         /// @brief Tests the bit representing `value`. A negative value traps with `invalid argument: negative element`.
-        #Pure
+        .Pure
         export let contains = func(value: int) -> bool {
             check_element(value);
             last index = value / 32;
-            return if (index >= words.length) -> false else -> (words[index] & bit(value)) != 0;
+            return if (index >= words.length) false else (words[index] & bit(value)) != 0;
         };
 
         /// @brief Adds the value and returns false if it was already present. Appends zero
@@ -123,7 +123,7 @@ export let BitSet = module (
         };
 
         /// @brief Adds the members of `items`, ignoring duplicates. A negative item traps with `invalid argument: negative element`.
-        export let add_all = func(items: int[list]) {
+        export let add_all = func(items: List<int>) {
             last total = items.length;
             let i = 0;
             while (i < total) {
@@ -163,23 +163,23 @@ export let BitSet = module (
 
         /// @brief Removes all members and releases the stored words.
         export let clear = func {
-            last empty: uint32[list] = new;
+            last empty: List<uint32> = new;
             words = empty;
             count = 0;
             changed();
         };
 
         /// @brief The least member at or after `from`, or -1.
-        #Pure
+        .Pure
         export let next_set = func(from: int) -> int {
             check_element(from);
             return next_in(words, from);
         };
 
         /// @brief A new built-in list of the members in ascending order.
-        #Pure
-        export let to_list = func -> int[list] {
-            last result: int[list] = new;
+        .Pure
+        export let to_list = func -> List<int> {
+            last result: List<int> = new;
             let value = next_in(words, 0);
             while (value >= 0) {
                 result.append(value);
@@ -192,7 +192,7 @@ export let BitSet = module (
         };
 
         /// @brief Returns a fail-fast iterator over the members in ascending order.
-        #Pure
+        .Pure
         export let iterator = func -> iterators.Iterator<int> => new BitSetIterator(words, modifications);
 
         /// @brief Ascending. The action must not change the set structurally.
@@ -236,7 +236,7 @@ export let BitSet = module (
         };
 
         /// @brief Reports whether every member is also present in `other`.
-        #Pure
+        .Pure
         export let is_subset_of = func(other: BitSet) -> bool {
             let i = 0;
             while (i < words.length) {
@@ -249,7 +249,7 @@ export let BitSet = module (
         };
 
         /// @brief Reports whether the two sets have no members in common.
-        #Pure
+        .Pure
         export let is_disjoint_from = func(other: BitSet) -> bool {
             let i = 0;
             while (i < words.length) {
@@ -335,7 +335,7 @@ export let BitSet = module (
         };
 
         /// @brief A new set of the members of either set.
-        #Pure
+        .Pure
         export let union = func(other: BitSet) -> BitSet {
             last result = copy();
             result.union_with(other);
@@ -343,7 +343,7 @@ export let BitSet = module (
         };
 
         /// @brief A new set of the members of both sets.
-        #Pure
+        .Pure
         export let intersection = func(other: BitSet) -> BitSet {
             last result = copy();
             result.intersect_with(other);
@@ -351,7 +351,7 @@ export let BitSet = module (
         };
 
         /// @brief A new set of this set's members that the other lacks.
-        #Pure
+        .Pure
         export let difference = func(other: BitSet) -> BitSet {
             last result = copy();
             result.subtract(other);
@@ -360,8 +360,8 @@ export let BitSet = module (
 
         /// @brief Tests for another BitSet with the same members, ignoring trailing zero words.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: BitSet) {
+        export override let equals = func(other: class) -> bool {
+            if (other !is that: BitSet) {
                 return false;
             }
             if (that.count != count) {
@@ -382,8 +382,8 @@ export let BitSet = module (
         };
 
         /// @brief The wrapping sum of the members' hashes (each member's own value).
-        #Pure
-        export let.override hash_code = func -> uint32 {
+        .Pure
+        export override let hash_code = func -> uint32 {
             let sum: uint64 = 0;
             for (let value in to_list()) {
                 sum = (sum + (value as uint64)) & 4294967295;
@@ -392,25 +392,25 @@ export let BitSet = module (
         };
 
         /// @brief `{a, b, c}` in ascending order.
-        #Pure
-        export let.override to_string = func -> string {
+        .Pure
+        export override let to_string = func -> string {
             let text = "{";
             let first = true;
             for (let value in to_list()) {
-                if (not first) {
-                    text ..= ", ";
+                if (!first) {
+                    text += ", ";
                 }
                 text = text + value.to_string();
                 first = false;
             }
-            return text .. "}";
+            return text + "}";
         };
     );
 
     /// @brief Ascending, comparing the set's modification count before every step.
     let BitSetIterator = class implements iterators.Iterator<int> (
         /// @brief The set's live membership words.
-        last words: uint32[list];
+        last words: List<uint32>;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
@@ -419,7 +419,7 @@ export let BitSet = module (
         let upcoming: int;
 
         /// @brief Captures the words and version and finds the least member.
-        export let init = func(source: uint32[list], counter: cell.Cell<uint64>) {
+        export let init = func(source: List<uint32>, counter: cell.Cell<uint64>) {
             words = source;
             modifications = counter;
             expected = counter.value;
@@ -427,7 +427,7 @@ export let BitSet = module (
         };
 
         /// @brief Reports whether another element remains. Traps with `collection modified during iteration` after a structural change.
-        #Pure
+        .Pure
         export let has_next = func -> bool {
             if (modifications.value != expected) {
                 trap_with_message("collection modified during iteration");
@@ -453,16 +453,16 @@ export let BitSet = module (
         };
 
         /// @brief Names the iterator and the next value it reports.
-        export let.override to_string = func -> string => "BitSetIterator(next " .. upcoming.to_string() .. ")";
+        export override let to_string = func -> string => "BitSetIterator(next " + upcoming.to_string() + ")";
     );
 
     /// @brief Creates an empty set.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let create = func -> BitSet => new;
 
     /// @brief A set of the values in `items`.
-    #[Pure, ThreadSafe]
-    export let of = func(items: int[list]) -> BitSet {
+    .[Pure, ThreadSafe]
+    export let of = func(items: List<int>) -> BitSet {
         last result = new BitSet();
         result.add_all(items);
         return result;

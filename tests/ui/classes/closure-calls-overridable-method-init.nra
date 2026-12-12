@@ -1,0 +1,12 @@
+// The constructor of a class that can be subclassed may not capture
+// 'instance' in a closure, even once its own fields have values: a closure
+// that calls 'doubled', which a subclass can override, could run that
+// override before the subclass's fields are assigned (E0594).
+let Gauge = class (
+    export let level: int = 1;
+    export let reading: func() -> int = new func() -> int => level;
+    export let init = func() {
+        reading = new func() -> int => doubled();
+    };
+    export let doubled = func() -> int => level * 2;
+);

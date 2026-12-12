@@ -1,0 +1,12 @@
+error[E0467]: 'point' is lent to this with_read callback, which cannot change it
+  --> $DIR/read-changed-by-a-nested-callback.nra:17:25
+   |
+16 |     return first.with_read<int64>(func(point: Point) -> int64 {
+   |            ----- this owner lends its target for reading
+17 |         second.with_mut(func(other: Point) {
+   |                         ^^^^^^^^^^^^^^^^^^^^... captured here by a function value that may change it
+   |
+   = note: with_read lends the target for reading only, and other with_read calls of the same owner may read it at the same time
+   = help: use with_mut to change the target
+
+For more information about this error, try `neura explain E0467`.

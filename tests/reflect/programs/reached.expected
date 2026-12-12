@@ -1,0 +1,5 @@
+bool
+class
+label: string dynamic=true
+descriptor: ? dynamic=false
+{"label":"h"}

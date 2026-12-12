@@ -1,0 +1,17 @@
+// E0461: an owner in a global cannot be passed on as a value.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+let shared: UniquePointer<Point>? = nil;
+
+const run = func -> int64 => take(shared as UniquePointer<Point>);

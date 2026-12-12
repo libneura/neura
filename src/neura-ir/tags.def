@@ -1,5 +1,7 @@
 // The tag registry (docs/lang/Tags.md): one entry per tag that may be written
-// as `#Name` or `#Name(arguments)` before a declaration.
+// as `.Name` or `.Name(arguments)` before a declaration. Final, Sealed and
+// Synchronized are written as the words `const`, `sealed` and `synchronized`
+// instead; their tag spelling is retired (E0234, E0294).
 //
 //   NEURA_TAG(Name, id, group, targets, status, repeats, "arguments", "since",
 //             "meaning", "alternative")
@@ -112,14 +114,14 @@ NEURA_TAG(Vectorize, 31, Optimization, Callables, reserved, false, "", "0.2.0",
           "evaluate the loops of the function several items at a time",
           "use Parallel.map or the GPU graph device for data-parallel work")
 NEURA_TAG(Memoize, 32, Optimization, Callables, reserved, false, "capacity:i?", "0.2.0",
-          "cache results by argument", "keep a Std.Collections.HashMap of results")
+          "cache results by argument", "keep a Std.Collections.Map of results")
 NEURA_TAG(Specialize, 33, Optimization, Callables | Class, reserved, true, "types:n*", "0.2.0",
           "compile separate copies for the named type arguments",
           "every generic is already specialized for each instantiation; omit the tag")
 NEURA_TAG(TailCall, 34, Optimization, Callables, reserved, false, "", "0.2.0",
           "require that the self-calls in tail position reuse the frame", "rewrite the recursion as a loop")
 NEURA_TAG(Flatten, 35, Optimization, Callables, reserved, false, "", "0.2.0",
-          "inline every call made by the function", "mark the callees #Inline(always: true)")
+          "inline every call made by the function", "mark the callees .Inline(always: true)")
 NEURA_TAG(CompileTime, 36, Optimization, Callables | Values, reserved, false, "", "0.2.0",
           "evaluate during compilation",
           "a const binding with a literal initializer is already folded; use const")
@@ -188,12 +190,12 @@ NEURA_TAG(Owner, 63, Documentation, Declarations, informational, true, "team:t",
 // Interop and layout
 NEURA_TAG(Export, 64, Interop, Callables, reserved, false, "symbol:t?", "0.2.0",
           "make the function callable from C",
-          "Neura calls C through import:c; C cannot call into an image yet")
+          "Neura calls C through import c(...); C cannot call into an image yet")
 NEURA_TAG(Callback, 65, Interop, Callables, reserved, false, "", "0.2.0",
           "a function C code may call back",
           "pass a Neura function value to Std.DynamicForeign, which supports upcalls")
 NEURA_TAG(NativeName, 66, Interop, Callables | Values, reserved, false, "name:t", "0.2.0",
-          "the C symbol name of a declaration", "import:c names declarations as the header does")
+          "the C symbol name of a declaration", "import c(...) names declarations as the header does")
 NEURA_TAG(Repr, 67, Interop, Class | Enum, reserved, false, "layout:n", "0.2.0", "a fixed memory layout",
           "object layout is the runtime's; marshal through Std.DynamicForeign")
 NEURA_TAG(Align, 68, Interop, Class | Field, reserved, false, "bytes:i", "0.2.0", "a minimum alignment",
@@ -207,7 +209,7 @@ NEURA_TAG(Allow, 70, Diagnostics, Declarations & ~Variant, implemented, true, "w
 NEURA_TAG(Deny, 71, Diagnostics, Declarations & ~Variant, implemented, true, "warnings:w+", "0.2.0",
           "turns the named warnings into errors inside the declaration", "")
 NEURA_TAG(Expect, 72, Diagnostics, Declarations & ~Variant, reserved, true, "warnings:w+", "0.2.0",
-          "silences the named warnings and reports when none occurs", "use #Allow")
+          "silences the named warnings and reports when none occurs", "use .Allow")
 
 // Security
 NEURA_TAG(RequiresCapability, 73, Security, Callables | Module, reserved, true, "capability:n+", "0.2.0",

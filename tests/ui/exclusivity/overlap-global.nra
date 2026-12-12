@@ -1,0 +1,6 @@
+// E0599: a global borrowed twice.
+let g: int = 1;
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    add(&g, &g);
+};

@@ -1,0 +1,13 @@
+// Declaring 'm' with 'override' when two interfaces give it a default is
+// E0591, which names both requirements; without the word it is accepted.
+let A = interface (
+    let m = func -> int => 1;
+);
+
+let B = interface (
+    let m = func -> int => 2;
+);
+
+let C = class implements A, B (
+    export override let m = func -> int => 3;
+);

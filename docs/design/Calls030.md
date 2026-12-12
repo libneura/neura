@@ -2,7 +2,11 @@
 
 This note fixes the design of the 0.3.0 calls milestone before it is implemented, as [the 0.3.0 baseline](Release030.md) requires: contextual inference of type arguments and lambda parameters, named arguments and constant defaults, explicit extension sets, interpolated strings, and `nameof`. It builds on [grouped parameters and the constructor shorthand](Parameters030.md) and on [storage and construction](Storage030.md), and it is a design note in their sense: rows move to [Core language](../lang/CoreLanguage.md), [Polymorphism](../lang/Polymorphism.md), [Modules](../lang/Modules.md) and [Types](../lang/Types.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the same day, steps 2 to 12 of the [order of work](#order-of-work). The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; a row marked "implemented, proposed" is in the compiler and still awaits it. Later changes to a row are made here, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
+
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Core language](../lang/CoreLanguage.md) states the current form.
 
 No feature of this note adds a NeuraIR operation, an NVR record or a runtime primitive. Each lowers to operations NeuraIR 1.10 already has, and a program that uses none of them builds the image it builds today, byte for byte.
 
@@ -26,7 +30,7 @@ Checked against the code of the milestone branch on 2026-11-17.
 
 <!-- example: check -->
 ```neura
-let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
+const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {
     return job;
 };
 
@@ -51,7 +55,7 @@ A named call is evaluated in the order it is written, not in parameter order.
 | Step | Event |
 | --- | --- |
 | 1 | The callee is evaluated: the receiver of a method call or of an extension call, the function value, or nothing for a named function. |
-| 2 | Each written argument, left to right: its expression is evaluated, then the value is admitted to its parameter. Admission is the conversion the parameter requires: a selected [object cast](../lang/Types.md#object-casts), the binding of a [primitive reference](../lang/Types.md#primitive-references), and the parameter's linked class admission hook. An argument is admitted before the next written argument is evaluated. |
+| 2 | Each written argument, left to right: its expression is evaluated, then the value is admitted to its parameter. Admission is the conversion the parameter requires: a selected [object cast](../lang/Types.md#conversions), the binding of a [primitive reference](../lang/Types.md#primitive-references), and the parameter's linked class admission hook. An argument is admitted before the next written argument is evaluated. |
 | 3 | Each omitted parameter, in declaration order: its default is materialized and admitted. |
 | 4 | The admitted values are moved to their parameter positions. This is transport: it evaluates nothing and runs no hook. |
 | 5 | The call is made. |
@@ -68,9 +72,9 @@ A positional call is unchanged by this table: its arguments are written in param
 | A parameter with a default may be followed by one without. A caller reaches the later one by name, or supplies both by position. | implemented, proposed |
 | A default is a literal constant of the parameter's type: a Boolean, integer, float or string literal, a numeric literal with unary `-`, `nil` for a class or interface type, or a variant without payload written with its enum (`Light.Red`, `Optional<int>.None`). It contains no call, no `new`, no name of a binding, and no other parameter. | implemented, proposed |
 | A default is checked once, at the declaration, against the parameter's type with the rules of a literal initializer. | implemented, proposed |
-| These parameters take no default: a variadic parameter and every parameter of a function that has one; a primitive reference parameter (`&T`); a parameter whose type mentions a type parameter; a parameter of a lambda, of a function type, of an enum payload, or of a declaration without a body (a host, kernel, scheduler or callback binding). | implemented, proposed |
+| These parameters take no default: a variadic parameter and every parameter of a function that has one; a primitive reference parameter (`&T`); a parameter whose type mentions a type parameter, except for a class or interface reference whose default is the literal `nil` (0.3.1); a parameter of a lambda, of a function type, of an enum payload, or of a declaration without a body (a host, kernel, scheduler or callback binding). | implemented, proposed |
 | The default is inserted by the compiler in the caller. A caller built against an earlier default keeps it until it is rebuilt. | implemented, proposed |
-| The defaults of an override equal those of the method it overrides, parameter by parameter: the same parameters have one, with the same value. The same holds between an interface method and its implementations. A call therefore means the same whatever the static type of its receiver. | implemented, proposed |
+| The defaults of an override equal those of the method it overrides, parameter by parameter. The same holds between an interface method and its implementations. Starting in 0.3.1, an override or implementation may omit a literal `nil` default and inherit it. Other defaults must be repeated with the same value. A call therefore passes the same default through either static type. | implemented, proposed in 0.3.0, amended in 0.3.1 |
 
 ### Overloads
 
@@ -85,15 +89,15 @@ A positional call is unchanged by this table: its arguments are written in param
 
 <!-- example: check -->
 ```neura
-let transform = func<T, U>(items: T[list], convert: func(T) -> U) -> U[list] {
-    let result: U[list] = new;
+const transform = func<T, U>(items: List<T>, convert: func(T) -> U) -> List<U> {
+    let result: List<U> = new;
     for (let item: T in items) {
         result.append(convert(item));
     }
     return result;
 };
 
-let lengths = transform(new string[list](["a", "bc"]), func(word) => word.byte_length);
+let lengths = transform(new List<string>(["a", "bc"]), func(word) => word.byte_length);
 ```
 
 Here `T` is `string` from the first argument, the lambda's parameter is then `string`, and `U` is `int32` from the lambda's result.
@@ -153,7 +157,7 @@ let same = words.shout("ready", marks: 2);
 
 <!-- example: check -->
 ```neura
-let report = func(name: string, paid: float64, items: int) -> string {
+const report = func(name: string, paid: float64, items: int) -> string {
     return $"{name}: {items:>4} items, {paid:.2f} paid, {{braces}}";
 };
 ```
@@ -265,7 +269,7 @@ The calls milestone and the matching milestone share one allocation. This note u
 | `E0488` | invalid extension function | the first parameter | The first parameter is variadic, or its type is a bare type parameter without a bound, `void`, or a function type. |
 | `E0489` | reserved | | |
 | `E0560` | parameter names differ from the overridden method | the parameter | Labels the base parameter. Fix: rename to the base name. |
-| `E0561` | defaults differ from the overridden method | the parameter | Labels the base parameter. Fix: copy the base default. |
+| `E0561` | incompatible default in an override or implementation | the parameter | Labels the base parameter. Repeat the base default or omit it if it is a literal `nil` in 0.3.1. |
 | `E0562` to `E0564` | reserved | | |
 
 Existing codes keep their cases: a required parameter without a value is `E0407`, with the parameter named; type arguments that cannot be inferred are `E0419`, with the unsolved type parameter and the annotation to write; an untyped lambda without an expected type is `E0214`; a default of the wrong type is `E0403`; ambiguity is `E0409`; an unknown member is `E0305`; an unresolved or inaccessible `nameof` path is `E0304` or `E0305`; a declaration named `nameof` is `E0311`.
@@ -308,7 +312,7 @@ Named arguments and defaults:
 30. A lambda `func(a: int = 1) => a` and a function type `func(int = 1) -> int`: reject, `E0226`, and a syntax error in the type.
 31. Alternatives `f(a: int)` and `f(a: int, b: int = 1)` called as `f(1)`: reject, `E0409`; `f(1, 2)` and `f(1, b: 2)`: accept.
 32. Alternatives `f(a: int, b: string)` and `f(b: string, c: bool)` called as `f(b: "x", a: 1)`: accept the first; only it has `a`.
-33. An override that renames a parameter: reject, `E0560`. One that changes or drops a default: reject, `E0561`.
+33. An override that renames a parameter: reject, `E0560`. An added or changed default, or omission of a default other than literal `nil`: reject, `E0561`. An override or implementation that omits a base literal `nil` default: accept starting in 0.3.1, including a call that omits that argument through either static type.
 34. A method called through a base reference with a default: accept; the value is the shared default.
 35. A named call with a trap in the second written argument: accept; the third is not evaluated and the first was admitted.
 36. A named argument that needs an object cast: accept; the cast runs at that argument's place in the written order.
@@ -428,7 +432,7 @@ For the migration guide of the release:
 | --- | --- |
 | A call of a variadic function takes no labels, and such a function takes no defaults. | Which arguments are the variadic tail must not depend on labels. |
 | A default is a literal, `nil` or a variant without payload; named constants are not accepted yet. | It keeps a default free of initialization order and lets `.nir` carry it as one attribute value. |
-| An override and an implementation repeat the base's defaults exactly. | A call then has one meaning whatever the receiver's static type, with caller-side insertion. |
+| In 0.3.0, an override and an implementation repeat the base's defaults exactly. In 0.3.1, an omitted literal `nil` default is inherited. | The caller inserts the same default through either static type. |
 | Type parameters are solved by equal types only; no common base is computed. | Two sources that disagree are an ambiguity the author resolves by writing the type. |
 | `new` and enum constructors are not inferred. | The milestone infers calls; a target type already serves both forms. |
 | An untyped lambda's body is not used to choose an overload. | Choosing by body would lower the lambda once per alternative and make errors depend on the alternatives. |
@@ -451,7 +455,8 @@ Choices the rows leave open, or where a row could not be implemented as written,
 | --- | --- |
 | A named `&T` argument out of parameter order is `E0484`; it is not saved in a hidden local. | The borrow rules of the storage milestone do not yet describe a hidden local that holds a bound reference, which the row allows as the alternative. |
 | `E0225` is reported in lowering, before `E0484`, and suggests the label of the parameter the argument would most likely fill. A call of a variadic function reports `E0484` first. | The fix needs the callee; which arguments are a variadic tail must not depend on labels. |
-| An interpolated string lowers to a call of `Std.Io.Console.vformat`, which is the call of `try_vformat` followed by `Console.vformat`'s trap. | One call, already in the library, with the same result and the same trap. |
+| An interpolated string with a specification or a nested hole lowers to a call of `Std.Io.Console.vformat`, which is the call of `try_vformat` followed by `Console.vformat`'s trap. | One call, already in the library, with the same result and the same trap. |
+| An interpolated string whose holes have no specification lowers to its holes evaluated into constants in written order, then the text of each in written order, joined: a string as it is, a reference as `nil` or by its `to_string()` on the hole's static type, any other value by its value text ([Interpolated strings](../lang/CoreLanguage.md#interpolated-strings)). | The same text, without the call of `vformat`, whose formatting of an object argument can reach every class's `to_string()`, so that a `.Pure` function and a parallel worker can interpolate. |
 | The `c` presentation is `E0486` in an interpolated string. | The library checks it against the value when it runs, so a literal that uses it could fail to format, which the rows exclude. |
 | A nested width or precision hole whose value is negative, or larger than the library takes, traps as `Console.vformat` does. | The note accepts nested holes (edge case 73); their value is known only when the program runs. This is the one way a checked literal fails to format. |
 | A `"` in a specification is `E0227`. | In a hole a `"` begins a nested literal, and a specification is part of a hole. |

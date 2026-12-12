@@ -1,11 +1,11 @@
 // test-options: --allow-fs=with-open-work
-let error = import:Std.Core.Error;
-let file = import:Std.Fs.File;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import Std.Fs.File as file;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // File.with_open (Concurrency.md section 7, "Resources"): the open error skips the body, and the file is closed
 // once on every ordinary completion. A program cannot make the host fail a close of a real file (the host handle
@@ -35,8 +35,8 @@ let WithOpenTests = module (
         test.assert_ok<unit.Unit>(fs.remove_directory(path.of("with-open-work")));
     };
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             out.append(text.byte_at(i));
@@ -53,7 +53,7 @@ let WithOpenTests = module (
     };
 
     // Asserts that the file object, kept from inside a body, was closed: every operation but close reports Closed.
-    let assert_closed = func(kept: file.File[list]) -> void {
+    let assert_closed = func(kept: List<file.File>) -> void {
         test.assert_equal_int32(1, kept.length);
         match (test.assert_err<int64>(kept[0].seek(0, file.SeekOrigin.Current))) {
             error.Error.Io { kind, message, path } => { test.assert(kind == error.IoErrorKind.Closed); },
@@ -64,7 +64,7 @@ let WithOpenTests = module (
     export let test_ok_returns_the_body_value_and_closes = func() -> void {
         let dir = fresh("ok");
         let p = dir.join("a.txt");
-        let kept: file.File[list] = new;
+        let kept: List<file.File> = new;
         let outcome = file.with_open<int>(p, file.OpenMode.Write, func(f: file.File) -> result.Result<int> {
             kept.append(f);
             test.assert_ok<unit.Unit>(f.write(bytes_of("hello")));
@@ -98,7 +98,7 @@ let WithOpenTests = module (
 
     export let test_body_error_is_returned_and_the_file_closed = func() -> void {
         let dir = fresh("body-error");
-        let kept: file.File[list] = new;
+        let kept: List<file.File> = new;
         let outcome = file.with_open<int>(dir.join("b.txt"), file.OpenMode.Write,
             func(f: file.File) -> result.Result<int> {
                 kept.append(f);

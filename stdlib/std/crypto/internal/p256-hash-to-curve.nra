@@ -1,11 +1,11 @@
-let common = import:Std.Crypto.Internal.WeierstrassHashToCurve;
-let weierstrass = import:Std.Crypto.Internal.Weierstrass;
+import Std.Crypto.Internal.WeierstrassHashToCurve as common;
+import Std.Crypto.Internal.Weierstrass as weierstrass;
 
 /// @brief RFC 9380 P256_XMD:SHA-256_SSWU_RO_. Internal.
-#Since("0.3.0")
+.Since("0.3.0")
 export let P256HashToCurve = module (
     /// @brief Hash to P-256 using sections 5.2 and 8.2 and Appendix F.2 of RFC 9380.
-    export let hash_to_point = func(curve: weierstrass.Curve, message: uint8[list], dst: uint8[list])
+    export let hash_to_point = func(curve: weierstrass.Curve, message: List<uint8>, dst: List<uint8>)
         -> weierstrass.Point {
         if (curve.id != weierstrass.CurveId.P256) {
             trap_with_message("invalid argument: P-256 hash-to-curve needs the P-256 group");

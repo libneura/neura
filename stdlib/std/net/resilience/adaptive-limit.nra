@@ -1,4 +1,4 @@
-let durations = import:Std.Time.Duration;
+import Std.Time.Duration as durations;
 
 /// @brief The contract of an adaptive concurrency limit: an estimate of how many requests may be in flight, updated
 /// from latency samples.
@@ -9,8 +9,8 @@ let durations = import:Std.Time.Duration;
 /// time with `rtt_noload` and moves the limit toward that point, so a filter that rejects requests above the limit
 /// sheds load as soon as downstream latency rises. `VegasLimit` and `GradientLimit` implement it, after the limits
 /// of the same names in Netflix's concurrency-limits library.
-/// @see [Std.Net.Resilience.AdaptiveLimit](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-AdaptiveLimit)
-#Since("0.3.0")
+/// @see [Std.Net.Resilience.AdaptiveLimit](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-AdaptiveLimit)
+.Since("0.3.0")
 export let AdaptiveLimit = module (
     /// @brief An adaptive concurrency limit.
     export let AdaptiveLimit = interface (

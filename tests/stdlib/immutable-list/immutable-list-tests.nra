@@ -1,11 +1,11 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let immutable_list = import:Std.Collections.ImmutableList;
-let list = import:Std.Collections.List;
-let lists = import:Std.Collections.Lists;
-let model_random = import:ModelRandom;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Collections.ImmutableList as immutable_list;
+import Std.Collections.ListView as list;
+import Std.Collections.Lists as lists;
+import ModelRandom as model_random;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 let ImmutableListTests = module (
     let compare = func(a: int, b: int) -> ordering.Ordering {
@@ -19,7 +19,7 @@ let ImmutableListTests = module (
     };
 
     export let test_copies_at_construction = func() -> void {
-        let source: int[list] = new([3, 1, 4]);
+        let source: List<int> = new([3, 1, 4]);
         let items = immutable_list.of<int>(source);
         source.append(1);
         source[0] = 9;
@@ -70,7 +70,7 @@ let ImmutableListTests = module (
         test.assert_equal_int32(1, walk.next());
         test.assert_equal_int32(4, walk.next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }
@@ -97,7 +97,6 @@ let ImmutableListTests = module (
         test.assert(!a.equals(immutable_list.of<int>(new([1]))));
         test.assert(!a.equals(immutable_list.of<int>(new([2, 1]))));
         test.assert(!a.equals(immutable_list.of<int64>(new([1, 2]))));
-        test.assert(!a.equals(nil));
         // Same elements, different class.
         let other = array_list.of<int>(new([1, 2]));
         test.assert(!a.equals(other));
@@ -106,7 +105,7 @@ let ImmutableListTests = module (
         test.assert_equal_int32(1, immutable_list.of<int>(new).hash_code() as int);
         test.assert_equal_string("[1, 2]", a.to_string());
         test.assert_equal_string("[]", immutable_list.of<string>(new).to_string());
-        let objects = immutable_list.of<class>(new([nil, a]));
+        let objects = immutable_list.of<class?>(new([nil, a]));
         test.assert_equal_string("[nil, [1, 2]]", objects.to_string());
         test.assert_equal_int32(1, objects.index_of(b));
     };
@@ -116,7 +115,7 @@ let ImmutableListTests = module (
         let random = model_random.seeded(99);
         let round = 0;
         while (round < 100) {
-            let model: int[list] = new;
+            let model: List<int> = new;
             let count = random.below(40);
             let i = 0;
             while (i < count) {
@@ -124,7 +123,7 @@ let ImmutableListTests = module (
                 i = i + 1;
             }
             let items = immutable_list.of<int>(model);
-            let view: list.List<int> = items;
+            let view: list.ListView<int> = items;
             test.assert_equal_int32(count, view.size());
             let operation = 0;
             while (operation < 100) {

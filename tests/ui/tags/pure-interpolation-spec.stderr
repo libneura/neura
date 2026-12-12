@@ -1,0 +1,38 @@
+error[E0917]: .Pure function 'label' is not pure: it reaches 'to_string', which uses an object's identity
+   --> $DIR/pure-interpolation-spec.nra:5:1
+    |
+  5 | .Pure
+    | ^^^^^ the function is marked .Pure here
+  6 | const label = func(n: int) -> string => $"value {n:>5} here";
+    |                                         -------------------- calls 'vformat'
+   ::: $ROOT/stdlib/std/io/console.nra:52:31
+    |
+ 48 |         formatting.try_vformat(pattern, args);
+    |         ------------------------------------- calls 'try_vformat'
+...
+ 52 |         result.expect<string>(try_vformat(pattern, args), "invalid format");
+    |                               -------------------------- calls 'try_vformat'
+   ::: $ROOT/stdlib/std/io/internal/formatting.nra:442:16
+    |
+ 74 |                     last field = replacement(values);
+    |                                  ------------------- calls 'replacement'
+...
+119 |             last text = render_value(values[index], spec);
+    |                         --------------------------------- calls 'render_value'
+...
+288 |             Argument.Object(object) => render_text(object_text(object), spec),
+    |                                                    ------------------- calls 'object_text'
+...
+442 |         return cursor.render(args);
+    |                ------------------- calls 'render'
+...
+465 |         return if (value == nil) "nil" else (value as class).to_string();
+    |                                             ---------------------------- calls 'to_string'
+   ::: <class>:1:1
+    = <class>:1:1: uses an object's identity here
+    |
+    = note: a .Pure function may allocate and trap, but it writes only objects it allocates, reads no reassignable state, and calls only pure functions
+    = help: an interpolation hole with a format specification is formatted by Std.Io.Console.vformat, which can call any class's to_string: turn the value into text before the interpolation and interpolate the text, or write the hole without a specification
+    = help: remove .Pure, or move the effect to the caller
+
+For more information about this error, try `neura explain E0917`.

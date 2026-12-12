@@ -2,12 +2,12 @@
 /// inputs: `reset` starts a new message without allocating, bytes are absorbed straight into the lanes, and
 /// the permutation is unrolled over the 25 lanes. Internal. The round constants are those of
 /// Std.Crypto.Internal.Keccak (printed by scripts/crypto-vectors/constants.py), and the results equal it.
-#Since("0.3.0")
+.Since("0.3.0")
 export let PqcKeccak = module (
     /// @brief A sponge with a fixed rate and domain byte, reused for many messages.
     export let Xof = class (
-        let lanes: uint64[list] = new;
-        let round_constants: uint64[list] = new([
+        let lanes: List<uint64> = new;
+        let round_constants: List<uint64> = new([
             1, 32898, 9223372036854808714, 9223372039002292224,
             32907, 2147483649, 9223372039002292353, 9223372036854808585,
             138, 136, 2147516425, 2147483658,
@@ -41,7 +41,7 @@ export let PqcKeccak = module (
         };
 
         /// @brief Absorbs the bytes. Traps with "invalid state: digest finished" once squeezing has started.
-        export let absorb = func(bytes: uint8[list]) {
+        export let absorb = func(bytes: List<uint8>) {
             if (squeezing) {
                 trap_with_message("invalid state: digest finished");
             }
@@ -56,8 +56,8 @@ export let PqcKeccak = module (
         };
 
         /// @brief Appends the next `count` output bytes to `out`.
-        export let squeeze_into = func(out: uint8[list], count: int) {
-            if (not squeezing) {
+        export let squeeze_into = func(out: List<uint8>, count: int) {
+            if (!squeezing) {
                 squeezing = true;
                 lanes[at >> 3] = lanes[at >> 3] ^ (domain << ((at & 7) * 8));
                 last end = rate - 1;
@@ -76,14 +76,14 @@ export let PqcKeccak = module (
         };
 
         /// @brief The next `count` output bytes.
-        export let squeeze = func(count: int) -> uint8[list] {
-            let out: uint8[list] = new;
+        export let squeeze = func(count: int) -> List<uint8> {
+            let out: List<uint8> = new;
             squeeze_into(out, count);
             return out;
         };
 
         /// @brief Keccak-f[1600] on the lanes, unrolled over the 25 lanes of a round.
-        let permute = func(s: uint64[list]) {
+        let permute = func(s: List<uint64>) {
             let a0 = s[0];
             let a1 = s[1];
             let a2 = s[2];
@@ -223,6 +223,6 @@ export let PqcKeccak = module (
             s[24] = a24;
         };
 
-        export let.override to_string = func -> string => "PqcKeccak.Xof";
+        export override let to_string = func -> string => "PqcKeccak.Xof";
     );
 );

@@ -1,3 +1,5 @@
-Class class(extra: int32)@typeof-edges.nra:16:30
-Nil nil
+Class Extended
+Enum Named?
+Enum Base?
+Class Only
 Class Only

@@ -2,7 +2,11 @@
 
 This note fixes the design of the 0.3.0 milestone that adds `defer`, `using`, generators that produce the standard library's `Sequence`, and a task-local event library. All four are about what happens when a block is left or a computation is suspended, so they share one representation of a block's exit. The note builds on [storage and construction](Storage030.md), whose regions are released at the same exits and whose `new func` and `new bound` the event library needs, and on [semantic facts and representations](Representation030.md), whose retention summaries decide what may escape. It is a design note in the sense of [the 0.3.0 baseline](Release030.md). Rows move to [Core language](../lang/CoreLanguage.md), [Resources and concurrency](../lang/ResourcesConcurrency.md), [Concurrency](../lang/Concurrency.md), [the standard library specification](../lang/Stdlib.md) and [Backend](../Backend.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch for the steps of the [order of work](#order-of-work) that the rows marked "implemented, proposed" belong to. The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; a row marked "implemented, proposed" is in the compiler and still awaits it. Later changes to a row are made here, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation).
+
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Core language](../lang/CoreLanguage.md) states the current form.
 
 None of this adds unwinding. A trap or `Process.exit` ends the run as it does today, and no deferred call, close or handler is promised after it. The collector never calls `close`.
 
@@ -252,7 +256,7 @@ Accepted unless marked *rejected*.
 33. `using (x = 1) { }`: rejected, `E0474`. `using (x = nil) { }`: rejected, `E0474`.
 34. `using` in a function that returns `void` or `int`: rejected, `E0473`. In a lambda that returns `Result<T>` inside such a function: accepted.
 35. An acquisition that returns `Err` through `?`: the function returns it; no close.
-36. An acquisition whose value is nil at run time: the nil-reference failure; no close.
+36. An acquisition whose value may be absent, a `C?`: E0474, since the binding's type must implement `Closeable`; the program tests it for nil and binds the present value, and an absent one runs no block and no close.
 37. A body that returns `Ok(v)` and a close that fails: the function returns the close error.
 38. A body that returns `Err(e)` and a close that fails: a `Context` error with cause `e`.
 39. Two nested `using` blocks where both closes fail after `Ok`: the inner error, then a `Context` around it from the outer close.

@@ -1,0 +1,10 @@
+error[E0464]: UniquePointer's with_mut cannot be taken as a function value
+  --> $DIR/callback-bound-method.nra:10:18
+   |
+10 |     let change = owner.with_mut;
+   |                  ^^^^^^^^^^^^^^ this would call with_mut with a callback that is not written at a call
+   |
+   = note: a with_read or with_mut callback is checked where it is written: it must not keep the target past the call, and a with_read callback must not change it
+   = help: call with_mut here, with a lambda or a named function
+
+For more information about this error, try `neura explain E0464`.

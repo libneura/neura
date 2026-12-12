@@ -1,24 +1,28 @@
-let channels = import:Std.Concurrent.Channel;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Hash as hashing;
+import * from Std.Net.Filter;
+import * from Std.Random.RandomSource;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief Traffic mirroring: a filter that copies a configurable share of requests to a shadow service and answers
 /// from the primary service only.
 ///
-/// Each request draws once from the injected `Std.Random.Random` (`next_int_below(10000)`); it is mirrored when the
-/// draw is below the rate in basis points (1 basis point is 0.01 %; `of_percent` converts). The shadow's answer is
-/// never returned to the caller and its errors do not affect the primary answer. Two forms exist, because a Neura
-/// task cannot outlive the scope that spawned it (Concurrency.md section 4) and a filter has no scope of its own
-/// that outlives a call:
+/// The draws show in which requests the shadow service receives, which others can observe: a generator that also gives
+/// values a peer must not predict, such as DNS query IDs or WebSocket masks, must be `SecureRandom.create()`, or give
+/// this one a generator of its own. A seeded `Random` makes the choice predictable; use it in tests.
+///
+/// Each request draws once from the injected `Std.Random.RandomSource` (`next_int_below(10000)`); it is mirrored when
+/// the draw is below the rate in basis points (1 basis point is 0.01 %; `of_percent` converts). The shadow's answer is
+/// never returned to the caller and its errors do not affect the primary answer. Two forms exist, because a Neura task
+/// cannot outlive the scope that spawned it (Concurrency.md section 4) and a filter has no scope of its own that
+/// outlives a call:
 ///
 /// - `ShadowFilter` never blocks the primary path. It offers each mirrored request to a bounded
 ///   `Std.Concurrent.Channel` with `try_send` and drops it when the channel is full or closed (counted in
 ///   `dropped`). The application runs `run_worker` as a task in its own scope, around the code that serves
 ///   requests; the worker calls the shadow function for each request it receives until the channel is closed. The
-///   request type must be transferable (Concurrency.md section 5.1): strings, numbers, records or `#Immutable`
+///   request type must be transferable (Concurrency.md section 5.1): strings, numbers, records or `.Immutable`
 ///   classes of such fields, not an HTTP request object with a mutable header map. The compiler reports a
 ///   violation at the program's use of the filter.
 /// - `ConcurrentShadowFilter` runs the shadow call as a task beside the primary call, inside one scope opened for
@@ -36,21 +40,21 @@ let.promote _ = import:Std.Net.Service;
 ///
 /// In both forms a trap in the shadow function ends the whole run, like any trap in any task (Concurrency.md
 /// section 4.2); a shadow that can fail should return `Err`, which is counted in `shadow_failures`.
-/// @see [Std.Net.Mesh.ShadowFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-ShadowFilter)
-#Since("0.3.0")
+/// @see [Std.Net.Mesh.ShadowFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-ShadowFilter)
+.Since("0.3.0")
 export let ShadowFilter = module (
     /// @brief The rate that mirrors every request, in basis points.
     export const AllBasisPoints: int = 10000;
 
     /// @brief Mirrors requests to a channel that a shadow worker drains; never waits.
-    #[Final, NotThreadSafe]
-    export let ShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const ShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The channel the mirrored requests are offered to.
         last sink: channels.Sender<Req>;
         /// @brief The share mirrored, 0 to 10000 basis points.
         last rate: int;
         /// @brief The source of the per-request decision.
-        last random: Random;
+        last random: RandomSource;
         /// @brief Requests offered and accepted by the channel.
         let mirrored_count: int64 = 0;
         /// @brief Requests selected but dropped because the channel was full or closed.
@@ -58,7 +62,7 @@ export let ShadowFilter = module (
 
         /// @brief A filter mirroring `basis_points` of 10000 requests to `queue`. A rate outside 0 to 10000 traps with
         /// "invalid argument: basis_points".
-        export let init = func(queue: channels.Sender<Req>, basis_points: int, source: Random) {
+        export const init = func(queue: channels.Sender<Req>, basis_points: int, source: RandomSource) {
             check_rate(basis_points);
             sink = queue;
             rate = basis_points;
@@ -66,7 +70,7 @@ export let ShadowFilter = module (
         };
 
         /// @brief Offers the request to the channel when selected, then calls `next` and returns its answer.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             if (random.next_int_below(AllBasisPoints) < rate) {
                 match (sink.try_send(request)) {
                     channels.TrySendOutcome.Sent => {
@@ -84,27 +88,27 @@ export let ShadowFilter = module (
         };
 
         /// @brief Requests handed to the channel so far.
-        #NoDiscard
-        export let mirrored = func -> int64 => mirrored_count;
+        .NoDiscard
+        export const mirrored = func -> int64 => mirrored_count;
 
         /// @brief Requests selected but dropped so far.
-        #NoDiscard
-        export let dropped = func -> int64 => dropped_count;
+        .NoDiscard
+        export const dropped = func -> int64 => dropped_count;
 
         /// @brief Text such as "ShadowFilter(500 bp, 3 mirrored, 1 dropped)".
-        export let.override to_string = func -> string => "ShadowFilter(" .. rate.to_string() .. " bp, "
-            .. mirrored_count.to_string() .. " mirrored, " .. dropped_count.to_string() .. " dropped)";
+        export override const to_string = func -> string => "ShadowFilter(" + rate.to_string() + " bp, "
+            + mirrored_count.to_string() + " mirrored, " + dropped_count.to_string() + " dropped)";
     );
 
     /// @brief Mirrors requests to a shadow task that runs beside the primary call; returns after both.
-    #[Final, NotThreadSafe]
-    export let ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const ConcurrentShadowFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The shadow function, run as a task.
         last shadow: func(Req) -> Result<Resp>;
         /// @brief The share mirrored, 0 to 10000 basis points.
         last rate: int;
         /// @brief The source of the per-request decision.
-        last random: Random;
+        last random: RandomSource;
         /// @brief Shadow calls made.
         let mirrored_count: int64 = 0;
         /// @brief Shadow calls that returned Err.
@@ -112,7 +116,7 @@ export let ShadowFilter = module (
 
         /// @brief A filter mirroring `basis_points` of 10000 requests to `target`. A rate outside 0 to 10000 traps with
         /// "invalid argument: basis_points".
-        export let init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: Random) {
+        export const init = func(target: func(Req) -> Result<Resp>, basis_points: int, source: RandomSource) {
             check_rate(basis_points);
             shadow = target;
             rate = basis_points;
@@ -121,7 +125,7 @@ export let ShadowFilter = module (
 
         /// @brief When selected, spawns the shadow call, calls `next` in this task, waits for the shadow, and
         /// returns the primary answer; otherwise just calls `next`.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             if (random.next_int_below(AllBasisPoints) >= rate) {
                 return next.call(request);
             }
@@ -142,35 +146,35 @@ export let ShadowFilter = module (
         };
 
         /// @brief Shadow calls made so far.
-        #NoDiscard
-        export let mirrored = func -> int64 => mirrored_count;
+        .NoDiscard
+        export const mirrored = func -> int64 => mirrored_count;
 
         /// @brief Shadow calls that returned Err so far.
-        #NoDiscard
-        export let shadow_failures = func -> int64 => failed_count;
+        .NoDiscard
+        export const shadow_failures = func -> int64 => failed_count;
 
         /// @brief Text such as "ConcurrentShadowFilter(500 bp, 3 mirrored, 0 failed)".
-        export let.override to_string = func -> string => "ConcurrentShadowFilter(" .. rate.to_string() .. " bp, "
-            .. mirrored_count.to_string() .. " mirrored, " .. failed_count.to_string() .. " failed)";
+        export override const to_string = func -> string => "ConcurrentShadowFilter(" + rate.to_string() + " bp, "
+            + mirrored_count.to_string() + " mirrored, " + failed_count.to_string() + " failed)";
     );
 
     /// @brief What a shadow worker did before its channel closed.
-    #[Final, Immutable]
-    export let WorkerReport = class (
+    .[Immutable]
+    export const WorkerReport = class (
         /// @brief Requests passed to the shadow function.
         export last handled: int64;
         /// @brief Of those, the calls that returned Err.
         export last failed: int64;
 
         /// @brief A report.
-        export let init = func(count: int64, failures: int64) {
+        export const init = func(count: int64, failures: int64) {
             handled = count;
             failed = failures;
         };
 
         /// @brief Equal when both counts are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: WorkerReport) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: WorkerReport) {
                 return false;
             }
             return handled == that.handled
@@ -178,17 +182,17 @@ export let ShadowFilter = module (
         };
 
         /// @brief Combines the counts.
-        export let.override hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine((handled & 4294967295) as uint32, (failed & 4294967295) as uint32);
 
         /// @brief Text such as "WorkerReport(3 handled, 1 failed)".
-        export let.override to_string = func -> string =>
-            "WorkerReport(" .. handled.to_string() .. " handled, " .. failed.to_string() .. " failed)";
+        export override const to_string = func -> string =>
+            "WorkerReport(" + handled.to_string() + " handled, " + failed.to_string() + " failed)";
     );
 
     /// @brief Calls `shadow` for each request received from `queue`, in order, until the channel is closed (or this
     /// task is cancelled); run it with `spawn` in the scope that serves requests.
-    #NoDiscard
+    .NoDiscard
     export let run_worker = func<Req, Resp>(queue: channels.Receiver<Req>, shadow: func(Req) -> Result<Resp>)
         -> WorkerReport {
         let handled: int64 = 0;
@@ -217,8 +221,8 @@ export let ShadowFilter = module (
     };
 
     /// @brief A non-blocking filter mirroring `percent` % (0 to 100) of requests to `queue`.
-    #NoDiscard
-    export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: Random)
+    .NoDiscard
+    export let of_percent = func<Req, Resp>(queue: channels.Sender<Req>, percent: int, random: RandomSource)
         -> ShadowFilter<Req, Resp> {
         if (percent < 0 || percent > 100) {
             trap_with_message("invalid argument: percent");
@@ -227,9 +231,9 @@ export let ShadowFilter = module (
     };
 
     /// @brief A concurrent filter mirroring `percent` % (0 to 100) of requests to `shadow`.
-    #NoDiscard
-    export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int, random: Random)
-        -> ConcurrentShadowFilter<Req, Resp> {
+    .NoDiscard
+    export let concurrent_percent = func<Req, Resp>(shadow: func(Req) -> Result<Resp>, percent: int,
+        random: RandomSource) -> ConcurrentShadowFilter<Req, Resp> {
         if (percent < 0 || percent > 100) {
             trap_with_message("invalid argument: percent");
         }

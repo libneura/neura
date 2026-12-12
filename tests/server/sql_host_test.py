@@ -30,6 +30,8 @@ import threading
 import time
 from pathlib import Path
 
+import curl_request
+
 FAILURES = []
 SKIP = 77
 # Windows (docs/design/Windows030.md, W34): the host runs in a process group
@@ -117,11 +119,9 @@ def run_host(args, image, *options, env=None, timeout=120):
 def call(args, port, method, path, body=None, timeout=CALL_TIMEOUT):
     """One request: with curl when the build found it, otherwise with http.client."""
     if args.curl:
-        command = [args.curl, "-s", "-S", "--max-time", str(timeout), "-X", method, "-o", "-", "-w",
-                   "\n%{http_code}", f"http://127.0.0.1:{port}{path}"]
-        if body is not None:
-            command += ["--data-binary", body]
-        result = subprocess.run(command, capture_output=True, timeout=timeout + 10)
+        # The request is a configuration file (curl_request.py says why).
+        result = curl_request.run(args.curl, args.work, f"http://127.0.0.1:{port}{path}", method=method, body=body,
+                                  write_out="\n%{http_code}", timeout=timeout)
         text, _, code = result.stdout.rpartition(b"\n")
         return int(code or b"0"), text
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
@@ -252,6 +252,23 @@ def probe_journey(args, port, label, host=None):
     check(status == 200 and body == b"1000", f"{label} a 1,000-byte parameter: {status} {body!r}")
     status, body = call(args, port, "GET", "/big?1100000")
     check(status == 200 and body == b"sql.too_large", f"{label} a parameter beyond the channel's frame: {status} {body!r}")
+    if host is not None and "sqlite" in label:
+        # A value the channel could not carry is not built in the host.
+        status, body = call(args, port, "GET", "/blob?1000000")
+        check(status == 200 and body == b"1000000", f"{label} a 1,000,000-byte value: {status} {body!r}")
+        for size in ("1000001", "999999999"):
+            status, body = call(args, port, "GET", f"/blob?{size}")
+            check(status == 200 and body == b"sql.too_large", f"{label} a {size}-byte value: {status} {body!r}")
+    if host is not None and "sqlite" not in label:
+        # libpq receives a whole row; one above the bound on one value is
+        # refused and its connection closed, and the pool's one connection
+        # is opened again for the next request.
+        status, body = call(args, port, "GET", "/repeat?1000")
+        check(status == 200 and body == b"1000", f"{label} a 1,000-byte text: {status} {body!r}")
+        status, body = call(args, port, "GET", "/repeat?2000000")
+        check(status == 200 and body == b"sql.too_large", f"{label} a 2,000,000-byte row: {status} {body!r}")
+        status, body = call(args, port, "GET", "/count")
+        check(status == 200 and body == b"1", f"{label} the pool works after the row: {status} {body!r}")
     status, body = call(args, port, "GET", "/pool?main")
     check(status == 200, f"{label} pool lookup: {status} {body!r}")
     status, body = call(args, port, "GET", "/pool?other")
@@ -293,7 +310,7 @@ def test_sqlite_probes(args):
     env = {**os.environ, "SQLPROBE_sql.main.url": "leak", "SQLPROBE_sql.main.password": "leak"}
     host = Host(args, image, "--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main=sqlite:{database}",
                 "--config", "sql.main.max_connections=1", "--config", "sql.main.acquire_timeout=1",
-                "--config-env-prefix", "SQLPROBE_", env=env)
+                "--config", "sql.memory_bytes=33554432", "--config-env-prefix", "SQLPROBE_", env=env)
     try:
         probe_journey(args, host.port, "sqlite", host)
         started = time.time()
@@ -426,10 +443,13 @@ def test_without_pools(args):
     check(result.returncode == 1 and "unknown SQL setting sql.main.colour" in result.stderr
           and "url is sqlite:<path> or a postgresql:// URI" in result.stderr,
           f"every configuration problem is listed: {result.stderr}")
-    if os.name == "nt":
+    # A Windows build without the provider refuses a PostgreSQL pool. No
+    # Windows build has the provider yet: cmake/windows/ has no
+    # neura_windows_postgres hook, so NEURA_ENABLE_POSTGRES cannot be set.
+    if os.name == "nt" and not args.postgres_build:
         result = run_host(args, image, "--listen", "127.0.0.1:0", "--sql-pool",
                           "main=postgresql://127.0.0.1:5432/probe")
-        check(result.returncode == 1 and "the PostgreSQL provider is unavailable on Windows in Neura 0.3.0" in result.stderr,
+        check(result.returncode == 1 and "this build has no PostgreSQL adapter (a Windows limit of 0.3.1)" in result.stderr,
               f"PostgreSQL is refused: {result.stderr}")
 
 
@@ -443,12 +463,12 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def make_certificates(openssl, directory):
+def make_certificates(openssl, directory, ca_name="neura-sql-test-ca"):
     """A CA and a server certificate for localhost and 127.0.0.1, signed by it."""
     directory.mkdir(parents=True, exist_ok=True)
     run = lambda *command: subprocess.run([openssl, *command], cwd=directory, capture_output=True, check=True)
     run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.crt", "-days", "2",
-        "-subj", "/CN=neura-sql-test-ca")
+        "-subj", f"/CN={ca_name}")
     run("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "server.key", "-out", "server.csr",
         "-subj", "/CN=localhost")
     (directory / "server.ext").write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\n")
@@ -531,6 +551,27 @@ def test_postgres(args):
             applied = server.psql("SELECT version || ':' || name FROM neura_migrations ORDER BY version", "parts")
             check(applied.stdout.split() == ["1:create_parts", "2:add_note"], f"{label} neura_migrations: {applied.stdout!r}")
 
+            # A pool's password variable, and libpq's PG* variables, stay in
+            # the host: a program granted --allow-env cannot read them (an
+            # ordinary variable it can), and Context.config does not read them
+            # under the configuration prefix. The pool's settings come from a
+            # file here, as --config-file gives them.
+            settings = Path(args.work) / "pool-settings.conf"
+            settings.write_text("sql.main.password_env=NEURA_SQL_TEST_PASSWORD\n")
+            planted = {**env, "PGPASSWORD": PG_PASSWORD, "PROBE_PLAIN": "plain"}
+            host = Host(args, probe, "--allow-env", "--config-env-prefix", "NEURA_SQL_TEST_", "--sql-pool",
+                        f"main={server.url('probe')}", "--config-file", str(settings), env=planted)
+            try:
+                status, body = call(args, host.port, "GET", "/env?PROBE_PLAIN")
+                check(status == 200 and body == b"plain", f"{label}: an ordinary variable: {status} {body!r}")
+                for name in ("NEURA_SQL_TEST_PASSWORD", "PGPASSWORD"):
+                    status, body = call(args, host.port, "GET", f"/env?{name}")
+                    check(status == 404, f"{label}: {name} reached a worker: {status}")
+                status, body = call(args, host.port, "GET", "/config?PASSWORD")
+                check(body == b"none", f"{label}: a password variable read as configuration: {body!r}")
+            finally:
+                host.stop()
+
             host = Host(args, probe, "--request-timeout", str(PROBE_DEADLINE), "--sql-pool", f"main={server.url('probe')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
                         "--config", "sql.main.max_connections=1", "--config", "sql.main.acquire_timeout=1",
@@ -548,7 +589,7 @@ def test_postgres(args):
                   f"{label}: a password in the URL is refused: {result.stderr}")
             result = run_host(args, probe, "--listen", "127.0.0.1:0", "--sql-pool",
                               "main=postgresql://postgres@db.example.com/probe?sslmode=disable")
-            check(result.returncode == 1 and "allowed only for a loopback host" in result.stderr,
+            check(result.returncode == 1 and "allowed only when the url names only loopback hosts" in result.stderr,
                   f"{label}: sslmode lowered for a remote host: {result.stderr}")
             result = run_host(args, probe, "--listen", "127.0.0.1:0", "--sql-pool",
                               f"main=postgresql://postgres@127.0.0.1:{server.port}/probe",
@@ -559,31 +600,46 @@ def test_postgres(args):
             server.stop()
         if not args.openssl:
             continue
-        # verify-full against a server with TLS: the CA the URL names, the
-        # host name in the certificate, and a CA that did not sign it.
+        # verify-full against a server with TLS: check both certificate
+        # identities, then try trust anchors with an unrelated subject and
+        # with the actual issuer's subject but a freshly generated key.
         certificates = Path(args.work) / "pg-certificates"
-        shutil.rmtree(certificates, ignore_errors=True)
+        unrelated_ca = Path(args.work) / "pg-unrelated-ca"
+        same_subject_ca = Path(args.work) / "pg-same-subject-ca"
+        for directory in (certificates, unrelated_ca, same_subject_ca):
+            shutil.rmtree(directory, ignore_errors=True)
         make_certificates(args.openssl, certificates)
-        other = Path(args.work) / "pg-other-ca"
-        shutil.rmtree(other, ignore_errors=True)
-        make_certificates(args.openssl, other)
+        make_certificates(args.openssl, unrelated_ca, "neura-sql-unrelated-ca")
+        make_certificates(args.openssl, same_subject_ca)
         server = Postgres(version, image, certificates)
         try:
-            for host_name, ca, expected in (("localhost", certificates, True), ("127.0.0.1", certificates, True),
-                                            ("localhost", other, False)):
+            for host_name, ca in (("localhost", certificates), ("127.0.0.1", certificates),
+                                  ("localhost", unrelated_ca), ("localhost", same_subject_ca)):
                 url = (f"main=postgresql://postgres@{host_name}:{server.port}/postgres"
                        f"?sslrootcert={ca / 'ca.crt'}")
                 tls = Host(args, probe, "--sql-pool", url, "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",
                            env=env, expect_ready=False)
                 try:
-                    if expected:
+                    if ca == certificates:
                         check(tls.ready, f"{label}: verify-full over TLS to {host_name}: {tls.stderr()}")
                         if tls.ready:
                             status, body = call(args, tls.port, "POST", "/setup")
                             check(status == 200, f"{label}: a statement over TLS: {status} {body!r}")
                     else:
-                        check(not tls.ready and "certificate verify failed" in tls.stderr(),
-                              f"{label}: a certificate from another CA is refused: {tls.stderr()}")
+                        diagnostics = tls.stderr()
+                        # The connection must not become ready and libpq must report
+                        # an SSL error for it. An unrelated CA is refused by the
+                        # chain check: "certificate verify failed". A CA with the
+                        # server certificate's issuer name and another key makes
+                        # OpenSSL check the signature with the wrong public key,
+                        # and which RSA error comes out depends on the random key
+                        # bytes ("invalid padding", "data too large for modulus",
+                        # "rsa lib", "block type is not 01", ...), so that case
+                        # accepts any SSL error and the list is only examples.
+                        lowered = diagnostics.lower()
+                        wanted = "ssl error: certificate verify failed" if ca == unrelated_ca else "ssl error:"
+                        check(not tls.ready and wanted in lowered,
+                              f"{label}: verify-full refuses {ca.name}: {diagnostics}")
                 finally:
                     tls.stop()
         finally:

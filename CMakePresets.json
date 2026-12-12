@@ -49,15 +49,34 @@
       }
     },
     {
+      "name": "windows-server-components",
+      "hidden": true,
+      "description": "TLS and HTTP/2 over the pinned static OpenSSL 4.1 and nghttp2 that packaging/build-server-components.ps1 builds into $env{NEURA_SERVER_COMPONENTS}; PostgreSQL stays a Windows limit of 0.3.1",
+      "cacheVariables": {
+        "NEURA_ENABLE_SERVER_TLS": "ON",
+        "OPENSSL_ROOT_DIR": "$env{NEURA_SERVER_COMPONENTS}/openssl",
+        "OPENSSL_USE_STATIC_LIBS": "ON",
+        "NEURA_ENABLE_SERVER_HTTP2": "ON",
+        "NEURA_NGHTTP2_ROOT": "$env{NEURA_SERVER_COMPONENTS}/nghttp2",
+        "NEURA_COMPONENT_LICENSES": "$env{NEURA_SERVER_COMPONENTS}/licenses",
+        "NEURA_SERVER_TEST_OPENSSL": "$env{NEURA_SERVER_COMPONENTS}/openssl/bin/openssl.exe",
+        "NEURA_SERVER_TEST_CURL": "$env{NEURA_SERVER_TEST_CURL}",
+        "NEURA_ENABLE_POSTGRES": "OFF"
+      }
+    },
+    {
+      "name": "windows-msvc-tls",
+      "displayName": "Windows x86-64, MSVC, Release, with TLS and HTTP/2",
+      "description": "windows-msvc with the server components; set NEURA_SERVER_COMPONENTS to the prefix of build-server-components.ps1. A separate Tier 1 job until the Winsock TLS branches pass, then folded into windows-msvc",
+      "inherits": ["windows-msvc", "windows-server-components"]
+    },
+    {
       "name": "windows-release",
       "displayName": "Windows x86-64 release archives",
-      "description": "Portable Windows 0.3.0 archives; TLS, HTTP/2 and PostgreSQL are deferred to 0.3.1",
-      "inherits": "windows-msvc",
+      "description": "Portable Windows archives with TLS and HTTP/2 over the pinned server components (NEURA_SERVER_COMPONENTS); PostgreSQL is a Windows limit of 0.3.1",
+      "inherits": ["windows-msvc", "windows-server-components"],
       "cacheVariables": {
-        "NEURA_PORTABLE_RELEASE": "ON",
-        "NEURA_ENABLE_SERVER_TLS": "OFF",
-        "NEURA_ENABLE_SERVER_HTTP2": "OFF",
-        "NEURA_ENABLE_POSTGRES": "OFF"
+        "NEURA_PORTABLE_RELEASE": "ON"
       }
     }
   ],
@@ -66,6 +85,7 @@
     { "name": "windows-msvc", "configurePreset": "windows-msvc" },
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },
     { "name": "windows-clang-cl", "configurePreset": "windows-clang-cl" },
+    { "name": "windows-msvc-tls", "configurePreset": "windows-msvc-tls" },
     { "name": "windows-release", "configurePreset": "windows-release" }
   ],
   "testPresets": [
@@ -78,6 +98,7 @@
     { "name": "windows-msvc", "inherits": "windows-base", "configurePreset": "windows-msvc" },
     { "name": "windows-msvc-debug", "inherits": "windows-base", "configurePreset": "windows-msvc-debug" },
     { "name": "windows-clang-cl", "inherits": "windows-base", "configurePreset": "windows-clang-cl" },
+    { "name": "windows-msvc-tls", "inherits": "windows-base", "configurePreset": "windows-msvc-tls" },
     { "name": "windows-release", "inherits": "windows-base", "configurePreset": "windows-release" }
   ]
 }

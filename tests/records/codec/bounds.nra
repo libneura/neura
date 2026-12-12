@@ -1,20 +1,20 @@
 // Integer bounds, the input bound, nesting and two independent codecs of one
 // record (docs/design/Records030.md, edge cases 128, 133 and 136).
-let json = import:Std.Encoding.Json;
-let errors = import:Std.Core.Error;
-let strings = import:Std.Text.Strings;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Core.Error as errors;
+import Std.Text.Strings as strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
 
-let Wide = record (low: int64, high: int64, zero: uint64, top: uint64, small: int8);
+const Wide = record (low: int64, high: int64, zero: uint64, top: uint64, small: int8);
 let WideJson = derive json.Codec<Wide>;
 let PinnedJson = derive json.Codec<Wide> {
     field Wide.low: "min";
     field Wide.top: "max";
 };
 
-let result_line = func<T>(value: Result<T>) {
+const result_line = func<T>(value: Result<T>) {
     match (value) {
         Result.Ok(_) => {
             console.print_line("ok");
@@ -35,20 +35,20 @@ let result_line = func<T>(value: Result<T>) {
     }
 };
 
-let text_of = func(value: Result<string>) -> string => match (value) {
+const text_of = func(value: Result<string>) -> string => match (value) {
     Result.Ok(text) => text,
     Result.Err(_) => "error",
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        last wide = new Wide(-9223372036854775808, 9223372036854775807, 0, 18446744073709551615, -128);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last wide = Wide(-9223372036854775808, 9223372036854775807, 0, 18446744073709551615, -128);
         last encoded = text_of(WideJson.encode(wide));
         console.print_line(encoded);
         console.print_line(text_of(PinnedJson.encode(wide)));
         match (WideJson.decode(encoded)) {
             Result.Ok(decoded) => {
-                console.print_line(decoded.equals(wide) ? "round trip" : "changed");
+                console.print_line(if (decoded.equals(wide)) "round trip" else "changed");
             },
             Result.Err(_) => {
                 return program.ExitCode.Failure;

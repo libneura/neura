@@ -1,0 +1,22 @@
+error[E0911]: record 'Pair' is internal to its library
+  --> $DIR/internal-inferred-record.nra:4:34
+   |
+ 4 | let total: int32 = kit.take_pair(new(1, 2));
+   |                                  ^^^^^^^^^ used outside the library that declares it
+  ::: $DIR/acme/kit.nra:13:5
+   |
+13 |     .Internal
+   |     --------- 'Pair' is marked internal here
+   |
+   = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories
+
+error[E0585]: a record is constructed without 'new'
+ --> $DIR/internal-inferred-record.nra:4:34
+  |
+4 | let total: int32 = kit.take_pair(new(1, 2));
+  |                                  ^^^ this 'new' would construct the record Pair
+  |
+  = help: write the record's name in place of 'new', as in 'Point(1, 2)'
+
+Some errors have detailed explanations: E0585, E0911.
+For more information about an error, try `neura explain E0585`.

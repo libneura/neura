@@ -1,0 +1,23 @@
+// A borrow of a local held in an enum payload and stored in a class field outlives its frame (E0452), as the
+// borrow itself would. Before, the payload hid it: the program built and its read trapped.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Slot = enum (Empty, Borrow(&int));
+
+let Holder = class (
+    export let slot: Slot = Slot.Empty;
+
+    export let keep = func() {
+        let local: int = 41;
+        instance.slot = Slot.Borrow(&local);
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        holder.keep();
+        return program.ExitCode.Ok;
+    };
+);

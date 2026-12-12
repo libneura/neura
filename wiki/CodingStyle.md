@@ -1,7 +1,7 @@
 <!-- Generated from docs/style/CodingStyle.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Neura Coding Style Guide
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 This document defines the coding style and naming conventions for Neura (`.nra`) code: examples, fixtures, the standard library, and programs. The standard library follows it, so where the guide is silent, write what the library does. Following one style keeps the code consistent, readable, and maintainable across the repository.
 
@@ -21,7 +21,7 @@ This document defines the coding style and naming conventions for Neura (`.nra`)
 | **Variables, fields, and `last` bindings** | `snake_case` | `default_level`, `show_timestamp`, `entry_count` |
 | **Function Parameters** | `snake_case` | `message`, `user_id`, `max_buffer_size` |
 | **Import Aliases** | `snake_case` / short | `console`, `program`, `net_client` |
-| **Tags** | `PascalCase`, as registered | `#Deprecated`, `#NoDiscard`, `#Since("0.2.0")` |
+| **Tags** | `PascalCase`, as registered | `.Deprecated`, `.NoDiscard`, `.Since("0.2.0")` |
 | **Source Files** | `kebab-case.nra` | `hello-world.nra`, `module-interface.nra` |
 
 ---
@@ -64,11 +64,11 @@ export let NetworkBuffer = class (
 Both enum type names and their variants must use `PascalCase`:
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
-let HttpMethod = enum (Get, Post, Delete);
+const HttpMethod = enum (Get, Post, Delete);
 
-let status = func -> program.ExitCode => program.ExitCode.Ok;
+const status = func -> program.ExitCode => program.ExitCode.Ok;
 ```
 
 #### Constants (`PascalCase`)
@@ -84,7 +84,7 @@ const DefaultTimeoutMs = 5000;
 All function definitions, exported routines, and class methods must use `snake_case`:
 <!-- example: check -->
 ```neura
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Logging = module (
     export let log = func(message: string) -> void;
@@ -96,7 +96,7 @@ let Logging = module (
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -117,7 +117,7 @@ export let Config = class (
 );
 
 // Local variables
-let describe = func(config: Config) -> string {
+const describe = func(config: Config) -> string {
     last retries = config.retry_limit.to_string();
     let text = prefix + ": " + retries;
     if (config.show_timestamp) {
@@ -131,15 +131,15 @@ let describe = func(config: Config) -> string {
 An import alias shares its file's scope with the members the file declares. Choose an alias that no member of the file uses, such as `hashing` for `Std.Core.Hash` in a module that exports its own `hash` function:
 <!-- example: check -->
 ```neura
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
 ```
 
 #### Function Parameters (`snake_case`)
-All function parameters must use `snake_case`. Parameters of one type may share it as a group, `func(width, height: int)`. In a constructor written with assignments, a parameter that would have the name of a field it initializes takes another name, so that the constructor can assign the field by its bare name; the [`=> set` shorthand](ObjectLifecycle#constructor-shorthand) needs no such renaming:
+All function parameters must use `snake_case`. Parameters of one type may share it as a group, `func(width, height: int)`. In a constructor written with assignments, a parameter that would have the name of a field it initializes takes another name, so that the constructor can assign the field by its bare name; a [class header](Types#class-headers) needs no such renaming:
 <!-- example: check -->
 ```neura
-let format_log = func(log_message: string, log_level: int) -> string {
+const format_log = func(log_message: string, log_level: int) -> string {
     return "[" + log_level.to_string() + "] " + log_message;
 };
 ```
@@ -151,7 +151,7 @@ let format_log = func(log_message: string, log_level: int) -> string {
 - **Source Files**: Name source files in `kebab-case` with the `.nra` extension (e.g., `hello-world.nra`, `module-interface.nra`).
 - **Directories**: Use lowercase or `kebab-case` for directory names (e.g., `examples/hello-world/`, `docs/style/`).
 - **One Primary Module per File**: In general, files should represent a single primary module or a set of closely related components.
-- **Imports first**: Put the file's imports at its top, one per line, before any declaration.
+- **Imports first**: Put the file's import statements at its top, one per line, before any declaration. Write `import Std.Io.Console as console;` with a `snake_case` alias for a module you call through, and `import Std.Io.Console;` when the module's own name reads well at the use site. Promote with `import { ... } from` when a few names are used often, and keep `import * from` for a module whose exports the file uses throughout.
 
 ---
 
@@ -184,7 +184,7 @@ let format_log = func(log_message: string, log_level: int) -> string {
 - **Statement blocks take no `;`**: the bodies of `if`, `else`, `while`, `for`, `do`, `match` statements, `scope`, `select`, and a bare `{ }` block end at `}`.
   <!-- example: check -->
   ```neura
-  let console = import:Std.Io.Console;
+  import Std.Io.Console as console;
 
   let Report = module (
       export let print_all = func(lines: string[]) {
@@ -211,14 +211,14 @@ Choose the introducer by how often the binding is assigned:
 
 - **Prefer `last` to `let`** for every local and field that is not reassigned. A reader then knows the value does not change, and the compiler checks it. The standard library writes almost every local this way.
 - **Prefer a deferred `last` to a placeholder.** When a branch chooses the value, declare `last x: T;` and assign it in each branch instead of initializing a `let` with a value that is overwritten.
-- **Keep `const` for named constants**, not for locals. A destructuring declaration is the exception: `last` does not destructure, so write `const [a, b] = pair;` for constant names from a tuple.
+- **Keep `const` for named constants**, not for locals. A destructuring declaration is the exception: `last` does not destructure, so write `const (a, b) = pair;` for constant names from a tuple.
 - A `last` or `const` binding to an object still lets the object change; it fixes only the binding.
 
 <!-- example: check -->
 ```neura
 const DefaultTimeoutMs = 1000;
 
-let timeout_ms = func(retrying: bool, attempts: int) -> int {
+const timeout_ms = func(retrying: bool, attempts: int) -> int {
     last base: int;
     if (retrying) {
         base = 5000;
@@ -280,18 +280,15 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 
   let origin: Point = new;
   let corner = new Point(3, 4);
-  let [start, end]: [Point, Point] = new, new(10, 10);
+  let start, end: Point = new, new(10, 10);
   ```
-- When a constructor only stores each parameter in the field of the same name, write the shorthand `init = func(x, y: int) => set;` and give the parameters the fields' names. Otherwise name the parameters of `init` differently from the fields they set (`left`, not `x`), so the body assigns each field by its bare name.
+- When a constructor only stores each parameter in a field, write a [class header](Types#class-headers), `class (x: int, y: int)`, instead of the fields and the constructor. Otherwise name the parameters of `init` differently from the fields they set (`left`, not `x`), so the body assigns each field by its bare name.
 
-### Anonymous Classes
-- Use an anonymous class for a small group of fields that one or two places pass around, and a named class for anything with methods or used across modules. An anonymous class with accessors or `const` or `last` fields suits a single value, such as one settings object; it is a class of its own, so no other place can name its type. Lay out a multi-line anonymous class like a class definition, with the closing parenthesis on its own line:
+### Anonymous Records
+- Use an anonymous record for a small group of values that one or two places pass around or return together, and a named record or class for anything with methods, tags, or used across modules. Write the fields of a short record on one line; break a long one after each field, with the closing parenthesis or brace on its own line:
   <!-- example: check -->
   ```neura
-  let settings: class (
-      export let retries: int = 3;
-      export let verbose: bool = false;
-  ) = new;
+  const limits = func() -> record (retries: int, verbose: bool) => record { retries: 3, verbose: false };
   ```
 
 ---
@@ -299,13 +296,13 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 ## 6. Tags
 
 - Write [tags](Tags) on their own lines directly above the declaration, after its documentation comment, at the declaration's indentation.
-- Put several short tags in one `#[...]` group, and give a tag with long arguments a line of its own:
+- Put several short tags in one `.[...]` group, and give a tag with long arguments a line of its own:
   <!-- example: check -->
   ```neura
   let Shapes = module (
       /// The area of a square of the given width.
-      #[Since("0.2.0"), Stable]
-      #Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
+      .[Since("0.2.0"), Stable]
+      .Deprecated(as_of: "0.3.0", use_instead: area, reason: "it takes the width twice")
       export let square_area = func(width: int32, height: int32) -> int32 {
           return width * height;
       };
@@ -315,12 +312,12 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
       };
   );
   ```
-- Tag an enum variant or a parameter on the same line, before its name: `#Likely Ready,` and `func(#Unit("ms") timeout: int64)`.
+- Tag an enum variant or a parameter on the same line, before its name: `.Likely Ready,` and `func(.Unit("ms") timeout: int64)`.
 - On a field with accessor clauses, the tags go above the field and the clauses stay indented under it; never put a tag between the field and its clauses:
   <!-- example: check -->
   ```neura
   let Meter = class (
-      #Unit("mm")
+      .Unit("mm")
       export let reading: int = 0;
           | get: reading;
           | set: {
@@ -329,24 +326,23 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
               }
           };
 
-      #Deprecated(use_instead: reading)
+      .Deprecated(use_instead: reading)
       export let raw: int = 0;
   );
   ```
 - **Tags on public API.** The standard library tags its exported declarations this way, and a library should do the same:
-  - `#Since("<version>")` on each module, on each exported type, and on each member added after the module's first release.
-  - `#Final` on a class that is not designed to be extended: value classes, resource handles, and most classes of a library.
-  - `#NoDiscard` on a function whose result must be used: a `Result` or `Optional`, a new value that the call computes, or a resource handle that must be closed. On a class, it covers every call that returns the class; give a `reason` when it is not obvious.
-  - `#Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
-  - `#Internal` on a declaration that the other modules of the library use and its users must not.
-- Avoid tags on the members of an anonymous class that should stay fields-only: a tag makes the body a class of its own, so it no longer matches the same fields written elsewhere. Declare a named class when its fields need tags.
-- Write `#Pure`, `#Immutable`, `#ThreadSafe`, and `#Synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
-- Mark a class `#Synchronized` when every exported method should take the guard, rather than tagging each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
+  - `.Since("<version>")` on each module, on each exported type, and on each member added after the module's first release.
+  - `const` on a class that is not designed to be extended: value classes, resource handles, and most classes of a library.
+  - `.NoDiscard` on a function whose result must be used: a `Result` or `Optional`, a new value that the call computes, or a resource handle that must be closed. On a class, it covers every call that returns the class; give a `reason` when it is not obvious.
+  - `.Deprecated(as_of:, use_instead:, reason:)` before removing a declaration, with `use_instead` naming the replacement so that `neura check --fix` can apply it.
+  - `.Internal` on a declaration that the other modules of the library use and its users must not.
+- Declare a named record or class when its fields need tags: an anonymous record's fields take documentation tags only.
+- Write `.Pure`, `.Immutable`, `.ThreadSafe`, and `synchronized` where the property is part of a declaration's contract, such as an exported function of a library or a class that tasks share; the compiler checks each one, so the tag documents a promise that holds. Do not tag a function only to help the optimizer, which infers purity on its own.
+- Mark a class `synchronized` when every exported method should take the guard, rather than marking each method, and keep a monitor's methods short: a method that waits holds its guard. Keep a collection that tasks share in a `Std.Concurrent.Guarded` field or with an owner task:
   <!-- example: check -->
   ```neura
   /// A count that tasks share.
-  #Synchronized
-  let Hits = class (
+  synchronized let Hits = class (
       let count: int64 = 0;
 
       export let record = func() -> int64 {
@@ -358,7 +354,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
   );
 
   /// A value that tasks share without a guard.
-  #Immutable
+  .Immutable
   let Point = class (
       export last x: int32;
       export last y: int32;
@@ -369,7 +365,7 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
       };
   );
   ```
-- Discard a `#NoDiscard` result on purpose with `let _ = call();`, not by silencing the warning.
+- Discard a `.NoDiscard` result on purpose with `let _ = call();`, not by silencing the warning.
 
 ---
 
@@ -378,11 +374,11 @@ let timeout_ms = func(retrying: bool, attempts: int) -> int {
 - Place comments above the relevant code or inline with a single space after code:
   <!-- example: check -->
   ```neura
-  let program = import:Std.Program;
+  import Std.Program as program;
 
   let HelloWorld = module:program.Entry ( // Inherits from Std.Program.Entry
       // Implementation of entrypoint
-      export let.override main = func(args: string[]) -> program.ExitCode {
+      export override let main = func(args: string[]) -> program.ExitCode {
           return program.ExitCode.Ok;
       };
   );
@@ -396,8 +392,8 @@ Here is a complete example demonstrating the coding style conventions:
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Constants: PascalCase
 const DefaultPort = "8080";
@@ -409,12 +405,11 @@ let ServiceMonitor = module (
     export let default_service_name: string = "auth_service";
 
     // Enums: PascalCase, variants PascalCase
-    export let Health = enum (Healthy, Degraded, Down);
+    export const Health = enum (Healthy, Degraded, Down);
 
     // Classes: PascalCase, documented, then tagged
     /// The settings of one monitored service.
-    #Final
-    export let ServiceConfig = class (
+    export const ServiceConfig = class (
         // Set once by the constructor: last
         export last service_name: string;
         export let retry_count: int = MaxConnectionAttempts;
@@ -423,17 +418,17 @@ let ServiceMonitor = module (
         export let checks_run: int = 0;
             | get: checks_run;
 
-        export let init = func(name: string) {
+        export const init = func(name: string) {
             service_name = name;
         };
 
         // Methods: snake_case
-        #NoDiscard
-        export let connection_info = func() -> string {
+        .NoDiscard
+        export const connection_info = func() -> string {
             return service_name + ":" + DefaultPort;
         };
 
-        export let record_check = func() {
+        export const record_check = func() {
             checks_run++;
         };
     );
@@ -449,7 +444,7 @@ let ServiceMonitor = module (
 // Module inheritance: PascalCase
 let App = module:program.Entry (
     // Main entrypoint: snake_case
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let monitor_config: ServiceMonitor.ServiceConfig = new(ServiceMonitor.default_service_name);
         last health = ServiceMonitor.run_health_check(monitor_config);
         if (health == ServiceMonitor.Health.Healthy) {
@@ -481,14 +476,14 @@ Checks run: 1
 | `let default_level: string = "INFO";` | `let DefaultLevel: string = "INFO";` | Variables use `snake_case`. |
 | `func(target_host: string)` | `func(targetHost: string)` | Parameters use `snake_case`. |
 | `program.ExitCode.Ok` | `program.exit_code.ok` | Enums and variants use `PascalCase`. |
-| `let f = func { ... };` and `let C = class ( ... );` | `let f = func { ... }` | Every declaration ends with `;`. |
+| `const f = func { ... };` and `let C = class ( ... );` | `const f = func { ... }` | Every declaration ends with `;`. |
 | `if (ready) { ... }` | `if (ready) { ... };` | Statement blocks take no `;`. |
 | `last total = a + b;` | `let total = a + b;` never reassigned | A value assigned once is `last`. |
 | `last timeout: int;` assigned once in each branch | `let timeout: int = 0;` overwritten in each branch | A value chosen once is a deferred `last`. |
 | `let origin: Point = new;` | `let origin: Point = new Point();` | The annotation already names the class. |
 | `export last year: int;` | `export let year = func -> int => year_value;` | A stored value is a field, read as `date.year`. |
 | `export let size: int;` with `\| get: size;` | `export let size = func -> int => count;` | A value the class changes and callers read is a get-only field. |
-| `#NoDiscard` above a function that returns a `Result` | A `Result` that callers may drop silently | Dropping the result warns. |
+| `.NoDiscard` above a function that returns a `Result` | A `Result` that callers may drop silently | Dropping the result warns. |
 | `schedule(job, urgent: true)` | `schedule(job, 3, true)` | A label says what a literal argument means. |
 | `func(job: string, retries: int = 3)` | An overload that only fills in a constant | A constant default is the short form of the long call. |
 | `let _ = file.write(bytes);` | `-Wno-unused-result` | Discard a result on purpose where you mean to. |

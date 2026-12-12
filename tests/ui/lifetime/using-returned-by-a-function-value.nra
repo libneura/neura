@@ -1,0 +1,23 @@
+// E0475: a function value that returns the resource is
+// given to a function that keeps what it returns.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let Log = class implements closeable.Closeable (
+    export let write = func() -> void {};
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+let kept: Log? = nil;
+
+const stash = func(body: func() -> Log) {
+    kept = body();
+};
+
+const work = func() -> Result<int> {
+    using (const log = new Log()) {
+        stash(func() -> Log => log);
+    }
+    return Result<int>.Ok(0);
+};

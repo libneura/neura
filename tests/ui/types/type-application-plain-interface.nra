@@ -1,0 +1,5 @@
+// An interface that is not generic takes no type arguments.
+let Source = interface (
+    let next = func() -> int;
+);
+const IntSource = Source<int>;

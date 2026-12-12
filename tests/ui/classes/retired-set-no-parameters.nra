@@ -1,0 +1,32 @@
+// A constructor shorthand without parameters stores nothing (E0296): the fix
+// removes it and writes no header, so the class has the constructor of a
+// class without 'init'.
+let E = class (
+    export let init = func() => set;
+    export let f = func -> int => 1;
+);
+
+let F = class (
+    export let init = func() => set;
+);
+
+let G = class<T> (
+    export let init = func() => set;
+);
+
+// The blank line after it goes with it.
+let Spaced = class (
+    export let a: int = 1;
+
+    export let init = func() => set;
+
+    export let f = func -> int => a;
+);
+
+// Not exported: the explicit 'init' keeps it so.
+let Hidden = class (
+    let init = func() => set;
+    export static const make = func -> Hidden => new Hidden();
+);
+
+const use = func -> int => new E().f() + new Spaced().f();

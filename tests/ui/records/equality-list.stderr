@@ -1,0 +1,9 @@
+error[E0413]: operator '==' is not defined for R
+ --> $DIR/equality-list.nra:3:39
+  |
+3 | const f = func(a: R, b: R) -> bool => a == b;
+  |                                       ^^^^^^ '==' does not compare a part of type List<int32>
+  |
+  = help: compare with 'a.equals(b)', which compares every component
+
+For more information about this error, try `neura explain E0413`.

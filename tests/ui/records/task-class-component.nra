@@ -1,0 +1,14 @@
+// A record crosses between tasks only when each of its components can: a
+// component of a class that tasks may not share keeps the record in its task.
+const Counter = class (export let n: int = 0);
+const Held = record (label: string, counter: Counter);
+
+const read = func(held: Held) -> int => held.counter.n;
+
+const start = func() -> int {
+    let held = Held("a", new Counter());
+    scope {
+        last task = spawn read(held);
+        return task.join();
+    }
+};

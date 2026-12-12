@@ -59,7 +59,6 @@ namespace neura {
 // with its concrete type.
 bool immutable_type(const IrProgram& program, const IrType& type);
 
-class HookIndex;
 
 class PurityAnalysis {
 public:
@@ -68,7 +67,17 @@ public:
     // are not looked at. The #Pure check passes the functions of prebuilt
     // .nir modules; the optimizer, which sees the whole linked program,
     // passes nothing.
-    explicit PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque = {});
+    //
+    // The analysis leaves out values of immutable types: it does not follow
+    // them, and it takes a parameter or receiver of such a type as retained
+    // in an unknown way. `tracked`, when given, names classes whose values
+    // it follows even when they are immutable: a type that may hold one of
+    // them, through its parts, type arguments or a type parameter, is
+    // followed like a mutable one. The `using` check passes its resource
+    // classes, so that a call on an #Immutable resource is judged by what the
+    // callee does with it; every other user passes nothing.
+    explicit PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque = {},
+                            std::set<SymbolId> tracked = {});
 
     struct Impure {
         // Functions called on the way, outermost first, each with the span of
@@ -133,7 +142,7 @@ public:
     // (a number, or nothing). `Borrowed` names the slot (0 is the receiver,
     // k is parameter k-1) whose object graph the result lies in.
     enum class Ownership : std::uint8_t { Fresh, Borrowed, Static, Unknown };
-    enum class Fact : std::uint8_t { Allocation, Traps, Host, Scheduler, ClassInit, Hooks };
+    enum class Fact : std::uint8_t { Allocation, Traps, Host, Scheduler, ClassInit };
     // The four flags that the optimizer's EffectAnalysis has always assumed
     // for a call: virtual calls resolved only for a module whose target is
     // fixed, no constructor effects at an allocation, and every function
@@ -156,9 +165,6 @@ public:
         std::optional<Cause> host;
         std::optional<Cause> scheduler;
         std::optional<Cause> class_init;
-        // A class hook clause that is not identity may run: the event, or
-        // the call that reaches one (docs/design/Hooks030.md, Summaries).
-        std::optional<Cause> hooks;
         OptimizerFlags optimizer;
         // What the call stores where no slot names it (a global, a place of
         // unknown identity) and what it hands to code the analysis cannot
@@ -196,6 +202,13 @@ public:
     };
     // The summary of a function with a body or a contract, or nothing.
     const Summary* summary(SymbolId function) const;
+    // Whether `function` may keep the object of `slot` itself past the call
+    // (retain it elsewhere, hand it to unknown code, or return it, also in a
+    // new object that refers to it directly), rather than only objects it
+    // reaches. A call of a function value may return and leak what the
+    // function value captured, but not the function value, so retention,
+    // which counts both, is too coarse for a closure (E0453).
+    bool keeps_object(SymbolId function, std::size_t slot) const;
     // The operation at the end of the chain that causes `fact` of `function`:
     // the first cause that is not a call, or the deepest call that can be
     // followed. Nothing when the fact is absent.
@@ -208,6 +221,9 @@ private:
     bool function_value_call(const IrNode& node) const;
     bool cannot_trap(const IrNode& node) const;
     bool immutable(const IrType& type) const;
+    // Whether the analysis leaves values of `type` out: immutable, and
+    // unable to hold a value of a tracked class.
+    bool untracked(const IrType& type) const;
     // The functions whose summaries a node applies, for the caller graph.
     void callees(const IrNode& node, std::vector<SymbolId>& out) const;
     // The constructor chain an allocation of `cls` runs besides `init`.
@@ -216,18 +232,15 @@ private:
     void finish(SymbolId function, Summary& summary) const;
     std::optional<Impure> chain(SymbolId function, bool rendering, const std::set<std::size_t>& ignored) const;
 
-    // The clause functions a HookRead or HookAdmit may run (class_hooks.hpp).
-    std::vector<SymbolId> hook_targets(const IrNode& node) const;
-
     const IrProgram& program_;
     std::function<bool(SymbolId)> opaque_;
     DispatchTargets dispatch_;
     ModuleDispatch modules_;
-    // Built only for a program whose class hook events are elaborated.
-    std::shared_ptr<const HookIndex> hooks_;
     std::map<SymbolId, std::vector<const IrBody*>> bodies_;
     std::map<SymbolId, Summary> summaries_;
     mutable std::map<std::string, bool> immutable_;
+    std::set<SymbolId> tracked_;
+    mutable std::map<std::string, bool> untracked_;
     mutable std::map<SymbolId, bool> total_;
 };
 
@@ -248,5 +261,14 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
 // compiled.
 void check_render_factories(const IrProgram& program, const std::function<bool(SymbolId)>& opaque,
                             bool specialized = false);
+
+// What to do when an effect is reached through text formatting, for the
+// task-safety and purity errors: `calls` is the chain of calls from the
+// checked function to the operation. A call of Std.Io.Console.vformat, which
+// an interpolation with a format specification makes, can run any class's
+// to_string; a class's to_string that is not overridden uses the object's
+// identity. Otherwise nothing.
+std::optional<std::string> formatting_help(const IrProgram& program,
+                                           const std::vector<std::pair<SymbolId, Span>>& calls);
 
 } // namespace neura

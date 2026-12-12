@@ -1,0 +1,14 @@
+// A field assigned on one branch only leaves 'instance' partial after it.
+let Pair = class (
+    export let left: int;
+    export let right: int;
+    export let init = func(fill: bool) {
+        left = 1;
+        if (fill) {
+            right = 2;
+        }
+        total();
+        right = 3;
+    };
+    export let total = func() -> int => left + right;
+);

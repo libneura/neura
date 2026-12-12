@@ -1,0 +1,27 @@
+// A `do` block that no `while` follows is retired for `loop { ... }`
+// (E0281, CoreLanguage.md, Loops). The fix writes `loop` for the word and
+// keeps a comment after it and a line break before the block.
+const count = func(n: int) -> int {
+    let i = 0;
+    loop {
+        i += 1;
+        if (i >= n) {
+            break;
+        }
+    }
+    loop // until it returns
+    {
+        return i;
+    }
+};
+const post = func() -> int {
+    let i = 0;
+    do {
+        i += 1;
+    } while (i < 3);
+    loop { // once, then it leaves
+        i += 1;
+        break;
+    }
+    return i;
+};

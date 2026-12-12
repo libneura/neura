@@ -6,6 +6,7 @@
 // A scope-bound value converted to a type that forgets it, `class`, an
 // interface or `any`, could outlive its scope (E0605).
 void Lowering::reject_erasure(const IrType& actual, const IrType& target, const Span& span) const {
+    reject_owner_erasure(actual, target, span);
     if (!scope_bound(actual) || scope_bound(target)) return;
     if (!class_reference(target) && target.kind != TypeKind::Any) return;
     const auto what = target.kind == TypeKind::Any ? std::string("any")
@@ -18,14 +19,76 @@ void Lowering::reject_erasure(const IrType& actual, const IrType& target, const 
         .help("compare task handles with '==' rather than passing them as 'class'");
 }
 
-// `any` is a type name wherever a type is read, so no type-like
-// declaration takes the name (E0311). Functions, methods, fields,
-// parameters and locals named `any` keep their meaning.
-void Lowering::reserve_any(const std::string& name, const Span& span, std::string_view what) const {
-    if (name != "any") return;
-    throw Diagnostic(span, "'any' is a reserved type name").with_code("E0311")
-        .label("'any' is the built-in type, so no " + std::string(what) + " takes its name")
-        .help("choose another name");
+// A UniquePointer converted to `class`, an interface or `any` would be a
+// copy of the owner that the ownership check cannot follow (E0466,
+// docs/lang/Neura0.3.1.md, UniquePointer).
+bool Lowering::unique_owner(const IrType& type) const {
+    return type.kind == TypeKind::Object && pointer_class(program_, type.symbol) == PointerKind::Unique;
+}
+
+void Lowering::reject_owner_erasure(const IrType& actual, const IrType& target, const Span& span) const {
+    if (!unique_owner(actual) || unique_owner(target)) return;
+    if (!class_reference(target) && target.kind != TypeKind::Any) return;
+    throw Diagnostic(span, "a value of type " + describe(actual) + " cannot be converted to " +
+                               (target.kind == TypeKind::Any ? std::string("any") : describe(target)))
+        .with_code("E0466").label("this owner would be copied where the compiler cannot follow it")
+        .note("a UniquePointer has one owner at a time, so it is never held as a class, an interface or any")
+        .help("pass the UniquePointer itself, or the value its with_read callback returns");
+}
+
+// A type test of a UniquePointer, which could bind the owner under another
+// type (E0466).
+void Lowering::reject_owner_test(const IrType& subject, const Span& span) const {
+    if (!unique_owner(subject)) return;
+    throw Diagnostic(span, "a value of type " + describe(subject) + " cannot be tested with a type")
+        .with_code("E0466").label("a type test could bind this owner under another type")
+        .note("a UniquePointer has one owner at a time; its type is known, so it needs no test")
+        .help("use the UniquePointer directly, or test the target inside a with_read callback");
+}
+
+// A cast, a type test or a type pattern whose target is a UniquePointer type
+// would turn an erased copy back into an owner (E0466).
+void Lowering::reject_owner_target(const IrType& actual, const IrType& target, const Span& span) const {
+    if (!unique_owner(target) || unique_owner(actual)) return;
+    throw Diagnostic(span, "a value of type " + describe(actual) + " cannot become a " + describe(target))
+        .with_code("E0466").label("a cast or type test for an owner type would make a second owner")
+        .note("a UniquePointer is never erased, so a value of another type that is one would be a copy")
+        .help("keep the UniquePointer itself where the value comes from");
+}
+
+// A built-in type name is a type name wherever a type is read, so no
+// type-like declaration takes it: a declaration that did would be
+// unreachable as a type, or change what the name means (Types.md, Built-in
+// type names). `any` keeps its own code, E0311; the other built-in names
+// (lexer/builtin_types.hpp) are E0589 on a declaration that names a type
+// (`names_type`): a module or a module's import alias, such as `import
+// Std.Core.Int32 as int32;`, names no type and may take them. Functions,
+// methods, fields, parameters and locals with these names keep their
+// meaning.
+void Lowering::reserve_type_name(const std::string& name, const Span& span, std::string_view what,
+                                 bool names_type) const {
+    if (name == "any")
+        throw Diagnostic(span, "'any' is a reserved type name").with_code("E0311")
+            .label("'any' is the built-in type, so no " + std::string(what) + " takes its name")
+            .help("choose another name");
+    if (!names_type || !builtin_type_name(name)) return;
+    std::string builtin;
+    if (name == "List") {
+        builtin = "list type, 'List<T>'";
+    } else if (auto type = primitive(name)) {
+        switch (type->kind) {
+        case TypeKind::Integer: builtin = "integer type"; break;
+        case TypeKind::Float: builtin = "floating-point type"; break;
+        case TypeKind::Bool: builtin = "Boolean type"; break;
+        case TypeKind::String: builtin = "string type"; break;
+        case TypeKind::Void: builtin = "type of no value"; break;
+        default: builtin = "type " + describe(*type); break;
+        }
+        if (type->name != name) builtin += ", another name for " + type->name;
+    }
+    throw Diagnostic(span, "'" + name + "' is a built-in type name").with_code("E0589")
+        .label("this names a type, so it cannot take a built-in type name")
+        .help("rename it; '" + name + "' is the built-in " + builtin);
 }
 
 // Packs a value where an `any` is expected. Packing an `any` gives the same
@@ -33,11 +96,21 @@ void Lowering::reserve_any(const std::string& name, const Span& span, std::strin
 // E0605. A type parameter's value is checked on the specialized program.
 IrNode Lowering::pack_any(IrNode inner, const Span& span) {
     if (inner.type.kind == TypeKind::Any) return inner;
+    // An `any` is never absent: an optional is not packed into it
+    // (Types.md, Optional types).
+    if (optional_payload(inner.type))
+        throw Diagnostic(span, "expected any, got " + describe(inner.type)).with_code("E0403")
+            .label("this has type " + describe(inner.type) + ", which may be absent, and an any is never absent")
+            .help("give a value for absence with '?" "?', test it first so that it is present, or expect 'any?', "
+                  "which holds absence");
     reject_erasure(inner.type, any_type, span);
     if (!any_holdable(inner.type) && inner.type.kind != TypeKind::TypeParameter)
         throw Diagnostic(span, "a value of type " + shown(inner.type) + " cannot be held in any").with_code("E0492")
             .label("this has type " + shown(inner.type))
-            .note("an any holds a bool, a sized integer, a float, a string, a class or interface reference, or nil")
+            .note(inner.type.kind == TypeKind::Record
+                      ? "a record is a value; an any holds a bool, a sized integer, a float, a string, or a class or "
+                        "interface reference"
+                      : "an any holds a bool, a sized integer, a float, a string, or a class or interface reference")
             .help("hold it in a class and pack the reference");
     auto result = node(IrOp::AnyPack, span, any_type);
     result.operands.push_back(std::move(inner));
@@ -45,7 +118,10 @@ IrNode Lowering::pack_any(IrNode inner, const Span& span) {
 }
 
 IrNode Lowering::pack_expression(const Expr& expr, Context& context, bool call_argument) {
-    if (expr.kind == ExprKind::Nil) return pack_any(node(IrOp::Nil, expr.span, symbol(root_class()).type), expr.span);
+    if (expr.kind == ExprKind::Nil)
+        throw Diagnostic(expr.span, "nil requires an optional type").with_code("E0425")
+            .label("an any is never absent")
+            .help("expect 'any?' where the value may be absent");
     return pack_any(value(expr, context, nullptr, call_argument), expr.span);
 }
 
@@ -112,13 +188,17 @@ IrNode Lowering::any_type_test(IrNode source, const IrType& target, const Span& 
 // member access, comparison, `as`, value member or formatting.
 Diagnostic Lowering::any_operation(const Span& span, const std::string& what) const {
     return Diagnostic(span, "operation is not defined for any").with_code("E0493")
-        .label(what + " is not defined for any").help("match the value first, with 'match.is'");
+        .label(what + " is not defined for any").help("match the value first, with 'match'");
 }
 
 bool Lowering::lowers_to_any(const Expr& expr, Context& context) {
+    // It failed to lower just now, inside the guard that asks.
+    if (failed_guards_.contains(&expr)) return false;
     SpeculativeDiagnostics speculative;
     try {
         return expression(expr, context).type.kind == TypeKind::Any;
+    } catch (const MissingPrimitiveWrapper&) {
+        throw;
     } catch (const Diagnostic&) {
         return false;
     }
@@ -163,12 +243,17 @@ IrNode Lowering::any_guard(const Expr& expr, Context& context, const std::functi
     IrNode result;
     try {
         result = lower();
+    } catch (const MissingPrimitiveWrapper&) {
+        // The loader adds a library file and lowers again from the start.
+        throw;
     } catch (const Diagnostic& error) {
         if (error.code() == "E0493") throw;
         for (const auto* operand : operands)
             if (lowers_to_any(*operand, context)) throw any_operation(expr.span, what);
+        failed_guards_.insert(&expr);
         throw;
     }
+    if (!failed_guards_.empty()) failed_guards_.clear();
     if (expr.kind == ExprKind::Binary || expr.kind == ExprKind::Unary || expr.kind == ExprKind::ComparisonChain)
         for (const auto& operand : result.operands)
             if (operand.type.kind == TypeKind::Any) throw any_operation(expr.span, what);
@@ -183,10 +268,10 @@ Diagnostic Lowering::any_boundary(const Span& span, const std::string& what) con
         .help("match the value first and pass what it holds");
 }
 
-// A type as a message shows it, with a tuple as `[A, B]`.
+// A type as a message shows it, with a tuple as `(A, B)`, or `(A,)`.
 std::string Lowering::shown(const IrType& type) const {
     if (type.kind != TypeKind::Tuple) return describe(type);
-    std::string text = "[";
+    std::string text = "(";
     for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + shown(type.arguments[i]);
-    return text + "]";
+    return text + (type.arguments.size() == 1 ? ",)" : ")");
 }

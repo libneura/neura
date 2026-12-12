@@ -1,16 +1,16 @@
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Program as program;
+import Std.Test as test;
 
 let Holder = class (
     export static last seed: int[] = [17];
 );
 
-let Outcome = enum (
+const Outcome = enum (
     Empty,
     Grid(int[][]),
 );
 
-let grid = func(size: int) -> int[][] {
+const grid = func(size: int) -> int[][] {
     last row = 0 .. size;
     {
         last middle = [9];
@@ -18,20 +18,20 @@ let grid = func(size: int) -> int[][] {
     }
 };
 
-let maybe_grid = func(present: bool) -> Outcome {
+const maybe_grid = func(present: bool) -> Outcome {
     if (!present) {
         return Outcome.Empty;
     }
     return Outcome.Grid(grid(4));
 };
 
-let pair_of_arrays = func() -> [int[], int[]] {
+const pair_of_arrays = func() -> (int[], int[]) {
     last row = [3, 4];
-    return [row, row];
+    return (row, row);
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let make: func(int) -> int[][] = grid;
         last rows = make(6);
         rows[2][0] = 23;
@@ -43,7 +43,7 @@ let Main = module:program.Entry (
         test.assert(match (maybe_grid(true)) { Outcome.Grid(value) => value[2][3] == 3, _ => false });
 
         last pair = pair_of_arrays();
-        let [left, right]: [int[], int[]] = pair;
+        let (left, right): (int[], int[]) = pair;
         left[0] = 11;
         test.assert_equal_int32(11, right[0]);
 

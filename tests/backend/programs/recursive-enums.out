@@ -1,0 +1,24 @@
+sum 7
+leftmost 1
+mirror leftmost 4
+Node(Node(Leaf(1), Leaf(2)), Node(Empty, Leaf(4)))
+copy 17 original 7
+same true
+hash true
+differs false
+length 10
+Cons(1, Cons(2, Nil))
+depth 4
+X(Y(X(Z(7))))
+evaluate 14
+Sum((Number(2), Product((Number(3), Number(4)))))
+labels ab
+chain 6
+repeat 5 0 2 3
+Many{item: Many{item: Atom(5), min: 0, max: 1}, min: 2, max: 3}
+field 7 global 5
+list 7 6 5
+captured 7
+record true true
+Plain(1, Named{value: 2, next: Plain(3, End)}) true true false false
+mixed hash 6914

@@ -1,23 +1,23 @@
-let int32 = import:Std.Core.Int32;
-let ranges = import:Std.Core.IntRange;
-let array_deque = import:Std.Collections.ArrayDeque;
-let array_list = import:Std.Collections.ArrayList;
-let bit_set = import:Std.Collections.BitSet;
-let hash_map = import:Std.Collections.HashMap;
-let hash_set = import:Std.Collections.HashSet;
-let immutable_list = import:Std.Collections.ImmutableList;
-let immutable_map = import:Std.Collections.ImmutableMap;
-let immutable_set = import:Std.Collections.ImmutableSet;
-let int_map = import:Std.Collections.IntMap;
-let iterables = import:Std.Collections.Iterable;
-let linked_list = import:Std.Collections.LinkedList;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let sequences = import:Std.Collections.Sequence;
-let string_map = import:Std.Collections.StringMap;
-let tree_map = import:Std.Collections.TreeMap;
-let tree_set = import:Std.Collections.TreeSet;
-let test = import:Std.Test;
+import Std.Core.Int32 as int32;
+import Std.Core.IntRange as ranges;
+import Std.Collections.ArrayDeque as array_deque;
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.BitSet as bit_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Collections.ImmutableList as immutable_list;
+import Std.Collections.ImmutableMap as immutable_map;
+import Std.Collections.ImmutableSet as immutable_set;
+import Std.Collections.IntMap as int_map;
+import Std.Collections.Iterable as iterables;
+import Std.Collections.LinkedList as linked_list;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Collections.Sequence as sequences;
+import Std.Collections.StringMap as string_map;
+import Std.Collections.TreeMap as tree_map;
+import Std.Collections.TreeSet as tree_set;
+import Std.Test as test;
 
 // For-each over every public Iterable in the standard library
 // (CoreLanguage.md, for-each over Iterable<T>; Stdlib.md section 5.4).
@@ -32,14 +32,14 @@ let ForEachTests = module (
     };
 
     // The sum of the keys and the sum of the values of a map's entries.
-    let entry_sums = func<C: iterables.Iterable<[int, int]>>(entries: C) -> [int, int] {
+    let entry_sums = func<C: iterables.Iterable<(int, int)>>(entries: C) -> (int, int) {
         let keys = 0;
         let values = 0;
         for (let entry in entries) {
             keys += entry[0];
             values += entry[1];
         }
-        return [keys, values];
+        return (keys, values);
     };
 
     export let test_lists_and_queues = func {
@@ -59,7 +59,7 @@ let ForEachTests = module (
         hashed.add(3);
         hashed.add(7);
         hashed.add(3);
-        test.assert_equal_int32(10, sum<hash_set.HashSet<int>>(hashed));
+        test.assert_equal_int32(10, sum<hash_set.Set<int>>(hashed));
         let sorted = tree_set.create<int>(int32.compare);
         sorted.add(9);
         sorted.add(1);
@@ -72,7 +72,7 @@ let ForEachTests = module (
         let hashed = hash_map.create<int, int>();
         hashed.set(1, 10);
         hashed.set(2, 20);
-        let sums = entry_sums<hash_map.HashMap<int, int>>(hashed);
+        let sums = entry_sums<hash_map.Map<int, int>>(hashed);
         test.assert_equal_int32(3, sums[0]);
         test.assert_equal_int32(30, sums[1]);
         let sorted = tree_map.create<int, int>(int32.compare);
@@ -92,7 +92,7 @@ let ForEachTests = module (
         sums = entry_sums<ordinal_map.OrdinalMap<int>>(ordinals);
         test.assert_equal_int32(3, sums[0]);
         test.assert_equal_int32(31, sums[1]);
-        let fixed = immutable_map.of<int, int>(new([[7, 70]]));
+        let fixed = immutable_map.of<int, int>(new([(7, 70)]));
         sums = entry_sums<immutable_map.ImmutableMap<int, int>>(fixed);
         test.assert_equal_int32(7, sums[0]);
         test.assert_equal_int32(70, sums[1]);

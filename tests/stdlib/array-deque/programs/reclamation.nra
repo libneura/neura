@@ -1,14 +1,14 @@
 // run-options: --max-heap-cells 20000
-let array_deque = import:Std.Collections.ArrayDeque;
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Collections.ArrayDeque as array_deque;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Adds and removes 2,000 elements of 100 cells each at both ends, with
 // rebalancing in both directions. If removed elements stayed reachable the
 // loop would need about 200,000 cells, far above the limit.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 100) {
             values.append(seed + i);
@@ -17,8 +17,8 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let items = array_deque.create<int[list]>();
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items = array_deque.create<List<int>>();
         let total: int64 = 0;
         let round = 0;
         while (round < 400) {

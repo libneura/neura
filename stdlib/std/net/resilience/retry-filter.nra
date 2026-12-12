@@ -1,9 +1,9 @@
-let backoffs = import:Std.Net.Resilience.Backoff;
-let.promote _ = import:Std.Time.Clock;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Result;
-let budgets = import:Std.Net.Resilience.RetryBudget;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Resilience.Backoff as backoffs;
+import * from Std.Time.Clock;
+import * from Std.Net.Filter;
+import * from Std.Core.Result;
+import Std.Net.Resilience.RetryBudget as budgets;
+import * from Std.Net.Service;
 
 /// @brief A filter that retries a request while the result matches a retry predicate, with exponential backoff
 /// and a retry budget.
@@ -13,12 +13,12 @@ let.promote _ = import:Std.Net.Service;
 /// sleeps `backoff.delay(n)` through the injected clock for retry `n`, and calls the service again. It returns the
 /// last result. The default predicate retries every `Err`; a caller retrying non-idempotent requests supplies a
 /// narrower one. A clock failure during the sleep is returned as the request's error.
-/// @see [Std.Net.Resilience.RetryFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-RetryFilter)
-#Since("0.3.0")
+/// @see [Std.Net.Resilience.RetryFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-RetryFilter)
+.Since("0.3.0")
 export let RetryFilter = module (
     /// @brief Retries the next service with backoff under a budget.
-    #[Final, NotThreadSafe]
-    export let RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const RetryFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The most calls per request, the first included.
         last max_attempts: int;
         /// @brief Whether a result should be retried.
@@ -36,7 +36,7 @@ export let RetryFilter = module (
 
         /// @brief A retry filter. `attempts` must be at least 1, else the constructor traps with "invalid argument:
         /// max_attempts".
-        export let init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff,
+        export const init = func(attempts: int, retry_if: func(Result<Resp>) -> bool, delays: backoffs.Backoff,
             limit: budgets.RetryBudget, source: Clock) {
             if (attempts < 1) {
                 trap_with_message("invalid argument: max_attempts");
@@ -49,11 +49,11 @@ export let RetryFilter = module (
         };
 
         /// @brief Calls `next` and retries as described for the module.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             budget.deposit();
             let outcome = next.call(request);
             for (let attempt = 1; attempt < max_attempts && should_retry(outcome); attempt++) {
-                if (not budget.try_withdraw()) {
+                if (!budget.try_withdraw()) {
                     refused++;
                     return outcome;
                 }
@@ -65,17 +65,17 @@ export let RetryFilter = module (
         };
 
         /// @brief The retries made so far.
-        export let retries = func -> int64 => retried;
+        export const retries = func -> int64 => retried;
 
         /// @brief The retries the budget refused so far.
-        export let budget_refusals = func -> int64 => refused;
+        export const budget_refusals = func -> int64 => refused;
 
         /// @brief Text such as "RetryFilter(3 attempts)".
-        export let.override to_string = func -> string => "RetryFilter(" .. max_attempts.to_string() .. " attempts)";
+        export override const to_string = func -> string => "RetryFilter(" + max_attempts.to_string() + " attempts)";
     );
 
     /// @brief A filter that retries every `Err`.
-    #NoDiscard
+    .NoDiscard
     export let on_error = func<Req, Resp>(max_attempts: int, backoff: backoffs.Backoff, budget: budgets.RetryBudget,
         clock: Clock) -> RetryFilter<Req, Resp> =>
             new RetryFilter<Req, Resp>(max_attempts, func(outcome: Result<Resp>) -> bool => match (outcome) {
@@ -84,7 +84,7 @@ export let RetryFilter = module (
             }, backoff, budget, clock);
 
     /// @brief A filter that retries the results `should_retry` returns true for.
-    #NoDiscard
+    .NoDiscard
     export let when = func<Req, Resp>(max_attempts: int, should_retry: func(Result<Resp>) -> bool,
         backoff: backoffs.Backoff, budget: budgets.RetryBudget, clock: Clock) -> RetryFilter<Req, Resp> =>
             new RetryFilter<Req, Resp>(max_attempts, should_retry, backoff, budget, clock);

@@ -1,0 +1,21 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import c("stdio.h") as stdio;
+import c("stdlib.h") as stdlib;
+import c("string.h") as string_h;
+import c("time.h") as time_h;
+import c("math.h") as math_h;
+
+// The headers of the C library import, and one function of each can be called.
+// math.h imports too; glibc keeps the declarations of its functions in
+// bits/mathcalls.h, which is not an underscore header, so none of them is
+// imported (ForeignInterop.md, C imports).
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(stdio.remove("/nonexistent-neura-test-file").to_string());
+        console.print_line(stdlib.abs(-5).to_string() + " " + stdlib.atoi("42").to_string());
+        console.print_line(string_h.strlen("hello").to_string());
+        console.print_line(time_h.difftime(10, 4).to_string());
+        return program.ExitCode.Ok;
+    };
+);

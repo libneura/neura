@@ -1,0 +1,5 @@
+// A tuple type after `is` parses, with a comment and a line break inside;
+// lowering then reports the test it does not make.
+const g = func(pair: (int32, int32)) -> bool => pair is (int32,
+                                                     // the second
+                                                     int32);

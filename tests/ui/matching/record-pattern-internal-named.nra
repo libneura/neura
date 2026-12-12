@@ -1,0 +1,7 @@
+// A braced pattern outside the library names an .Internal component, even
+// to match it with '_' (E0911).
+import Lib.Pub as pub;
+
+const read = func(v: pub.Vault) -> int => match (v) {
+    pub.Vault { id, secret: _ } => id,
+};

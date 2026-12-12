@@ -1,7 +1,7 @@
 // run-options: --max-heap-cells 26000
-let console = import:Std.Io.Console;
-let hash_set = import:Std.Collections.HashSet;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.Set as hash_set;
+import Std.Program as program;
 
 // A hash set never holds more than max(size, 7) removed elements (Stdlib.md
 // section 9.6). The set keeps 8 elements in a table sized for 1,000; each
@@ -11,7 +11,7 @@ let program = import:Std.Program;
 // element would need about 26,600.
 export let Main = module:program.Entry (
     let Blob = class (
-        export let data: int[list] = new;
+        export let data: List<int> = new;
         export let init = func(seed: int, size: int) -> void {
             let i = 0;
             while (i < size) {
@@ -21,7 +21,7 @@ export let Main = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let set = hash_set.with_capacity<Blob>(1000);
         let i = 0;
         while (i < 7) {
@@ -29,7 +29,7 @@ export let Main = module:program.Entry (
             i = i + 1;
         }
         let total: int64 = 0;
-        let previous: Blob = nil;
+        let previous: Blob? = nil;
         let round = 0;
         while (round < 300) {
             let current = new Blob(round, 2000);
@@ -41,7 +41,7 @@ export let Main = module:program.Entry (
                 } else {
                     let target = previous;
                     set.remove_if(func(item: Blob) -> bool {
-                        return item == target;
+                        return item === target;
                     });
                 }
             }

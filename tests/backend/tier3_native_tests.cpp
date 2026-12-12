@@ -17,10 +17,14 @@
 
 #include <cfenv>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
+#include <iterator>
 
 namespace neura::testing {
 namespace {
+
+namespace t3 = nvm::tier3;
 
 // Lifts every block, forms every program at the first arrival, and turns
 // every program native at its first checkpoint, with machine code.
@@ -287,6 +291,302 @@ NEURA_TEST(tier3, machine_code_of_a_loop_entered_in_its_middle_deoptimizes_exact
     check(off.statistics().native.steps > 0, "machine code ran the loop without the passes");
     // NEURA_TIER3_AFTER makes the program native only after that trap.
     if (nvm::tier3_after() == 0) check(traps.statistics().native.guards > 0, "the guard failed before the trap");
+}
+
+NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_width_and_length_failures) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "affine-heap-bounds.nra"});
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto overflow = run_at(image, 0, nullptr, {"wide"}, serial);
+    check(!overflow.result.completed && overflow.result.trap.kind == nvm::TrapKind::Program &&
+              overflow.result.trap.reason == 1, "side 182 traps in the original checked arithmetic");
+    const auto grid = overflow.result.trap.function;
+    auto options = machine_options();
+    // Keep grid as a separate native callee. Its loop-resume program cannot
+    // form an affine guard because it does not know the loop's initial state.
+    options.native_inlining = false;
+    for (const std::string mode : {"ok", "wide", "short"}) {
+        nvm::TierCache cache(image, options);
+        const auto expected = run_at(image, 0, nullptr, {mode}, serial);
+        const auto actual = run_at(image, 2, &cache, {mode}, serial);
+        check_same(actual, expected, "affine heap guard " + mode);
+        if (mode == "ok") {
+            check(actual.result.completed && actual.output == "355897\n", "side 181 fits int16 and the list");
+        } else if (mode == "short") {
+            check(!actual.result.completed && actual.result.trap.kind == nvm::TrapKind::IndexOutOfBounds,
+                  "side 181 with a one-element-short list traps at the original access");
+        }
+        if (!machine_code_runs() || !t3::passes_enabled()) continue;
+
+        const auto resolved = cache.program(grid, std::uint64_t{1} << 40);
+        check(resolved.region != nullptr, "grid has a Tier 2 program");
+        if (!resolved.region) continue;
+        auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+        if (!code) code = cache.native_code(*resolved.region, t3::Variant::Standard);
+        check(code && code->function_entry && code->function_entry->ir.pass_counts.contains("guard.heap_affine") &&
+                  !code->ir.pass_counts.contains("guard.heap_affine"), "grid guards only at its direct entry");
+        if (!code || !code->function_entry) continue;
+        const auto& states = code->function_entry->ir.states;
+        const auto header = std::ranges::find_if(states, [](const auto& state) { return state.loop_preflight; });
+        check(header != states.end(), "the affine guard names a loop-header recovery state");
+        if (header == states.end()) continue;
+
+        const auto stats = cache.statistics();
+        // Grid is the only callee the driver calls in its 100-iteration loop.
+        check(stats.native.cell_entries >= 90, "the driver repeatedly enters native callees directly");
+        check_equal(stats.native.guards, mode == "ok" ? std::uint64_t{0} : std::uint64_t{1},
+                    "affine guard failures for " + mode);
+        if (mode != "ok") {
+            check(stats.native_deopts.contains({grid, header->block}) && header->block != actual.result.trap.block,
+                  "native code fails at the preheader and replays the original trap inside grid");
+        }
+    }
+}
+
+NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_traps) {
+    std::ifstream fixture(backend_dir(environment) / "tier3" / "sparse-guard-recovery.nvra");
+    const std::string source((std::istreambuf_iterator<char>(fixture)), std::istreambuf_iterator<char>());
+    const auto prototype = decompiler::assemble(source);
+    constexpr std::uint32_t loop_function = 1;
+    constexpr std::uint32_t previous_index_slot = 8;
+    struct Case {
+        const char* label;
+        nvr::Value final_object;
+        std::uint32_t trap_block;
+        nvm::TrapKind trap;
+        t3::Op check_op;
+        std::uint64_t nvm::NativeCounts::*deopt_count;
+    };
+    const Case cases[] = {
+        {"reference type", {nvr::ValueKind::Slot, 4, 1}, 2, nvm::TrapKind::ReferenceType,
+         t3::Op::CheckKind, &nvm::NativeCounts::references},
+        {"class kind", {nvr::ValueKind::Slot, 5, 2}, 3, nvm::TrapKind::InvalidCast,
+         t3::Op::CheckKind, &nvm::NativeCounts::state_traps},
+        {"switch selector", {nvr::ValueKind::Slot, 6, 3}, 5, nvm::TrapKind::InvalidSelector,
+         t3::Op::SwitchCheck, &nvm::NativeCounts::selectors},
+    };
+    auto options = machine_options();
+    options.native_inlining = false;
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    bool full_frames = false;
+#ifdef NEURA_TEST_FRAME_HOOKS
+    full_frames = std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
+#endif
+    const bool sparse = machine_code_runs() && t3::passes_enabled() && !t3::verify_enabled() &&
+                        !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && !full_frames;
+
+    for (const auto& scenario : cases) {
+        auto model = prototype;
+        model.functions[0].blocks[7].exits[0].arguments.back() = scenario.final_object;
+        const auto image = nvr::load(nvr::encode(model));
+        const auto expected = run_at(image, 0, nullptr, {}, serial);
+        const auto label = std::string(scenario.label);
+        check(!expected.result.completed && expected.result.trap.kind == scenario.trap &&
+                  expected.result.trap.function == loop_function && expected.result.trap.block == scenario.trap_block,
+              label + ": the reference faults at the requested check");
+
+        nvm::TierCache cache(image, options);
+        nvm::TierTimes timeline(nvm::TierTimes::Clock::now());
+        const auto actual = run_at(image, 2, &cache, {}, [&](nvm::RunLimits& limits) {
+            serial(limits);
+            limits.tier_times = &timeline;
+        });
+        check_same(actual, expected, label + " with tier statistics");
+        if (sparse) {
+            const auto stats = cache.statistics();
+            check(stats.native_mode == "native" && stats.native.steps != 0, label + ": machine code ran");
+            check_equal(stats.native.*scenario.deopt_count, std::uint64_t{1}, label + ": natural deoptimization");
+            check(stats.native_deopts.contains({loop_function, scenario.trap_block}), label + ": original recovery block");
+
+            const auto resolved = cache.program(loop_function, std::uint64_t{1} << 40);
+            check(resolved.region != nullptr, label + ": the loop has a function program");
+            const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
+            check(code && code->function_entry && code->function_entry->machine, label + ": tier statistics used sparse entry code");
+            const auto& ir = code->function_entry->ir;
+            const bool reference = scenario.trap == nvm::TrapKind::ReferenceType;
+            const auto checked_sparse_state = [&](const t3::Inst& in) {
+                return in.op == scenario.check_op && in.state != t3::none &&
+                       ((in.flags & t3::ReferenceCheck) != 0) == reference &&
+                       ir.states[in.state].block == scenario.trap_block &&
+                       ir.states[in.state].slots[previous_index_slot].kind == t3::StateSlot::Kind::Dead;
+            };
+            check(std::ranges::any_of(ir.insts, checked_sparse_state), label + ": the failed check omitted the dead scalar");
+        }
+        const auto steps = expected.result.steps;
+        for (const auto limit : {std::uint64_t{1}, steps / 2, steps - 2, steps - 1, steps, steps + 1}) {
+            compare(image, cache, label + " with " + std::to_string(limit) + " steps", {},
+                    [&](nvm::RunLimits& limits) { serial(limits); limits.max_steps = limit; });
+        }
+    }
+}
+
+// The Python driver checks the replacement IDs from NEURA_TIER_DUMP.
+NEURA_TEST(tier3_backoff, recursive_backoff_reuses_refreshed_programs) {
+    const auto image = build_program({backend_dir(environment) / "tier3" / "preheader-recursive-backoff.nra"});
+    auto options = machine_options();
+    options.native_after = 4;
+    options.program_proofs = 0;
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    const auto reference = run_at(image, 0, nullptr, {}, serial);
+    check(reference.result.completed && !reference.output.empty(), "the recursive reference execution finishes");
+    check_same(run_at(image, 2, &cache, {}, serial), reference, "recursive back-off and refresh");
+    const auto stats = cache.statistics();
+    check_equal(stats.native.loop_preflight_backoffs, std::uint64_t{1}, "the loop backs off once");
+    check(stats.refreshed > 0 && stats.native.steps > 0, "a program refreshes and machine code runs");
+}
+
+NEURA_TEST(tier3_osr, specialised_heap_preheaders_replay_and_back_off) {
+    check(machine_code_runs() && t3::passes_enabled(), "this test requires the native Tier 3 passes");
+    const auto image = build_program({backend_dir(environment) / "tier3" / "osr-preheader.nra"});
+    auto options = machine_options();
+    options.native_after = 7;
+    options.native_inlining = false;
+    const auto serial = [](nvm::RunLimits& limits) { limits.profile = false; };
+    bool full_frames = false;
+#ifdef NEURA_TEST_FRAME_HOOKS
+    full_frames = std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
+#endif
+    const bool sparse = !t3::verify_enabled() && !nvm::tier_check_enabled() && !nvm::tier_shadow_enabled() && !full_frames;
+    const auto late = run_at(image, 0, nullptr, {"late"}, serial);
+    const auto& trap = late.result.trap;
+    check(!late.result.completed && trap.kind == nvm::TrapKind::IndexOutOfBounds, "tier 0 reaches the late read");
+    check_equal(trap.detail, std::string("index 32 for length 32"), "the list fails after 32 valid reads");
+    const auto& faulting = image.functions.at(trap.function).blocks.at(trap.block);
+    check(std::ranges::any_of(faulting.exits, [](const auto& exit) {
+        return exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::ReadElement;
+    }), "the original trap site reads the list");
+
+    struct Case {
+        const char* mode;
+        const char* output;
+    };
+    for (const auto& scenario : {Case{"pass", "32\n"}, {"late", nullptr}, {"backoff", "186\n"},
+                                  {"recursive", "96\n"}, {"recursive-late", nullptr}}) {
+        const std::string mode = scenario.mode;
+        const auto expected = mode == "late" ? late : run_at(image, 0, nullptr, {mode}, serial);
+        if (scenario.output) {
+            check(expected.result.completed, mode + ": tier 0 completes");
+            check_equal(expected.output, std::string(scenario.output), mode + ": checksum");
+        } else {
+            check(!expected.result.completed && expected.result.trap.kind == trap.kind &&
+                  expected.result.trap.detail == trap.detail && expected.result.trap.function == trap.function &&
+                  expected.result.trap.block == trap.block, mode + ": tier 0 traps at the original read");
+        }
+
+        nvm::TierCache cache(image, options);
+        check_same(run_at(image, 2, &cache, {mode}, serial), expected, mode);
+        const auto stats = cache.statistics();
+        check(stats.native.osr_entries > 0 && stats.native.steps > 0 && stats.region_counts.program_steps > 0,
+              mode + ": the Tier 2 interpreter handed the loop to specialised machine code");
+        const auto* program = cache.program(trap.function, 0).region;
+        check(program && program->entries.size() > 1 && program->entries.front().block == 0,
+              mode + ": scan has both a function and a loop entry");
+        const auto header = program->entries[1].block;
+        check(header != 0 && header != trap.block, mode + ": the preflight has a separate loop header");
+        if (!scenario.output || mode == "backoff") {
+            check(stats.native.guards > 0 && stats.native_deopts.contains({trap.function, header}),
+                  mode + ": a guard deoptimises at the original loop header");
+        } else {
+            check_equal(stats.native.guards, std::uint64_t{0}, mode + ": valid preflights hold");
+        }
+        if (mode == "late" && sparse) {
+            const auto* code = cache.native_code(*program, t3::Variant::SparseFrames);
+            check(code && !code->osr_programs.empty(), "the scan made a sparse OSR program");
+            const auto has_sparse_preflight = [header](const auto& osr) {
+                if (osr->ir.entries.front().block != header) return false;
+                return std::ranges::any_of(osr->ir.states, [header](const auto& state) {
+                    return state.block == header && state.loop_preflight &&
+                           std::ranges::any_of(state.slots, [](const auto& slot) {
+                               return slot.kind == t3::StateSlot::Kind::Dead;
+                           });
+                });
+            };
+            check(std::ranges::any_of(code->osr_programs, has_sparse_preflight),
+                  "the failed OSR preflight omits a dead scalar at the original header");
+        }
+        if (mode == "backoff") {
+            check_equal(stats.native.guards, std::uint64_t{3}, "three failed guards before replacement");
+            check_equal(stats.native.loop_preflight_backoffs, std::uint64_t{1}, "the scan backs off once in the run");
+        }
+        if (mode.starts_with("recursive")) {
+            check(stats.native.helper_entries + stats.native.cell_entries > 0,
+                  mode + ": the specialised caller reaches another native activation");
+        }
+        if (mode == "recursive-late") {
+            const auto& callers = expected.result.trap.callers;
+            check(!callers.empty() && callers.front().first == trap.function,
+                  mode + ": the faulting scan has a caller in the same function");
+        }
+    }
+
+    // A check after the loop is reachable from its OSR entry but cannot
+    // produce a preflight there. The generic entry replays the original trap.
+    const auto after_loop = run_at(image, 0, nullptr, {"after-loop"}, serial);
+    check(!after_loop.result.completed && after_loop.result.trap.kind == nvm::TrapKind::IndexOutOfBounds,
+          "the reference faults on the read after the loop");
+    nvm::TierCache fallback_cache(image, options);
+    check_same(run_at(image, 2, &fallback_cache, {"after-loop"}, serial), after_loop, "generic OSR fallback");
+    const auto* region = fallback_cache.program(after_loop.result.trap.function, 0).region;
+    check(region != nullptr, "the looping function has a Tier 2 program");
+    const auto header = std::ranges::find_if(region->entries, &nvm::tier2::Region::Entry::loop_header);
+    check(header != region->entries.end() && header != region->entries.begin(), "the loop has a nonzero OSR entry");
+    const auto index = static_cast<std::uint32_t>(header - region->entries.begin());
+    const auto* parent = fallback_cache.native_code(*region, sparse ? t3::Variant::SparseFrames : t3::Variant::Standard);
+    check(parent && parent->osr_attempts == 1 && parent->osr_programs.empty(), "the child was tried and refused");
+    check(!parent->osr_template, "the final attempt released the template");
+    std::uint64_t bytes = 0;
+    std::string failure;
+    const auto fallback = parent->entry(image, index, bytes, failure);
+    check(fallback.program == parent && fallback.address && fallback.index == index && bytes == 0 && failure.empty(),
+          "the loop used its cached generic entry");
+    check_equal(fallback_cache.statistics().native_osr_programs, std::uint64_t{0}, "the refusal published no OSR code");
+
+    // The induction index is in range. A second load takes its index from
+    // the first load and faults only on the final iteration.
+    const auto indirect = run_at(image, 0, nullptr, {"indirect"}, serial);
+    const auto& body_trap = indirect.result.trap;
+    check(!indirect.result.completed && body_trap.kind == nvm::TrapKind::IndexOutOfBounds &&
+              body_trap.detail == trap.detail && body_trap.function != trap.function,
+          "tier 0 reaches the out-of-bounds indirect read");
+    nvm::TierCache indirect_cache(image, options);
+    check_same(run_at(image, 2, &indirect_cache, {"indirect"}, serial), indirect, "OSR body fault");
+    const auto indirect_stats = indirect_cache.statistics();
+    check(indirect_stats.native.osr_entries > 0 && indirect_stats.native.guards == 0,
+          "the indirect loop entered specialised code and passed its preflight");
+    check_equal(indirect_stats.native.state_traps, std::uint64_t{1}, "the indirect heap check deoptimises once");
+    check(indirect_stats.native_deopts.contains({body_trap.function, body_trap.block}),
+          "the specialised body deoptimises at the indirect read");
+
+    // An externally advanced execution exposes its full frames at the trap.
+    const auto fault_frames = [&](std::uint8_t tier, nvm::TierCache* cache) {
+        auto limits = limits_at(tier, cache);
+        serial(limits);
+        nvm::Execution execution(image, std::vector<std::string>{"indirect"}, limits);
+        const auto event = execution.advance();
+        check(event.kind == nvm::Event::Kind::Trapped, "the indirect read faults before printing");
+        check_same_trap(event.trap, body_trap, "inspectable OSR body fault");
+        check_equal(execution.steps(), indirect.result.steps, "inspectable OSR body fault steps");
+        return execution.tier3_frames();
+    };
+    nvm::TierCache inspected_cache(image, options);
+    const auto reference_frames = fault_frames(0, nullptr);
+    check(!reference_frames.empty() && reference_frames.back().function == body_trap.function,
+          "the faulting activation remains inspectable");
+    check_same_frames(fault_frames(2, &inspected_cache), reference_frames, "OSR body fault");
+    const auto inspected = inspected_cache.statistics();
+    check(inspected.native.osr_entries > 0 && inspected.native.guards == 0 &&
+              inspected.native_deopts.contains({body_trap.function, body_trap.block}),
+          "the inspected frames came from the specialised body fault");
+
+    for (const auto& [mode, steps] : {std::pair{"late", late.result.steps},
+                                     std::pair{"indirect", indirect.result.steps}}) {
+        for (const auto limit : {steps - 1, steps, steps + 1}) {
+            nvm::TierCache cache(image, options);
+            compare(image, cache, std::string(mode) + " OSR fault at step limit " + std::to_string(limit), {mode},
+                    [limit, &serial](nvm::RunLimits& limits) { serial(limits); limits.max_steps = limit; });
+        }
+    }
 }
 
 NEURA_TEST(tier3, the_statistics_line_reports_machine_code_entries_and_bytes) {

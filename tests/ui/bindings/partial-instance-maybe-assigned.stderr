@@ -1,0 +1,16 @@
+error[E0593]: 'init' calls method 'total' on 'instance' before every field is assigned
+  --> $DIR/partial-instance-maybe-assigned.nra:10:9
+   |
+ 4 |     export let right: int;
+   |                ----- declared here without a value
+...
+ 7 |         if (fill) {
+   |             ---- 'right' is not assigned when this condition is false
+...
+10 |         total();
+   |         ^^^^^^^ the call runs code of the class on a partly constructed 'instance', where 'right' may be unassigned
+   |
+   = note: until every field is assigned, 'instance' may only assign a field and read one already assigned
+   = help: assign 'right' first; a helper that computes a value can take parameters and return it for 'init' to assign
+
+For more information about this error, try `neura explain E0593`.

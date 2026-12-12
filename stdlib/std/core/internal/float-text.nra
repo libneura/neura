@@ -1,5 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote wide = import:Std.Core.Internal.WideUint;
+import * from Std.Core.Error;
+import Std.Core.Internal.WideUint as wide;
+import * from Std.Core.Internal.WideUint;
 
 /// @brief Float text conversion and bit-level helpers shared by the float companion modules (Stdlib.md sections
 /// 7.3 and 7.5).
@@ -17,7 +18,7 @@ export let FloatText = module (
     /// @brief A parse outcome. `Bits` is a final bit pattern of the format. `Near` is a float64 that rounds to
     /// the correct result with one conversion: either the exact value, or a value no midpoint of the format
     /// separates from the exact value.
-    export let Parsed = enum (Failure(Error), Bits(uint64), Near(float64));
+    export const Parsed = enum (Failure(Error), Bits(uint64), Near(float64));
 
     /// @brief Ten to the power `exponent` for 0 through 22, the powers of ten that float64 holds exactly.
     /// Every product is exact because each of those powers is. A function, not a table, so that parsing
@@ -35,35 +36,35 @@ export let FloatText = module (
     // Bit-level classification. -------------------------------------------
 
     /// @brief Selects the sign bit for the supplied fraction and exponent widths.
-    #Pure
+    .Pure
     export let sign_mask = func(f: int, w: int) -> uint64 {
         last one: uint64 = 1;
         return one << (f + w);
     };
 
     /// @brief Selects the exponent field for the supplied fraction and exponent widths.
-    #Pure
+    .Pure
     export let exponent_mask = func(f: int, w: int) -> uint64 {
         last one: uint64 = 1;
         return ((one << w) - 1) << f;
     };
 
     /// @brief Selects the low fraction bits.
-    #Pure
+    .Pure
     export let fraction_mask = func(f: int) -> uint64 {
         last one: uint64 = 1;
         return (one << f) - 1;
     };
 
     /// @brief Tests for an all-ones exponent and a nonzero fraction.
-    #Pure
+    .Pure
     export let is_nan_bits = func(bits: uint64, f: int, w: int) -> bool {
         last exponent = exponent_mask(f, w);
         return (bits & exponent) == exponent && (bits & fraction_mask(f)) != 0;
     };
 
     /// @brief The format's canonical quiet NaN: sign 0, every exponent bit, and only the top fraction bit.
-    #Pure
+    .Pure
     export let nan_bits = func(f: int, w: int) -> uint64 {
         last one: uint64 = 1;
         return exponent_mask(f, w) | (one << (f - 1));
@@ -71,13 +72,13 @@ export let FloatText = module (
 
     /// @brief floor (0), ceil (1), trunc (2), round half away from zero (3), and round half to even (4) on a
     /// bit pattern. The sign of zero is kept; a NaN becomes the canonical NaN.
-    #Pure
+    .Pure
     export let round_bits = func(bits: uint64, f: int, w: int, mode: int) -> uint64 {
         last exponent_field = ((bits & exponent_mask(f, w)) >> f) as int;
         last bias = (1 << (w - 1)) - 1;
         last fraction = bits & fraction_mask(f);
         if (exponent_field == (1 << w) - 1) {
-            return if (fraction != 0) -> nan_bits(f, w) else -> bits;
+            return if (fraction != 0) nan_bits(f, w) else bits;
         }
         last sign = bits & sign_mask(f, w);
         last negative = sign != 0;
@@ -95,13 +96,13 @@ export let FloatText = module (
             if (mode == 0) {
                 up = negative;
             } else if (mode == 1) {
-                up = not negative;
+                up = !negative;
             } else if (mode == 3) {
                 up = exponent == -1;
             } else if (mode == 4) {
                 up = exponent == -1 && fraction != 0;
             }
-            return if (up) -> sign | ((bias as uint64) << f) else -> sign;
+            return if (up) sign | ((bias as uint64) << f) else sign;
         }
         last count = f - exponent;
         last unit = one << count;
@@ -115,7 +116,7 @@ export let FloatText = module (
         if (mode == 0) {
             up = negative;
         } else if (mode == 1) {
-            up = not negative;
+            up = !negative;
         } else if (mode == 3) {
             up = fractional >= half;
         } else if (mode == 4) {
@@ -133,7 +134,7 @@ export let FloatText = module (
 
     /// @brief `digits` fraction digits, correctly rounded, ties to even. NaN and the infinities print as in
     /// to_string; a negative value keeps its `-` even when it rounds to zero.
-    #Pure
+    .Pure
     export let to_fixed = func(bits: uint64, f: int, w: int, digits: int) -> string {
         check_digits(digits);
         last special = special_text(bits, f, w);
@@ -152,17 +153,17 @@ export let FloatText = module (
         let text = scaled.to_decimal();
         if (digits > 0) {
             while (text.byte_length <= digits) {
-                text = "0" .. text;
+                text = "0" + text;
             }
             last split = text.byte_length - digits;
-            text = text.slice(0, split) .. "." .. text.slice(split, text.byte_length);
+            text = text.slice(0, split) + "." + text.slice(split, text.byte_length);
         }
         return sign_text(bits, f, w) + text;
     };
 
     /// @brief One digit, a point and `digits` more digits (no point when `digits` is 0), `e`, and the decimal
     /// exponent with `-` when negative. Correctly rounded, ties to even.
-    #Pure
+    .Pure
     export let to_exponential = func(bits: uint64, f: int, w: int, digits: int) -> string {
         check_digits(digits);
         last special = special_text(bits, f, w);
@@ -172,7 +173,7 @@ export let FloatText = module (
         last significand = significand_of(bits, f, w);
         last sign = sign_text(bits, f, w);
         if (significand == 0) {
-            return sign .. with_point("0" .. zeros(digits)) .. "e0";
+            return sign + with_point("0" + zeros(digits)) + "e0";
         }
         last exponent = exponent_of(bits, f, w);
         last length = wide.of(significand).bit_length();
@@ -183,10 +184,10 @@ export let FloatText = module (
         lower.multiply_pow10(digits);
         last upper = lower.copy();
         upper.multiply_small(10);
-        do {
+        loop {
             // Twice the value times 10^(digits - k), rounded down, and
             // whether that division was exact.
-            let [doubled, exact] = scale_doubled(significand, exponent, digits - k);
+            let (doubled, exact) = scale_doubled(significand, exponent, digits - k);
             let floor_value = doubled.copy();
             floor_value.shift_right(1);
             if (floor_value.compare(lower) < 0) {
@@ -197,14 +198,14 @@ export let FloatText = module (
                 k++;
                 continue;
             }
-            if (doubled.is_odd() && (not exact || floor_value.is_odd())) {
+            if (doubled.is_odd() && (!exact || floor_value.is_odd())) {
                 floor_value.add_small(1);
             }
             if (floor_value.compare(upper) == 0) {
                 floor_value = lower.copy();
                 k++;
             }
-            return sign .. with_point(floor_value.to_decimal()) .. "e" .. k.to_string();
+            return sign + with_point(floor_value.to_decimal()) + "e" + k.to_string();
         }
     };
 
@@ -214,7 +215,7 @@ export let FloatText = module (
     /// (at least one digit), and an optional exponent (`e` or `E`, an optional sign, and digits).
     ///
     /// The value is rounded once, ties to even; too large becomes an infinity and too small a signed zero.
-    #Pure
+    .Pure
     export let parse = func(text: string, f: int, w: int) -> Parsed {
         last length = text.byte_length;
         if (length == 0) {
@@ -237,7 +238,7 @@ export let FloatText = module (
             position = 1;
         }
         // value = digits * 10^scale, plus a nonzero tail when `sticky`.
-        last digits: uint8[list] = new;
+        last digits: List<uint8> = new;
         let scale: int64 = 0;
         let sticky = false;
         let seen_digit = false;
@@ -260,11 +261,11 @@ export let FloatText = module (
                     if (digit != 0) {
                         sticky = true;
                     }
-                    if (not seen_point) {
+                    if (!seen_point) {
                         scale++;
                     }
                 }
-            } else if (b == 46 && not seen_point) {
+            } else if (b == 46 && !seen_point) {
                 seen_point = true;
             } else if ((b == 101 || b == 69) && seen_digit) {
                 break;
@@ -274,7 +275,7 @@ export let FloatText = module (
             }
             position++;
         }
-        return Parsed.Failure(parse_error(ParseErrorKind.UnexpectedEnd, length, "expected a digit")) unless seen_digit;
+        return unless (seen_digit) Parsed.Failure(parse_error(ParseErrorKind.UnexpectedEnd, length, "expected a digit"));
         if (position < length) {
             // The exponent. Its magnitude saturates far beyond every format's
             // range, so it cannot overflow.
@@ -319,7 +320,7 @@ export let FloatText = module (
         }
         last near = fast_path(digits, scale, sticky, f, w);
         if (near > 0.0) {
-            return if (negative) -> Parsed.Near(-near) else -> Parsed.Near(near);
+            return if (negative) Parsed.Near(-near) else Parsed.Near(near);
         }
         return Parsed.Bits(sign | exact_bits(digits, scale, sticky, f, w));
     };
@@ -329,7 +330,7 @@ export let FloatText = module (
     /// For float64 the result is Clinger's: both operands are exact and one operation rounds once. For narrower
     /// formats the float64 result is within 3 units in its last place of the exact value (at most three
     /// roundings), so when no midpoint of the format lies within 16 units, both round to the same value.
-    let fast_path = func(digits: uint8[list], scale: int64, sticky: bool, f: int, w: int) -> float64 {
+    let fast_path = func(digits: List<uint8>, scale: int64, sticky: bool, f: int, w: int) -> float64 {
         if (sticky || digits.length > 15) {
             return 0.0;
         }
@@ -342,7 +343,7 @@ export let FloatText = module (
             if (scale >= 0 && scale <= 22) {
                 return mantissa * exact_power(scale as int);
             }
-            return if (scale < 0 && scale >= -22) -> mantissa / exact_power((-scale) as int) else -> 0.0;
+            return if (scale < 0 && scale >= -22) mantissa / exact_power((-scale) as int) else 0.0;
         }
         let magnitude = scale;
         if (magnitude < 0) {
@@ -362,7 +363,7 @@ export let FloatText = module (
         if (scale < 0) {
             near = mantissa / power;
         }
-        return if (near_midpoint(near, f, w)) -> 0.0 else -> near;
+        return if (near_midpoint(near, f, w)) 0.0 else near;
     };
 
     /// @brief Whether a midpoint between two values of the format lies within 16 float64 units of `near`, a
@@ -387,12 +388,12 @@ export let FloatText = module (
         last unit = one << dropped_count;
         last dropped = significand & (unit - 1);
         last half = unit >> 1;
-        return if (dropped >= half) -> dropped - half <= 16 else -> half - dropped <= 16;
+        return if (dropped >= half) dropped - half <= 16 else half - dropped <= 16;
     };
 
     /// @brief The magnitude bits of digits * 10^scale (plus a positive tail when `sticky`), rounded once to the
     /// format, ties to even.
-    let exact_bits = func(digits: uint8[list], scale: int64, sticky: bool, f: int, w: int) -> uint64 {
+    let exact_bits = func(digits: List<uint8>, scale: int64, sticky: bool, f: int, w: int) -> uint64 {
         last bias = (1 << (w - 1)) - 1;
         last precision = f + 1;
         last count = digits.length as int64;
@@ -503,12 +504,12 @@ export let FloatText = module (
         if ((bits & exponent) != exponent) {
             return "";
         }
-        return if ((bits & fraction_mask(f)) != 0) -> "NaN" else -> sign_text(bits, f, w) .. "Infinity";
+        return if ((bits & fraction_mask(f)) != 0) "NaN" else sign_text(bits, f, w) + "Infinity";
     };
 
     /// @brief Returns a minus sign when the bit pattern has its sign bit set.
     let sign_text = func(bits: uint64, f: int, w: int) -> string {
-        return if ((bits & sign_mask(f, w)) != 0) -> "-" else -> "";
+        return if ((bits & sign_mask(f, w)) != 0) "-" else "";
     };
 
     /// @brief The integer significand of a finite value: value = significand * 2^exponent_of.
@@ -525,11 +526,11 @@ export let FloatText = module (
     let exponent_of = func(bits: uint64, f: int, w: int) -> int {
         last field = ((bits & exponent_mask(f, w)) >> f) as int;
         last bias = (1 << (w - 1)) - 1;
-        return if (field == 0) -> 1 - bias - f else -> field - bias - f;
+        return if (field == 0) 1 - bias - f else field - bias - f;
     };
 
     /// @brief floor(2 * significand * 2^exponent * 10^power) and whether it is exact.
-    let scale_doubled = func(significand: uint64, exponent: int, power: int) -> [WideUint, bool] {
+    let scale_doubled = func(significand: uint64, exponent: int, power: int) -> (WideUint, bool) {
         last value = wide.of(significand);
         value.shift_left(1);
         if (exponent > 0) {
@@ -540,14 +541,14 @@ export let FloatText = module (
         }
         let exact = true;
         if (exponent < 0) {
-            if (not value.low_bits_zero(-exponent)) {
+            if (!value.low_bits_zero(-exponent)) {
                 exact = false;
             }
             value.shift_right(-exponent);
         }
         if (power < 0) {
             // 10^t = 2^t * 5^t: shift first, then divide by the power of five.
-            if (not value.low_bits_zero(-power)) {
+            if (!value.low_bits_zero(-power)) {
                 exact = false;
             }
             value.shift_right(-power);
@@ -555,7 +556,7 @@ export let FloatText = module (
                 exact = false;
             }
         }
-        return [value, exact];
+        return (value, exact);
     };
 
     /// @brief Shifts right by `count` bits, rounding half to even.
@@ -572,7 +573,7 @@ export let FloatText = module (
         if (digits.byte_length == 1) {
             return digits;
         }
-        return digits.slice(0, 1) .. "." .. digits.slice(1, digits.byte_length);
+        return digits.slice(0, 1) + "." + digits.slice(1, digits.byte_length);
     };
 
     /// @brief Builds the requested count of decimal zero digits.
@@ -587,7 +588,7 @@ export let FloatText = module (
     /// @brief Divides two integers with the quotient rounded toward negative infinity.
     let floor_div = func(a: int, b: int) -> int {
         last quotient = a / b;
-        return if (a % b != 0 && (a < 0) != (b < 0)) -> quotient - 1 else -> quotient;
+        return if (a % b != 0 && (a < 0) != (b < 0)) quotient - 1 else quotient;
     };
 
     /// @brief Creates a parse failure with a UTF-8 byte offset.

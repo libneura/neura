@@ -1,7 +1,7 @@
-let crc32s = import:Std.Digest.Crc32;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceCrc32;
-let test = import:Std.Test;
+import Std.Digest.Crc32 as crc32s;
+import Std.Random.Random as random;
+import ReferenceCrc32 as reference;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Digest.Crc32
 // runs the neura.digest.crc32 and crc32_update kernels; ReferenceCrc32
@@ -10,8 +10,8 @@ let test = import:Std.Test;
 // call and through a running checksum fed in pieces.
 let Crc32KernelOracle = module (
     // Bytes that differ from position to position: i * 31 + 7, modulo 256.
-    let pattern = func(length: int) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let pattern = func(length: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
         for (let i = 0; i < length; i++) {
             bytes.append(((i * 31 + 7) % 256) as uint8);
         }
@@ -20,11 +20,11 @@ let Crc32KernelOracle = module (
 
     // Kernel and reference agree on the bytes in one call, and through a
     // running checksum fed in pieces of `piece` bytes and then reset.
-    let agree = func(bytes: uint8[list], piece: int) {
+    let agree = func(bytes: List<uint8>, piece: int) {
         test.assert_equal_uint64(reference.of(bytes) as uint64, crc32s.of(bytes) as uint64);
         let kernel = crc32s.create();
         let oracle = reference.create();
-        let part: uint8[list] = new;
+        let part: List<uint8> = new;
         for (let b in bytes) {
             part.append(b);
             if (part.length == piece) {

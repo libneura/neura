@@ -1,14 +1,14 @@
 // The server of a new project: neura-server-host runs it once for each request (docs/runtime/ServerHost.md).
-let app = import:Std.App;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Hands the routing function to the host for this execution's one request.
     let serve = func(context: app.Context) -> Result<Unit> {
@@ -20,8 +20,8 @@ let Main = module:program.Entry (
     /// @brief Answers GET /hello; everything else is 404.
     let route = func(greeting: string, request: app.Request) -> Result<app.Response> {
         if (request.path == "/hello" && (request.method == "GET" || request.method == "HEAD")) {
-            last name = strings.starts_with(request.query, "name=")
-                ? request.query.slice(5, request.query.byte_length) : "world";
+            last name = if (strings.starts_with(request.query, "name="))
+                request.query.slice(5, request.query.byte_length) else "world";
             return Result<app.Response>.Ok(app.text(200, $"{greeting}, {name}\n"));
         }
         return Result<app.Response>.Ok(app.text(404, "not found\n"));

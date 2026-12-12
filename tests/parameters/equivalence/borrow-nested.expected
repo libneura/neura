@@ -1,0 +1,5 @@
+local 11+11
+record P(x: 1, y: 102) after 102
+receiver 203 P(x: 203, y: 202)
+element P(x: 9, y: 9) after 2
+element nested P(x: 3, y: 104) after 104

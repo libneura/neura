@@ -1,0 +1,6 @@
+// A record pattern names the record's components: an unknown one is E0427.
+const Point = record (x: int, y: int);
+const read = func(p: Point) -> int => match (p) {
+    Point { x, z } => x,
+    _ => 0,
+};

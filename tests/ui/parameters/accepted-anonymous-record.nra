@@ -1,0 +1,3 @@
+// The type of a group is written once, so both parameters have the one
+// anonymous record type, and the two compare.
+const same = func(a, b: record (count: int, sum: int)) -> bool => a == b;

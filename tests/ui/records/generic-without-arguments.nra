@@ -1,0 +1,17 @@
+// A generic record's type arguments are written after its name, or come from
+// the expected type; they are not inferred from the components (E0417).
+// Inside the record's own declaration its parameters are in scope, so the
+// bare name there is the record at those parameters.
+const Box = record<T> (item: T) (
+    export const again = func() -> Box<T> { let copy = Box(item); return copy; };
+);
+
+let typed: Box<int> = Box(5);
+let written = Box<int>(6);
+const wrap = func<T>(item: T) -> Box<T> => Box(item);
+
+const Pair = record<T> (left: T, right: T) (
+    export const boxed = func() -> Box<T> { let held = Box(left); return held; };
+);
+
+let bare = Box(4);

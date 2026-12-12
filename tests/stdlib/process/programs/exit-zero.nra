@@ -1,8 +1,8 @@
 // status: 0
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let ExitZero = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         program.Process.exit(0);
         return program.ExitCode.Failure;
     };

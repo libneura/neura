@@ -1,7 +1,7 @@
-let dates = import:Std.Net.Http.Date;
-let instant = import:Std.Time.Instant;
-let.promote _ = import:Std.Core.Error;
-let test = import:Std.Test;
+import Std.Net.Http.Date as dates;
+import Std.Time.Instant as instant;
+import * from Std.Core.Error;
+import Std.Test as test;
 
 // Std.Net.Http.Date. The three example texts are RFC 9110 section 5.6.7; the Expires example is RFC 9111
 // section 5.3. Expected epoch seconds and weekdays come from (run verbatim):

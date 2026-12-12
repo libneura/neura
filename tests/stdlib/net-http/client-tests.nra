@@ -1,12 +1,12 @@
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fixed_clocks = import:Std.Time.FixedClock;
-let http = import:Std.Net.Http;
-let instants = import:Std.Time.Instant;
-let pool = import:Std.Net.Http.Pool;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clocks;
+import Std.Net.Http as http;
+import Std.Time.Instant as instants;
+import Std.Net.Http.Pool as pool;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Std.Net.Http.Client over a scripted transport, and the client pool (Std.Net.Http.Pool): per-origin limits,
 // idempotency-aware retries (RFC 9110 sections 9.2.2 and 10.2.3).
@@ -14,13 +14,13 @@ let ClientTests = module (
     // Answers each fetch with the next scripted status (0 for a connection error of the scripted kind) and
     // records the requests.
     let Scripted = class implements http.Transport (
-        last statuses: int[list];
-        last kinds: errors.IoErrorKind[list];
-        export last seen: http.ClientRequest[list] = new;
+        last statuses: List<int>;
+        last kinds: List<errors.IoErrorKind>;
+        export last seen: List<http.ClientRequest> = new;
         last retry_after: string;
         let next: int = 0;
 
-        export let init = func(answers: int[list], failures: errors.IoErrorKind[list], wait: string) {
+        export let init = func(answers: List<int>, failures: List<errors.IoErrorKind>, wait: string) {
             statuses = answers;
             kinds = failures;
             retry_after = wait;
@@ -43,13 +43,13 @@ let ClientTests = module (
 
         export let count = func -> int => seen.length;
 
-        export let.override to_string = func -> string => "Scripted";
+        export override let to_string = func -> string => "Scripted";
     );
 
     let none = errors.IoErrorKind.Other;
 
-    let scripted = func(answers: int[list]) -> Scripted {
-        last kinds: errors.IoErrorKind[list] = new;
+    let scripted = func(answers: List<int>) -> Scripted {
+        last kinds: List<errors.IoErrorKind> = new;
         for (let a in answers) {
             kinds.append(none);
         }
@@ -158,11 +158,11 @@ let ClientTests = module (
 
     export let test_connection_errors = func {
         // A refused connection never sent the request: retried even for POST. A reset POST is not retried.
-        last kinds: errors.IoErrorKind[list] = new([errors.IoErrorKind.ConnectionRefused, none]);
+        last kinds: List<errors.IoErrorKind> = new([errors.IoErrorKind.ConnectionRefused, none]);
         last refused = new Scripted(new([0, 200]), kinds, "");
         last client = new pool.PooledClient(refused, new pool.HostLimits(), new pool.RetryPolicy(), clock());
         test.assert_equal<int>(200, test.assert_ok<http.Response>(client.send(new http.ClientRequest("POST", "https://e.example/"))).status);
-        last reset_kinds: errors.IoErrorKind[list] = new([errors.IoErrorKind.ConnectionReset, none]);
+        last reset_kinds: List<errors.IoErrorKind> = new([errors.IoErrorKind.ConnectionReset, none]);
         last reset = new Scripted(new([0, 200]), reset_kinds, "");
         last post_client = new pool.PooledClient(reset, new pool.HostLimits(), new pool.RetryPolicy(), clock());
         test.assert_err<http.Response>(post_client.send(new http.ClientRequest("POST", "https://e.example/")));
@@ -199,6 +199,33 @@ let ClientTests = module (
         last junk = http.text(503, "");
         junk.headers.set("Retry-After", "soon");
         test.assert_none<durations.Duration>(pool.retry_after(junk, clock()));
+    };
+
+    // An HTTP-date more than 292 years away, in either direction, is past what a Duration holds: the wait is the
+    // longest duration (so the client stops) or zero, and a 503 that carries it is answered, never a trap.
+    export let test_retry_after_far_dates = func {
+        last far = http.text(503, "");
+        far.headers.set("Retry-After", "Fri, 31 Dec 9999 23:59:59 GMT");
+        test.assert(test.assert_some<durations.Duration>(pool.retry_after(far, clock())).equals(durations.Max));
+        last asctime = http.text(503, "");
+        asctime.headers.set("Retry-After", "Fri Dec 31 23:59:59 9999");
+        test.assert(test.assert_some<durations.Duration>(pool.retry_after(asctime, clock())).equals(durations.Max));
+        last ancient = http.text(503, "");
+        ancient.headers.set("Retry-After", "Sat, 01 Jan 1600 00:00:00 GMT");
+        test.assert(test.assert_some<durations.Duration>(pool.retry_after(ancient, clock())).is_zero());
+        last policy = new pool.RetryPolicy();
+        last get = new http.ClientRequest("GET", "https://e.example/");
+        last decision = policy.decide(get, 1, result.Result<http.Response>.Ok(far), clock());
+        test.assert(match (decision) {
+            pool.RetryDecision.Stop => true,
+            pool.RetryDecision.RetryAfter(_) => false,
+        });
+        last client = new pool.PooledClient(new Scripted(new([503, 200]), new([none, none]), "Fri, 31 Dec 9999 23:59:59 GMT"),
+            new pool.HostLimits(), new pool.RetryPolicy(), clock());
+        test.assert_equal<int>(503, test.assert_ok<http.Response>(client.send(get)).status);
+        last old_client = new pool.PooledClient(new Scripted(new([503, 200]), new([none, none]), "Sat, 01 Jan 1600 00:00:00 GMT"),
+            new pool.HostLimits(), new pool.RetryPolicy(), clock());
+        test.assert_equal<int>(200, test.assert_ok<http.Response>(old_client.send(get)).status);
     };
 
     export let test_pool_busy_origin = func {

@@ -1,0 +1,3 @@
+// A declaration of several names takes no tags (E0909).
+.Deprecated
+let x, y = 1, 2;

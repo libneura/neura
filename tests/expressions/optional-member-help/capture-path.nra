@@ -1,0 +1,13 @@
+// A `last` field read through a captured binding: the test is inside the
+// lambda or its result is copied before it.
+let Box = class (
+    export last next: Box? = nil;
+    export let size: int = 1;
+);
+const run = func(box: Box) -> int {
+    if (box.next != nil) {
+        const size = func() -> int => box.next.size;
+        return size();
+    }
+    return 0;
+};

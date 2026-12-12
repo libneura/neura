@@ -1,11 +1,11 @@
-let caches = import:Std.Net.Dns.DnsCache;
-let duration = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let test = import:Std.Test;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Test as test;
 
 // The TTL cache: clamps, aging, RFC 2308 negative caching and LRU eviction, over a FixedClock.
 let CacheTests = module (
@@ -18,17 +18,17 @@ let CacheTests = module (
         new messages.ResourceRecord(name_of(name), messages.TypeA, messages.ClassIn, ttl,
             messages.RecordData.A(ipv4.of(192, 0, 2, 1)));
 
-    let soa = func(ttl: int64, minimum: int64) -> messages.ResourceRecord[list] {
-        last list: messages.ResourceRecord[list] = new;
+    let soa = func(ttl: int64, minimum: int64) -> List<messages.ResourceRecord> {
+        last list: List<messages.ResourceRecord> = new;
         list.append(new messages.ResourceRecord(name_of("example.com"), messages.TypeSoa, messages.ClassIn, ttl,
             messages.RecordData.Soa { mname: name_of("ns1.example.com"), rname: name_of("hostmaster.example.com"),
                 serial: 1, refresh: 7200, retry: 900, expire: 1209600, minimum: minimum }));
         return list;
     };
 
-    let one = func(record: messages.ResourceRecord) -> messages.ResourceRecord[list] {
-        last list: messages.ResourceRecord[list] = new;
-        list.append(record);
+    let one = func(resource_record: messages.ResourceRecord) -> List<messages.ResourceRecord> {
+        last list: List<messages.ResourceRecord> = new;
+        list.append(resource_record);
         return list;
     };
 
@@ -78,7 +78,7 @@ let CacheTests = module (
         last low = question("low.example.com", messages.TypeA);
         last high = question("high.example.com", messages.TypeA);
         // The smallest TTL of the set is used, then clamped.
-        last mixed: messages.ResourceRecord[list] = new;
+        last mixed: List<messages.ResourceRecord> = new;
         mixed.append(a_record("low.example.com", 5));
         mixed.append(a_record("low.example.com", 30));
         test.assert_equal<int64>(60, cache.put_answer(low, mixed));
@@ -95,15 +95,26 @@ let CacheTests = module (
 
     // RFC 2308 section 5: the negative TTL is the smaller of the SOA record's TTL and its MINIMUM.
     export let test_negative_ttl_soa_minimum_versus_soa_ttl = func {
-        test.assert_equal<int64>(300, caches.negative_ttl(soa(3600, 300)));
-        test.assert_equal<int64>(60, caches.negative_ttl(soa(60, 300)));
-        test.assert_equal<int64>(-1, caches.negative_ttl(new));
+        last gone = name_of("gone.example.com");
+        test.assert_equal<int64>(300, caches.negative_ttl(gone, soa(3600, 300)));
+        test.assert_equal<int64>(60, caches.negative_ttl(gone, soa(60, 300)));
+        test.assert_equal<int64>(-1, caches.negative_ttl(gone, new));
+        // The SOA's owner must be the name or an ancestor of it.
+        test.assert_equal<int64>(300, caches.negative_ttl(name_of("example.com"), soa(3600, 300)));
+        test.assert_equal<int64>(-1, caches.negative_ttl(name_of("www.bank.example"), soa(3600, 300)));
+        test.assert_equal<int64>(-1, caches.negative_ttl(name_of("notexample.com"), soa(3600, 300)));
+        // A MINIMUM with the top bit set counts as 0 (RFC 2181 section 8).
+        test.assert_equal<int64>(0, caches.negative_ttl(gone, soa(3600, 2147483648)));
         last time = clock();
         last cache = new caches.DnsCache(time);
         test.assert_equal<int64>(300, cache.put_negative(question("gone.example.com", messages.TypeA), true,
             soa(3600, 300)));
         test.assert_equal<int64>(60, cache.put_negative(question("empty.example.com", messages.TypeMx), false,
             soa(60, 300)));
+        // An SOA of another zone stores nothing.
+        test.assert_equal<int64>(-1, cache.put_negative(question("www.bank.example", messages.TypeA), true,
+            soa(3600, 300)));
+        test.assert(is_miss(cache.get(question("www.bank.example", messages.TypeA))));
         // The cap on negative TTLs.
         last capped = new caches.DnsCache(time, 16, 0, 86400, 120);
         test.assert_equal<int64>(120, capped.put_negative(question("x.example.com", messages.TypeA), true,

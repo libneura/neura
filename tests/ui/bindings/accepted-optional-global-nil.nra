@@ -1,0 +1,13 @@
+// An optional file global or module member states its absence with
+// `= nil` (E0404 without it).
+let Box = class (
+    export let n: int = 1;
+);
+
+let current: Box? = nil;
+
+let Settings = module (
+    export let count: int? = nil;
+);
+
+const read = func() -> bool => current == nil && Settings.count == nil;

@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +28,7 @@ struct Region;
 namespace tier3 {
 struct Program;
 struct DispatchRecord;
+struct LoopSite;
 enum class Variant : std::uint8_t;
 }
 
@@ -145,6 +147,8 @@ struct TierSteps {
     // which the block that called it does not count: they are in the run's
     // step count, and so here, whatever tier ran the call.
     std::uint64_t kernel = 0;
+    // Original loop steps charged by managed-list runs.
+    std::uint64_t list_run = 0;
 };
 
 // Tier 2 events of one execution, by kind. A region is entered, then ends
@@ -189,6 +193,8 @@ struct NativeCounts {
     std::uint64_t budget = 0;
     std::uint64_t checks = 0;
     std::uint64_t guards = 0;
+    std::uint64_t loop_preflight_backoffs = 0;
+    std::uint64_t osr_entries = 0;
     std::uint64_t selectors = 0;
     std::uint64_t references = 0;
     std::uint64_t state_traps = 0;
@@ -271,11 +277,16 @@ struct TierStatistics {
     std::string native_mode;
     std::string native_off;
     std::uint64_t native_programs = 0;
+    std::uint64_t native_osr_programs = 0;
     std::uint64_t native_bytes = 0;
     std::uint64_t native_inlined = 0;
     std::uint64_t native_class_tests = 0;
     std::uint64_t native_failed = 0;
     std::map<std::string, std::uint64_t> native_rejections;
+    // Failed inlining attempts and natural loops LICM left in place, each
+    // grouped by the first reason the attempted transformation could not run.
+    std::map<std::string, std::uint64_t> native_inline_refusals;
+    std::map<std::string, std::uint64_t> native_loop_refusals;
     NativeCounts native;
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> native_deopts;
     // The heap checks tier 3's passes removed from the native programs made,
@@ -283,6 +294,18 @@ struct TierStatistics {
     // out of loops.
     std::map<std::string, std::uint64_t> native_heap_checks;
     std::uint64_t native_heap_hoisted = 0;
+};
+
+class CompileObserver;
+
+struct CompileActivity {
+    std::uint64_t lifted_attempts;
+    std::uint64_t tier2_compiled;
+    std::uint64_t tier3_programs;
+    std::uint64_t tier3_failed;
+    std::uint64_t tier3_lazy_entries;
+    std::uint64_t tier3_osr_programs;
+    std::uint64_t tier3_bytes;
 };
 
 // The lifted blocks of one validated image, shared by every execution of it:
@@ -390,6 +413,10 @@ public:
     bool native_ready(const tier2::Region& program, std::uint64_t arrivals);
     const tier3::Program* native_code(const tier2::Region& program, tier3::Variant variant) const;
     const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant);
+    // A run-local native replacement with checked loops. Its owner keeps
+    // it alive for as long as any native activation or callee cell uses it.
+    std::unique_ptr<tier3::Program> rebuild_native(const tier2::Region& program, tier3::Variant variant,
+                                                  std::span<const tier3::LoopSite> checked_loops);
     // The speculation record of dispatch table `table` of `program`
     // (tier3::DispatchRecord), or null: programs have them only while tier 3
     // is on.
@@ -399,7 +426,7 @@ public:
     void note_native(bool machine, const std::string& off);
     // A run made the code of an entry made on first use (tier3::Program::
     // entry): its bytes, or why it could not.
-    void note_native_entry(std::uint64_t bytes, const std::string& failure);
+    void note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr);
     void add_native_events(const NativeCounts& counts,
                            const std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t>& deopts);
     std::uint64_t count_region(std::uint32_t function, std::uint32_t block) {
@@ -422,6 +449,9 @@ public:
     void add_steps(const TierSteps& steps);
     void add_reference_steps(std::uint32_t function, std::uint32_t block, std::uint64_t steps);
     TierStatistics statistics() const;
+    CompileActivity compile_activity() const;
+    // Set before the cache is used. Null leaves compilation untimed.
+    void observe_compilation(CompileObserver* observer) { compile_observer_ = observer; }
 
 private:
     struct Entry {
@@ -515,12 +545,17 @@ private:
     };
     std::vector<NativeWaiting> native_waiting_;
     std::vector<std::unique_ptr<tier3::Program>> native_owned_;
+    const tier3::Program* compile_native(const tier2::Region& program, tier3::Variant variant,
+                                         std::span<const tier3::LoopSite> checked_loops,
+                                         std::unique_ptr<tier3::Program>* replacement);
     // The speculation records of each program's dispatch tables, by program
     // number, made when the program is published (with tier 3 on).
     std::unique_ptr<std::atomic<tier3::DispatchRecord*>[]> dispatch_records_;
     std::vector<std::unique_ptr<tier3::DispatchRecord[]>> dispatch_owned_;
     void make_dispatch_records(const tier2::Region& program);
 #endif
+    CompileObserver* compile_observer_ = nullptr;
+    std::uint64_t native_lazy_entries_ = 0;
     bool machine_code_ = false;
     std::string machine_code_off_;
     std::unique_ptr<std::atomic<std::uint64_t>[]> region_counts_;

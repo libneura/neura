@@ -14,7 +14,11 @@ from a `.nir` module, and without names and a source map, each at the
 default tier and at tier 0. A program that traps keeps the output printed
 before the trap.
 
-Usage: equivalence.py <neura> <directory>
+With --every-mode, every program of the directory runs in every mode that
+the `hook-` programs run in (each tier, the JIT on and off, the tier 3
+interpreter and the shadow check), and the directory may have no pairs.
+
+Usage: equivalence.py <neura> <directory> [--every-mode]
 """
 import os
 import pathlib
@@ -25,6 +29,7 @@ import unittest
 
 NEURA = pathlib.Path(sys.argv[1]).resolve()
 DIRECTORY = pathlib.Path(sys.argv[2]).resolve()
+EVERY_MODE = sys.argv[3:] == ['--every-mode']
 
 # Keep Windows' launch environment. POSIX cases use the fixed executable search path.
 BASE_ENV = dict(os.environ) if os.name == 'nt' else {'PATH': '/usr/bin:/bin'}
@@ -39,6 +44,16 @@ if not NATIVE_JIT:
 TIMEOUT = 120 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 
 
+# Pairs whose written-out form cannot be written yet, by suite and
+# program, with the reason. A record's generated value members compare, hash
+# and print an optional field as one value, which source cannot spell: a member
+# call through `T?` is E0592. Whether a record still has a written-out class
+# form is decided with value records, which replace records as classes.
+WAITING_PAIRS = {
+    ('records', 'records'): 'the fields `next: Node?` and `owner: Node?` are optional',
+}
+
+
 def run(*arguments, env=None):
     return subprocess.run([str(NEURA), *arguments], capture_output=True, encoding='utf-8', timeout=TIMEOUT,
                           env={**BASE_ENV, 'NEURA_GPU': 'off', **(env or {})})
@@ -51,11 +66,14 @@ class EquivalenceTests(unittest.TestCase):
 
     def test_grouped_and_expanded_forms_build_the_same_image(self):
         pairs = sorted(path for path in DIRECTORY.glob('*.*.nra') if not path.name.endswith('.expanded.nra'))
-        self.assertGreaterEqual(len(pairs), 3)
+        self.assertGreaterEqual(len(pairs), 0 if EVERY_MODE else 3)
         with tempfile.TemporaryDirectory() as scratch:
             for grouped in pairs:
                 expanded = grouped.with_name(grouped.name.split('.')[0] + '.expanded.nra')
                 with self.subTest(program=grouped.name.split('.')[0]):
+                    waiting = WAITING_PAIRS.get((DIRECTORY.parent.name, grouped.name.split('.')[0]))
+                    if waiting:
+                        self.skipTest(f'no written-out form yet: {waiting}')
                     images = []
                     for source in (grouped, expanded):
                         image = pathlib.Path(scratch) / (source.name + '.nvr')
@@ -98,9 +116,21 @@ class EquivalenceTests(unittest.TestCase):
                         with pathlib.Path(str(image) + '.nvra').open(encoding='utf-8', newline=None) as stream:
                             self.assertNotIn('section "NAME"', stream.read())
                     modes = [([], {}), (['--tier=0'], {})]
-                    if source.name.startswith('hook-'):
-                        modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], {}),
-                                  *([(['--jit=on'], {})] if NATIVE_JIT else []),
+                    # Argument admission, optionals, narrowing, patterns, static stores, a
+                    # header's constructor, value records, programs marked tiers- and every
+                    # program of a suite run with --every-mode run at every tier and with
+                    # native code on and off. Every program of the records directory is a
+                    # record program; their native-code modes form regions at once (eager),
+                    # so that these short programs, borrows and `mut` methods among them,
+                    # run in regions and in native code.
+                    # Borrow programs (Types.md, Exclusivity) run the same matrix:
+                    # two borrows of one storage must give one result everywhere.
+                    records = DIRECTORY.parent.name == 'records' or source.name.startswith(('record-', 'borrow-'))
+                    if records or source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-',
+                                                          'static-store-reentry', 'tiers-', 'header-')) or EVERY_MODE:
+                        eager = {'NEURA_TIER_EAGER': '1'} if records else {}
+                        modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], eager),
+                                  *([(['--jit=on'], eager)] if NATIVE_JIT else []),
                                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
                                   (SHADOW_ARGS, SHADOW_ENV)]
                         modes = [(tier, {**env, 'NEURA_TIER3_VERIFY': '1'}) for tier, env in modes]

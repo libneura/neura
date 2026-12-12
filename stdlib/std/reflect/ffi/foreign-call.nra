@@ -1,13 +1,14 @@
-let.promote optional = import:Std.Core.Optional;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let foreign_values = import:Std.DynamicForeign.ForeignValue;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let memory_layouts = import:Std.DynamicForeign.MemoryLayout;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let value_layouts = import:Std.DynamicForeign.ValueLayout;
-let abi = import:Std.Reflect.Ffi.Abi;
-let model = import:Std.Reflect.Internal.Model;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ForeignValue as foreign_values;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.DynamicForeign.MemoryLayout as memory_layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.ValueLayout as value_layouts;
+import Std.Reflect.Ffi.Abi as abi;
+import Std.Reflect.Internal.Model as model;
 
 /// @brief Dynamic foreign calls from reflected values (docs/design/Reflect030.md, The packages): a
 /// `ForeignSymbol` is a native function found by name with its C signature, and a `CallFrame` collects
@@ -15,21 +16,21 @@ let model = import:Std.Reflect.Internal.Model;
 /// `Std.DynamicForeign`. Calls need the native capability, like every `Std.DynamicForeign` call. The target
 /// passed to `lookup` must be the platform the program runs on: it decides the width of `long`, `size_t` and
 /// pointers.
-/// @see [Std.Reflect.Ffi.ForeignCall](https://github.com/Kayyo321/neura/wiki/Stdlib-Reflect-Ffi-ForeignCall)
-#Since("0.3.0")
+/// @see [Std.Reflect.Ffi.ForeignCall](https://github.com/libneura/neura/wiki/Stdlib-Reflect-Ffi-ForeignCall)
+.Since("0.3.0")
 export let ForeignCall = module (
     /// @brief A native function: its name, address, C signature and the target it follows.
-    #Since("0.3.0")
+    .Since("0.3.0")
     export let ForeignSymbol = class (
         export last name: string;
         export last address: segments.MemorySegment;
         export last target: abi.Target;
         export last returns_void: bool;
         export last result: abi.CType;
-        export last parameters: abi.CType[list];
+        export last parameters: List<abi.CType>;
 
         export let init = func(label: string, at: segments.MemorySegment, on: abi.Target, no_result: bool,
-            result_type: abi.CType, parameter_types: abi.CType[list]) {
+            result_type: abi.CType, parameter_types: List<abi.CType>) {
             name = label;
             address = at;
             target = on;
@@ -41,22 +42,22 @@ export let ForeignCall = module (
         /// @brief A new frame for one call.
         export let frame = func -> CallFrame => new CallFrame(instance);
 
-        export let.override to_string = func -> string {
-            let text = (returns_void ? "void" : result.to_string()) .. " " .. name .. "(";
+        export override let to_string = func -> string {
+            let text = (if (returns_void) "void" else result.to_string()) + " " + name + "(";
             for (let i in 0 .. parameters.length) {
-                text ..= (i == 0 ? "" : ", ") .. parameters[i].to_string();
+                text += (if (i == 0) "" else ", ") + parameters[i].to_string();
             }
-            return text .. ")";
+            return text + ")";
         };
     );
 
     /// @brief The arguments of one call. Each argument is checked against its C type when the call is made: an
     /// integer type takes a Variant of the Neura integer of the same width and signedness, `Float` a float32,
     /// `Double` a float64, `Bool` a bool, and `Pointer` a `Std.DynamicForeign.MemorySegment.MemorySegment`.
-    #Since("0.3.0")
+    .Since("0.3.0")
     export let CallFrame = class (
         export last symbol: ForeignSymbol;
-        export last arguments: model.Variant[list];
+        export last arguments: List<model.Variant>;
 
         export let init = func(target: ForeignSymbol) {
             symbol = target;
@@ -73,33 +74,33 @@ export let ForeignCall = module (
         /// argument count or type traps before the call.
         export let invoke = func -> model.Variant {
             if (arguments.length != symbol.parameters.length) {
-                trap_with_message("invalid argument: " .. symbol.name .. " takes " ..
-                    symbol.parameters.length.to_string() .. " argument(s)");
+                trap_with_message("invalid argument: " + symbol.name + " takes " +
+                    symbol.parameters.length.to_string() + " argument(s)");
             }
-            last values: foreign_values.ForeignValue[list] = new;
+            last values: List<foreign_values.ForeignValue> = new;
             for (let i in 0 .. arguments.length) {
                 values.append(to_foreign(symbol.parameters[i], symbol.target, arguments[i]));
             }
             last handle = linkers.native_linker().downcall_handle(symbol.address, descriptor_of(symbol));
             last returned = handle.invoke_values(values);
-            return if (symbol.returns_void) -> model.wrap(nil as class);
-            else -> from_foreign(symbol.result, symbol.target, returned);
+            return if (symbol.returns_void) model.wrap(nil as class?)
+            else from_foreign(symbol.result, symbol.target, returned);
         };
 
-        export let.override to_string = func -> string => "frame for " .. symbol.to_string();
+        export override let to_string = func -> string => "frame for " + symbol.to_string();
     );
 
     /// @brief The native function `name` in the default lookup of the running program (the C library and the
     /// program's own native code), or None.
-    #Since("0.3.0")
+    .Since("0.3.0")
     export let lookup = func(name: string, on: abi.Target, returns_void: bool, result: abi.CType,
-        parameters: abi.CType[list]) -> Optional<ForeignSymbol> =>
+        parameters: List<abi.CType>) -> ForeignSymbol? =>
             lookup_in(lookups.default_lookup(), name, on, returns_void, result, parameters);
 
     /// @brief The native function `name` in `library`, or None.
-    #Since("0.3.0")
+    .Since("0.3.0")
     export let lookup_in = func(library: lookups.SymbolLookup, name: string, on: abi.Target, returns_void: bool,
-        result: abi.CType, parameters: abi.CType[list]) -> Optional<ForeignSymbol> {
+        result: abi.CType, parameters: List<abi.CType>) -> ForeignSymbol? {
         match (library.find(name)) {
             Optional.Some(address) => {
                 return Optional<ForeignSymbol>.Some(new ForeignSymbol(name, address, on, returns_void, result, parameters));
@@ -111,7 +112,7 @@ export let ForeignCall = module (
     };
 
     /// @brief The `Std.DynamicForeign` layout of a C scalar on the target.
-    #Since("0.3.0")
+    .Since("0.3.0")
     export let value_layout = func(type: abi.CType, on: abi.Target) -> memory_layouts.MemoryLayout {
         if (type == abi.CType.Pointer) {
             return value_layouts.Address;
@@ -128,13 +129,13 @@ export let ForeignCall = module (
         last size = abi.size_of(type, on);
         last signed = is_signed(type);
         if (size == 1) {
-            return signed ? value_layouts.Int8 : value_layouts.UInt8;
+            return if (signed) value_layouts.Int8 else value_layouts.UInt8;
         }
         if (size == 2) {
-            return signed ? value_layouts.Int16 : value_layouts.UInt16;
+            return if (signed) value_layouts.Int16 else value_layouts.UInt16;
         }
-        return if (size == 4) -> signed ? value_layouts.Int32 : value_layouts.UInt32;
-        else -> signed ? value_layouts.Int64 : value_layouts.UInt64;
+        return if (size == 4) if (signed) value_layouts.Int32 else value_layouts.UInt32
+        else if (signed) value_layouts.Int64 else value_layouts.UInt64;
     };
 
     let is_signed = func(type: abi.CType) -> bool =>
@@ -143,12 +144,12 @@ export let ForeignCall = module (
         type == abi.CType.Int32 || type == abi.CType.Int64;
 
     let descriptor_of = func(symbol: ForeignSymbol) -> descriptors.FunctionDescriptor {
-        last layouts: memory_layouts.MemoryLayout[list] = new;
+        last layouts: List<memory_layouts.MemoryLayout> = new;
         for (let type in symbol.parameters) {
             layouts.append(value_layout(type, symbol.target));
         }
-        last result = symbol.returns_void ? Optional<memory_layouts.MemoryLayout>.None
-            : Optional<memory_layouts.MemoryLayout>.Some(value_layout(symbol.result, symbol.target));
+        last result = if (symbol.returns_void) Optional<memory_layouts.MemoryLayout>.None
+            else Optional<memory_layouts.MemoryLayout>.Some(value_layout(symbol.result, symbol.target));
         return new descriptors.FunctionDescriptor(result, layouts);
     };
 
@@ -184,8 +185,8 @@ export let ForeignCall = module (
         if (size == 2) {
             return foreign_values.ForeignValue.UInt16(value.get<uint16>());
         }
-        return if (size == 4) -> foreign_values.ForeignValue.UInt32(value.get<uint32>());
-        else -> foreign_values.ForeignValue.UInt64(value.get<uint64>());
+        return if (size == 4) foreign_values.ForeignValue.UInt32(value.get<uint32>())
+        else foreign_values.ForeignValue.UInt64(value.get<uint64>());
     };
 
     let from_foreign = func(type: abi.CType, on: abi.Target, value: foreign_values.ForeignValue) -> model.Variant {
@@ -222,7 +223,7 @@ export let ForeignCall = module (
         if (size == 2) {
             return model.variant_of(bits as uint16);
         }
-        return if (size == 4) -> model.variant_of(bits as uint32);
-        else -> model.variant_of(bits);
+        return if (size == 4) model.variant_of(bits as uint32)
+        else model.variant_of(bits);
     };
 );

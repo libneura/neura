@@ -1,19 +1,19 @@
 // test-options: --gpu=off --deny-all --max-steps 800000000
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let dcap = import:Std.Crypto.Enclave.Dcap;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let test = import:Std.Test;
-let vectors = import:DcapVectors;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Crypto.Enclave.Dcap as dcap;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Test as test;
+import DcapVectors as vectors;
 
 let DcapTests = module (
     const Columns = 8;
 
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let at = func(seconds: string) -> instant.Instant => instant.of_epoch_seconds(test.assert_ok(int64s.parse(seconds)), 0);
 
@@ -35,7 +35,7 @@ let DcapTests = module (
             test.assert(!signed.debug());
             test.assert_equal_int32(384, signed.qe_report().length);
             test.assert_equal_int32(5, signed.certification_type);
-            test.assert(signed.platform == (rows[i] == "sgx" ? dcap.Platform.Sgx : dcap.Platform.Tdx));
+            test.assert(signed.platform == (if (rows[i] == "sgx") dcap.Platform.Sgx else dcap.Platform.Tdx));
         }
     };
 
@@ -83,7 +83,7 @@ let DcapTests = module (
     };
 
     let RejectCollateral = class implements dcap.CollateralVerifier (
-        export let verify = func(quote: dcap.Quote, pck_der: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
+        export let verify = func(quote: dcap.Quote, pck_der: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant)
                 -> Result<Unit> {
             test.assert(quote.platform == dcap.Platform.Sgx);
             test.assert(pck_der.length > 0 && trusted_root_der.length > 0 && at.epoch_seconds > 0);

@@ -36,11 +36,11 @@
 // e_pow.c: Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
 // Permission to use, copy, modify, and distribute this software is freely
 // granted, provided that this notice is preserved.
-let trig = import:ReferenceMathTrig;
-let words = import:ReferenceMathWords;
+import ReferenceMathTrig as trig;
+import ReferenceMathWords as words;
 
 /// @brief Provides deterministic elementary functions and constants for float64.
-/// @see [Std.Math.Math](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-Math)
+/// @see [Std.Math.Math](https://github.com/libneura/neura/wiki/Stdlib-Math-Math)
 export let ReferenceMath = module (
     /// @brief The nearest float64 approximation to pi.
     export const Pi: float64 = float64.from_bits(4614256656552045848); // 0x400921FB54442D18 3.141592653589793
@@ -959,7 +959,7 @@ export let ReferenceMath = module (
             return x - x;
         }
         // argument reduction needed
-        let [n, y0, y1] = trig.rem_pio2(x);
+        let (n, y0, y1) = trig.rem_pio2(x);
         let quadrant = n & 3;
         if (quadrant == 0) {
             return trig.sin_kernel(y0, y1, 1);
@@ -983,7 +983,7 @@ export let ReferenceMath = module (
             return x - x;
         }
         // argument reduction needed
-        let [n, y0, y1] = trig.rem_pio2(x);
+        let (n, y0, y1) = trig.rem_pio2(x);
         let quadrant = n & 3;
         if (quadrant == 0) {
             return trig.cos_kernel(y0, y1);
@@ -1007,7 +1007,7 @@ export let ReferenceMath = module (
             return x - x;
         }
         // argument reduction needed
-        let [n, y0, y1] = trig.rem_pio2(x);
+        let (n, y0, y1) = trig.rem_pio2(x);
         return trig.tan_kernel(y0, y1, 1 - ((n & 1) << 1)); // 1 -- n even, -1 -- n odd
     };
 

@@ -1,141 +1,144 @@
 /// @brief Typed, bounded channels: the default way for tasks to share work (Concurrency.md section 6). A channel
 /// has a sending end, a receiving end, and a closer; each is a handle that can be given to another task.
-/// @see [Std.Concurrent.Channel](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Channel)
-#Since("0.1.0")
+/// @see [Std.Concurrent.Channel](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Channel)
+.Since("0.1.0")
 export let Channel = module (
     /// @brief What a send reports. Closure and cancellation are expected events, not errors.
-    export let SendOutcome = enum (Sent, Closed, Cancelled);
+    export const SendOutcome = enum (Sent, Closed, Cancelled);
 
     /// @brief What a send that never waits reports.
-    export let TrySendOutcome = enum (Sent, Full, Closed);
+    export const TrySendOutcome = enum (Sent, Full, Closed);
 
     /// @brief What a receive reports: the value, or why there is none.
-    export let Received = enum<T> (Value(T), Closed, Cancelled);
+    export const Received = enum<T> (Value(T), Closed, Cancelled);
 
     /// @brief What a receive that never waits reports.
-    export let TryReceived = enum<T> (Value(T), Empty, Closed);
+    export const TryReceived = enum<T> (Value(T), Empty, Closed);
+
+    /// @brief Restricts the construction of a channel's identity and ends to open, so that every end has the
+    /// element type its channel was opened with.
+    const Seal = enum (Token);
 
     /// @brief The identity the scheduler keeps a channel's buffer and waiters under. The three ends of one
     /// channel share one State; the scheduler releases the channel when the State is collected.
-    #Final
-    export let State = class (
-        /// @brief Creates an identity that open has yet to register. Use open.
-        export let init = func {};
+    export const State = class (
+        /// @brief Creates an identity that open has yet to register. Only open creates one.
+        export const init = func(seal: Seal) {};
 
         /// @brief Names the channel identity.
-        export let.override to_string = func -> string => "State";
+        export override const to_string = func -> string => "State";
     );
 
     /// @brief The sending end of a channel of T.
-    #[Final, ThreadSafe]
-    export let Sender = class<T> (
+    .[ThreadSafe]
+    export const Sender = class<T> (
         last state: State;
 
-        /// @brief Wraps a channel's identity. Use open, which returns the three ends of one channel.
-        export let init = func(shared: State) {
+        /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
+        export const init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
         /// @brief Sends the value. Waits while the buffer is full, or with capacity 0 until a receiver takes it.
-        export let send = func(value: T) -> SendOutcome => send_selected(raw_send<T>(state, value));
+        export const send = func(value: T) -> SendOutcome => send_selected(raw_send<T>(state, value));
 
         /// @brief Sends the value if that needs no waiting.
-        export let try_send = func(value: T) -> TrySendOutcome {
+        export const try_send = func(value: T) -> TrySendOutcome {
             last code = raw_try_send<T>(state, value);
             if (code == 0) {
                 return TrySendOutcome.Sent;
             }
-            return if (code == 1) -> TrySendOutcome.Closed else -> TrySendOutcome.Full;
+            return if (code == 1) TrySendOutcome.Closed else TrySendOutcome.Full;
         };
 
         /// @brief What a select waits on for this end. Used by the select statement.
-        #Hidden
-        export let select_handle = func -> State => state;
+        .Hidden
+        export const select_handle = func -> State => state;
 
         /// @brief The outcome of a send that a select committed. Used by the select statement.
-        #Hidden
-        export let send_selected = func(code: uint32) -> SendOutcome {
+        .Hidden
+        export const send_selected = func(code: uint32) -> SendOutcome {
             if (code == 0) {
                 return SendOutcome.Sent;
             }
-            return if (code == 1) -> SendOutcome.Closed else -> SendOutcome.Cancelled;
+            return if (code == 1) SendOutcome.Closed else SendOutcome.Cancelled;
         };
 
         /// @brief Names the sending end.
-        export let.override to_string = func -> string => "Sender";
+        export override const to_string = func -> string => "Sender";
     );
 
     /// @brief The receiving end of a channel of T.
-    #[Final, ThreadSafe]
-    export let Receiver = class<T> (
+    .[ThreadSafe]
+    export const Receiver = class<T> (
         last state: State;
 
-        /// @brief Wraps a channel's identity. Use open, which returns the three ends of one channel.
-        export let init = func(shared: State) {
+        /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
+        export const init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
         /// @brief Receives the next value in the order the sends committed. Waits while the channel is empty
         /// and open. Values already buffered are still received after the channel closes.
-        export let receive = func -> Received<T> => receive_selected(raw_receive(state));
+        export const receive = func -> Received<T> => receive_selected(raw_receive(state));
 
         /// @brief Receives a value if one is there.
-        export let try_receive = func -> TryReceived<T> {
+        export const try_receive = func -> TryReceived<T> {
             last code = raw_try_receive(state);
             if (code == 0) {
                 return TryReceived<T>.Value(take<T>());
             }
-            return if (code == 1) -> TryReceived<T>.Closed else -> TryReceived<T>.Empty;
+            return if (code == 1) TryReceived<T>.Closed else TryReceived<T>.Empty;
         };
 
         /// @brief What a select waits on for this end. Used by the select statement.
-        #Hidden
-        export let select_handle = func -> State => state;
+        .Hidden
+        export const select_handle = func -> State => state;
 
         /// @brief The outcome of a receive that a select committed. Used by the select statement.
-        #Hidden
-        export let receive_selected = func(code: uint32) -> Received<T> {
+        .Hidden
+        export const receive_selected = func(code: uint32) -> Received<T> {
             if (code == 0) {
                 return Received<T>.Value(take<T>());
             }
-            return if (code == 1) -> Received<T>.Closed else -> Received<T>.Cancelled;
+            return if (code == 1) Received<T>.Closed else Received<T>.Cancelled;
         };
 
         /// @brief Names the receiving end.
-        export let.override to_string = func -> string => "Receiver";
+        export override const to_string = func -> string => "Receiver";
     );
 
     /// @brief Closes a channel. A coordinator keeps the closer, so a task that only sends or receives cannot.
-    #[Final, ThreadSafe]
-    export let Closer = class<T> (
+    .[ThreadSafe]
+    export const Closer = class<T> (
         last state: State;
 
-        /// @brief Wraps a channel's identity. Use open, which returns the three ends of one channel.
-        export let init = func(shared: State) {
+        /// @brief Wraps a channel's identity. Only open creates an end, with the channel's element type.
+        export const init = func(seal: Seal, shared: State) {
             state = shared;
         };
 
         /// @brief Closes the channel. Closing again does nothing. Afterwards a send reports Closed; parked
         /// senders wake with Closed and their values are not delivered; receivers see Closed once the buffer
         /// is empty.
-        export let close = func {
+        export const close = func {
             raw_close(state);
         };
 
         /// @brief Names the closing end.
-        export let.override to_string = func -> string => "Closer";
+        export override const to_string = func -> string => "Closer";
     );
 
     /// @brief Opens a channel that buffers `capacity` values of the transferable type T. Capacity 0 is a
     /// rendezvous: each send waits for its receive. A negative capacity traps.
-    #NoDiscard
-    export let open = func<T>(capacity: int) -> [Sender<T>, Receiver<T>, Closer<T>] {
+    .NoDiscard
+    export let open = func<T>(capacity: int) -> (Sender<T>, Receiver<T>, Closer<T>) {
         if (capacity < 0) {
             trap_with_message("invalid argument: capacity");
         }
-        last state: State = new;
+        last state: State = new(Seal.Token);
         raw_open<T>(state, capacity as int64);
-        return [new Sender<T>(state), new Receiver<T>(state), new Closer<T>(state)];
+        return (new Sender<T>(Seal.Token, state), new Receiver<T>(Seal.Token, state), new Closer<T>(Seal.Token, state));
     };
 
     let raw_open = func<T>(state: State, capacity: int64) scheduler("channel.open");

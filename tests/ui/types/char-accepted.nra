@@ -1,0 +1,14 @@
+// Character literals and the conversions of `char` that are accepted.
+import Std.Core.Character as character;
+
+let first = '\0';
+let greatest = '\u{10FFFF}';
+let below = '\u{D7FF}';
+let above = '\u{E000}';
+let accent = 'é';
+let code: uint32 = accent as uint32;
+let back: char = code as char;
+let ordered: bool = first < greatest && below < above;
+let upper: char = accent.to_upper();
+let letter: bool = character.is_letter(upper);
+let name: string = accent.to_string() + upper.to_string();

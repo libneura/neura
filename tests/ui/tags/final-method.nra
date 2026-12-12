@@ -1,13 +1,12 @@
-// Overriding a #Final method (E0913).
+// Overriding a method declared 'const' (E0913).
 let Shape = class (
-    #Final
-    export let sides = func() -> int32 {
+    export const sides = func() -> int32 {
         return 0;
     };
 );
 
 let Square = class:Shape (
-    export let.override sides = func() -> int32 {
+    export override let sides = func() -> int32 {
         return 4;
     };
 );

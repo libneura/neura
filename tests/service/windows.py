@@ -222,7 +222,7 @@ def off_default(work: Work) -> None:
     result = subprocess.run([str(work.bin / "neura-run.exe"), hello], capture_output=True, env=work.env, cwd=work.root)
     check(result.returncode == 0 and result.stdout == b"Hello, World!\n", "case 1: plain neura-run")
     tests = work.root / "suite.nra"
-    tests.write_text("let test = import:Std.Test;\n\nlet Suite = module (\n"
+    tests.write_text("import Std.Test as test;\n\nlet Suite = module (\n"
                      "    export let test_adds = func() -> void {\n        test.assert(1 + 1 == 2);\n    };\n);\n",
                      newline="\n")
     status, _, _ = work.run(["test", str(tests)])

@@ -1,0 +1,7 @@
+// A character literal pattern compares code points: `'\u{62}'` and `'\x62'`
+// are the literal `'b'` written another way, so the later arm is unreachable.
+const kind = func(c: char) -> int => match (c) {
+    'b' => 1,
+    '\u{62}' => 2,
+    _ => 0,
+};

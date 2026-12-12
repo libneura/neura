@@ -1,0 +1,6 @@
+// In a 'mut' method, '&instance' overlaps another borrow of 'instance' or of its component in one call.
+const Q = record (let n: int);
+const P = record (let x: int, let q: Q) (
+    export mut const twice = func() { pair(&instance, &instance); };
+);
+const pair = func(a: &P, b: &P) { };

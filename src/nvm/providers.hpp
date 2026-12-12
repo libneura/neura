@@ -46,6 +46,20 @@ inline constexpr std::uint32_t pool_exhausted = 19;
 inline constexpr std::uint32_t version_mismatch = 20;
 inline constexpr std::uint32_t constraint_violation = 21;
 inline constexpr std::uint32_t serialization = 22;
+// The HTTP client services' own codes (docs/runtime/NVM.md, "HTTP client
+// services"): a refused redirect from HTTPS to HTTP, a refused redirect that
+// would resend the body to another origin, and an HTTP/2 request the peer
+// stated it did not process. The library reports them as http.RedirectDenied
+// and http.NotProcessed.
+inline constexpr std::uint32_t redirect_downgrade = 23;
+inline constexpr std::uint32_t redirect_body = 24;
+inline constexpr std::uint32_t not_processed = 25;
+// The QUIC services' own codes (docs/runtime/NVM.md, "QUIC services"): a
+// connection that holds its open-stream limit, and one that has taken its
+// stream lifetime limit. The library reports them as quic.stream_limit and
+// quic.stream_lifetime.
+inline constexpr std::uint32_t stream_limit = 26;
+inline constexpr std::uint32_t stream_lifetime = 27;
 // The one code the providers use for every failure without a kind of its
 // own, including an exhausted ID table.
 inline constexpr std::uint32_t other = 100;
@@ -75,6 +89,11 @@ bool retry_send(int error);
 inline constexpr std::size_t max_open_ids = 1024;
 // The most bytes one read request returns, whatever maximum it asks for.
 inline constexpr std::size_t max_read_bytes = std::size_t{1} << 20;
+// The most bytes one check of a whole write (neura.net.write versions 3 and
+// 4) sends. At the bound the check ends without an answer and the socket is
+// still writable, so the next check goes on at once, after the driver has
+// read its clock and checked the other tasks' requests.
+inline constexpr std::size_t write_bytes_per_check = std::size_t{256} << 10;
 // The most bytes one entropy request may ask for.
 inline constexpr std::int32_t max_entropy_bytes = 1 << 20;
 
@@ -84,8 +103,8 @@ inline constexpr std::int32_t max_entropy_bytes = 1 << 20;
 //
 // The library default is all-denied: an embedder grants each group
 // explicitly. Only the command-line tools (neura run, neura test, and the
-// policy that neura build --native records) start from "every group
-// granted" and take --deny-* options away.
+// policy that neura build --native records) grant the ordinary groups by
+// default. Raw sockets and application groups require explicit grants.
 struct Capabilities {
     bool fs = false;
     // With fs granted and this empty, every path is allowed. Otherwise a
@@ -93,6 +112,11 @@ struct Capabilities {
     // one of these prefixes (see resolve_path).
     std::vector<std::string> fs_prefixes;
     bool net = false;
+    // The raw IP socket boundary also requires net.
+    bool raw = false;
+    // eBPF programs and socket maps (neura.net.ebpf.*), privileged and
+    // Linux only; also requires net. Never implied by net.
+    bool ebpf = false;
     bool env = false;
     bool clock = false;
     bool entropy = false;
@@ -109,12 +133,12 @@ struct Capabilities {
     // neura-server-host to its workers when it has pools, and by
     // `neura run` and `neura test` with --sql-pool.
     bool sql = false;
+    // HTTP(S) client requests have their own grant, independent of sockets.
+    bool http_client = false;
+    // With an HTTP client grant, no list allows all origins and an empty
+    // list allows none. The provider normalizes the configured origins.
+    std::optional<std::vector<std::string>> http_client_origins;
 };
-
-// Whether a kernel uevent message (NUL-separated fields) reports a new
-// virtual machine generation (NEW_VMGENID=1), which neura.process.generation
-// counts on Linux.
-bool vm_generation_uevent(std::string_view message);
 
 // The target triple of this runner, such as x86_64-linux-gnu; an image's
 // embedded native library must name the same one.
@@ -159,6 +183,13 @@ struct ResolvedPath {
     bool within(const ResolvedPath& prefix) const;
 };
 ResolvedPath resolve_path(std::string_view path, bool follow_last);
+
+// A test seam of the file services. When set, it is called with a path after
+// the service checked it against the prefixes and before the service uses
+// it (the resolved text under prefixes, the argument otherwise), and by
+// neura.fs.remove_tree with each directory below its root before it opens
+// it. Tests set it to change the tree in between; no tool sets it.
+extern std::function<void(const std::string&)> fs_checked_hook;
 
 // Source of console input.
 class ConsoleSource {
@@ -259,32 +290,37 @@ public:
     std::variant<HostCompletion, PendingOperation> begin(const HostRequest& request) override {
         return begin_ ? begin_(request) : HostService::begin(request);
     }
+    BackgroundWork* background() const override { return background_; }
+    // Shares the provider's background work, which outlives the service.
+    void set_background(BackgroundWork* work) { background_ = work; }
 
 private:
     HostSignature signature_;
     Handler handler_;
     Begin begin_;
     bool cancellable_ = false;
+    BackgroundWork* background_ = nullptr;
 };
 
 // The standard providers of neura run and neura test (Stdlib.md section 4.5):
 //
-//   neura.console.write(int32 stream, uint8[list] bytes) -> int32 count
-//   neura.console.read(int32 max) -> uint8[list]     (overlapping; version 2 cancellable)
+//   neura.console.write(int32 stream, List<uint8> bytes) -> int32 count
+//   neura.console.read(int32 max) -> List<uint8>     (overlapping; version 2 cancellable)
 //   neura.fs.open(string path, int32 mode) -> int64 file
-//   neura.fs.read(int64 file, int32 max) -> uint8[list]
-//   neura.fs.write(int64 file, uint8[list] bytes) -> int32 count
+//   neura.fs.read(int64 file, int32 max) -> List<uint8>
+//   neura.fs.write(int64 file, List<uint8> bytes) -> int32 count
 //   neura.fs.seek(int64 file, int64 offset, int32 origin) -> int64 position
 //   neura.fs.close(int64 file) -> void
 //   neura.fs.stat(string path, bool follow_links) -> [int32 kind, int64 size, int64 seconds, int32 nanos]
-//   neura.fs.list(string path) -> string[list]
+//   neura.fs.list(string path) -> List<string>
 //   neura.fs.make_directory(string path) -> void
 //   neura.fs.remove(string path, bool directory) -> void
 //   neura.fs.rename(string from, string to) -> void
+//   neura.fs.remove_tree(string path) -> void
 //   neura.clock.wall() -> [int64 seconds, int32 nanos]
 //   neura.clock.monotonic() -> int64 nanos
 //   neura.clock.sleep(int64 nanos) -> void            (overlapping; version 2 cancellable)
-//   neura.entropy.fill(int32 count) -> uint8[list]
+//   neura.entropy.fill(int32 count) -> List<uint8>
 //   neura.env.get(string name) -> [bool found, string value]
 //   neura.process.exit(int32 status) -> void (terminal)
 //   neura.net.connect(string host, int32 port, int64 timeout_nanos) -> int64 socket
@@ -292,12 +328,16 @@ private:
 //   neura.net.listen(string host, int32 port) -> int64 listener
 //   neura.net.local_port(int64 socket) -> int32 port
 //   neura.net.accept(int64 listener) -> int64 socket  (overlapping; version 2 cancellable)
-//   neura.net.read(int64 socket, int32 max, int64 timeout_nanos) -> uint8[list]
+//   neura.net.accept(int64 listener) -> [int64 socket, string address, int32 port]
+//                                                     (version 3: overlapping, cancellable, with the peer)
+//   neura.net.read(int64 socket, int32 max, int64 timeout_nanos) -> List<uint8>
 //                                                     (overlapping; version 2 cancellable)
-//   neura.net.write(int64 socket, uint8[list] bytes) -> int32 count
+//   neura.net.write(int64 socket, List<uint8> bytes) -> int32 count
 //                                                     (overlapping; version 2 cancellable)
+//   neura.net.write(int64 socket, List<uint8> bytes, int64 timeout_nanos) -> [int32 count, uint32 code]
+//                                                     (version 4: overlapping, cancellable, every byte)
 //   neura.net.close(int64 socket) -> void
-//   neura.ffi.abi() -> [string triple, uint8[list] layouts]
+//   neura.ffi.abi() -> [string triple, List<uint8> layouts]
 //   neura.ffi.arena.open() -> int64 arena
 //   neura.ffi.arena.close(int64 arena) -> void
 //   neura.ffi.alloc(int64 arena, int64 size, int64 alignment) -> int64 address
@@ -305,10 +345,10 @@ private:
 //   neura.ffi.library.default() -> int64 library
 //   neura.ffi.library.embedded() -> int64 library
 //   neura.ffi.symbol(int64 library, string name) -> int64 address
-//   neura.ffi.read(int64 address, int64 length) -> uint8[list]
-//   neura.ffi.write(int64 address, uint8[list] bytes) -> void
+//   neura.ffi.read(int64 address, int64 length) -> List<uint8>
+//   neura.ffi.write(int64 address, List<uint8> bytes) -> void
 //   neura.ffi.strlen(int64 address, int64 max) -> int64 length
-//   neura.ffi.call(int64 function, uint8[list] signature, uint8[list] arguments) -> uint8[list] result
+//   neura.ffi.call(int64 function, List<uint8> signature, List<uint8> arguments) -> List<uint8> result
 //
 // All are version 1 with a uint32 error. The six marked services also exist
 // as version 2, with the same signature and behavior, whose requests can be

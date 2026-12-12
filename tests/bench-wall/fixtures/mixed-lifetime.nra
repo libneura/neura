@@ -1,0 +1,100 @@
+// Row 17. A page cache indexes a dense range of page IDs and keeps residents
+// in recency order. Every access records a snapshot in a rolling audit log.
+// On misses and writes the cache also retains that snapshot until replacement
+// or eviction. The checksum covers the retired log, pending log and LRU order.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+export let MixedLifetime = module:program.Entry (
+    const Mask: int64 = 1073741823;
+    const AuditSize = 16;
+    const MaxPages = 4096;
+
+    let Snapshot = class (export key: int, export value: int64);
+
+    let Entry = class (export key: int, export let page: Snapshot) (
+        export let previous: Entry?;
+        export let next: Entry?;
+
+    );
+
+    let unlink = func(entry: Entry?) {
+        ((entry as Entry).previous as Entry).next = (entry as Entry).next;
+        ((entry as Entry).next as Entry).previous = (entry as Entry).previous;
+    };
+
+    let fold = func(checksum: int64, sample: Snapshot) -> int64 =>
+        (checksum * 31 + (sample.key as int64) + sample.value) & Mask;
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        if (args.length != 1) {
+            return program.ExitCode.Failure;
+        }
+        last requests = result.value_or<int32>(int32s.parse(args[0]), -1);
+        if (requests < 0) {
+            return program.ExitCode.Failure;
+        }
+        last capacity = int32s.clamp(requests / 32, 4, MaxPages);
+        last empty: Snapshot = new(0, 0);
+        last root: Entry = new(-1, empty);
+        root.previous = root;
+        root.next = root;
+        last directory = lists.filled<Entry>(capacity * 4, root);
+        last audit = lists.filled<Snapshot>(AuditSize, empty);
+        let resident = 0;
+        let hits = 0;
+        let evictions = 0;
+        let checksum: int64 = 0;
+        let random: int64 = 20261123;
+        for (let i = 0; i < requests; i++) {
+            random = (random * 1103515245 + 12345) & 2147483647;
+            last key_range = if (i % 4 == 0) directory.length else capacity / 2;
+            last key = ((random >> 8) % (key_range as int64)) as int;
+            let entry = directory[key];
+            last missed = entry === root;
+            if (missed) {
+                if (resident == capacity) {
+                    last victim = root.previous;
+                    unlink(victim);
+                    directory[(victim as Entry).key] = root;
+                    evictions++;
+                } else {
+                    resident++;
+                }
+                entry = new(key, empty);
+                directory[key] = entry;
+            } else {
+                hits++;
+                unlink(entry);
+            }
+            entry.next = root.next;
+            entry.previous = root;
+            (root.next as Entry).previous = entry;
+            root.next = entry;
+
+            last changed = missed || i % 5 == 0;
+            last old = entry.page.value;
+            last value = if (changed) (old * 33 + random + (key as int64)) & Mask else old;
+            last sample: Snapshot = new(key, value);
+            if (changed) {
+                entry.page = sample;
+            }
+            last slot = i % AuditSize;
+            checksum = fold(checksum, audit[slot]);
+            audit[slot] = sample;
+        }
+        for (let sample in audit) {
+            checksum = fold(checksum, sample);
+        }
+        let cursor = root.next;
+        while (cursor !== root) {
+            checksum = fold(checksum, (cursor as Entry).page);
+            cursor = (cursor as Entry).next;
+        }
+        console.println("mixed-lifetime {} {} {} {} {}", requests, resident, hits, evictions, checksum);
+        return program.ExitCode.Ok;
+    };
+);

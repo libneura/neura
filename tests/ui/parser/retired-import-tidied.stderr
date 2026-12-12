@@ -1,0 +1,34 @@
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-tidied.nra:3:15
+  |
+3 | let console = import: Std.Io.Console;
+  |               ^^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Io.Console as console;'
+  |
+3 | import Std.Io.Console as console;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-tidied.nra:4:22
+  |
+4 | let.promote errors = import:Std.Core
+  |                      ^^^^^^^^^^^^^^^... retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Core.Error as errors; import * from Std.Core.Error;'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-tidied.nra:6:14
+  |
+6 | let spaced = import:Std.Program ;
+  |              ^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Program as spaced;'
+  |
+6 | import Std.Program as spaced;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0275`.

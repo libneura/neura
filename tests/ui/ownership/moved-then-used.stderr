@@ -1,0 +1,12 @@
+error[E0460]: use of a moved UniquePointer 'owner'
+  --> $DIR/moved-then-used.nra:18:17
+   |
+17 |     let next = owner.move();
+   |                ----- moved here
+18 |     return take(owner) + take(next);
+   |                 ^^^^^ used here after it moved
+   |
+   = note: a UniquePointer has one owner at a time; a use as a value, such as an argument, a return or an assignment, moves it, and so does move()
+   = help: use the owner that move() returned, or give 'owner' a new owner before this use
+
+For more information about this error, try `neura explain E0460`.

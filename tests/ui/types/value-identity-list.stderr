@@ -1,0 +1,13 @@
+error[E0597]: '===' is not defined for List<int32>
+ --> $DIR/value-identity-list.nra:3:60
+  |
+3 | const same = func(a: List<int>, b: List<int>) -> bool => a === b;
+  |                                                            ^^^ '===' compares class and interface values; a list is compared through 'equals', element by element
+  |
+  = note: '==' is not defined for List<int32>
+help: compare with 'a.equals(b)', as '===' did
+  |
+3 | const same = func(a: List<int>, b: List<int>) -> bool => a.equals(b);
+  |                                                          ~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0597`.

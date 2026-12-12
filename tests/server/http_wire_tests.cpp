@@ -125,6 +125,30 @@ void request_heads() {
           "OPTIONS asterisk-form");
     const auto proxy = accepted("GET http://[2001:db8::1]:80/index?x=1 HTTP/1.1\r\nHost: example.test\r\n\r\n", "");
     check(proxy.head.headers.front().value == "[2001:db8::1]:80", "absolute-form must supply the effective Host");
+    // RFC 9112, section 3.2.2: the program sees the origin form, so a check
+    // on the path cannot be passed by putting a scheme and authority first.
+    check(proxy.head.target == "/index?x=1", "absolute-form must become origin-form: " + proxy.head.target);
+    const std::pair<string_view, string_view> origins[] = {
+        {"http://any.example/admin/secret", "/admin/secret"}, {"HTTP://Any.Example/admin/secret", "/admin/secret"},
+        {"https://h.example", "/"}, {"http://h.example?q=1", "/?q=1"}, {"http://h.example:8080/a/../b?c", "/a/../b?c"},
+        {"http://h.example/?", "/?"}};
+    for (const auto& [target, origin] : origins) {
+        const auto absolute = accepted("GET " + string(target) + " HTTP/1.1\r\nHost: shop.example\r\n\r\n", "");
+        check(absolute.head.target == origin, "origin form of " + string(target) + ": " + absolute.head.target);
+        check(absolute.head.headers.front().value != "shop.example", "the target's authority replaces Host");
+    }
+    for (string_view target : {"ftp://h.example/x", "http:/h.example/x", "h.example:80", "http://user@h.example/",
+                               "http://h.example#f", "mailto:a@h.example"}) {
+        rejected("GET " + string(target) + " HTTP/1.1\r\nHost: shop.example\r\n\r\n", 400);
+    }
+    // A field value is UTF-8 text: obs-text that is not UTF-8 is refused at
+    // the wire, before any worker runs.
+    check(accepted(string(get_head) + "X-A: caf\xc3\xa9 \xf0\x9f\x98\x80\r\n\r\n", "").head.headers[1].value ==
+          "caf\xc3\xa9 \xf0\x9f\x98\x80", "a UTF-8 value");
+    for (string_view value : {"caf\xc3\xa9\xff", "\x80", "\xc0\xaf", "\xc1\xbf", "\xe0\x80\xaf", "\xed\xa0\x80",
+                              "\xf4\x90\x80\x80", "\xf8\x88\x80\x80\x80", "\xe2\x82", "\xe2\x82x"}) {
+        rejected(string(get_head) + "X-A: " + string(value) + "\r\n\r\n", 400);
+    }
     for (string_view host : {"[::]", "[1:2:3:4:5:6:7:8]", "[v1.Test:host]", "example.test:0"}) {
         accepted("GET / HTTP/1.1\r\nHost: " + string(host) + "\r\n\r\n", "");
     }
@@ -280,8 +304,29 @@ void eof() {
 
 } // namespace
 
+// The checks an HTTP/2 head gets (check_request_head): the same field rules.
+void separate_heads() {
+    const auto head = [](string_view value) {
+        RequestHead request;
+        request.method = "GET";
+        request.target = "/a";
+        request.headers = {{"host", "example.test"}, {"x-a", string(value)}};
+        return request;
+    };
+    auto good = head("caf\xc3\xa9");
+    check(check_request_head(good, {}) == 0, "a UTF-8 value in a separate head");
+    for (string_view value : {"caf\xc3\xa9\xff", "\xc0\xaf", "\xed\xa0\x80"}) {
+        auto bad = head(value);
+        check(check_request_head(bad, {}) == 400, "a value that is not UTF-8 in a separate head");
+    }
+    auto absolute = head("v");
+    absolute.target = "http://example.test/a";
+    check(check_request_head(absolute, {}) == 400, "an HTTP/2 :path must be origin-form");
+}
+
 int main() {
     constexpr std::pair<string_view, void (*)()> suites[] = {
+        {"separate heads", separate_heads},
         {"request heads", request_heads},
         {"lengths and limits", lengths_and_limits},
         {"100-continue", expect_continue},

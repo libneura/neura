@@ -1,0 +1,11 @@
+let Shapes = module (
+    export let Closed = class (
+        export let v: int32 = 0;
+
+        let init = func() {
+            v = 8;
+        };
+
+        export static const make = func() -> Closed => new Closed();
+    );
+);

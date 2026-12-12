@@ -1,0 +1,49 @@
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+ --> $DIR/retired-return-if.nra:4:23
+  |
+4 |     return if (a > b) -> a; else -> b;
+  |                       ^^ retired '->' arm
+  |
+help: write an 'if' expression
+  |
+4 |     return if (a > b) -> a; else -> b;
+  |                       --- -      ---
+
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+ --> $DIR/retired-return-if.nra:7:23
+  |
+7 |     return if (x > 9) -> "high"; else if (x > 4) -> "mid"; else -> "low";
+  |                       ^^ retired '->' arm
+  |
+help: write an 'if' expression
+  |
+7 |     return if (x > 9) -> "high"; else if (x > 4) -> "mid"; else -> "low";
+  |                       ---      -                 ---     -      ---
+
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+  --> $DIR/retired-return-if.nra:10:19
+   |
+10 |     return if (c) -> // the first
+   |                   ^^ retired '->' arm
+   |
+help: write an 'if' expression
+   |
+10 |     return if (c) // the first
+   |                  ~
+11 |         1;
+   |          -
+12 |     else ->
+   |         ---
+
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+  --> $DIR/retired-return-if.nra:20:18
+   |
+20 |     return if (c)->total;else->-total;
+   |                  ^^ retired '->' arm
+   |
+help: write an 'if' expression
+   |
+20 |     return if (c) total else -total;
+   |                  ~     ~    ~
+
+For more information about this error, try `neura explain E0279`.

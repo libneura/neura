@@ -1,0 +1,101 @@
+// A loop that removes from a list it indexes (docs/design/MemorySafety031.md,
+// gap 31): the removal changes the list's length between iterations, so no
+// bounds check may be proved or hoisted from a length read before it. The
+// first argument picks the case, the second the list's length.
+// tests/backend/tier3_heap_tests.cpp runs each case in tier 3 against tier 0.
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+let RemoveWhileIndexing = module:program.Entry (
+    let filled = func(n: int32) -> List<int64> {
+        let items: List<int64> = new;
+        for (let i = 0; i < n; i = i + 1) {
+            items.append((i * 7 % 11) as int64);
+        }
+        return items;
+    };
+
+    // Indexes against the live length and removes every multiple of 3: it
+    // runs to the end.
+    let sieve = func(n: int32) -> int64 {
+        let items = filled(n);
+        let sum: int64 = 0;
+        let i = 0;
+        while (i < items.length) {
+            sum = sum + items[i];
+            if (items[i] % 3 == 0) {
+                items.remove_at(i);
+            } else {
+                i = i + 1;
+            }
+        }
+        return sum * 1000 + (items.length as int64);
+    };
+
+    // Indexes against the length read before the loop while it removes the
+    // first element: the index meets the shrinking length halfway, and the
+    // read there traps.
+    let stale = func(n: int32) -> int64 {
+        let items = filled(n);
+        let count = items.length;
+        let sum: int64 = 0;
+        for (let i = 0; i < count; i = i + 1) {
+            sum = sum + items[i];
+            items.remove_at(0);
+        }
+        return sum;
+    };
+
+    let drop_first = func(items: List<int64>) {
+        items.remove_at(0);
+    };
+
+    // The same through a call that removes.
+    let stale_call = func(n: int32) -> int64 {
+        let items = filled(n);
+        let count = items.length;
+        let sum: int64 = 0;
+        for (let i = 0; i < count; i = i + 1) {
+            sum = sum + items[i];
+            drop_first(items);
+        }
+        return sum;
+    };
+
+    // A write through the stale index, after the removal in the same
+    // iteration.
+    let stale_write = func(n: int32) -> int64 {
+        let items = filled(n);
+        let count = items.length;
+        for (let i = 0; i < count; i = i + 1) {
+            items.remove_at(0);
+            items[i] = i as int64;
+        }
+        return items.length as int64;
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let kind = "sieve";
+        let size = 40;
+        if (args.length > 0) {
+            kind = args[0];
+        }
+        if (args.length > 1) {
+            size = result.value_or<int32>(int32s.parse(args[1]), 40);
+        }
+        let value: int64 = 0;
+        if (kind == "sieve") {
+            value = sieve(size);
+        } else if (kind == "stale") {
+            value = stale(size);
+        } else if (kind == "stale-call") {
+            value = stale_call(size);
+        } else if (kind == "stale-write") {
+            value = stale_write(size);
+        }
+        console.print_line(kind + " " + value.to_string());
+        return program.ExitCode.Ok;
+    };
+);

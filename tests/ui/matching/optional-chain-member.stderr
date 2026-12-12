@@ -1,9 +1,15 @@
-error[E0305]: type Optional<Owner> has no member 'name'
-  --> $DIR/optional-chain-member.nra:12:40
+error[E0592]: a member read or call through an optional
+  --> $DIR/optional-chain-member.nra:12:43
    |
-12 | let name = func(pet: Pet) -> string => pet?.owner.name;
-   |                                        ^^^^^^^^^^^^^^^ an optional access gives an Optional
+12 | const name = func(pet: Pet?) -> string => pet?.owner.name;
+   |                                           ^^^^^^^^^^^^^^^
+   |                                           ---------- this has type Owner?, which may be absent
    |
-   = help: continue the chain with '?.name', which skips when the value is absent
+   = help: bind it to a local and test that: a test does not narrow the result of '?.', which is read again where it is written ('const value = pet?.owner;')
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+12 | const name = func(pet: Pet?) -> string => (pet?.owner as Owner).name;
+   |                                           +          ++++++++++
 
-For more information about this error, try `neura explain E0305`.
+For more information about this error, try `neura explain E0592`.

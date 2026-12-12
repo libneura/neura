@@ -130,36 +130,36 @@ endif()
 
 # What the compiler refuses, each at the program's own call.
 set(prelude [=[
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let parallel = import:Std.Concurrent.Parallel;
-let guards = import:Std.Concurrent.Guarded;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+import Std.Concurrent.Guarded as guards;
+import Std.Collections.Map as maps;
 ]=])
 function(check_rejection name declarations body location message_pattern)
-    file(WRITE "${TEST_DIR}/${name}.nra" "${prelude}${declarations}export let Main = module : program.Entry (\n    export let.override main = func(args: string[]) -> program.ExitCode {\n${body}        return program.ExitCode.Ok;\n    };\n);\n")
+    file(WRITE "${TEST_DIR}/${name}.nra" "${prelude}${declarations}export let Main = module : program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n${body}        return program.ExitCode.Ok;\n    };\n);\n")
     neura(check check --error-format=short "${name}.nra")
     if(check_status STREQUAL "0" OR NOT check_stderr MATCHES "${name}[.]nra:${location}: error(\\[[EW][0-9]+\\])?: " OR NOT check_stderr MATCHES "${message_pattern}")
         message(FATAL_ERROR "${name}: expected a diagnostic at ${location} matching '${message_pattern}'\n${check_stderr}")
     endif()
 endfunction()
-check_rejection(worker_prints "let noisy = func(x: int) -> int { console.print_line(\"x\"); return x; };\n"
+check_rejection(worker_prints "const noisy = func(x: int) -> int { console.print_line(\"x\"); return x; };\n"
     "        let out = parallel.map<int, int>([1, 2], noisy, parallel.limits(1000, 1000));\n"
     "9:19" "the worker of a parallel map must compute in isolation: it reaches '[a-z_]+', which issues a host request")
-check_rejection(worker_writes_global "let hits: int = 0;\nlet counting = func(x: int) -> int { hits = hits + 1; return x; };\n"
+check_rejection(worker_writes_global "let hits: int = 0;\nconst counting = func(x: int) -> int { hits = hits + 1; return x; };\n"
     "        let out = parallel.map<int, int>([1, 2], counting, parallel.limits(1000, 1000));\n"
     "10:19" "the worker of a parallel map is not task-safe: it reaches 'counting', which uses the reassignable binding 'hits'")
-check_rejection(worker_spawns "let nested = func(x: int) -> int { scope { let t = spawn nested(x); } return x; };\n"
+check_rejection(worker_spawns "const nested = func(x: int) -> int { scope { let t = spawn nested(x); } return x; };\n"
     "        let out = parallel.map<int, int>([1, 2], nested, parallel.limits(1000, 1000));\n"
     "9:19" "must compute in isolation: [^\n]*starts or scopes tasks")
-check_rejection(result_not_transferable "let build = func(x: int) -> maps.HashMap<string, int> => maps.create<string, int>();\n"
-    "        let out = parallel.map<int, maps.HashMap<string, int>>([1, 2], build, parallel.limits(1000, 1000));\n"
-    "9:19" "HashMap<string, int32> is not transferable, so it cannot be the result of a parallel item")
+check_rejection(result_not_transferable "const build = func(x: int) -> maps.Map<string, int> => maps.create<string, int>();\n"
+    "        let out = parallel.map<int, maps.Map<string, int>>([1, 2], build, parallel.limits(1000, 1000));\n"
+    "9:19" "Map<string, int32> is not transferable, so it cannot be the result of a parallel item")
 check_rejection(guard_body_captures_object "let Box = class ( export let value: int; export let init = func(v: int) { value = v; }; );\n"
-    "        let box = new Box(1);\n        let table = guards.create<maps.HashMap<string, int>>(func -> maps.HashMap<string, int> => maps.create<string, int>());\n        let leaked = table.with<int>(func(entries: maps.HashMap<string, int>) -> int { box.value = entries.size(); return 1; });\n"
+    "        let box = new Box(1);\n        let table = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());\n        let leaked = table.with<int>(func(entries: maps.Map<string, int>) -> int { box.value = entries.size(); return 1; });\n"
     "11:22" "is not transferable")
 check_rejection(guard_result_escapes ""
-    "        let table = guards.create<maps.HashMap<string, int>>(func -> maps.HashMap<string, int> => maps.create<string, int>());\n        let leaked = table.with<maps.HashMap<string, int>>(func(entries: maps.HashMap<string, int>) -> maps.HashMap<string, int> => entries);\n"
-    "9:22" "HashMap<string, int32> is not transferable")
+    "        let table = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());\n        let leaked = table.with<maps.Map<string, int>>(func(entries: maps.Map<string, int>) -> maps.Map<string, int> => entries);\n"
+    "9:22" "Map<string, int32> is not transferable")
 
 message(STATUS "concurrency parallel: values, traps, limits, and shared state agree under ${workers} workers")

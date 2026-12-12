@@ -1,17 +1,17 @@
 // test-options: --gpu=off --deny-entropy --max-steps 2000000000
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let int32 = import:Std.Core.Int32;
-let sss = import:Std.Crypto.Advanced.Sss;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let vectors = import:SssVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32;
+import Std.Crypto.Advanced.Sss as sss;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import SssVectors as vectors;
 
 // Shamir secret sharing over GF(2^8) against HashiCorp Vault's shamir package, and over the prime field
 // 2^521 - 1 against a Python reference (support/sss-vectors.nra, scripts/crypto-vectors/gen-advanced-sss.py).
 let SssTests = module (
     export let test_large_coefficient_requests_propagate_entropy_error = func {
-        let key: uint8[list] = new;
+        let key: List<uint8> = new;
         for (let i = 0; i < 5000; i++) {
             key.append(1);
         }
@@ -19,19 +19,19 @@ let SssTests = module (
         let _ = test.assert_err(sss.split_prime(new([1]), 13000, 13000));
     };
 
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let number = func(text: string) -> int => test.assert_ok(int32.parse(text));
 
-    let gf_shares = func(row: string) -> sss.Gf256Share[list] {
-        let shares: sss.Gf256Share[list] = new;
+    let gf_shares = func(row: string) -> List<sss.Gf256Share> {
+        let shares: List<sss.Gf256Share> = new;
         for (let cell in strings.split(row, ",")) {
             shares.append(test.assert_ok(sss.parse_share(decode(cell))));
         }
         return shares;
     };
 
-    let prime_shares = func(row: string) -> sss.PrimeShare[list] {
-        let shares: sss.PrimeShare[list] = new;
+    let prime_shares = func(row: string) -> List<sss.PrimeShare> {
+        let shares: List<sss.PrimeShare> = new;
         for (let cell in strings.split(row, ",")) {
             last parts = strings.split(cell, ":");
             shares.append(new(number(parts[0]), decode(parts[1])));
@@ -53,7 +53,7 @@ let SssTests = module (
                 }
             }
             for (let subset in strings.split(rows[i + 5], ";")) {
-                let chosen: sss.Gf256Share[list] = new;
+                let chosen: List<sss.Gf256Share> = new;
                 for (let index in strings.split(subset, ",")) {
                     chosen.append(shares[number(index)]);
                 }
@@ -61,7 +61,7 @@ let SssTests = module (
                 test.assert_equal_string(secret, hex.encode(rebuilt.expose()));
             }
             // One share too few is refused when the threshold is given.
-            let few: sss.Gf256Share[list] = new;
+            let few: List<sss.Gf256Share> = new;
             for (let k = 0; k < threshold - 1; k++) {
                 few.append(shares[k]);
             }
@@ -107,8 +107,8 @@ let SssTests = module (
                 last parsed = test.assert_ok(sss.parse_prime_share(mine[k].to_bytes()));
                 test.assert_equal_int32(mine[k].x, parsed.x);
             }
-            let first: sss.PrimeShare[list] = new;
-            let last_ones: sss.PrimeShare[list] = new;
+            let first: List<sss.PrimeShare> = new;
+            let last_ones: List<sss.PrimeShare> = new;
             for (let k = 0; k < threshold; k++) {
                 first.append(expected[k]);
                 last_ones.append(expected[expected.length - 1 - k]);
@@ -117,7 +117,7 @@ let SssTests = module (
             test.assert_equal_string(rows[i + 1], hex.encode(test.assert_ok(sss.combine_prime(last_ones, secret.length)).expose()));
             test.assert_equal_string(rows[i + 1], hex.encode(test.assert_ok(sss.combine_prime(expected, secret.length, threshold)).expose()));
             if (threshold > 2) {
-                let few: sss.PrimeShare[list] = new;
+                let few: List<sss.PrimeShare> = new;
                 for (let k = 0; k < threshold - 1; k++) {
                     few.append(expected[k]);
                 }

@@ -1,0 +1,6 @@
+// A `new` that writes no class constructs the class its place expects, and that class is used as its
+// written name would be: an .Internal class is E0911 outside its library. The library is acme/ (in
+// internal-inferred-new.files).
+import Acme.Kit as kit;
+
+let total: int32 = kit.take(new);

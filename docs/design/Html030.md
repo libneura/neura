@@ -1,12 +1,14 @@
 # Neura 0.3.0: HTML factories and CSS
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [HTML factories](../apps/Html.md) states the current form.
+
 This note fixes the grammar and rules of the `html` and `css` forms before they are implemented, as [the 0.3.0 baseline](Release030.md) requires: HTML factories with bindings, conditions and keyed lists, external template files, ordinary stylesheets and CSS modules, the evaluation order of a render, and what a commit does. It is one of the notes of [the application platform](Apps030.md), which owns the limits (`U-1` and the like), the budgets and the code ranges this note refers to. Rows move to `docs/apps/Html.md` and `docs/apps/Css.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A1. Later changes to a row are made here, with the reason.
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 const PartStyles = css {
     .part-list { display: grid; gap: 0.5rem; }
@@ -87,7 +89,7 @@ for_block    := "@for" "(" ("let" | "const") identifier [":" type] "in" expressi
 
 | Rule | Status |
 | --- | --- |
-| Tag and attribute names are written in lowercase, except the SVG names that the table spells with capitals (`viewBox`, `linearGradient`). | proposed |
+| Tag and attribute names are written in lowercase, except the SVG names that the table spells with capitals (`viewBox`, `pathLength`, `linearGradient`). | proposed |
 | A void element (`br`, `col`, `hr`, `img`, `input`, `source`, `track`, `wbr`) has no end tag; a trailing `/` is allowed and ignored. Any other HTML element needs its end tag: `<div/>` is an error, because a browser ignores the slash. An SVG element may be self-closing. | proposed |
 | Every optional end tag of HTML is required here: `<li>`, `<p>`, `<td>`, `<option>` and the rest are closed explicitly. | proposed |
 | An element may appear only where the browser's tree builder would keep it without moving, closing or inserting anything: no block content in `<p>`, no interactive content in `<a>` or `<button>`, `<tr>` only in `<thead>`, `<tbody>` or `<tfoot>` (never directly in `<table>`), `<li>` only in `<ol>`, `<ul>` or `<menu>`, and so on by the content-model table in `src/parser/html_tables.inc`. A control block is transparent to this check: its body is checked against the enclosing element. A top-level element has no enclosing element in its template and is placed by the caller (decision 23). | implemented |
@@ -120,12 +122,14 @@ The tables are frozen data in `src/parser/html_tables.inc`, generated into the l
 | Global attributes: `id` `class` `title` `lang` `dir` `hidden` `tabindex` `role` `inert` `autofocus` `enterkeyhint` `inputmode` `spellcheck` `translate`, every `aria-*` and every `data-*`. Each element adds the attributes the table lists for it (`href` on `a`, `type` `name` `value` `placeholder` and the rest on `input`). An attribute that is neither is `E1002`. | proposed |
 | Boolean attributes (`disabled` `checked` `selected` `readonly` `required` `multiple` `hidden` `open` `autofocus` `inert` `novalidate` `formnovalidate` `reversed` `controls` `loop` `muted` `default` `playsinline`): written bare, the attribute is present; with a hole the expression is `bool` and the attribute is present when it is true. A quoted value on one is `E1005`. | proposed |
 | A dynamic attribute takes a `string`, or an `Optional<string>` whose `None` removes the attribute. Numeric attributes (`colspan` `rowspan` `min` `max` `step` `width` `height` `tabindex` `maxlength` `minlength` `size` `rows` `cols` `start` `span` `value` on `progress`, `meter`, `li` and `data`) also take any integer type, written in decimal. `aria-*` also takes `bool`, written `true` or `false`, and `data-*` any integer type. Anything else, `nil` included, is `E1005`. | proposed |
-| URL attributes (`href`, `src`, `poster`, `cite`, `action`, `formaction`): a static value is a relative reference, a fragment, or an absolute URL with the scheme `https`, `http`, `mailto` or `tel`; anything else, `javascript:` and `data:` included, is `E1007`. A dynamic value has the type `ui.Url`, which `ui.url(text)` returns after the same check; a `string` is `E1007`. `srcset` is static only, and each of its URLs follows the static rule without `mailto` and `tel` (decision 26). | proposed; the `srcset` candidate check implemented |
+| URL attributes (`href`, `src`, `poster`, `cite`, `action`, `formaction`): a static value is a relative reference, a fragment, or an absolute URL with the scheme `https`, `http`, `mailto` or `tel`; anything else, `javascript:` and `data:` included, is `E1007`. A dynamic value has the type `ui.Url`, which `ui.url(text)` returns after the same check; a `string` is `E1007`. `srcset` is static only; it is split into candidates as HTML's "parse a srcset attribute" splits it, and each candidate URL follows the static rule without `mailto` and `tel` (decision 26). | proposed; the `srcset` candidate check implemented |
 | A relative `src`, `poster` or `href` of a media element names a file relative to the template's source file. The build hashes the file, copies it into the bundle and rewrites the reference; a missing file is `E1013`. Each URL of a `srcset` is one such reference; the `href` of a media element is the `href` of an SVG `<use>` (decision 25). | implemented for `src`, `poster`, each `srcset` URL and `<use href>`; the bundled path is relative to the bundle, which the web adapter resolves (decision 24) |
 | `prop:value` (`input`, `textarea`, `select`; `string`), `prop:checked` and `prop:indeterminate` (`input`; `bool`), `prop:selected` (`option`; `bool`) and `prop:open` (`details`, `dialog`; `bool`) set a DOM property. No other property exists in 0.3.0. | proposed |
 | `var:--name={value}` sets a custom property on the element. The value has the type `ui.CssValue`, built by `ui.length`, `ui.color`, `ui.number` and `ui.percent`, each of which carries a number and a unit; no text is spliced into a stylesheet. | proposed |
 | `on:event={handler}` takes a callable whose type is `func(E) -> void` for the event's record `E` ([Components](Components030.md#events)). The expression is evaluated when the view is built; `on:click={save()}` calls `save` then and binds what it returns. Modifiers are `prevent_default` and `stop_propagation`, each valid on the events that table lists. | proposed |
 | SVG content is static: no hole, directive or control block inside `<svg>`, except `class`, `aria-*` and `var:` on the `svg` element itself. | proposed |
+| An SVG presentation attribute (`fill`, `stroke`, `clip-path`, `mask` and the rest) references only its own document. Its value holds no quote and no backslash, and calls, in any ASCII case, only `rgb`, `rgba`, `hsl`, `hsla`, `hwb`, `lab`, `lch`, `oklab`, `oklch`, `color`, `color-mix`, `matrix`, `translate`, `translateX`, `translateY`, `scale`, `scaleX`, `scaleY`, `rotate`, `skew`, `skewX`, `skewY`, `blur`, `brightness`, `contrast`, `drop-shadow`, `grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia`, `calc`, `min`, `max` and `clamp`, and `url` as `url(#name)`, the name a letter followed by letters, digits, `_` and `-`; anything else is `E1007`, naming the function. A presentation value takes no `var(...)`; colour an SVG from a stylesheet rule or with `currentColor`. This rule is for presentation attributes only: an SVG `href` (on `use`, `linearGradient` and `radialGradient`) follows the URL rule above, so `<use href="/sprite.svg#icon">` is valid. | implemented |
+| No element offers the `form` attribute: a browser gives `form="x"` to the first element of the whole document with the id `x`, which may be the embedding page's form. A control belongs to the form it is inside. `form` is `E1002` like any attribute an element does not offer. A `<label for>` names a static `id` of the template, and an empty `for` is `E1014`. | implemented |
 
 ### Stylesheets
 
@@ -241,7 +245,7 @@ All are version 1, in a new capability group `ui` that the web and desktop hosts
 
 Handles are per-execution numbers the host checks against the root and generation that issued them; none is a pointer. The operation encoding and the event record encoding are fixed with their test vectors in `docs/runtime/Providers.md` at step 5.
 
-The **model host**, `src/nvm/ui_provider.cpp`, implements these services over an in-memory tree with the same checks, takes scripted events from a file, and prints the tree as canonical HTML. It is what `neura test` and CTest run, and it makes commits replayable. The adapter `hosts/web/nvm.js` and the model host run one shared corpus of operation batches with expected trees (`tests/apps/ui-ops/`).
+The **model host**, `Std.Ui.ModelHost` in `stdlib/std/ui/model-host.nra`, implements these services in memory for tests: it takes scripted events, records each commit, and, once a test calls `reconcile_commits()`, reconciles each commit as the browser host does and refuses an invalid tree with the reconciler's diagnostic. It checks no attribute name or value. The browser DOM adapter, `hosts/web/dom.mjs`, checks each batch before it changes the DOM: the elements, attribute names and values, events and properties the template checker allows, and the phase and topology rules of its README. It refuses what the checker refuses of those, but not the rules that need the whole template ([Browser host](../../hosts/web/README.md#dom-adapter)). The adapter and an independent model of it (`tests/apps/ui-ops/reconcile.py`) run one shared corpus of operation batches with expected trees (`tests/apps/ui-ops/`).
 
 ## Diagnostics
 
@@ -277,7 +281,7 @@ The **model host**, `src/nvm/ui_provider.cpp`, implements these services over an
 | `E1011` | template or stylesheet file cannot be used | The path literal: missing, outside the roots, absolute, not UTF-8, too large | The reason and the roots |
 | `E1012` | not a class of the CSS module | The argument: not a literal, or not exported | The nearest export |
 | `E1013` | stylesheet import or asset cannot be resolved | The reference, in the `.css` or template source: missing, a cycle (listing it), a remote origin not allowed | The path, or the manifest key |
-| `E1014` | invalid static document structure | The second of two equal static `id` values in one template; a `<label for>` that names no static `id` in it; an `<img>` without `alt` | Rename, or add the attribute |
+| `E1014` | invalid static document structure | The second of two equal static `id` values in one template; a `<label for>` that is empty or names no static `id` in it; an `<img>` without `alt` | Rename, or add the attribute |
 | `E1015` | template or stylesheet exceeds a limit | The body, with the limit's id and both numbers | Split the template, or raise the limit |
 
 The compiler has no warning code assigned for this milestone, so a property or selector that a browser of the matrix does not support is not reported in 0.3.0; it is passed through.

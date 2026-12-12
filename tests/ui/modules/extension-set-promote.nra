@@ -1,2 +1,2 @@
-// An extension set is not promoted (edge case 67).
+// The retired dot modifiers do not combine (E0273, edge case 67).
 let.promote.extensions words = import:App.Words;

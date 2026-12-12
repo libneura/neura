@@ -1,0 +1,8 @@
+// `x != nil` narrows the first arm, not the `else` arm.
+const f = func(x: int?) -> int {
+    if (x != nil) {
+        return 1;
+    } else {
+        return x + 1;
+    }
+};

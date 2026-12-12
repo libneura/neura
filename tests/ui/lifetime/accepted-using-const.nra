@@ -1,0 +1,30 @@
+// `using (const name = value) { ... }` binds a resource that is closed when
+// its block is left (CoreLanguage.md, Resources). An annotation gives the
+// value an expected type and is the binding's type; a comment and a line
+// break may stand inside the parentheses.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let flush = func() -> void {};
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+const open = func() -> Resource => new Resource();
+const work = func() -> Result<int> {
+    using (const source = open()) {
+        source.flush();
+    }
+    using (const typed: Resource = open()) {
+        typed.flush();
+    }
+    using (const closing: closeable.Closeable = open()) {
+        closing.close()?;
+    }
+    using (
+        const spread // the resource
+            = open()
+    ) {
+        spread.flush();
+    }
+    return Result<int>.Ok(0);
+};

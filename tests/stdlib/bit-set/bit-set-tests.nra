@@ -1,14 +1,14 @@
-let bit_set = import:Std.Collections.BitSet;
-let cell = import:Std.Core.Cell;
-let collection = import:Std.Collections.Collection;
-let mutable_set = import:Std.Collections.MutableSet;
-let test = import:Std.Test;
+import Std.Collections.BitSet as bit_set;
+import Std.Core.Cell as cell;
+import Std.Collections.Collection as collection;
+import Std.Collections.MutableSet as mutable_set;
+import Std.Test as test;
 
 let BitSetTests = module (
     export let test_members_across_words = func() -> void {
         let items = bit_set.create();
         test.assert(items.is_empty());
-        let values: int[list] = new([0, 31, 32, 63, 64, 1000, 5]);
+        let values: List<int> = new([0, 31, 32, 63, 64, 1000, 5]);
         for (let value in values) {
             test.assert(items.add(value));
         }
@@ -75,7 +75,6 @@ let BitSetTests = module (
         test.assert(a.equals(b));
         test.assert(b.equals(a));
         test.assert(!a.equals(bit_set.of(new([1]))));
-        test.assert(!a.equals(nil));
         test.assert(!a.equals(cell.of<int>(1)));
         test.assert_equal_int64(3, a.hash_code() as int64);
         test.assert_equal_int64(3, b.hash_code() as int64);
@@ -93,7 +92,7 @@ let BitSetTests = module (
         test.assert_equal_int32(70, walk.next());
         test.assert_equal_int32(700, walk.next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }
@@ -116,7 +115,7 @@ let BitSetTests = module (
 
     export let test_callbacks = func() -> void {
         let items = bit_set.of(new([1, 2, 3, 4, 5, 6]));
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         test.assert_equal_int32(3, items.remove_if(func(value: int) -> bool {
             seen.append(value);
             return value % 2 == 0;

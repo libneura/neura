@@ -1,0 +1,9 @@
+error[E0711]: 'of_weeks' is not exported by Std.Time.Duration
+ --> $DIR/import-item-not-exported.nra:7:30
+  |
+7 | import { Duration, of_hours, of_weeks } from Std.Time.Duration;
+  |                              ^^^^^^^^ no export of this name
+  |
+  = help: list only names that the module exports, or import the module and reach the member through it
+
+For more information about this error, try `neura explain E0711`.

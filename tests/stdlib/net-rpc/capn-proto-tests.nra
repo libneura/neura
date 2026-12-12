@@ -1,0 +1,189 @@
+import Std.Net.Rpc.CapnProtoWire as capnp;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Test as test;
+
+// The Cap'n Proto encoding beside programs/capn-proto-conformance.nra, which checks the reference's own messages:
+// defaults stored XORed, schema evolution, a damaged message that never traps, and named malformed messages built
+// word by word from doc/encoding.md.
+let CapnProtoTests = module (
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
+
+    let kind_of = func(error: errors.Error) -> errors.ParseErrorKind => match (error) {
+        errors.Error.Parse { kind, offset, message } => kind,
+        _ => errors.ParseErrorKind.Empty,
+    };
+
+    let text_of = func(s: capnp.CapnpStruct, index: int) -> string =>
+        test.assert_some<string>(test.assert_ok<string?>(s.text_at(index)));
+
+    // A small message: one struct of two data words and three pointers, with a child struct and a struct list.
+    let sample = func -> List<uint8> {
+        last b = new capnp.CapnpBuilder();
+        last root = b.init_root(2, 3);
+        root.set_int32(0, 7, 0);
+        root.set_bool(40, true, false);
+        root.set_text(0, "hello");
+        last child = root.init_struct(1, 1, 1);
+        child.set_uint64(0, 99, 0);
+        child.set_data(0, new([1, 2, 3]));
+        last list = root.init_struct_list(2, 2, 1, 0);
+        list.get(0).set_int16(0, -5, 0);
+        list.get(1).set_int16(0, 6, 0);
+        return b.to_bytes();
+    };
+
+    // Reads everything the sample has, ignoring the outcome: the reader must not trap.
+    let walk = func(bytes: List<uint8>) {
+        match (capnp.read(bytes)) {
+            result.Result.Ok(root) => {
+                let _ = root.int32_at(0, 0);
+                let _ = root.bool_at(40, false);
+                let _ = root.text_at(0);
+                match (root.struct_at(1)) {
+                    result.Result.Ok(optional.Optional.Some(child)) => {
+                        let _ = child.uint64_at(0, 0);
+                        let _ = child.data_at(0);
+                    },
+                    _ => {},
+                }
+                match (root.list_at(2)) {
+                    result.Result.Ok(optional.Optional.Some(list)) => {
+                        for (let i = 0; i < list.length && i < 4; i++) {
+                            match (list.struct_at(i)) {
+                                result.Result.Ok(element) => {
+                                    let _ = element.int16_at(0, 0);
+                                },
+                                _ => {},
+                            }
+                        }
+                    },
+                    _ => {},
+                }
+            },
+            result.Result.Err(_) => {},
+        }
+    };
+
+    export let test_round_trip_and_defaults = func {
+        last b = new capnp.CapnpBuilder();
+        last root = b.init_root(1, 0);
+        // A value equal to its default is stored as zero bits; another is stored XORed with it.
+        root.set_int32(0, 150, 150);
+        root.set_int32(1, 151, 150);
+        last bytes = b.to_bytes();
+        test.assert_equal_string("00000000020000000000000001000000" + "0000000001000000", hex.encode(bytes));
+        last read = test.assert_ok<capnp.CapnpStruct>(capnp.read(bytes));
+        test.assert_equal<int32>(150, read.int32_at(0, 150));
+        test.assert_equal<int32>(151, read.int32_at(1, 150));
+        last full = test.assert_ok<capnp.CapnpStruct>(capnp.read(sample()));
+        test.assert_equal<int32>(7, full.int32_at(0, 0));
+        test.assert(full.bool_at(40, false));
+        test.assert_equal_string("hello", text_of(full, 0));
+        last child = test.assert_some<capnp.CapnpStruct>(test.assert_ok<capnp.CapnpStruct?>(full.struct_at(1)));
+        test.assert_equal<uint64>(99, child.uint64_at(0, 0));
+        last list = test.assert_some<capnp.CapnpList>(test.assert_ok<capnp.CapnpList?>(full.list_at(2)));
+        test.assert_equal<int>(2, list.length);
+        test.assert_equal<int16>(-5, test.assert_ok<capnp.CapnpStruct>(list.struct_at(0)).int16_at(0, 0));
+        test.assert_equal<int16>(6, test.assert_ok<capnp.CapnpStruct>(list.struct_at(1)).int16_at(0, 0));
+    };
+
+    // Schema evolution: fields past an older struct's sections read as their defaults.
+    export let test_fields_past_the_struct_read_as_defaults = func {
+        last root = test.assert_ok<capnp.CapnpStruct>(capnp.read(sample()));
+        test.assert_equal<int64>(-3, root.int64_at(9, -3));
+        test.assert(root.bool_at(1000, true));
+        test.assert_none<string>(test.assert_ok<string?>(root.text_at(3)));
+        // A null root is an empty struct.
+        last empty = test.assert_ok<capnp.CapnpStruct>(capnp.read(bytes_of("00000000010000000000000000000000")));
+        test.assert_equal<uint32>(5, empty.uint32_at(0, 5));
+    };
+
+    // Every truncation and every single-byte change of the sample reads without a trap.
+    export let test_damaged_messages_never_trap = func {
+        last message = sample();
+        for (let length = 0; length < message.length; length++) {
+            last cut: List<uint8> = new;
+            for (let i = 0; i < length; i++) {
+                cut.append(message[i]);
+            }
+            walk(cut);
+        }
+        last changes: List<uint8> = new([0, 1, 3, 7, 127, 128, 255]);
+        for (let at = 0; at < message.length; at++) {
+            for (let change in changes) {
+                last damaged: List<uint8> = new;
+                for (let i = 0; i < message.length; i++) {
+                    damaged.append(if (i == at) change else message[i]);
+                }
+                walk(damaged);
+            }
+        }
+    };
+
+    export let test_named_malformed_messages = func {
+        // Shorter than its table; 513 segments; a segment past the end; an empty first segment.
+        test.assert(kind_of(test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("0000"))))
+            == errors.ParseErrorKind.UnexpectedEnd);
+        test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("00020000")));
+        test.assert(kind_of(test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("00000000ffffff7f"))))
+            == errors.ParseErrorKind.UnexpectedEnd);
+        test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("0000000000000000")));
+        // A root struct pointer past its segment: offset 0, 2 data words, in a one-word segment.
+        test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("00000000010000000000000002000000")));
+        // A capability pointer as the root.
+        test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("00000000010000000300000000000000")));
+        // A far pointer to segment 5 of a one-segment message.
+        test.assert_err<capnp.CapnpStruct>(capnp.read(bytes_of("00000000010000000200000005000000")));
+        // A text without its NUL: root of 0 data words and 1 pointer, a byte list of 1 ("A").
+        last no_nul = test.assert_ok<capnp.CapnpStruct>(capnp.read(bytes_of("00000000030000000000000000000100"
+            + "010000000a000000" + "4100000000000000")));
+        test.assert_err<string?>(no_nul.text_at(0));
+        // The same pointer read as a struct: a list is not a struct.
+        test.assert_err<capnp.CapnpStruct?>(no_nul.struct_at(0));
+        // A composite list whose tag claims more elements than its words hold: 1 word, tag 4 elements of 1 word.
+        last wide = test.assert_ok<capnp.CapnpStruct>(capnp.read(bytes_of("00000000040000000000000000000100"
+            + "010000000f000000" + "1000000001000000" + "0000000000000000")));
+        test.assert_err<capnp.CapnpList?>(wide.list_at(0));
+    };
+
+    // A list of 2^29 - 1 Void values takes one word on the wire; the traversal limit counts each element as a word.
+    export let test_amplification_is_bounded = func {
+        last huge = bytes_of("00000000020000000000000000000100" + "01000000f8ffffff");
+        last root = test.assert_ok<capnp.CapnpStruct>(capnp.read_with_limit(huge, 1000));
+        test.assert_err<capnp.CapnpList?>(root.list_at(0));
+        last allowed = test.assert_ok<capnp.CapnpStruct>(capnp.read_with_limit(huge, 600000000));
+        last list = test.assert_some<capnp.CapnpList>(test.assert_ok<capnp.CapnpList?>(allowed.list_at(0)));
+        test.assert_equal<int>(536870911, list.length);
+    };
+
+    // A chain of 70 nested structs stops at the nesting limit of 64.
+    export let test_nesting_is_bounded = func {
+        last b = new capnp.CapnpBuilder();
+        let current = b.init_root(0, 1);
+        for (let i = 0; i < 70; i++) {
+            current = current.init_struct(0, 0, 1);
+        }
+        let reached = test.assert_ok<capnp.CapnpStruct>(capnp.read(b.to_bytes()));
+        let depth = 0;
+        let failed = false;
+        while (!failed && depth < 80) {
+            match (reached.struct_at(0)) {
+                result.Result.Ok(optional.Optional.Some(next)) => {
+                    reached = next;
+                    depth++;
+                },
+                result.Result.Ok(optional.Optional.None) => {
+                    depth = 80;
+                },
+                result.Result.Err(_) => {
+                    failed = true;
+                },
+            }
+        }
+        test.assert(failed);
+        test.assert(depth < 64);
+    };
+);

@@ -2,17 +2,17 @@
 // word: the result of a spawned task and its join, a channel message, a select's send and join arms, a guard's
 // state, and the item and result of a parallel map. Each boundary boxes before and unboxes after, and every value
 // comes out as it went in, including the words a variant does not use.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let guarded = import:Std.Concurrent.Guarded;
-let parallel = import:Std.Concurrent.Parallel;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
 
-let Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(optional.Optional<int>));
+const Reading = enum (Missing, Value(int), Labelled(string, int), Real(float64), Nested(int?));
 
-let describe = func(reading: Reading) -> string => match (reading) {
+const describe = func(reading: Reading) -> string => match (reading) {
     Reading.Missing => "missing",
     Reading.Value(value) => "value " + value.to_string(),
     Reading.Labelled(label, value) => label + " " + value.to_string(),
@@ -20,7 +20,7 @@ let describe = func(reading: Reading) -> string => match (reading) {
     Reading.Nested(inner) => "nested " + optional.value_or<int>(inner, -1).to_string(),
 };
 
-let measure = func(seed: int) -> Reading {
+const measure = func(seed: int) -> Reading {
     if (seed < 0) {
         return Reading.Missing;
     }
@@ -30,13 +30,13 @@ let measure = func(seed: int) -> Reading {
     return Reading.Value(seed * 3);
 };
 
-let wrap = func(reading: Reading) -> Reading => match (reading) {
+const wrap = func(reading: Reading) -> Reading => match (reading) {
     Reading.Value(value) => Reading.Nested(optional.Optional<int>.Some(value)),
     _ => reading,
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // A task that returns an enum, and a task that captures one.
         let captured = Reading.Labelled("captured", 7);
         scope {
@@ -48,7 +48,7 @@ let Main = module:program.Entry (
         }
 
         // Channel messages of an enum and of the standard library's portable error.
-        let [out, inbox, closer] = channels.open<Reading>(4);
+        let (out, inbox, closer) = channels.open<Reading>(4);
         out.send(Reading.Value(1));
         out.send(Reading.Real(float64.from_bits(9221120237041090561)));
         console.print_line(out.try_send(Reading.Missing).to_string());
@@ -60,7 +60,7 @@ let Main = module:program.Entry (
             channels.TryReceived.Empty => { console.print_line("empty"); },
             channels.TryReceived.Closed => { console.print_line("closed"); },
         }
-        let [errors_out, errors_in, errors_closer] = channels.open<error.PortableError>(1);
+        let (errors_out, errors_in, errors_closer) = channels.open<error.PortableError>(1);
         errors_out.send(error.to_portable(error.custom("E1", "custom failure")));
         match (errors_in.receive()) {
             channels.Received.Value(failure) => {

@@ -1,10 +1,11 @@
 // Edge case 92: '?' in a lambda whose result would be inferred.
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
-let parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
-let apply = func<T>(f: func(string) -> T) -> T => f("1");
-let read = func() -> Result<int> {
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+const parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
+const apply = func<T>(f: func(string) -> T) -> T => f("1");
+const read = func() -> Result<int> {
     let value = apply(func(text) => parse(text)?);
     return Result<int>.Ok(value);
 };

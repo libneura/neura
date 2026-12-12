@@ -1,0 +1,9 @@
+error[E0428]: a record is borrowed only by a parameter, and '&P' is the type of a result
+ --> $DIR/borrow-result-type.nra:7:21
+  |
+7 | const f = func() -> &P => &g;
+  |                     ^^ a stored record borrow
+  |
+  = help: take '&P' as a parameter, or hold a copy of the record
+
+For more information about this error, try `neura explain E0428`.

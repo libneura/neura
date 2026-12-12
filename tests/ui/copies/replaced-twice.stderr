@@ -1,9 +1,9 @@
 error[E0303]: duplicate replacement of 'name'
- --> $DIR/replaced-twice.nra:4:40
+ --> $DIR/replaced-twice.nra:4:36
   |
-4 | let copy = new with(user) { name: "a", name: "b" };
-  |                                        ^^^^ 'name' is replaced again here
-  |                             ---- 'name' is first replaced here
+4 | let copy = with(user) { name: "a", name: "b" };
+  |                                    ^^^^ 'name' is replaced again here
+  |                         ---- 'name' is first replaced here
   |
   = help: replace each field once
 

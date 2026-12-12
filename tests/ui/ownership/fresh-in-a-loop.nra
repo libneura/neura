@@ -1,0 +1,18 @@
+// Accepted: a target defined inside the loop is fresh in every iteration.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const run = func -> int64 {
+    let total: int64 = 0;
+    for (let i: int = 0; i < 2; i++) {
+        let target = new Point();
+        let shared: SharedPointer<Point> = new(target);
+        let owner: UniquePointer<Point> = new(new Point());
+        total += shared.read().x + owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+        shared.release();
+    }
+    return total;
+};

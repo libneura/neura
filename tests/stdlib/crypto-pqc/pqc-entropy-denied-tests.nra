@@ -1,17 +1,17 @@
 // test-options: --gpu=off --deny-entropy
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Algorithm;
-let error = import:Std.Core.Error;
-let ml_dsa = import:Std.Crypto.Pqc.MlDsa;
-let ml_kem = import:Std.Crypto.Pqc.MlKem;
-let slh_dsa = import:Std.Crypto.Pqc.SlhDsa;
-let test = import:Std.Test;
+import * from Std.Core.Result;
+import * from Std.Crypto.Algorithm;
+import Std.Core.Error as error;
+import Std.Crypto.Pqc.MlDsa as ml_dsa;
+import Std.Crypto.Pqc.MlKem as ml_kem;
+import Std.Crypto.Pqc.SlhDsa as slh_dsa;
+import Std.Test as test;
 
 // Without the entropy capability, every convenience entry that draws from Entropy.os_bytes returns its error,
 // and the deterministic entries still work.
 let PqcEntropyDeniedTests = module (
-    let zeros = func(count: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let zeros = func(count: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             out.append(0);
         }

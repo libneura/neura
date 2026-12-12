@@ -1,7 +1,7 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let task_handles = import:Std.Concurrent.Task;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Concurrent.Task as task_handles;
 
 /// @brief Helpers that run a group of calls as tasks and combine their results (Concurrency.md section 4.2).
 /// Each helper opens its own scope, so it has cancelled and drained every call it started before it returns.
@@ -13,18 +13,18 @@ let task_handles = import:Std.Concurrent.Task;
 /// must be task-safe and its captures transferable, as for any spawn. Results are returned in lists: the language
 /// cannot build an array whose length is known only at run time, and a function with type parameters cannot be
 /// overloaded for arrays as well.
-/// @see [Std.Concurrent.Tasks](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Tasks)
-#Since("0.1.0")
+/// @see [Std.Concurrent.Tasks](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Tasks)
+.Since("0.1.0")
 export let Tasks = module (
     /// @brief Runs every call as a task and returns their results in the order of the calls. Waits for all of
     /// them; nothing is cancelled.
-    export let all = func<T>(calls: (func() -> T)[list]) -> T[list] {
+    export let all = func<T>(calls: List<(func() -> T)>) -> List<T> {
         scope {
-            last pending: task_handles.Task<T>[list] = new;
+            last pending: List<task_handles.Task<T>> = new;
             for (let call: func() -> T in calls) {
                 pending.append(spawn call());
             }
-            last values: T[list] = new;
+            last values: List<T> = new;
             for (let task: task_handles.Task<T> in pending) {
                 values.append(task.join());
             }
@@ -36,11 +36,11 @@ export let Tasks = module (
     /// Otherwise returns the first Err in the order the calls completed, after cancelling the calls still
     /// running and waiting for every one of them to finish. If the calling task is cancelled while it waits, the
     /// calls are cancelled the same way and the result is an Err with the code tasks.cancelled.
-    export let all_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T[list]> {
+    export let all_ok = func<T>(calls: List<(func() -> result.Result<T>)>) -> result.Result<List<T>> {
         last count = calls.length;
-        let [done, completions, closer] = channels.open<int>(count);
+        let (done, completions, closer) = channels.open<int>(count);
         scope (group) {
-            last pending: task_handles.Task<result.Result<T>>[list] = new;
+            last pending: List<task_handles.Task<result.Result<T>>> = new;
             for (let call: func() -> result.Result<T> in calls) {
                 pending.append(spawn run_indexed<T>(call, pending.length, done));
             }
@@ -52,30 +52,30 @@ export let Tasks = module (
                         match (pending[index].join()) {
                             result.Result.Err(failure) => {
                                 group.cancel();
-                                return result.Result<T[list]>.Err(failure);
+                                return result.Result<List<T>>.Err(failure);
                             },
                             _ => {},
                         }
                     },
                     _ => {
                         group.cancel();
-                        return result.Result<T[list]>.Err(
+                        return result.Result<List<T>>.Err(
                             error.custom("tasks.cancelled", "cancelled before every call finished"));
                     },
                 }
             }
-            last values: T[list] = new;
+            last values: List<T> = new;
             for (let task: task_handles.Task<result.Result<T>> in pending) {
                 match (task.join()) {
                     result.Result.Ok(value) => {
                         values.append(value);
                     },
                     result.Result.Err(failure) => {
-                        return result.Result<T[list]>.Err(failure);
+                        return result.Result<List<T>>.Err(failure);
                     },
                 }
             }
-            return result.Result<T[list]>.Ok(values);
+            return result.Result<List<T>>.Ok(values);
         }
     };
 
@@ -83,14 +83,14 @@ export let Tasks = module (
     /// cancelling the calls still running and waiting for every one of them to finish. If every call fails,
     /// returns the Err of the one that completed last. With no calls, or if the calling task is cancelled while
     /// it waits, the result is an Err with the code tasks.empty or tasks.cancelled.
-    export let first_ok = func<T>(calls: (func() -> result.Result<T>)[list]) -> result.Result<T> {
+    export let first_ok = func<T>(calls: List<(func() -> result.Result<T>)>) -> result.Result<T> {
         last count = calls.length;
         if (count == 0) {
             return result.Result<T>.Err(error.custom("tasks.empty", "no calls to run"));
         }
-        let [done, completions, closer] = channels.open<int>(count);
+        let (done, completions, closer) = channels.open<int>(count);
         scope (group) {
-            last pending: task_handles.Task<result.Result<T>>[list] = new;
+            last pending: List<task_handles.Task<result.Result<T>>> = new;
             for (let call: func() -> result.Result<T> in calls) {
                 pending.append(spawn run_indexed<T>(call, pending.length, done));
             }

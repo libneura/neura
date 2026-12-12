@@ -1,0 +1,6 @@
+// A generator nested in a function captures as a lambda does, and does not capture a record borrow.
+const P = record (let x: int, let y: int);
+const first = func(p: &P) -> int {
+    const walk = iterator() -> int { yield p.x; };
+    return 0;
+};

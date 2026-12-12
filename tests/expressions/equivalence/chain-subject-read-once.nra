@@ -1,0 +1,60 @@
+// A comparison chain whose subject is read with an effect (a call, an index
+// whose index is a call, a postfix `?`, a field with a getter), as E0292's
+// fix writes it (tests/ui/expressions/retired-chain-effects.fixed): the
+// subject is read once, into a temporary. Each line prints the chain's value
+// and how often its subject was read; reading it twice would print 2.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+
+let Counter = class (
+    export let reads: int = 0;
+    export let next = func() -> int {
+        reads += 1;
+        return reads;
+    };
+);
+
+let Gauge = class (
+    export let reads: int = 0;
+    export let level: int = 4;
+        | get: {
+            reads += 1;
+            return level;
+        };
+);
+
+const parse = func(counter: Counter, text: string) -> Result<int> {
+    counter.next();
+    return if (text == "") Result<int>.Err(errors.custom("E1", "empty")) else Result<int>.Ok(2);
+};
+
+const checked = func(counter: Counter, text: string) -> Result<bool> {
+    const chain_subject = parse(counter, text)?;
+    const small = chain_subject == 1 || chain_subject == 2;
+    return Result<bool>.Ok(small);
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let calls = new Counter();
+        const chain_subject = calls.next();
+        let found = chain_subject == 5 || chain_subject == 6 || chain_subject == 1;
+        console.print_line("call: " + found.to_string() + " " + calls.reads.to_string());
+        let indexes = new Counter();
+        let values: int[] = [7, 8, 9];
+        const chain_subject2 = values[indexes.next()];
+        if (chain_subject2 == 1 || chain_subject2 == 9 || chain_subject2 == 8) {
+            console.print_line("index: true " + indexes.reads.to_string());
+        }
+        let gauge = new Gauge();
+        const chain_subject3 = gauge.level;
+        const high = chain_subject3 == 3 || chain_subject3 == 4;
+        console.print_line("getter: " + high.to_string() + " " + gauge.reads.to_string());
+        let parses = new Counter();
+        const outcome = checked(parses, "x");
+        console.print_line("propagate: " + is_ok(outcome).to_string() + " " + parses.reads.to_string());
+        return program.ExitCode.Ok;
+    };
+);

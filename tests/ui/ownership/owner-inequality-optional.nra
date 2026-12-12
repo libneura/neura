@@ -1,0 +1,11 @@
+// E0466 at '!=' on an optional owner and an owner: the present owner would
+// be copied into 'equals'. The fix writes '!==', which tests absence first
+// and compares two present owners by identity (Types.md, Equality).
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const different = func(first: UniquePointer<Point>?, second: UniquePointer<Point>) -> bool =>
+    first != second;

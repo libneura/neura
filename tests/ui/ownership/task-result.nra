@@ -1,0 +1,21 @@
+// E0466: a task's result is the type argument of its Task, so a task cannot
+// return a UniquePointer in 0.3.1.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func -> int64 {
+    scope {
+        let task = spawn make();
+        return take(task.join());
+    }
+};

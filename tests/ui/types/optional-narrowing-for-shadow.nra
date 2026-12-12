@@ -1,0 +1,11 @@
+// The element binding of a `for` loop hides the narrowed parameter.
+const f = func(x: int?, xs: int?[]) -> int {
+    if (x == nil) {
+        return 0;
+    }
+    let total = 0;
+    for (let x: int? in xs) {
+        total += x;
+    }
+    return total;
+};

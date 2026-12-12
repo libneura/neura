@@ -1,5 +1,7 @@
 #include "module_dispatch.hpp"
 
+#include "dispatch.hpp"
+
 namespace neura {
 
 ModuleDispatch::ModuleDispatch(const IrProgram& program) : program_(program) {
@@ -41,14 +43,19 @@ SymbolId ModuleDispatch::target(const IrNode& call) const {
         return no_symbol;
     }
     // The first module up the chain that declares a function of that name
-    // supplies it; it must be the declared function or override it.
+    // that the call may run (dispatch.hpp) supplies it; it must be the
+    // declared function or override it.
     std::set<SymbolId> seen;
     for (auto scope = module; scope < program_.symbols.size() && seen.insert(scope).second;
          scope = program_.symbols[scope].base) {
         const auto found = members_.find({scope, program_.symbols[call.symbol].name});
         if (found == members_.end()) continue;
-        if (found->second.size() != 1) return no_symbol;
-        const auto candidate = found->second.front();
+        std::vector<SymbolId> candidates;
+        for (const auto id : found->second)
+            if (may_select(program_, call.symbol, id)) candidates.push_back(id);
+        if (candidates.empty()) continue;
+        if (candidates.size() != 1) return no_symbol;
+        const auto candidate = candidates.front();
         std::set<SymbolId> chain;
         for (auto current = candidate; current < program_.symbols.size() && chain.insert(current).second;
              current = program_.symbols[current].overrides) {

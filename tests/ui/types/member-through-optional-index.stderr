@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/member-through-optional-index.nra:8:41
+  |
+8 | const first = func(box: Box?) -> int => box.items()[0];
+  |                                         ^^^^^^^^^
+  |                                         --- this has type Box?, which may be absent
+  |
+  = help: test it first: inside 'if (box != nil) { ... }' it is a Box
+help: unwrap it, which traps when it is absent
+  |
+8 | const first = func(box: Box?) -> int => (box as Box).items()[0];
+  |                                         +   ++++++++
+
+For more information about this error, try `neura explain E0592`.

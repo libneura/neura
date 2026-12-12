@@ -5,7 +5,8 @@
                --triple TRIPLE --examples DIR
                [--previous FILE] [--require-previous]
                [--size-reference-sdk FILE] [--size-reference-runtime FILE]
-               [--server-components] [--openssl FILE] [--curl FILE]
+               [--server-components --server-manifest FILE] [--openssl FILE]
+               [--curl FILE]
 
   --sdk-archive             neura-sdk-<version>-<triple>.tar.gz
   --runtime-archive         neura-runtime-<version>-<triple>.tar.gz
@@ -22,10 +23,15 @@
                             the Linux archive of its product (W35). Without
                             both references, check 14 is NOT RUN
   --server-components       the archives are built with the server components
-                            (TLS, HTTP/2, PostgreSQL): their licence texts must
-                            be in share/doc/neura/third-party, and the installed
+                            (TLS and HTTP/2; PostgreSQL is a Windows limit of
+                            0.3.1): the OpenSSL and nghttp2 licence texts must be
+                            in share/doc/neura/third-party, and the installed
                             server host must serve HTTPS with HTTP/2 and h2c and
-                            have its PostgreSQL provider (check 15)
+                            refuse a PostgreSQL pool as that limit (check 15)
+  --server-manifest         the components.txt of that server-component build,
+                            required with --server-components: check 15 fails
+                            unless it names OpenSSL as assembled by the NASM
+                            that packaging/server-components.lock.toml pins
   --openssl                 the openssl.exe of the server-component build, which
                             makes check 15's certificate (default: PATH)
   --curl                    a curl with HTTP/2 for check 15, such as Git for
@@ -62,6 +68,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 # The tools of each component (docs/design/Products030.md), as
@@ -259,7 +266,7 @@ class Qualification:
                 if not (top / path).exists():
                     reasons.append(f"{path} is missing;")
             if self.args.server_components:
-                for path in ("openssl-LICENSE.txt", "nghttp2-COPYING", "postgresql-COPYRIGHT"):
+                for path in ("openssl-LICENSE.txt", "nghttp2-COPYING"):
                     if not (top / "share/doc/neura/third-party" / path).is_file():
                         reasons.append(f"share/doc/neura/third-party/{path} is missing;")
             if read(top / "VERSION") != f"{version}\n":
@@ -332,12 +339,20 @@ class Qualification:
 
     def check_native(self) -> None:
         source = self.args.examples / "hello-world" / "hello-world.nra"
-        result = self.run(self.home, ["neura", "build", "--native", source, "-o", "hello.exe"], cwd=self.hello)
-        reason = "Windows has no native launcher in 0.3.0"
-        if result.returncode != 0 and reason in result.stderr and not (self.hello / "hello.exe").exists():
-            self.skip(7, "native executable", f"{reason}; verified that build --native refuses it")
-        else:
-            self.report(7, "native executable", f"build --native did not refuse as expected: {tail(result.stdout + result.stderr)}")
+        output = self.hello / "hello.exe"
+        build = self.run(self.home, ["neura", "build", "--native", source, "-o", output], cwd=self.hello)
+        if build.returncode != 0 or not output.is_file():
+            self.report(7, "native executable", f"build --native did not produce {output.name}: {tail(build.stdout + build.stderr)}")
+            return
+        with tempfile.TemporaryDirectory(prefix="standalone-", dir=self.hello) as directory:
+            deployed = Path(directory) / output.name
+            shutil.copy2(output, deployed)
+            result = self.run(self.home, [deployed], cwd=deployed.parent,
+                              extra={"PATH": f"{self.system_root}\\System32;{self.system_root}"})
+        reason = None
+        if result.returncode != 0 or result.stdout != "Hello, World!\n" or result.stderr:
+            reason = f"standalone launch: {tail(result.stdout + result.stderr)}"
+        self.report(7, "native executable", reason)
 
     def check_update_check(self) -> None:
         # The release directory: the two archives and the metadata that
@@ -500,7 +515,7 @@ class Qualification:
 
     def check_server(self) -> None:
         if not self.args.server_components:
-            self.skip(15, "server host", "TLS, HTTP/2 and PostgreSQL are deferred on Windows in 0.3.0")
+            self.skip(15, "server host", "the archives are not declared to hold the server components (--server-components)")
             return
         openssl = self.args.openssl or shutil.which("openssl")
         curl = self.args.curl or shutil.which("curl")
@@ -510,6 +525,30 @@ class Qualification:
         server = self.work / "server"
         server.mkdir()
         reasons = []
+        # The archives must link an OpenSSL assembled by the locked NASM (AES-NI and CLMUL), never a no-asm build.
+        with open(Path(__file__).resolve().parent / "server-components.lock.toml", "rb") as lock_file:
+            nasm = tomllib.load(lock_file)["providers"]["nasm"]
+        assembler = f"openssl-assembler nasm {nasm['version']} {nasm['sha256']}"
+        manifest = self.args.server_manifest
+        if manifest is None:
+            reasons.append("no server component manifest was given (--server-manifest);")
+        elif assembler not in read(manifest).lstrip("\ufeff").splitlines():
+            reasons.append(f"{manifest.name} has no line '{assembler}': OpenSSL was not assembled by the locked NASM;")
+
+        def curl_text(value: str) -> str:
+            """A quoted value of a curl configuration file, with curl's own escapes."""
+            return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+        def curl_request(name: str, options: list) -> subprocess.CompletedProcess:
+            # The request is a configuration file, so the command line holds only a path: MSYS2's curl, which has
+            # HTTP/2, is a Cygwin program whose runtime rebuilds its arguments by rules of its own (it brace-expands
+            # "%{http_version}" and reads an argument that starts with "@" as a file of more arguments).
+            config = server / f"{name}.curl"
+            config.write_text("".join(option + "\n" for option in ["silent", "show-error", *options]), encoding="utf-8")
+            # -q first: no .curlrc of the machine takes part.
+            return subprocess.run([str(curl), "-q", "--config", config.as_posix()], capture_output=True, text=True,
+                                  timeout=60)
+
         build = self.run(self.home, ["neura", "build", self.args.examples / "server/hello-server.nra", "-o", "hello-server.nvr"], cwd=server)
         certificate = subprocess.run([str(openssl), "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(server / "key.pem"),
                                       "-out", str(server / "cert.pem"), "-days", "2", "-subj", "/CN=localhost", "-addext",
@@ -538,15 +577,18 @@ class Qualification:
                 if len(ports) < 2:
                     reasons.append("the host did not listen")
                 else:
-                    https = subprocess.run([str(curl), "-sS", "--http2", "--cacert", str(server / "cert.pem"), "-w", "%{http_version}",
-                                            "-o", str(server / "https.body"), f"https://127.0.0.1:{ports['https']}/hello?name=qualify"],
-                                           capture_output=True, text=True, timeout=60)
+                    https_url = f"https://127.0.0.1:{ports['https']}/hello?name=qualify"
+                    https = curl_request("https", ["http2", f"cacert = {curl_text((server / 'cert.pem').as_posix())}",
+                                                   f"write-out = {curl_text('%{http_version}')}",
+                                                   f"output = {curl_text((server / 'https.body').as_posix())}",
+                                                   f"url = {curl_text(https_url)}"])
                     if https.stdout != "2" or read(server / "https.body") != "hello, qualify":
                         reasons.append(f"HTTPS with --http2 answered HTTP version '{https.stdout}' and '{read(server / 'https.body')}' "
                                        f"{tail(https.stderr)};")
-                    h2c = subprocess.run([str(curl), "-sS", "--http2-prior-knowledge", "-w", "%{http_version}", "-o",
-                                          str(server / "h2c.body"), f"http://127.0.0.1:{ports['http']}/hello"],
-                                         capture_output=True, text=True, timeout=60)
+                    h2c_url = f"http://127.0.0.1:{ports['http']}/hello"
+                    h2c = curl_request("h2c", ["http2-prior-knowledge", f"write-out = {curl_text('%{http_version}')}",
+                                               f"output = {curl_text((server / 'h2c.body').as_posix())}",
+                                               f"url = {curl_text(h2c_url)}"])
                     if h2c.stdout != "2" or read(server / "h2c.body") != "hello, world":
                         reasons.append(f"h2c answered HTTP version '{h2c.stdout}' and '{read(server / 'h2c.body')}' {tail(h2c.stderr)};")
             finally:
@@ -554,11 +596,13 @@ class Qualification:
                 host.communicate()
             postgres = self.run(self.home, ["neura-server-host", "migrate", "--sql-pool", "main=postgresql://neura@127.0.0.1:1/neura",
                                             server / "hello-server.nvr"], cwd=server)
+            # PostgreSQL is a Windows limit of 0.3.1: the pool must be refused as that limit, not by a connection error.
             if postgres.returncode == 0:
                 reasons.append("a pool on a closed port was accepted;")
-            elif "no PostgreSQL provider" in postgres.stdout + postgres.stderr:
-                reasons.append("the server host has no PostgreSQL provider;")
-        self.report(15, "server host: HTTPS with HTTP/2, h2c, PostgreSQL provider" if not reasons else "server host", " ".join(reasons))
+            elif "this build has no PostgreSQL adapter (a Windows limit of 0.3.1)" not in postgres.stdout + postgres.stderr:
+                reasons.append(f"a PostgreSQL pool was not refused as the Windows limit: {tail(postgres.stdout + postgres.stderr)};")
+        self.report(15, "server host: OpenSSL assembled by the locked NASM, HTTPS with HTTP/2, h2c, "
+                        "PostgreSQL refused as a Windows limit" if not reasons else "server host", " ".join(reasons))
 
     def guarded(self, number: int, name: str, check) -> None:
         """Runs a check; an error that it does not handle itself, such as a
@@ -637,6 +681,7 @@ def main() -> int:
     parser.add_argument("--size-reference-sdk", type=Path)
     parser.add_argument("--size-reference-runtime", type=Path)
     parser.add_argument("--server-components", action="store_true")
+    parser.add_argument("--server-manifest", type=Path)
     parser.add_argument("--openssl", type=Path)
     parser.add_argument("--curl", type=Path)
     arguments = parser.parse_args()
@@ -650,7 +695,8 @@ def main() -> int:
     if not arguments.triple.endswith("-windows-msvc"):
         print(f"qualify.py: {arguments.triple} is not a Windows target; use qualify.sh", file=sys.stderr)
         return 2
-    for name in ("sdk_archive", "runtime_archive", "examples", "previous", "size_reference_sdk", "size_reference_runtime"):
+    for name in ("sdk_archive", "runtime_archive", "examples", "previous", "size_reference_sdk", "size_reference_runtime",
+                 "server_manifest"):
         value = getattr(arguments, name)
         if value is not None:
             if not value.exists():

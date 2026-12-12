@@ -77,6 +77,15 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_GPU=OFF
 
+      # The configured CTest inventory (docs/ContinuousIntegration.md, "Test
+      # inventories"). This job runs no CTest entries; the listing records
+      # what this configuration registers.
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+          python3 -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build/ctest-inventory.json
+
       - name: Build
         run: cmake --build build --parallel "$JOBS" --target neura neura_backend_tests 2>&1 | tee build/build.log
 
@@ -116,6 +125,7 @@ jobs:
           name: jit-${{ matrix.runner }}
           path: |
             build/build.log
+            build/ctest-inventory.json
             build/tier-boundary
             build/identity/jit
             build/identity/jit-eager

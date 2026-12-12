@@ -1,0 +1,10 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-arrow-lambda.nra:8:44
+  |
+8 |         let pick = func(v: int) -> bool => v == 1 or noisy(2);
+  |                                            ^^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+  = note: the subject is read once, and the chain is not in a statement before which its value could be kept; write the subject's value in a 'const' first
+  = help: read the subject once: write 'const value = v;' and then 'value == 1 || value == noisy(2)'
+
+For more information about this error, try `neura explain E0292`.

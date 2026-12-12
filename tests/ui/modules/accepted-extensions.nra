@@ -1,17 +1,20 @@
 // Extension functions that are accepted (docs/design/Calls030.md, edge cases
 // 57, 59, 60, 61, 62, 63, 68 and 69). The sets are in app/ of
 // accepted-extensions.files.
-let.extensions words = import:App.Words;
-let.extensions shapes = import:App.Shapes;
-let.extensions plain = import:App.Plain;
-let path = import:Std.Fs.Path;
+import App.Words as words;
+import extensions from App.Words;
+import App.Shapes as shapes;
+import extensions from App.Shapes;
+import App.Plain as plain;
+import extensions from App.Plain;
+import Std.Fs.Path as path;
 
 let Local = module (
-    let.extension twice = func(value: int) -> int => value * 2;
+    extension const twice = func(value: int) -> int => value * 2;
     export let use = func -> int => 4.twice();
 );
 
-let use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, items: int[list], file: path.Path) {
+const use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, items: List<int>, file: path.Path) {
     let loud = "ready".shout();
     let qualified = words.shout("ready", marks: 2);
     let member = box.label();
@@ -21,12 +24,12 @@ let use = func(square: shapes.Square, sized: shapes.Sized, box: shapes.Box, item
     let through_interface = square.area();
     let interface_receiver = sized.area();
     let counted = items.count();
-    let extension = 1;
+    let extension_ = 1;
     let suffix = file.extension();
     let light = shapes.Light.Red;
     let next = light.next();
     let variant = shapes.Light.Green.next();
-    let pair: [int, string] = [1, "a"];
+    let pair: (int, string) = (1, "a");
     let head = pair.first();
     let flipped = true.flipped();
 };

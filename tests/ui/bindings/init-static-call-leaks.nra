@@ -1,0 +1,15 @@
+// A static callee is checked by its body: one that stores what may be
+// 'instance' is not init-safe, and the chain names it by its class.
+let Helper = class (
+    export static let held: class? = nil;
+    export static const take = func(count: int, item: class) {
+        held = item;
+    };
+);
+let Base = class (
+    export last label: string;
+    export let init = func() {
+        label = "b";
+        Helper.take(1, instance);
+    };
+);

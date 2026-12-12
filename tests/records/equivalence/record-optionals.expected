@@ -1,0 +1,13 @@
+false true true true
+narrowed a
+1 -1 b
+present 1 absent
+outer inner both a
+5 0
+3 0 3 -1
+H(p: P(x: 3, y: c), n: 1) H(p: nil, n: 2) true false
+Box<Optional<P>>(value: nil) Box<Optional<P>>(value: P(x: 5, y: e)) false e
+1 2 -1 Line((P(x: 0, y: a), P(x: 2, y: b)))
+Has(P(x: 7, y: g)) Not true
+present 8 false
+15 true Tree(value: 1, kids: Node(Tree(value: 2, kids: Leaf), Tree(value: 3, kids: Node(Tree(value: 4, kids: Leaf), Tree(value: 5, kids: Leaf)))))

@@ -1,18 +1,18 @@
 // test-options: --gpu=off --max-steps 4000000000
-let biscuit = import:Std.Crypto.Token.Biscuit;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:BiscuitV3Vectors;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Token.Biscuit as biscuit;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import BiscuitV3Vectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 let BiscuitFfiTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code_of = func(error: Error) -> string {
         match (error) {
@@ -26,17 +26,17 @@ let BiscuitFfiTests = module (
         return "";
     };
 
-    let test_callback = func(receiver: biscuit.ExternalValue, argument: Optional<biscuit.ExternalValue>)
+    let test_callback = func(receiver: biscuit.ExternalValue, argument: biscuit.ExternalValue?)
         -> Result<biscuit.ExternalValue> {
         match (argument) {
             Optional.None => {
                 return Result<biscuit.ExternalValue>.Ok(receiver);
             },
             Optional.Some(other) => {
-                match ([receiver, other]) {
-                    [biscuit.ExternalValue.Text(left), biscuit.ExternalValue.Text(right)] => {
+                match ((receiver, other)) {
+                    (biscuit.ExternalValue.Text(left), biscuit.ExternalValue.Text(right)) => {
                         return Result<biscuit.ExternalValue>.Ok(
-                            biscuit.ExternalValue.Text(left == right ? "equal strings" : "different strings"));
+                            biscuit.ExternalValue.Text(if (left == right) "equal strings" else "different strings"));
                     },
                     _ => {},
                 }
@@ -45,7 +45,7 @@ let BiscuitFfiTests = module (
         return Result<biscuit.ExternalValue>.Err(errors.custom("fixture.operand", "unsupported operands"));
     };
 
-    let registrations = func -> biscuit.ExternalFunction[list] =>
+    let registrations = func -> List<biscuit.ExternalFunction> =>
         new([new biscuit.ExternalFunction("test", test_callback)]);
 
     let key = func -> ed25519.Ed25519PublicKey =>
@@ -88,7 +88,7 @@ let BiscuitFfiTests = module (
                 new([new biscuit.ExternalFunction("unrelated", test_callback)])))));
     };
 
-    let replace_callback = func(receiver: biscuit.ExternalValue, argument: Optional<biscuit.ExternalValue>)
+    let replace_callback = func(receiver: biscuit.ExternalValue, argument: biscuit.ExternalValue?)
         -> Result<biscuit.ExternalValue> {
         match (receiver) {
             biscuit.ExternalValue.Array(items) => {
@@ -107,8 +107,8 @@ let BiscuitFfiTests = module (
             "item([1]); allow if item($x), $x.extern::replace() === [9], $x === [1];", functions));
     };
 
-    let key_bytes = func(byte: uint8) -> uint8[list] {
-        let out: uint8[list] = new;
+    let key_bytes = func(byte: uint8) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i = 0; i < 32; i++) {
             out.append(byte);
         }

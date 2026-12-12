@@ -1,0 +1,11 @@
+error[E0475]: 'log' is closed at the end of its 'using' block and cannot be captured by a function value that 'stash' retains
+  --> $DIR/using-returned-by-a-function-value.nra:20:15
+   |
+19 |     using (const log = new Log()) {
+   |     ----- 'log' is bound here, and closed when this block is left
+20 |         stash(func() -> Log => log);
+   |               ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: use the resource inside the block, or keep what it produced instead of the resource
+
+For more information about this error, try `neura explain E0475`.

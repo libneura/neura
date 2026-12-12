@@ -1,9 +1,9 @@
 // An override's clauses are '.override' (edge case 83).
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    export let.override label: string;
+    export override let label: string;
         | get: "circle";
 );

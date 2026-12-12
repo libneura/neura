@@ -1,0 +1,6 @@
+// E0599: an extension function's receiver is its first parameter, borrowed without a mark.
+extension const bump = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    let n = 1;
+    n.bump(&n);
+};

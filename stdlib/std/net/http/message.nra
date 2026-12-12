@@ -1,24 +1,25 @@
-let header_maps = import:Std.Net.Http.Headers;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let statuses = import:Std.Net.Http.Status;
+import Std.Net.Http.Headers as header_maps;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import Std.Net.Http.Status as statuses;
 
 /// @brief The protocol-agnostic HTTP message model: `HttpRequest<Body>` and `HttpResponse<Body>` over any body
 /// type, the same for HTTP/1.1, HTTP/2 and HTTP/3 (RFC 9110 section 6).
 ///
-/// A message is a method or status, a header map and a body of the caller's choosing: `uint8[list]` for a
-/// whole body, or a reader type for a streamed one. `Version` records which protocol carried it; `of_alpn`
-/// maps an ALPN protocol id (`Std.Net.Http.Alpn`) to it. `Std.Net.Http` converts between these messages and
-/// its server-side `Request` and `Response` (`to_message`, `from_message`, `response_to_message`,
-/// `response_from_message`).
-/// @see [Std.Net.Http.Message](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Message)
-#Since("0.3.0")
+/// A message is a method or status, a header map and a body of the caller's choosing: `List<uint8>` for a
+/// whole body, or a reader type for a streamed one. A response also has a trailer map, empty unless the
+/// protocol carried trailers. `Version` records which protocol carried it; `of_alpn` maps an ALPN protocol id
+/// (`Std.Net.Http.Alpn`) to it. `Std.Net.Http` converts between these messages and its server-side `Request`
+/// and `Response` (`to_message`, `from_message`, `response_to_message`, `response_from_message`); a server
+/// `Response` has no trailers, so `response_from_message` drops them.
+/// @see [Std.Net.Http.Message](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Message)
+.Since("0.3.0")
 export let Message = module (
     /// @brief The protocol a message travels on.
-    export let Version = enum (Http10, Http11, Http2, Http3);
+    export const Version = enum (Http10, Http11, Http2, Http3);
 
     /// @brief The version's text: "HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/3".
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let version_text = func(v: Version) -> string => match (v) {
         Version.Http10 => "HTTP/1.0",
         Version.Http11 => "HTTP/1.1",
@@ -28,21 +29,21 @@ export let Message = module (
 
     /// @brief The version named by an ALPN protocol id: "http/1.1", "h2", "h3" (RFC 7301, RFC 9113 section 3.1,
     /// RFC 9114 section 3.1); None for any other id.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let of_alpn = func(protocol_id: string) -> Optional<Version> {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let of_alpn = func(protocol_id: string) -> Version? {
         if (protocol_id == "http/1.1") {
             return Optional<Version>.Some(Version.Http11);
         }
         if (protocol_id == "h2") {
             return Optional<Version>.Some(Version.Http2);
         }
-        return if (protocol_id == "h3") -> Optional<Version>.Some(Version.Http3)
-            else -> Optional<Version>.None;
+        return if (protocol_id == "h3") Optional<Version>.Some(Version.Http3)
+            else Optional<Version>.None;
     };
 
     /// @brief A request: method, request target, header map and body.
-    #[Final, NotThreadSafe]
-    export let HttpRequest = class<Body> (
+    .[NotThreadSafe]
+    export const HttpRequest = class<Body> (
         /// @brief The method.
         export last method: methods.HttpMethod;
         /// @brief The request target as sent: origin form `/path?query`, or absolute, authority or `*` form.
@@ -55,7 +56,7 @@ export let Message = module (
         export last version: Version;
 
         /// @brief A request over the given protocol.
-        export let init = func(request_method: methods.HttpMethod, request_target: string, fields: header_maps.Headers,
+        export const init = func(request_method: methods.HttpMethod, request_target: string, fields: header_maps.Headers,
             content: Body, protocol: Version) {
             method = request_method;
             target = request_target;
@@ -65,16 +66,16 @@ export let Message = module (
         };
 
         /// @brief The method's token.
-        export let method_name = func -> string => methods.name(method);
+        export const method_name = func -> string => methods.name(method);
 
         /// @brief The text "HttpRequest(METHOD target VERSION)".
-        export let.override to_string = func -> string =>
-            "HttpRequest(" .. methods.name(method) .. " " .. target .. " " .. version_text(version) .. ")";
+        export override const to_string = func -> string =>
+            "HttpRequest(" + methods.name(method) + " " + target + " " + version_text(version) + ")";
     );
 
     /// @brief A response: status, header map and body.
-    #[Final, NotThreadSafe]
-    export let HttpResponse = class<Body> (
+    .[NotThreadSafe]
+    export const HttpResponse = class<Body> (
         /// @brief The status code, 100 through 599.
         export last status: int;
         /// @brief The header fields; a mutable map owned by the message.
@@ -83,10 +84,15 @@ export let Message = module (
         export last body: Body;
         /// @brief The protocol that carried or will carry the message.
         export last version: Version;
+        /// @brief The trailer fields sent after the body: an HTTP/2 or HTTP/3 trailing HEADERS frame, or the
+        /// trailer section of a chunked HTTP/1.1 body (RFC 9110 section 6.5). A mutable map owned by the message,
+        /// empty until filled; gRPC carries its status here.
+        .Since("0.3.1")
+        export last trailers: header_maps.Headers = new;
 
-        /// @brief A response over the given protocol. A status outside 100 through 599 traps with "invalid argument:
+        /// @brief A response over the given protocol, with no trailers. A status outside 100 through 599 traps with "invalid argument:
         /// status".
-        export let init = func(code: int, fields: header_maps.Headers, content: Body, protocol: Version) {
+        export const init = func(code: int, fields: header_maps.Headers, content: Body, protocol: Version) {
             check_status(code);
             status = code;
             headers = fields;
@@ -95,16 +101,16 @@ export let Message = module (
         };
 
         /// @brief The status's reason phrase (RFC 9110 section 15), or "".
-        export let reason = func -> string => statuses.reason_phrase(status);
+        export const reason = func -> string => statuses.reason_phrase(status);
 
         /// @brief The text "HttpResponse(STATUS VERSION)".
-        export let.override to_string = func -> string =>
-            "HttpResponse(" .. status.to_string() .. " " .. version_text(version) .. ")";
+        export override const to_string = func -> string =>
+            "HttpResponse(" + status.to_string() + " " + version_text(version) + ")";
     );
 
     /// @brief Traps unless `code` is a status code.
     let check_status = func(code: int) {
-        if (not statuses.is_valid(code)) {
+        if (!statuses.is_valid(code)) {
             trap_with_message("invalid argument: status");
         }
     };

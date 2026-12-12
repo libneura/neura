@@ -1,0 +1,266 @@
+// test-options: --allow-net --deny-clock
+// host-dependent-counts: the client and the server exchange bytes over a real loopback socket
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Rpc.Call as calls;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Socket.TcpServer as servers;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.SocketOptions as socket_options;
+import Std.Net.Rpc.Status as statuses;
+import Std.Net.TcpStream as streams;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+
+// Without the clock, a call cannot tell whether its deadline passed: a server's CANCEL of a call with a timeout
+// is CANCELLED, as gRPC's HTTP/2 mapping has it.
+let GrpcDenyClockTests = module (
+    let cancel_all = func(stream: h2.H2ServerStream) -> result.Result<unit.Unit> {
+        stream.cancel();
+        return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+    };
+
+    let serve = func(connection: accepted.AcceptedConnection) -> string {
+        match (streams.adopt(connection)) {
+            result.Result.Ok(stream) => {
+                last served = h2.serve_streams(new h2.TcpTransport(stream), cancel_all, new h2.H2Settings());
+                let _ = stream.close();
+                return match (served) {
+                    result.Result.Ok(_) => "served",
+                    result.Result.Err(problem) => "serve failed: " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                return "adopt failed: " + problem.to_string();
+            },
+        }
+    };
+
+    let connect = func(port: int) -> result.Result<h2.H2Client> =>
+        h2.connect_cleartext("127.0.0.1", port, duration.of_seconds(5), new h2.H2Settings());
+
+    export let test_server_cancel_without_the_clock = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        scope {
+            last client_task = spawn connect(listener.local_port);
+            last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+            last server_task = spawn serve(connection);
+            last client = test.assert_ok<h2.H2Client>(client_task.join());
+            last channel = grpc.channel_over(client, "proto", 65536);
+            last call = test.assert_ok<grpc.ClientCall>(channel.open_call(new calls.MethodPath("raw", "Cancel"),
+                meta.empty(), optional.Optional<duration.Duration>.Some(duration.of_seconds(5))));
+            test.assert_ok<unit.Unit>(call.close_send());
+            last ended = test.assert_err<List<uint8>?>(call.receive());
+            test.assert_equal<int>(1, statuses.number(statuses.of_error(ended).code));
+            let _ = client.close();
+            let _ = server_task.join();
+        }
+        let _ = listener.close();
+    };
+
+    // Without the clock the preface cannot be timed as a whole, so it may take at most 16 reads:
+    // a client that sends its preface an octet at a time is closed after them.
+    let serve_with = func(connection: accepted.AcceptedConnection) -> string {
+        match (streams.adopt(connection)) {
+            result.Result.Ok(stream) => {
+                last settings = new h2.H2Settings().with_timeouts(duration.of_seconds(5), duration.of_minutes(5));
+                last served = h2.serve_streams(new h2.TcpTransport(stream), cancel_all, settings);
+                let _ = stream.close();
+                return match (served) {
+                    result.Result.Ok(_) => "served",
+                    result.Result.Err(problem) => "serve failed: " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                return "adopt failed: " + problem.to_string();
+            },
+        }
+    };
+
+    // Sends the preface an octet at a time; a short read timeout is the pause between octets. Reports whether
+    // the server closed the connection.
+    let trickle = func(port: int) -> string {
+        match (streams.connect("127.0.0.1", port, duration.of_seconds(5))) {
+            result.Result.Ok(stream) => {
+                stream.read_timeout = duration.of_millis(50);
+                for (let b in strings.to_bytes("PRI * HTTP/2.0\r\n\r\nSM\r\n")) {
+                    if (is_err_unit(stream.write(new([b])))) {
+                        let _ = stream.close();
+                        return "closed";
+                    }
+                    match (stream.read(64)) {
+                        result.Result.Ok(chunk) => {
+                            if (chunk.length == 0) {
+                                let _ = stream.close();
+                                return "closed";
+                            }
+                        },
+                        result.Result.Err(_) => {},
+                    }
+                }
+                stream.read_timeout = duration.of_millis(500);
+                last after = stream.read(64);
+                let _ = stream.close();
+                return match (after) {
+                    result.Result.Ok(chunk) => if (chunk.length == 0) "closed" else "data",
+                    result.Result.Err(_) => "still open",
+                };
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    let is_err_unit = func(outcome: result.Result<unit.Unit>) -> bool => match (outcome) {
+        result.Result.Ok(_) => false,
+        result.Result.Err(_) => true,
+    };
+
+    export let test_preface_read_cap_without_the_clock = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last client = spawn trickle(listener.local_port);
+            last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+            last server_task = spawn serve_with(connection);
+            outcome = client.join();
+            let _ = server_task.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("closed", outcome);
+    };
+
+    // Without the clock a closing client cannot time its drain, so it reads at most 64 times:
+    // a server that keeps sending an octet at a time does not hold the close. Returns how many octets the server
+    // sent before its writes failed, at most 400.
+    //
+    // The octets go out with TCP_NODELAY, one segment each, 10 ms apart, so each of the client's reads takes one:
+    // the count of writes then measures the client's reads. With Nagle's algorithm on, a host whose delayed ACK
+    // waits longer than 10 ms (Linux's is 40 ms) holds the octets back and delivers several per segment, so 64
+    // reads let several hundred writes through, as PR 61's Linux run showed.
+    let babbler = func(listener: servers.TcpServer) -> int {
+        match (listener.accept()) {
+            result.Result.Ok(stream) => {
+                last no_delay = socket_options.builder();
+                no_delay.set_no_delay(true);
+                test.assert_ok<unit.Unit>(stream.set_options(
+                    test.assert_ok<socket_options.SocketOptions>(no_delay.build(socket_options.SocketKind.TcpStream))));
+                stream.set_read_timeout(duration.of_millis(10));
+                let sent = 0;
+                while (sent < 400) {
+                    if (is_err_unit(stream.write(new([0])))) {
+                        break;
+                    }
+                    sent++;
+                    match (stream.read(4096)) {
+                        result.Result.Ok(chunk) => {},
+                        result.Result.Err(_) => {},
+                    }
+                }
+                let _ = stream.close();
+                return sent;
+            },
+            result.Result.Err(_) => {
+                return -1;
+            },
+        }
+    };
+
+    let close_at_once = func(port: int) -> string {
+        match (h2.connect_cleartext("127.0.0.1", port, duration.of_seconds(5), new h2.H2Settings())) {
+            result.Result.Ok(client) => {
+                let _ = client.close();
+                return "closed";
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    export let test_drain_read_cap_without_the_clock = func() -> void {
+        last listener = test.assert_ok<servers.TcpServer>(servers.bind(
+            test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:0"))));
+        let sent = 0;
+        scope {
+            last client = spawn close_at_once(listener.local_port());
+            sent = babbler(listener);
+            test.assert_equal_string("closed", client.join());
+        }
+        let _ = listener.close();
+        test.assert(sent < 300);
+    };
+
+    // Without the clock idle time cannot be measured, so a connection with no open stream may make at most 64
+    // reads: a client that only pings is closed after them.
+    let frame = func(kind: int, stream: int, payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new([((payload.length >> 16) & 255) as uint8, ((payload.length >> 8) & 255) as uint8,
+            (payload.length & 255) as uint8, kind as uint8, 0, ((stream >> 24) & 127) as uint8,
+            ((stream >> 16) & 255) as uint8, ((stream >> 8) & 255) as uint8, (stream & 255) as uint8]);
+        for (let b in payload) {
+            out.append(b);
+        }
+        return out;
+    };
+
+    // Sends the preface, then a PING at a time, pausing on a short read; reports whether the server closed.
+    let pinger = func(port: int) -> string {
+        match (streams.connect("127.0.0.1", port, duration.of_seconds(5))) {
+            result.Result.Ok(stream) => {
+                last hello = strings.to_bytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+                for (let b in frame(4, 0, new)) {
+                    hello.append(b);
+                }
+                let _ = stream.write(hello);
+                stream.read_timeout = duration.of_millis(20);
+                for (let i = 0; i < 150; i++) {
+                    if (is_err_unit(stream.write(frame(6, 0, new([1, 2, 3, 4, 5, 6, 7, 8]))))) {
+                        let _ = stream.close();
+                        return "closed";
+                    }
+                    let reading = true;
+                    while (reading) {
+                        match (stream.read(4096)) {
+                            result.Result.Ok(chunk) => {
+                                if (chunk.length == 0) {
+                                    let _ = stream.close();
+                                    return "closed";
+                                }
+                            },
+                            result.Result.Err(_) => {
+                                reading = false;
+                            },
+                        }
+                    }
+                }
+                let _ = stream.close();
+                return "still open";
+            },
+            result.Result.Err(problem) => {
+                return "connect failed " + problem.to_string();
+            },
+        }
+    };
+
+    export let test_idle_read_cap_without_the_clock = func() -> void {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last client = spawn pinger(listener.local_port);
+            last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+            last server_task = spawn serve_with(connection);
+            outcome = client.join();
+            let _ = server_task.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("closed", outcome);
+    };
+);

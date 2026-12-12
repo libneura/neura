@@ -1,0 +1,68 @@
+// Collections in the middle of AtomicPointer sequences (Neura0.3.1.md 6.3,
+// item 13). Every round makes a new target and swaps, compare-exchanges or
+// stores it; the replaced targets and the claims of the old ones become
+// unreachable at once, so under a small --max-heap-cells the run completes
+// only if collection reclaims them while the slot keeps its current target.
+// With "tasks", four tasks do the same on one slot, so polls fall between the
+// operations too. The run prints a digest of what every load saw.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
+
+.Immutable
+let Version = class (
+    export last number: int64;
+    export last payload: string;
+
+    export let init = func(value: int64) {
+        number = value;
+        payload = "version " + value.to_string();
+    };
+);
+
+const churn = func(slot: AtomicPointer<Version>, start: int64, rounds: int64) -> int64 {
+    let digest: int64 = 0;
+    for (let round: int64 = 0; round < rounds; round++) {
+        last next: SharedPointer<Version> = new(new Version(start + round));
+        if (round % 3 == 0) {
+            last previous = slot.swap(next);
+            digest = (digest * 31 + previous.read().number) % 1000000007;
+            previous.release();
+        } else if (round % 3 == 1) {
+            last current = slot.load();
+            if (slot.compare_exchange(current, next)) {
+                digest = (digest * 31 + 1) % 1000000007;
+            }
+            digest = (digest * 31 + current.read().number) % 1000000007;
+            current.release();
+        } else {
+            slot.store(next);
+        }
+        next.release();
+    }
+    return digest;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let first: SharedPointer<Version> = new(new Version(0));
+        let slot: AtomicPointer<Version> = new(first);
+        first.release();
+        let rounds: int64 = 1000;
+        let digest: int64 = 0;
+        if (args.length != 0 && args[0] == "tasks") {
+            scope {
+                last a = spawn churn(slot, 100000, rounds);
+                last b = spawn churn(slot, 200000, rounds);
+                last c = spawn churn(slot, 300000, rounds);
+                last d = spawn churn(slot, 400000, rounds);
+                digest = (a.join() + b.join() + c.join() + d.join()) % 1000000007;
+            }
+        } else {
+            digest = churn(slot, 1, rounds);
+        }
+        last final = slot.load();
+        console.println("{} {} {}", digest, final.read().number, final.read().payload);
+        return program.ExitCode.Ok;
+    };
+);

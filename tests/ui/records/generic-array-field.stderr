@@ -1,0 +1,11 @@
+error[E0451]: array stored in a field
+ --> $DIR/generic-array-field.nra:9:9
+  |
+8 |         let a = [7, 8, 9];
+  |                 --------- array storage originates here
+9 |         instance.b = B<int[]>(a);
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: keep the array within its owner's lifetime, or use an explicitly constructed list
+
+For more information about this error, try `neura explain E0451`.

@@ -1,7 +1,7 @@
 // Runs until the step limit: the SIGQUIT task dump is taken from it.
-let program = import:Std.Program;
+import Std.Program as program;
 
-let spin = func -> int {
+const spin = func -> int {
     let count = 0;
     while (true) {
         count = count + 1;
@@ -10,7 +10,7 @@ let spin = func -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             let forever = spawn spin();
             forever.join();

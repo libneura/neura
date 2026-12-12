@@ -1,19 +1,19 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let extensions = import:Std.Crypto.Pki.Extensions;
-let hashing = import:Std.Core.Hash;
-let instant = import:Std.Time.Instant;
-let path = import:Std.Crypto.Pki.PathValidation;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let utf8 = import:Std.Encoding.Utf8;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.PathValidation as path;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Encoding.Utf8 as utf8;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Parses and verifies the AWS Nitro Enclaves COSE_Sign1 attestation document.
 ///
@@ -22,8 +22,8 @@ let words = import:Std.Crypto.Internal.Words;
 /// PCR values. A signature-only check is available for inspecting historical or debug evidence.
 /// This module handles ES384 reports with the AWS document fields and certificate bundle. It makes no host
 /// requests during parsing or verification.
-/// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-#Since("0.3.0")
+/// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+.Since("0.3.0")
 export let Nitro = module (
     const MaxReportBytes = 32768;
     const MaxFieldBytes = 1024;
@@ -33,8 +33,8 @@ export let Nitro = module (
     let failure = func<T>(code: string, text: string) -> Result<T> => Result<T>.Err(error.custom(code, text));
     let malformed = func<T>(reason: string) -> Result<T> => failure<T>("crypto.malformed_nitro", reason);
 
-    let zero = func(bytes: uint8[list]) -> bool => constant_time.ct_eq(bytes, words.zeros(bytes.length));
-    let hash_bytes = func(bytes: uint8[list], seed: uint32) -> uint32 {
+    let zero = func(bytes: List<uint8>) -> bool => constant_time.ct_eq(bytes, words.zeros(bytes.length));
+    let hash_bytes = func(bytes: List<uint8>, seed: uint32) -> uint32 {
         let hash = seed;
         for (let b in bytes) {
             hash = hashing.combine(hash, b as uint32);
@@ -42,25 +42,25 @@ export let Nitro = module (
         return hash;
     };
 
-    let copy_optional = func(bytes: Optional<uint8[list]>) -> Optional<uint8[list]> => match (bytes) {
-        Optional.None => Optional<uint8[list]>.None,
-        Optional.Some(value) => Optional<uint8[list]>.Some(words.copy(value)),
+    let copy_optional = func(bytes: List<uint8>?) -> List<uint8>? => match (bytes) {
+        Optional.None => Optional<List<uint8>>.None,
+        Optional.Some(value) => Optional<List<uint8>>.Some(words.copy(value)),
     };
 
     /// @brief A numbered SHA-384 PCR measurement.
-    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    #[Final, Since("0.3.0")]
-    export let Measurement = class (
+    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+    .[Since("0.3.0")]
+    export const Measurement = class (
         /// @brief The PCR number from 0 to 31.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
         export last index: int;
-        last digest: uint8[list];
+        last digest: List<uint8>;
 
         /// @brief Copies a 48-byte measurement. A wrong index or length traps.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let init = func(register: int, bytes: uint8[list]) {
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export const init = func(register: int, bytes: List<uint8>) {
             if (register < 0 || register > 31 || bytes.length != DigestBytes) {
                 trap_with_message("invalid argument: Nitro PCR needs an index from 0 to 31 and a 48-byte digest");
             }
@@ -69,58 +69,58 @@ export let Nitro = module (
         };
 
         /// @brief A copy of the SHA-384 value.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let to_bytes = func -> uint8[list] => words.copy(digest);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const to_bytes = func -> List<uint8> => words.copy(digest);
 
         /// @brief Whether the PCR numbers and measurements match.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
-            if (other is not right: Measurement) {
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export override const equals = func(other: class) -> bool {
+            if (other !is right: Measurement) {
                 return false;
             }
             return index == right.index && constant_time.ct_eq(digest, right.to_bytes());
         };
 
         /// @brief A hash of the index and contents.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hash_bytes(digest, index as uint32);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export override const hash_code = func -> uint32 => hash_bytes(digest, index as uint32);
 
         /// @brief The PCR index.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let.override to_string = func -> string => "Nitro.Measurement(" .. index.to_string() .. ")";
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export override const to_string = func -> string => "Nitro.Measurement(" + index.to_string() + ")";
     );
 
     /// @brief The decoded, signed claims. Use verify to authenticate and check the caller's policy.
-    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    #[Final, Since("0.3.0")]
-    export let Document = class (
+    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+    .[Since("0.3.0")]
+    export const Document = class (
         /// @brief The issuing Nitro hypervisor module.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
         export last module_id: string;
         /// @brief Signed issuance time in milliseconds after the Unix epoch.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
         export last timestamp_millis: uint64;
-        last registers: Measurement[list];
-        last request_nonce: Optional<uint8[list]>;
-        last enclave_data: Optional<uint8[list]>;
-        last enclave_key: Optional<uint8[list]>;
-        last signing_certificate: uint8[list];
-        last encoded: uint8[list];
+        last registers: List<Measurement>;
+        last request_nonce: List<uint8>?;
+        last enclave_data: List<uint8>?;
+        last enclave_key: List<uint8>?;
+        last signing_certificate: List<uint8>;
+        last encoded: List<uint8>;
 
         /// @brief Records parsed evidence. Construction alone establishes no trust in the claims.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let init = func(module_name: string, timestamp: uint64, pcrs: Measurement[list],
-            nonce_bytes, user_bytes, key_bytes: Optional<uint8[list]>, cert, report: uint8[list]) {
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export const init = func(module_name: string, timestamp: uint64, pcrs: List<Measurement>,
+            nonce_bytes, user_bytes, key_bytes: List<uint8>?, cert, report: List<uint8>) {
             module_id = module_name;
             timestamp_millis = timestamp;
-            let copy: Measurement[list] = new;
+            let copy: List<Measurement> = new;
             for (let measurement in pcrs) {
                 copy.append(measurement);
             }
@@ -133,9 +133,9 @@ export let Nitro = module (
         };
 
         /// @brief A PCR by index when the report includes it.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let pcr = func(index: int) -> Optional<Measurement> {
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const pcr = func(index: int) -> Measurement? {
             for (let measurement in registers) {
                 if (measurement.index == index) {
                     return Optional<Measurement>.Some(measurement);
@@ -145,10 +145,10 @@ export let Nitro = module (
         };
 
         /// @brief A copy of the register list.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let pcrs = func -> Measurement[list] {
-            let copy: Measurement[list] = new;
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const pcrs = func -> List<Measurement> {
+            let copy: List<Measurement> = new;
             for (let measurement in registers) {
                 copy.append(measurement);
             }
@@ -156,61 +156,61 @@ export let Nitro = module (
         };
 
         /// @brief A copy of the optional challenge nonce.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let nonce = func -> Optional<uint8[list]> => copy_optional(request_nonce);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const nonce = func -> List<uint8>? => copy_optional(request_nonce);
 
         /// @brief A copy of optional signed application data.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let user_data = func -> Optional<uint8[list]> => copy_optional(enclave_data);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const user_data = func -> List<uint8>? => copy_optional(enclave_data);
 
         /// @brief A copy of the optional application public key.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let public_key = func -> Optional<uint8[list]> => copy_optional(enclave_key);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const public_key = func -> List<uint8>? => copy_optional(enclave_key);
 
         /// @brief A copy of the infrastructure signing certificate in DER.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let certificate_der = func -> uint8[list] => words.copy(signing_certificate);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const certificate_der = func -> List<uint8> => words.copy(signing_certificate);
 
         /// @brief A copy of the original encoded report.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #[NoDiscard, Since("0.3.0")]
-        export let to_bytes = func -> uint8[list] => words.copy(encoded);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .[NoDiscard, Since("0.3.0")]
+        export const to_bytes = func -> List<uint8> => words.copy(encoded);
 
         /// @brief Whether the encodings match.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Document) {
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Document) {
                 return false;
             }
             return constant_time.ct_eq(encoded, that.to_bytes());
         };
 
         /// @brief A hash of the original encoding.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let.override hash_code = func -> uint32 => hash_bytes(encoded, 384);
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export override const hash_code = func -> uint32 => hash_bytes(encoded, 384);
 
         /// @brief A fixed name for the decoded evidence.
-        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-        #Since("0.3.0")
-        export let.override to_string = func -> string => "Nitro.Document";
+        /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+        .Since("0.3.0")
+        export override const to_string = func -> string => "Nitro.Document";
     );
 
     // A bounded cursor for the definite-length CBOR types in the AWS document.
     let Reader = class (
-        last data: uint8[list];
+        last data: List<uint8>;
         let position: int = 0;
 
-        export let init = func(bytes: uint8[list]) {
+        export let init = func(bytes: List<uint8>) {
             data = bytes;
         };
 
-        export let peek = func -> int => position < data.length ? data[position] as int : -1;
+        export let peek = func -> int => if (position < data.length) data[position] as int else -1;
 
         export let take_marker = func(marker: int) -> bool {
             if (peek() != marker) {
@@ -257,14 +257,14 @@ export let Nitro = module (
             return Result<int>.Ok(value as int);
         };
 
-        export let blob = func(major: int, maximum: int) -> Result<uint8[list]> {
+        export let blob = func(major: int, maximum: int) -> Result<List<uint8>> {
             last length = count(major, maximum)?;
             if (length > data.length - position) {
-                return malformed<uint8[list]>("truncated Nitro CBOR string");
+                return malformed<List<uint8>>("truncated Nitro CBOR string");
             }
             last bytes = words.slice(data, position, position + length);
             position += length;
-            return Result<uint8[list]>.Ok(bytes);
+            return Result<List<uint8>>.Ok(bytes);
         };
 
         export let text = func(maximum: int) -> Result<string> {
@@ -275,29 +275,29 @@ export let Nitro = module (
             };
         };
 
-        export let optional_bytes = func -> Result<Optional<uint8[list]>> {
+        export let optional_bytes = func -> Result<List<uint8>?> {
             if (peek() == 246) {
                 position++;
-                return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None);
+                return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
             }
             last bytes = blob(2, MaxFieldBytes)?;
-            return Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(bytes));
+            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(bytes));
         };
 
-        export let finish = func -> Result<Unit> => position == data.length ? Result<Unit>.Ok(Unit.Value)
-            : malformed<Unit>("trailing Nitro CBOR data");
+        export let finish = func -> Result<Unit> => if (position == data.length) Result<Unit>.Ok(Unit.Value)
+            else malformed<Unit>("trailing Nitro CBOR data");
 
-        export let.override to_string = func -> string => "Nitro.Reader";
+        export override let to_string = func -> string => "Nitro.Reader";
     );
 
     let SignedReport = class (
         export last document: Document;
-        export last bundle: uint8[list][list];
-        export last protected: uint8[list];
-        export last payload: uint8[list];
-        export last signature: uint8[list];
+        export last bundle: List<List<uint8>>;
+        export last protected: List<uint8>;
+        export last payload: List<uint8>;
+        export last signature: List<uint8>;
 
-        export let init = func(claims: Document, ca: uint8[list][list], header, signed, sig: uint8[list]) {
+        export let init = func(claims: Document, ca: List<List<uint8>>, header, signed, sig: List<uint8>) {
             document = claims;
             bundle = ca;
             protected = header;
@@ -305,63 +305,63 @@ export let Nitro = module (
             signature = sig;
         };
 
-        export let.override to_string = func -> string => "Nitro.SignedReport";
+        export override let to_string = func -> string => "Nitro.SignedReport";
     );
 
     let Payload = class (
         export let module_id: string = "";
         export let sha384: bool = false;
         export let timestamp: uint64 = 0;
-        export let pcrs: Measurement[list] = new;
-        export let cert: uint8[list] = new;
-        export let bundle: uint8[list][list] = new;
-        export let nonce: Optional<uint8[list]> = Optional<uint8[list]>.None;
-        export let user_data: Optional<uint8[list]> = Optional<uint8[list]>.None;
-        export let key: Optional<uint8[list]> = Optional<uint8[list]>.None;
+        export let pcrs: List<Measurement> = new;
+        export let cert: List<uint8> = new;
+        export let bundle: List<List<uint8>> = new;
+        export let nonce: List<uint8>? = Optional<List<uint8>>.None;
+        export let user_data: List<uint8>? = Optional<List<uint8>>.None;
+        export let key: List<uint8>? = Optional<List<uint8>>.None;
 
-        export let.override to_string = func -> string => "Nitro.Payload";
+        export override let to_string = func -> string => "Nitro.Payload";
     );
 
-    let read_pcrs = func(reader: Reader) -> Result<Measurement[list]> {
+    let read_pcrs = func(reader: Reader) -> Result<List<Measurement>> {
         last count = reader.count(5, 32)?;
-        let values: Measurement[list] = new;
+        let values: List<Measurement> = new;
         let seen: uint32 = 0;
         for (let i = 0; i < count; i++) {
             last register = reader.count(0, 31)?;
             last mask = (1 as uint32) << register;
             if ((seen & mask) != 0) {
-                return malformed<Measurement[list]>("duplicate Nitro PCR");
+                return malformed<List<Measurement>>("duplicate Nitro PCR");
             }
             seen = seen | mask;
             last bytes = reader.blob(2, DigestBytes)?;
             if (bytes.length != DigestBytes) {
-                return malformed<Measurement[list]>("Nitro SHA384 PCR must have 48 bytes");
+                return malformed<List<Measurement>>("Nitro SHA384 PCR must have 48 bytes");
             }
             values.append(new Measurement(register, bytes));
         }
-        return Result<Measurement[list]>.Ok(values);
+        return Result<List<Measurement>>.Ok(values);
     };
 
-    let read_bundle = func(reader: Reader) -> Result<uint8[list][list]> {
+    let read_bundle = func(reader: Reader) -> Result<List<List<uint8>>> {
         last count = reader.count(4, MaxBundleCount)?;
-        let certs: uint8[list][list] = new;
+        let certs: List<List<uint8>> = new;
         for (let i = 0; i < count; i++) {
             last bytes = reader.blob(2, MaxFieldBytes)?;
             if (bytes.length == 0) {
-                return malformed<uint8[list][list]>("empty Nitro CA certificate");
+                return malformed<List<List<uint8>>>("empty Nitro CA certificate");
             }
             certs.append(bytes);
         }
-        return Result<uint8[list][list]>.Ok(certs);
+        return Result<List<List<uint8>>>.Ok(certs);
     };
 
-    let read_payload = func(bytes: uint8[list]) -> Result<Payload> {
+    let read_payload = func(bytes: List<uint8>) -> Result<Payload> {
         let reader = new Reader(bytes);
         // AWS emits a break-terminated map when it cannot know all claims before writing the payload.
         last indefinite = reader.take_marker(191);
-        last count = indefinite ? 9 : reader.count(5, 9)?;
+        last count = if (indefinite) 9 else reader.count(5, 9)?;
         let payload = new Payload();
-        let names: string[list] = new;
+        let names: List<string> = new;
         for (let i = 0; i < count; i++) {
             if (indefinite && reader.peek() == 255) {
                 break;
@@ -395,7 +395,7 @@ export let Nitro = module (
                 return malformed<Payload>("unknown Nitro claim");
             }
         }
-        if (indefinite && not reader.take_marker(255)) {
+        if (indefinite && !reader.take_marker(255)) {
             return malformed<Payload>("Nitro break-terminated claim map exceeds nine entries or is truncated");
         }
         reader.finish()?;
@@ -405,14 +405,14 @@ export let Nitro = module (
                 bundle_present = true;
             }
         }
-        if (payload.module_id == "" || not payload.sha384 || payload.timestamp == 0 || payload.pcrs.length == 0
-            || payload.cert.length == 0 || not bundle_present) {
+        if (payload.module_id == "" || !payload.sha384 || payload.timestamp == 0 || payload.pcrs.length == 0
+            || payload.cert.length == 0 || !bundle_present) {
             return malformed<Payload>("missing or unsupported required Nitro claim");
         }
         return Result<Payload>.Ok(payload);
     };
 
-    let read_report = func(bytes: uint8[list]) -> Result<SignedReport> {
+    let read_report = func(bytes: List<uint8>) -> Result<SignedReport> {
         if (bytes.length == 0 || bytes.length > MaxReportBytes) {
             return malformed<SignedReport>("a Nitro report needs 1 to 32768 bytes");
         }
@@ -424,8 +424,8 @@ export let Nitro = module (
             return malformed<SignedReport>("Nitro COSE_Sign1 needs four elements");
         }
         last protected = reader.blob(2, 4)?;
-        let es384: uint8[list] = new([161, 1, 56, 34]);
-        if (not constant_time.ct_eq(protected, es384)) {
+        let es384: List<uint8> = new([161, 1, 56, 34]);
+        if (!constant_time.ct_eq(protected, es384)) {
             return malformed<SignedReport>("Nitro protected header must specify ES384");
         }
         let _ = reader.count(5, 0)?;
@@ -445,11 +445,11 @@ export let Nitro = module (
     /// accepts a bounded break-terminated claim map, and caps the report at 32 KiB, CA bundle at eight
     /// certificates, and
     /// individual DER and optional binary fields at 1024 bytes. Unrecognized or repeated claims fail.
-    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    #[NoDiscard, Since("0.3.0")]
-    export let parse = func(report: uint8[list]) -> Result<Document> => Result<Document>.Ok((read_report(report)?).document);
+    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+    .[NoDiscard, Since("0.3.0")]
+    export let parse = func(report: List<uint8>) -> Result<Document> => Result<Document>.Ok((read_report(report)?).document);
 
-    let append_cbor_bytes = func(out: uint8[list], bytes: uint8[list]) {
+    let append_cbor_bytes = func(out: List<uint8>, bytes: List<uint8>) {
         last size = bytes.length;
         if (size < 24) {
             out.append((64 + size) as uint8);
@@ -464,9 +464,9 @@ export let Nitro = module (
         words.append_all(out, bytes);
     };
 
-    let signature_structure = func(report: SignedReport) -> uint8[list] {
+    let signature_structure = func(report: SignedReport) -> List<uint8> {
         // RFC 9052 Sig_structure: [ "Signature1", body_protected, external_aad, payload ].
-        let bytes: uint8[list] = new([132, 106]);
+        let bytes: List<uint8> = new([132, 106]);
         words.append_all(bytes, words.utf8("Signature1"));
         append_cbor_bytes(bytes, report.protected);
         bytes.append(64);
@@ -483,23 +483,23 @@ export let Nitro = module (
 
     /// @brief Checks the Nitro COSE ES384 signature and the X.509 path at the explicit instant. The trusted
     /// root DER must be provisioned independently by the caller. Use verify for freshness and policy checks.
-    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_signed = func(report: uint8[list], trusted_root_der: uint8[list], at: instant.Instant)
+    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_signed = func(report: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant)
         -> Result<Document> {
         if (at.nanos < 0 || at.nanos >= 1000000000) {
             trap_with_message("invalid argument: Nitro verification needs a normalized instant");
         }
         last signed = read_report(report)?;
         last root = certificate.parse(trusted_root_der)?;
-        last leaf = certificate.parse(signed.document.certificate_der())?;
-        if (leaf.is_ca()) {
+        last given_leaf = certificate.parse(signed.document.certificate_der())?;
+        if (given_leaf.is_ca()) {
             return failure<Document>("crypto.attestation_certificate", "Nitro report signing certificate is a CA");
         }
-        require_key_usage(leaf, extensions.DigitalSignature)?;
-        let intermediates: certificate.Certificate[list] = new;
+        require_key_usage(given_leaf, extensions.DigitalSignature)?;
+        let intermediates: List<certificate.Certificate> = new;
         for (let bytes in signed.bundle) {
-            if (not constant_time.ct_eq(trusted_root_der, bytes)) {
+            if (!constant_time.ct_eq(trusted_root_der, bytes)) {
                 intermediates.append(certificate.parse(bytes)?);
             }
         }
@@ -507,11 +507,12 @@ export let Nitro = module (
         // Real AWS leaf certificates omit the authority key identifier. The older fixture also lacks
         // both key identifiers on the final intermediate. The signed path and usage checks still apply.
         options.strict_profile = false;
-        last chain = (path.validate(leaf, intermediates, new([root]), options)?).chain;
+        last chain = (path.validate(given_leaf, intermediates, new([root]), options)?).chain;
+        last leaf = chain[0];
         for (let i = 1; i < chain.length; i++) {
             require_key_usage(chain[i], extensions.KeyCertSign)?;
         }
-        if (not crypto_policy.allows(Algorithm.P384) || not crypto_policy.allows(Algorithm.Sha384)) {
+        if (!crypto_policy.allows(Algorithm.P384) || !crypto_policy.allows(Algorithm.Sha384)) {
             return failure<Document>("crypto.attestation_policy", "Nitro ES384 is denied by the crypto policy");
         }
         if (leaf.public_key.key_algorithm != public_keys.KeyAlgorithm.Ec || leaf.public_key.parameter_set != "P-384") {
@@ -519,7 +520,7 @@ export let Nitro = module (
         }
         last key = ecdsa.parse_public_key(ecdsa.Curve.P384, leaf.public_key.key)?;
         last verifier = new ecdsa.EcdsaVerifier(key, Algorithm.Sha384);
-        if (not verifier.verify_raw(signature_structure(signed), signed.signature)) {
+        if (!verifier.verify_raw(signature_structure(signed), signed.signature)) {
             return failure<Document>("crypto.attestation_signature", "invalid Nitro COSE signature");
         }
         return Result<Document>.Ok(signed.document);
@@ -542,7 +543,7 @@ export let Nitro = module (
         return elapsed_seconds != max_age_millis / 1000 || elapsed_nanos <= ((max_age_millis % 1000) as int) * 1000000;
     };
 
-    let check_policy_arguments = func(expected_nonce: uint8[list], expected: Measurement[list], max_age_millis: int64) {
+    let check_policy_arguments = func(expected_nonce: List<uint8>, expected: List<Measurement>, max_age_millis: int64) {
         if (expected_nonce.length == 0 || expected_nonce.length > MaxFieldBytes || expected.length == 0
             || expected.length > 32 || max_age_millis < 0) {
             trap_with_message("invalid argument: Nitro requires a nonce, provisioned PCRs, and a nonnegative maximum age");
@@ -555,9 +556,9 @@ export let Nitro = module (
                 trap_with_message("invalid argument: duplicate expected Nitro PCR");
             }
             seen = seen | mask;
-            present = present || not zero(measurement.to_bytes());
+            present = present || !zero(measurement.to_bytes());
         }
-        if (not present) {
+        if (!present) {
             trap_with_message("invalid argument: expected Nitro PCR policy must include a nonzero measurement");
         }
     };
@@ -584,21 +585,21 @@ export let Nitro = module (
     /// duplicate expected index, or all-zero PCR policy traps.
     /// Comparisons of nonce and measurement bytes are branch-free in source. The runtime does not guarantee
     /// constant time.
-    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify = func(report: uint8[list], trusted_root_der: uint8[list], at: instant.Instant,
-        expected_nonce: uint8[list], expected_pcrs: Measurement[list], max_age_millis: int64) -> Result<Document> {
+    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify = func(report: List<uint8>, trusted_root_der: List<uint8>, at: instant.Instant,
+        expected_nonce: List<uint8>, expected_pcrs: List<Measurement>, max_age_millis: int64) -> Result<Document> {
         check_policy_arguments(expected_nonce, expected_pcrs, max_age_millis);
         last document = verify_signed(report, trusted_root_der, at)?;
-        if (not fresh(document.timestamp_millis, at, max_age_millis)) {
+        if (!fresh(document.timestamp_millis, at, max_age_millis)) {
             return failure<Document>("crypto.attestation_time", "Nitro report has a future or stale timestamp");
         }
-        if (not valid_boot(document)) {
+        if (!valid_boot(document)) {
             return failure<Document>("crypto.attestation_measurement", "Nitro report is missing boot measurements or is debug evidence");
         }
         match (document.nonce()) {
             Optional.Some(bytes) => {
-                if (not constant_time.ct_eq(bytes, expected_nonce)) {
+                if (!constant_time.ct_eq(bytes, expected_nonce)) {
                     return failure<Document>("crypto.attestation_nonce", "Nitro nonce does not match");
                 }
             },
@@ -609,7 +610,7 @@ export let Nitro = module (
         for (let expected in expected_pcrs) {
             match (document.pcr(expected.index)) {
                 Optional.Some(actual) => {
-                    if (not actual.equals(expected)) {
+                    if (!actual.equals(expected)) {
                         return failure<Document>("crypto.attestation_measurement", "Nitro PCR does not match");
                     }
                 },
@@ -623,10 +624,11 @@ export let Nitro = module (
 
     /// @brief Requests a report from the Nitro Secure Module.
     /// @stub the runtime has no Nitro Secure Module attestation host operation
-    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
-    #[NoDiscard, Since("0.3.0")]
-    export let request_attestation = func(nonce, user_data, public_key: uint8[list]) -> Result<uint8[list]> {
-        trap_with_message("unsupported: Std.Crypto.Enclave.Nitro.request_attestation is not implemented in Neura 0.3.0 "
-            .. "(the runtime has no Nitro Secure Module attestation host operation)");
+    /// @see [Std.Crypto.Enclave.Nitro](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Enclave-Nitro)
+    .[NoDiscard, Since("0.3.0")]
+    export let request_attestation = func(nonce, user_data, public_key: List<uint8>) -> Result<List<uint8>> {
+        return Result<List<uint8>>.Err(error.Error.Io {
+            kind: error.IoErrorKind.Unsupported, message: "the runtime has no Nitro Secure Module attestation host operation", path: "",
+        });
     };
 );

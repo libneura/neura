@@ -1,11 +1,11 @@
 // run-options: --replay @AREA_DIR@/programs/files-replayed.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
 // File operations answered from a trace recorded with --allow-fs in a
 // scratch directory. The replay runs without the capability and without
@@ -22,7 +22,7 @@ export let FilesReplayed = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let dir = path.of("host-data");
         report(fs.create_directories(dir.join("nested")));
         report(fs.write_text(dir.join("a.txt"), "alpha\n"));

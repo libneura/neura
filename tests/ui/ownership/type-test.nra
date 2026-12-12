@@ -1,0 +1,18 @@
+// E0466: a UniquePointer is not the subject of a type test.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func -> bool {
+    let owner = make();
+    return owner is UniquePointer<Point>;
+};

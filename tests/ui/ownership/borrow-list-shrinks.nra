@@ -1,0 +1,17 @@
+// Accepted: with_mut may remove an element from a list
+// its target holds. remove_at yields nothing, so nothing leaves.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let parts: List<Point> = new();
+);
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        let local = point.parts;
+        if (local.length > 0) {
+            local.remove_at(0);
+        }
+    });
+};

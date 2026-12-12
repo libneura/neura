@@ -1,0 +1,9 @@
+error[E0202]: expected a name, found '_'
+ --> $DIR/import-item-underscore.nra:3:18
+  |
+3 | import { Zero as _ } from Std.Time.Duration;
+  |                  ^ a listed import binds a name, and '_' binds nothing
+  |
+  = help: leave the name out of the list
+
+For more information about this error, try `neura explain E0202`.

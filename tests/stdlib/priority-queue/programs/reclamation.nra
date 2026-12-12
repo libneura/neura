@@ -1,15 +1,15 @@
 // run-options: --max-heap-cells 20000
-let console = import:Std.Io.Console;
-let ordering = import:Std.Core.Ordering;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Ordering as ordering;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Program as program;
 
 // Enqueues and dequeues 2,000 elements of 100 cells each. If dequeued
 // elements stayed reachable the loop would need about 200,000 cells, far
 // above the limit.
 export let Main = module:program.Entry (
-    let block = func(seed: int) -> int[list] {
-        let values: int[list] = new;
+    let block = func(seed: int) -> List<int> {
+        let values: List<int> = new;
         let i = 0;
         while (i < 100) {
             values.append(seed + i);
@@ -18,7 +18,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    let by_first = func(a: int[list], b: int[list]) -> ordering.Ordering {
+    let by_first = func(a: List<int>, b: List<int>) -> ordering.Ordering {
         if (a[0] < b[0]) {
             return ordering.Ordering.Less;
         }
@@ -28,8 +28,8 @@ export let Main = module:program.Entry (
         return ordering.Ordering.Equal;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let items = priority_queue.create<int[list]>(by_first);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items = priority_queue.create<List<int>>(by_first);
         let total: int64 = 0;
         let round = 0;
         while (round < 400) {

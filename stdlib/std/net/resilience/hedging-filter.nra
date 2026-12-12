@@ -1,14 +1,14 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Filter;
-let windows = import:Std.Net.Resilience.LatencyWindow;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let budgets = import:Std.Net.Resilience.RetryBudget;
-let.promote _ = import:Std.Net.Service;
-let spawnables = import:Std.Net.Resilience.SpawnableService;
-let timers = import:Std.Concurrent.Timer;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import * from Std.Net.Filter;
+import Std.Net.Resilience.LatencyWindow as windows;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import Std.Net.Resilience.RetryBudget as budgets;
+import * from Std.Net.Service;
+import Std.Net.Resilience.SpawnableService as spawnables;
+import Std.Concurrent.Timer as timers;
 
 /// @brief Tail-latency request hedging: when the primary request has not answered within a latency percentile of
 /// recent requests, a backup request is sent and the first successful answer wins.
@@ -36,15 +36,15 @@ let timers = import:Std.Concurrent.Timer;
 /// anywhere in the program may capture an object (E0602 at the program's call). The timer runs on the runtime's monotonic
 /// clock, so the injected clock should be `Std.Time.SystemClock`, which `neura test --virtual-time` makes
 /// deterministic.
-/// @see [Std.Net.Resilience.HedgingFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-HedgingFilter)
-#Since("0.3.0")
+/// @see [Std.Net.Resilience.HedgingFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-HedgingFilter)
+.Since("0.3.0")
 export let HedgingFilter = module (
     /// @brief The error code when the next service is not a `SpawnableService`.
     export const UnsupportedCode = "resilience.hedging_unsupported";
 
     /// @brief Hedges slow requests with a backup request.
-    #[Final, NotThreadSafe]
-    export let HedgingFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const HedgingFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief Recent request latencies.
         last window: windows.LatencyWindow;
         /// @brief The percentile used as the hedge delay, 1 through 100.
@@ -56,7 +56,7 @@ export let HedgingFilter = module (
         /// @brief The clock latencies are measured on.
         last clock: Clock;
         /// @brief The backup function, when it differs from the primary.
-        last replica: optional.Optional<func(Req) -> Result<Resp>>;
+        last replica: (func(Req) -> Result<Resp>)?;
         /// @brief Backup requests sent.
         let hedged: int64 = 0;
         /// @brief Requests whose backup answered first.
@@ -64,8 +64,8 @@ export let HedgingFilter = module (
 
         /// @brief A hedging filter. Traps with "invalid argument: <name>" unless 1 <= percentile <= 100 and
         /// min_samples >= 1.
-        export let init = func(recent: windows.LatencyWindow, p: int, minimum: int, limit: budgets.RetryBudget,
-            source: Clock, backup: optional.Optional<func(Req) -> Result<Resp>>) {
+        export const init = func(recent: windows.LatencyWindow, p: int, minimum: int, limit: budgets.RetryBudget,
+            source: Clock, backup: (func(Req) -> Result<Resp>)?) {
             if (p < 1 || p > 100) {
                 trap_with_message("invalid argument: percentile");
             }
@@ -82,21 +82,22 @@ export let HedgingFilter = module (
 
         /// @brief The hedge delay now: the window's percentile, or None while it holds fewer than `min_samples` or
         /// when the percentile is zero (a zero delay would hedge every request).
-        #NoDiscard
-        export let hedge_delay = func -> optional.Optional<durations.Duration> {
+        .NoDiscard
+        export const hedge_delay = func -> durations.Duration? {
             if (window.size() < min_samples) {
                 return optional.Optional<durations.Duration>.None;
             }
             last delay = window.percentile(percentile);
             return match (delay) {
-                optional.Optional.Some(value) => value.to_nanos() > 0 ? delay : optional.Optional<durations.Duration>.None,
+                optional.Optional.Some(value) => if (value.to_nanos() > 0) delay else optional.Optional<durations.Duration>.None,
                 optional.Optional.None => delay,
             };
         };
 
         /// @brief Runs the request as described for the module.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
-            if (next is not spawnables.SpawnableService<Req, Resp>) {
+        /// @stub hedging a next service that is not a SpawnableService: its copies need a function to spawn
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+            if (next !is spawnables.SpawnableService<Req, Resp>) {
                 return Result<Resp>.Err(errors.custom(UnsupportedCode,
                     "HedgingFilter needs a SpawnableService as its next service"));
             }
@@ -114,20 +115,20 @@ export let HedgingFilter = module (
         };
 
         /// @brief Backup requests sent so far.
-        export let hedges = func -> int64 => hedged;
+        export const hedges = func -> int64 => hedged;
 
         /// @brief Requests whose backup answered first, so far.
-        export let backup_wins = func -> int64 => backup_won;
+        export const backup_wins = func -> int64 => backup_won;
 
         /// @brief The latency window.
-        export let latencies = func -> windows.LatencyWindow => window;
+        export const latencies = func -> windows.LatencyWindow => window;
 
         /// @brief Text such as "HedgingFilter(p95, 3 hedges)".
-        export let.override to_string = func -> string =>
-            "HedgingFilter(p" .. percentile.to_string() .. ", " .. hedged.to_string() .. " hedges)";
+        export override const to_string = func -> string =>
+            "HedgingFilter(p" + percentile.to_string() + ", " + hedged.to_string() + " hedges)";
 
         /// @brief The primary and, after `delay`, the backup as tasks; the first Ok wins.
-        let race = func(request: Req, primary: func(Req) -> Result<Resp>, backup: func(Req) -> Result<Resp>,
+        const race = func(request: Req, primary: func(Req) -> Result<Resp>, backup: func(Req) -> Result<Resp>,
             delay: durations.Duration, start: durations.Duration) -> Result<Resp> {
             scope (tasks) {
                 let first = spawn primary(request);
@@ -141,7 +142,7 @@ export let HedgingFilter = module (
                         fired = waited == timers.TimerOutcome.Fired;
                     },
                 }
-                if (not fired || not budget.try_withdraw()) {
+                if (!fired || !budget.try_withdraw()) {
                     return settle(start, first.join());
                 }
                 hedged++;
@@ -166,14 +167,14 @@ export let HedgingFilter = module (
                             return settle(start, outcome);
                         }
                         last other = first.join();
-                        return settle(start, is_ok(other) ? other : outcome);
+                        return settle(start, if (is_ok(other)) other else outcome);
                     },
                 }
             }
         };
 
         /// @brief Records the latency since `start` (skipped if the clock fails) and returns `outcome`.
-        let settle = func(start: durations.Duration, outcome: Result<Resp>) -> Result<Resp> {
+        const settle = func(start: durations.Duration, outcome: Result<Resp>) -> Result<Resp> {
             match (clock.monotonic()) {
                 Result.Ok(now) => {
                     window.record(now.minus(start));
@@ -185,7 +186,7 @@ export let HedgingFilter = module (
         };
 
         /// @brief Whether `outcome` is Ok.
-        let is_ok = func(outcome: Result<Resp>) -> bool => match (outcome) {
+        const is_ok = func(outcome: Result<Resp>) -> bool => match (outcome) {
             Result.Ok(value) => true,
             Result.Err(e) => false,
         };
@@ -193,14 +194,14 @@ export let HedgingFilter = module (
 
     /// @brief A filter hedging at percentile `percentile` of the last `window` latencies once it holds
     /// `min_samples`, with backups bounded by `budget`, sending backups to the same function.
-    #NoDiscard
+    .NoDiscard
     export let of = func<Req, Resp>(window: int, percentile: int, min_samples: int, budget: budgets.RetryBudget,
         clock: Clock) -> HedgingFilter<Req, Resp> =>
             new HedgingFilter<Req, Resp>(windows.of(window), percentile, min_samples, budget, clock,
                 optional.Optional<func(Req) -> Result<Resp>>.None);
 
     /// @brief As `of`, sending backups to `replica`.
-    #NoDiscard
+    .NoDiscard
     export let with_replica = func<Req, Resp>(window: int, percentile: int, min_samples: int,
         budget: budgets.RetryBudget, clock: Clock, replica: func(Req) -> Result<Resp>) -> HedgingFilter<Req, Resp> =>
             new HedgingFilter<Req, Resp>(windows.of(window), percentile, min_samples, budget, clock,

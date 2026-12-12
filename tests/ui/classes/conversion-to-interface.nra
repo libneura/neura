@@ -1,0 +1,13 @@
+// A class does not convert to an interface it implements: 'as' reaches it
+// without calling user code.
+import { Convertible } from Std.Core.Convertible;
+
+let Shape = interface (
+    let area = func() -> int64;
+);
+
+let Square = class implements Shape, Convertible<Shape> (
+    export let area = func() -> int64 => 4;
+
+    export let convert = func() -> Shape => new Square();
+);

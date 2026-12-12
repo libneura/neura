@@ -1,46 +1,47 @@
 // Return forms (docs/design/Expressions030.md, Return forms, edge cases
 // 48-53): `return if` with compact arms, with and without `;` before
 // `else`, and `return ... unless guard`, also over a whole `return if`,
-// build the image of the `if` statements they stand for; `unless` stays an
+// build the image of what they stand for: `return if` the return of a
+// conditional, `unless` an `if` around the return; `unless` stays an
 // ordinary name elsewhere.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let sign = func(x: int) -> string {
-    return if (x > 0) -> "Positive"; else if (x == 0) -> "Zero"; else -> "Negative";
+const sign = func(x: int) -> string {
+    return if (x > 0) "Positive" else if (x == 0) "Zero" else "Negative";
 };
 
-let compact = func(c: bool) -> int {
-    return if (c) -> 1 else -> 2;
+const compact = func(c: bool) -> int {
+    return if (c) 1 else 2;
 };
 
-let note = func(text: string) -> bool {
+const note = func(text: string) -> bool {
     console.print_line("guard " + text);
     return text == "stop";
 };
 
-let guarded = func(text: string) -> string {
-    return text + "!" unless note(text);
+const guarded = func(text: string) -> string {
+    return unless (note(text)) text + "!";
     return "stopped";
 };
 
-let both = func(c: bool, g: bool) -> int {
-    return if (c) -> 10 else -> 20 unless g;
+const both = func(c: bool, g: bool) -> int {
+    return unless (g) if (c) 10 else 20;
     return 0;
 };
 
-let unless = 5;
-let named = func -> int {
-    return unless;
+let unless_ = 5;
+const named = func -> int {
+    return unless_;
 };
 
-let flagged = func(flag: bool) -> int {
-    return unless unless flag;
+const flagged = func(flag: bool) -> int {
+    return unless (flag) unless_;
     return -1;
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(3) + " " + sign(0) + " " + sign(-2));
         console.print_line(compact(true).to_string() + " " + compact(false).to_string());
         console.print_line(guarded("go") + " " + guarded("stop"));

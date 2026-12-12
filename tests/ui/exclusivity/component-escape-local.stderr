@@ -1,0 +1,12 @@
+error[E0452]: reference to a local retained by a call
+ --> $DIR/component-escape-local.nra:7:18
+  |
+6 |     let p = P(1, 2);
+  |     ---------------- borrow starts here
+7 |     const read = keep(&p.x);
+  |                  ^^^^^^^^^^
+  |
+  = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
+  = help: give the callee a parameter that is not '&', or hold the record in a class instance's field and pass the callee the instance
+
+For more information about this error, try `neura explain E0452`.

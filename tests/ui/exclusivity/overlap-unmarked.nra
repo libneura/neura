@@ -1,0 +1,7 @@
+// E0599 and no fix: inserting the two '&' marks (E0286) would write this overlap,
+// so the call is reported as the overlap it is and 'check --fix' changes nothing.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    let n = 1;
+    add(n, n);
+};

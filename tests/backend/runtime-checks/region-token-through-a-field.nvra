@@ -1,0 +1,56 @@
+; expect: 132 is not a live region of this task
+; Gap 27 of the memory-safety case. The loader follows a region token only through slots
+; (it rejects one as an operand of a scheduler exit), so a token that is stored in an
+; object's field and read back escapes that check. The run-time check is the rule: the
+; root opens a region, keeps its token in a field of an object a global holds, and
+; spawns a task that reads the token from the field and allocates into it. The task has
+; no such region (a token is valid only in the task that opened it), so the allocation
+; traps `invalid region operation`.
+nvr 1.7 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 32
+type 4 void
+type 5 unsigned 64
+type 6 signed 64
+type 7 array 6
+type 8 object 0
+layout 0 parent - fields [ 5 ] interfaces [ ]
+constant 0 type 5 bytes 0300000000000000
+constant 1 type 6 bytes 0700000000000000
+constant 2 type 2 bytes 00000000
+transferable-layouts [ ]
+global 0 type 8 initializer -
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 2 frame [ 1 5 8 5 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state enter-region immediate 0 arguments [  ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state allocate-object immediate 0 arguments [ ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit state write-field immediate 0 arguments [ slot:8:2 slot:5:1 ] result - resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 0 arguments [ slot:8:2 ] result - resume 4 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit scheduler scope-enter target 0 arguments [ ] result - resume 5 assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit scheduler spawn target 1 arguments [ ] result 3 resume 6 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit scheduler scope-exit target 0 arguments [ ] result - resume 7 assign [ ]
+  block 7 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:2 ] assign [ ]
+
+function 1 parameters 0 result 4 frame [ 8 5 7 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state read-global immediate 0 arguments [  ] result 0 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state read-field immediate 0 arguments [ slot:8:0 ] result 1 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit state region-repeat immediate 7 arguments [ slot:5:1 constant:5:0 constant:6:1 ] result 2 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit return arguments [  ] assign [ ]

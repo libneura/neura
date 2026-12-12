@@ -2,22 +2,22 @@
 // scaling: 2.2
 // Builds a JSON document of n records (about 100 bytes each), writes it,
 // parses the text back, and writes it again.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let json = import:Std.Encoding.Json;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Encoding.Json as json;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let JsonBenchmark = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let records: json.JsonValue[list] = new;
+        let records: List<json.JsonValue> = new;
         for (let i = 0; i < n; i = i + 1) {
-            let members: [string, json.JsonValue][list] = new;
-            members.append(["id", json.number_of_int64(i as int64)]);
-            members.append(["name", json.JsonValue.Text("record \"" + i.to_string() + "\"")]);
-            members.append(["active", json.JsonValue.Boolean(i % 2 == 0)]);
-            members.append(["tags", json.JsonValue.Array(new([json.JsonValue.Text("a"), json.JsonValue.Null]))]);
+            let members: List<(string, json.JsonValue)> = new;
+            members.append(("id", json.number_of_int64(i as int64)));
+            members.append(("name", json.JsonValue.Text("record \"" + i.to_string() + "\"")));
+            members.append(("active", json.JsonValue.Boolean(i % 2 == 0)));
+            members.append(("tags", json.JsonValue.Array(new([json.JsonValue.Text("a"), json.JsonValue.Null]))));
             records.append(json.JsonValue.Object(members));
         }
         let text = json.write(json.JsonValue.Array(records));

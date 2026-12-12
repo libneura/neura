@@ -1,0 +1,9 @@
+error[E0402]: the 'mut' method 'clear' is called on a writable place, and an ordinary method's receiver is a copy of the record
+ --> $DIR/mut-from-ordinary.nra:7:35
+  |
+7 |     export const reset = func() { clear(); };
+  |                                   ^^^^^ a copy taken at the call
+  |
+  = help: declare the calling method 'mut' as well
+
+For more information about this error, try `neura explain E0402`.

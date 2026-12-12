@@ -1,59 +1,59 @@
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import * from Std.Random.RandomSource;
+import * from Std.Core.Result;
 
 /// @brief An immutable 128-bit identifier (Stdlib.md section 12.2), held as its first and last 8 bytes in
 /// big-endian order, so comparing the halves compares the bytes.
-/// @see [Std.Random.Uuid](https://github.com/Kayyo321/neura/wiki/Stdlib-Random-Uuid)
-#Since("0.1.0")
+/// @see [Std.Random.Uuid](https://github.com/libneura/neura/wiki/Stdlib-Random-Uuid)
+.Since("0.1.0")
 export let Uuid = module (
     /// @brief An immutable 128-bit identifier ordered by its unsigned big-endian bytes.
-    #[Final, NoDiscard, Immutable, ThreadSafe]
-    export let Uuid = class implements Comparable<Uuid> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const Uuid = class implements Comparable<Uuid> (
         /// @brief The most significant eight bytes.
         last high: uint64;
         /// @brief The least significant eight bytes.
         last low: uint64;
 
         /// @brief Constructs an identifier from its big-endian halves.
-        export let init = func(first: uint64, last: uint64) {
-            high = first;
-            low = last;
+        export const init = func(high_bits: uint64, low_bits: uint64) {
+            high = high_bits;
+            low = low_bits;
         };
 
         /// @brief The 16 bytes in order, as a new list.
-        #Pure
-        export let to_bytes = func -> uint8[list] {
-            last bytes: uint8[list] = new;
+        .Pure
+        export const to_bytes = func -> List<uint8> {
+            last bytes: List<uint8> = new;
             append_word(bytes, high);
             append_word(bytes, low);
             return bytes;
         };
 
         /// @brief Lexicographic over the bytes, each unsigned.
-        #Pure
-        export let compare_to = func(other: Uuid) -> Ordering {
+        .Pure
+        export const compare_to = func(other: Uuid) -> Ordering {
             if (high != other.high) {
                 return order(high < other.high);
             }
-            return if (low != other.low) -> order(low < other.low) else -> Ordering.Equal;
+            return if (low != other.low) order(low < other.low) else Ordering.Equal;
         };
 
         /// @brief Tests whether another UUID has the same two halves.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not id: Uuid) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is id: Uuid) {
                 return false;
             }
             return high == id.high && low == id.low;
         };
 
         /// @brief Starts from 17 and combines each byte in order.
-        #Pure
-        export let.override hash_code = func -> uint32 {
+        .Pure
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             for (let b in to_bytes()) {
                 hash = hashing.combine(hash, b as uint32);
@@ -62,8 +62,8 @@ export let Uuid = module (
         };
 
         /// @brief The 36-character hyphenated form in lowercase.
-        #Pure
-        export let.override to_string = func -> string {
+        .Pure
+        export override const to_string = func -> string {
             let text = "";
             last bytes = to_bytes();
             for (let i = 0; i < 16; i++) {
@@ -82,8 +82,12 @@ export let Uuid = module (
 
     /// @brief A version 4 identifier from 16 bytes of random.fill_bytes, with the version bits set to 0100 and
     /// the variant bits to 10.
-    #ThreadSafe
-    export let random = func(source: Random) -> Uuid {
+    ///
+    /// Pass `SecureRandom.create()` for an identifier others must not guess or predict (RFC 9562 section 6.9); a seeded
+    /// `Random`, or one from `Random.from_entropy`, makes it predictable from the seed or from other output of the same
+    /// generator.
+    .ThreadSafe
+    export let random = func(source: RandomSource) -> Uuid {
         last bytes = source.fill_bytes(16);
         bytes[6] = (bytes[6] & 15) | 64;
         bytes[8] = (bytes[8] & 63) | 128;
@@ -94,7 +98,7 @@ export let Uuid = module (
     ///
     /// Errors: Empty; InvalidCharacter at the first byte that is not a hex digit or a hyphen in its place, or
     /// at offset 36 when text follows; UnexpectedEnd at the length for shorter text.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> Result<Uuid> {
         last length = text.byte_length;
         if (length == 0) {
@@ -139,11 +143,11 @@ export let Uuid = module (
         if (b >= 97 && b <= 102) {
             return b - 87;
         }
-        return if (b >= 65 && b <= 70) -> b - 55 else -> -1;
+        return if (b >= 65 && b <= 70) b - 55 else -1;
     };
 
     /// @brief Eight bytes from `start`, big-endian.
-    let word_at = func(bytes: uint8[list], start: int) -> uint64 {
+    let word_at = func(bytes: List<uint8>, start: int) -> uint64 {
         let word: uint64 = 0;
         for (let i = start; i < start + 8; i++) {
             word = (word << 8) | (bytes[i] as uint64);
@@ -152,7 +156,7 @@ export let Uuid = module (
     };
 
     /// @brief Appends eight bytes from the word in big-endian order.
-    let append_word = func(bytes: uint8[list], word: uint64) {
+    let append_word = func(bytes: List<uint8>, word: uint64) {
         let shift = 56;
         while (shift >= 0) {
             bytes.append(((word >> shift) & 255) as uint8);
@@ -161,5 +165,5 @@ export let Uuid = module (
     };
 
     /// @brief Converts an unequal comparison to Less or Greater.
-    let order = func(less: bool) -> Ordering => less ? Ordering.Less : Ordering.Greater;
+    let order = func(less: bool) -> Ordering => if (less) Ordering.Less else Ordering.Greater;
 );

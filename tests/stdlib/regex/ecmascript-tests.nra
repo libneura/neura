@@ -1,4 +1,4 @@
-let regex_check = import:RegexCheck;
+import RegexCheck as regex_check;
 
 // Seeded random patterns in which quantified items can match the empty
 // string, compared with ECMAScript (node 20, flags d, g, i, m, s). The library

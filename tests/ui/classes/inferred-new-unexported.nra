@@ -1,0 +1,6 @@
+// A `new` that writes no class constructs only a class whose name could be written in its place: a class
+// that its module does not export is E0525 from another file. The library is acme/kit.nra (in
+// inferred-new-unexported.files).
+import Acme.Kit as kit;
+
+let total: int32 = kit.take_hidden(new);

@@ -1,0 +1,37 @@
+// Types declared in internal modules and re-exported under a public alias (frost.Suite, oprf.Suite,
+// biscuit.ExternalValue and ExternalMapKey) are in the universe of a program that imports the alias, so the
+// codec round-trips them (docs/design/Reflect030.md, The descriptor model).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Crypto.Token.Biscuit as biscuit;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Crypto.Advanced.Frost as frost;
+import Std.Crypto.Advanced.Oprf as oprf;
+import Std.Reflect.Dynamic.Variant as variants;
+
+export let Choice = class (
+    export let frost_suite: frost.Suite = frost.Suite.Ristretto255Sha512;
+    export let oprf_suite: oprf.Suite = oprf.Suite.Ristretto255Sha512;
+    export let value: biscuit.ExternalValue = biscuit.ExternalValue.Null;
+    export let key: biscuit.ExternalMapKey = biscuit.ExternalMapKey.Integer(0);
+    export let init = func {};
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last items: List<biscuit.ExternalValue> = new([biscuit.ExternalValue.Integer(7), biscuit.ExternalValue.Null]);
+        last entries: List<(biscuit.ExternalMapKey, biscuit.ExternalValue)> =
+            new([(biscuit.ExternalMapKey.Text("n"), biscuit.ExternalValue.Array(items))]);
+        last value = biscuit.ExternalValue.Map(entries);
+        last choice = new Choice();
+        choice.frost_suite = frost.Suite.Ed25519Sha512;
+        choice.oprf_suite = oprf.Suite.P384Sha384;
+        choice.value = value;
+        choice.key = biscuit.ExternalMapKey.Integer(3);
+        last text = bridge.encode(variants.of(choice));
+        console.print_line(text);
+        last back: Choice = bridge.decode_as<Choice>(text);
+        console.print_line(bridge.encode(variants.of(back)));
+        return program.ExitCode.Ok;
+    };
+);

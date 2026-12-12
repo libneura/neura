@@ -1,0 +1,3 @@
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 1; );
+const test = func() -> bool => nil is Shape;

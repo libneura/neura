@@ -1,36 +1,36 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let errors = import:Std.Core.Error;
-let files = import:Std.Fs.File;
-let hashing = import:Std.Core.Hash;
-let host_error = import:Std.Core.Internal.HostError;
-let instant = import:Std.Time.Instant;
-let.promote _ = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Core.Error as errors;
+import Std.Fs.File as files;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.HostError as host_error;
+import Std.Time.Instant as instant;
+import * from Std.Fs.Path;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief File system operations (Stdlib.md section 11.2).
 ///
 /// Every function needs the fs capability. Functions that open files close them on every path before returning,
 /// including after a failure.
-/// @see [Std.Fs.Fs](https://github.com/Kayyo321/neura/wiki/Stdlib-Fs-Fs)
-#Since("0.1.0")
+/// @see [Std.Fs.Fs](https://github.com/libneura/neura/wiki/Stdlib-Fs-Fs)
+.Since("0.1.0")
 export let Fs = module (
     /// @brief Distinguishes regular files, directories, and other entries.
-    export let FileKind = enum (File, Directory, Other);
+    export const FileKind = enum (File, Directory, Other);
 
     /// @brief What metadata reports about an entry. A link is followed; an entry that is neither a file nor a
     /// directory is of kind Other. The fields are read-only.
-    #[Final, Immutable, ThreadSafe]
-    export let FileMetadata = class (
+    .[Immutable, ThreadSafe]
+    export const FileMetadata = class (
         /// @brief The classification reported by the filesystem provider.
         export last kind: FileKind;
         /// @brief The reported size in bytes.
         export last size: int64;
         /// @brief The last modification instant, or nil when unavailable.
-        export last modified: instant.Instant;
+        export last modified: instant.Instant?;
 
         /// @brief Stores the entry's kind, size, and modification time.
-        export let init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant) {
+        export const init = func(entry_kind: FileKind, byte_size: int64, modified_at: instant.Instant? = nil) {
             kind = entry_kind;
             size = byte_size;
             modified = modified_at;
@@ -38,33 +38,33 @@ export let Fs = module (
 
         /// @brief Tests equality of the kind, size, and modification time.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not metadata: FileMetadata) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is metadata: FileMetadata) {
                 return false;
             }
             return kind == metadata.kind && size == metadata.size &&
-                (modified == nil ? metadata.modified == nil : modified === metadata.modified);
+                (if (modified == nil) metadata.modified == nil else modified == metadata.modified);
         };
 
         /// @brief Combines the hashes of the kind, size, and modification time.
-        #Pure
-        export let.override hash_code = func -> uint32 =>
+        .Pure
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(kind.hash_code(), size.hash_code()),
-                modified == nil ? 0 : modified.hash_code());
+                if (modified == nil) 0 else (modified as instant.Instant).hash_code());
 
         /// @brief Formats the metadata as Kind(size, modified), with nil for an absent timestamp.
-        #Pure
-        export let.override to_string = func -> string =>
-            kind.to_string() .. "(" .. size.to_string() .. ", " ..
-            (modified == nil ? "nil" : modified.to_string()) .. ")";
+        .Pure
+        export override const to_string = func -> string =>
+            kind.to_string() + "(" + size.to_string() + ", " +
+            (if (modified == nil) "nil" else (modified as instant.Instant).to_string()) + ")";
     );
 
     /// @brief Carries the provider's entry kind, byte size and timestamp fields, or an error code.
-    let StatOutcome = enum (Ok([int, int64, int64, int]), Error(uint32));
+    const StatOutcome = enum (Ok((int, int64, int64, int)), Error(uint32));
     /// @brief Carries the provider's directory entry names or an error code.
-    let NamesOutcome = enum (Ok(string[list]), Error(uint32));
+    const NamesOutcome = enum (Ok(List<string>), Error(uint32));
     /// @brief Represents host success without a value or an unsigned host error code.
-    let DoneOutcome = enum (Ok, Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief Requests entry metadata, optionally resolving the final link.
     let stat_path = func(path: string, follow_links: bool) -> StatOutcome host("neura.fs.stat", 1);
     /// @brief Requests the provider's unsorted directory entry names.
@@ -75,30 +75,34 @@ export let Fs = module (
     let remove_path = func(path: string, directory: bool) -> DoneOutcome host("neura.fs.remove", 1);
     /// @brief Requests a rename or move between two paths.
     let rename_path = func(from: string, to: string) -> DoneOutcome host("neura.fs.rename", 1);
+    /// @brief Requests removal of a tree through descriptors, never following a link below the path.
+    let remove_tree_path = func(path: string) -> DoneOutcome host("neura.fs.remove_tree", 1);
+    /// @brief The host error code Unsupported.
+    const Unsupported: uint32 = 13;
 
     /// @brief Bytes per read and write of copy_file and read_bytes.
     export const CopyBufferSize: int = 65536;
 
     /// @brief Reads all bytes from the path and closes the file before returning.
-    #NoDiscard
-    export let read_bytes = func(path: Path) -> result.Result<uint8[list]> {
+    .NoDiscard
+    export let read_bytes = func(path: Path) -> result.Result<List<uint8>> {
         match (files.open(path, files.OpenMode.Read)) {
             result.Result.Ok(file) => {
                 return read_open(file);
             },
             result.Result.Err(failure) => {
-                return result.Result<uint8[list]>.Err(failure);
+                return result.Result<List<uint8>>.Err(failure);
             },
         }
     };
 
     /// @brief The file's text; invalid UTF-8 fails with InvalidData.
-    #NoDiscard
+    .NoDiscard
     export let read_text = func(path: Path) -> result.Result<string> {
         match (read_bytes(path)) {
             result.Result.Ok(data) => {
-                let [valid, text] = string.from_utf8(data);
-                return result.Result<string>.Err(bytes.invalid_utf8(path.to_string())) unless valid;
+                let (valid, text) = string.from_utf8(data);
+                return unless (valid) result.Result<string>.Err(bytes.invalid_utf8(path.to_string()));
                 return result.Result<string>.Ok(text);
             },
             result.Result.Err(failure) => {
@@ -108,25 +112,25 @@ export let Fs = module (
     };
 
     /// @brief Creates or truncates the file and writes the bytes.
-    #NoDiscard
-    export let write_bytes = func(path: Path, data: uint8[list]) -> result.Result<Unit> {
+    .NoDiscard
+    export let write_bytes = func(path: Path, data: List<uint8>) -> result.Result<Unit> {
         return write_mode(path, data, files.OpenMode.Write);
     };
 
     /// @brief Creates or truncates the file and writes the UTF-8 bytes of the text.
-    #NoDiscard
+    .NoDiscard
     export let write_text = func(path: Path, text: string) -> result.Result<Unit> {
         return write_mode(path, bytes.of_string(text), files.OpenMode.Write);
     };
 
     /// @brief Creates the file if needed and writes the text at its end.
-    #NoDiscard
+    .NoDiscard
     export let append_text = func(path: Path, text: string) -> result.Result<Unit> {
         return write_mode(path, bytes.of_string(text), files.OpenMode.Append);
     };
 
     /// @brief Ok(false) for NotFound; other failures are errors. Follows links.
-    #NoDiscard
+    .NoDiscard
     export let exists = func(path: Path) -> result.Result<bool> {
         return match (stat_path(path.to_string(), true)) {
             StatOutcome.Ok(_) => result.Result<bool>.Ok(true),
@@ -135,7 +139,7 @@ export let Fs = module (
     };
 
     /// @brief The kind, size in bytes, and last modification time of an entry, following links.
-    #NoDiscard
+    .NoDiscard
     export let metadata = func(path: Path) -> result.Result<FileMetadata> {
         return match (stat_path(path.to_string(), true)) {
             StatOutcome.Ok(status) => result.Result<FileMetadata>.Ok(metadata_of(status)),
@@ -144,30 +148,30 @@ export let Fs = module (
     };
 
     /// @brief The directory's entries joined to `path`, sorted by name bytes.
-    #NoDiscard
-    export let list = func(path: Path) -> result.Result<Path[list]> {
+    .NoDiscard
+    export let list = func(path: Path) -> result.Result<List<Path>> {
         match (list_names(path.to_string())) {
             NamesOutcome.Ok(names) => {
-                last entries: Path[list] = new;
+                last entries: List<Path> = new;
                 for (let name in names) {
                     entries.append(path.join(name));
                 }
-                return result.Result<Path[list]>.Ok(entries);
+                return result.Result<List<Path>>.Ok(entries);
             },
             NamesOutcome.Error(code) => {
-                return result.Result<Path[list]>.Err(host_error.io(code, "list directory failed", path.to_string()));
+                return result.Result<List<Path>>.Err(host_error.io(code, "list directory failed", path.to_string()));
             },
         }
     };
 
     /// @brief Creates a single directory. Missing parents and an existing entry are reported as errors.
-    #NoDiscard
+    .NoDiscard
     export let create_directory = func(path: Path) -> result.Result<Unit> {
         return done(make_directory(path.to_string()), "create directory failed", path.to_string());
     };
 
     /// @brief Creates the directory and any missing parents; succeeds when the directory already exists.
-    #NoDiscard
+    .NoDiscard
     export let create_directories = func(path: Path) -> result.Result<Unit> {
         last text = path.to_string();
         match (make_directory(text)) {
@@ -198,23 +202,34 @@ export let Fs = module (
 
     /// @brief Removes a file or another entry that is not a directory, such as a link (the link, not its
     /// target).
-    #NoDiscard
+    .NoDiscard
     export let remove_file = func(path: Path) -> result.Result<Unit> {
         return done(remove_path(path.to_string(), false), "remove file failed", path.to_string());
     };
 
     /// @brief Removes an empty directory.
-    #NoDiscard
+    .NoDiscard
     export let remove_directory = func(path: Path) -> result.Result<Unit> {
         return done(remove_path(path.to_string(), true), "remove directory failed", path.to_string());
     };
 
     /// @brief Removes `path` and, for a directory, everything below it: depth first, in sorted order.
     ///
-    /// Links and other entries of kind Other are removed without descending into them. Stops at the first
-    /// error.
-    #NoDiscard
+    /// Links and other entries of kind Other are removed without descending into them, also when another process
+    /// replaces a directory of the tree by a link while it runs: the host walks the tree through directory
+    /// descriptors and opens each directory without following a link. Stops at the first error.
+    .NoDiscard
     export let remove_tree = func(path: Path) -> result.Result<Unit> {
+        last text = path.to_string();
+        return match (remove_tree_path(text)) {
+            DoneOutcome.Ok => bytes.ok(),
+            DoneOutcome.Error(code) => if (code == Unsupported) remove_tree_by_path(path)
+                else result.Result<Unit>.Err(host_error.io(code, "remove tree failed", text)),
+        };
+    };
+
+    /// @brief Removes a tree entry by entry through paths, where the host has no descriptor walk (Windows).
+    let remove_tree_by_path = func(path: Path) -> result.Result<Unit> {
         last text = path.to_string();
         match (stat_path(text, false)) {
             StatOutcome.Ok(status) => {
@@ -229,7 +244,7 @@ export let Fs = module (
         match (list(path)) {
             result.Result.Ok(entries) => {
                 for (let entry in entries) {
-                    match (remove_tree(entry)) {
+                    match (remove_tree_by_path(entry)) {
                         result.Result.Ok(_) => {},
                         result.Result.Err(failure) => {
                             return result.Result<Unit>.Err(failure);
@@ -245,14 +260,14 @@ export let Fs = module (
     };
 
     /// @brief Renames or moves an entry, replacing an existing file at `to`.
-    #NoDiscard
+    .NoDiscard
     export let rename = func(from: Path, to: Path) -> result.Result<Unit> {
         return done(rename_path(from.to_string(), to.to_string()), "rename failed", from.to_string());
     };
 
     /// @brief Copies a file's bytes through a 65,536-byte buffer, replacing an existing target. Both files are
     /// closed on every path.
-    #NoDiscard
+    .NoDiscard
     export let copy_file = func(from: Path, to: Path) -> result.Result<Unit> {
         last source: files.File;
         match (files.open(from, files.OpenMode.Read)) {
@@ -273,7 +288,7 @@ export let Fs = module (
                 return result.Result<Unit>.Err(failure);
             },
         }
-        do {
+        loop {
             match (source.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
                     if (chunk.length == 0) {
@@ -306,9 +321,9 @@ export let Fs = module (
     };
 
     /// @brief Reads an open file in chunks until EOF or a read error.
-    let read_open = func(file: files.File) -> result.Result<uint8[list]> {
-        let data: uint8[list] = new;
-        do {
+    let read_open = func(file: files.File) -> result.Result<List<uint8>> {
+        let data: List<uint8> = new;
+        loop {
             match (file.read(CopyBufferSize)) {
                 result.Result.Ok(chunk) => {
                     if (chunk.length == 0) {
@@ -322,18 +337,18 @@ export let Fs = module (
                 },
                 result.Result.Err(failure) => {
                     let _ = file.close();
-                    return result.Result<uint8[list]>.Err(failure);
+                    return result.Result<List<uint8>>.Err(failure);
                 },
             }
         }
         return match (file.close()) {
-            result.Result.Ok(_) => result.Result<uint8[list]>.Ok(data),
-            result.Result.Err(failure) => result.Result<uint8[list]>.Err(failure),
+            result.Result.Ok(_) => result.Result<List<uint8>>.Ok(data),
+            result.Result.Err(failure) => result.Result<List<uint8>>.Err(failure),
         };
     };
 
     /// @brief A failed write is reported after the file is closed.
-    let write_mode = func(path: Path, data: uint8[list], mode: files.OpenMode) -> result.Result<Unit> {
+    let write_mode = func(path: Path, data: List<uint8>, mode: files.OpenMode) -> result.Result<Unit> {
         match (files.open(path, mode)) {
             result.Result.Ok(file) => {
                 match (file.write(data)) {
@@ -353,7 +368,7 @@ export let Fs = module (
     };
 
     /// @brief Converts the provider's metadata tuple into library values.
-    let metadata_of = func(status: [int, int64, int64, int]) -> FileMetadata {
+    let metadata_of = func(status: (int, int64, int64, int)) -> FileMetadata {
         last kind: FileKind;
         if (status[0] == 0) {
             kind = FileKind.File;

@@ -1,0 +1,13 @@
+error[E0407]: expected 1 argument(s)
+  --> $DIR/channel-state-new.nra:5:20
+   |
+ 5 |     let identity = new channels.State();
+   |                    ^^^^^^^^^^^^^^^^^^^^ expected 1 argument, found 0
+  ::: $ROOT/stdlib/std/concurrent/channel.nra:26:22
+   |
+26 |         export const init = func(seal: Seal) {};
+   |                      ---- 'init' takes 1 parameter
+   |
+   = note: parameter 'seal' is not given a value
+
+For more information about this error, try `neura explain E0407`.

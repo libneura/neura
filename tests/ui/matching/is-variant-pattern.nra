@@ -1,4 +1,4 @@
-// A variant pattern in a match.is.
+// A variant pattern in a match.
 let Named = interface (
     let name = func -> string;
 );
@@ -11,8 +11,8 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let Light = enum (Red, Green);
-let classify = func(value: Shape) -> int => match.is (value) {
+const Light = enum (Red, Green);
+const classify = func(value: Shape) -> int => match (value) {
     Light.Red(x) => 1,
     _ => 2,
 };

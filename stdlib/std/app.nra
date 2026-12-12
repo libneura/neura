@@ -1,14 +1,14 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let console = import:Std.Io.Console;
-let errors = import:Std.Core.Error;
-let host_error = import:Std.Core.Internal.HostError;
-let program = import:Std.Program;
-let server = import:Std.Net.Internal.HttpServer;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Io.Console as console;
+import Std.Core.Error as errors;
+import Std.Core.Internal.HostError as host_error;
+import Std.Program as program;
+import Std.Net.Internal.HttpServer as server;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 /// @brief The entry and context of a server image (docs/design/Backend030.md).
 ///
@@ -19,10 +19,10 @@ let.promote _ = import:Std.Core.Unit;
 /// The entry module calls `run` from `main`:
 ///
 /// ```neura
-/// let app = import:Std.App;
-/// let program = import:Std.Program;
-/// let.promote _ = import:Std.Core.Result;
-/// let.promote _ = import:Std.Core.Unit;
+/// import Std.App as app;
+/// import Std.Program as program;
+/// import * from Std.Core.Result;
+/// import * from Std.Core.Unit;
 ///
 /// let Api = module:program.Entry (
 ///     export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
@@ -35,29 +35,28 @@ let.promote _ = import:Std.Core.Unit;
 ///
 /// Under `neura run` there is no assigned request: `serve` fails with CapabilityDenied and `run` returns
 /// Failure. Run the image with `neura-server-host`.
-/// @see [Std.App](https://github.com/Kayyo321/neura/wiki/Stdlib-App)
-#Since("0.3.0")
+/// @see [Std.App](https://github.com/libneura/neura/wiki/Stdlib-App)
+.Since("0.3.0")
 export let App = module (
     /// @brief The levels of `Context.log`, in increasing severity.
-    export let LogLevel = enum (Trace, Debug, Info, Warn, Error);
+    export const LogLevel = enum (Trace, Debug, Info, Warn, Error);
 
     /// @brief One HTTP request as the host received it. For `Context.serve` the body is complete: the context
     /// reads it, within the host's body limit (S-6), before it calls the handler. For `Context.serve_streamed`
     /// it is empty and the handler reads the body from a `BodyReader`.
-    #Final
-    export let Request = class (
+    export const Request = class (
         /// @brief The method token, such as GET or POST.
         export last method: string;
-        /// @brief The request target as sent: the path and, after `?`, the query.
+        /// @brief The request target in origin form, the path and, after `?`, the query: an absolute-form target (`http://h/p?q`) arrives as `/p?q`.
         export last target: string;
-        /// @brief The target up to its first `?`.
+        /// @brief The target up to its first `?`, starting with `/`: the path the `Std.Net.Http` router matches, undecoded.
         export last path: string;
         /// @brief The target after its first `?`, without it; empty when there is none.
         export last query: string;
         /// @brief Header fields in arrival order, with lowercase names.
-        export last headers: [string, string][list];
+        export last headers: List<(string, string)>;
         /// @brief The body bytes; empty when the request has no body.
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief The numeric address of the client, from the connection.
         export last client: string;
         /// @brief "http" or "https", from the listener that accepted the connection.
@@ -66,8 +65,8 @@ export let App = module (
         export last request_id: string;
 
         /// @brief Builds a request; the server host's values arrive through `Context.serve`.
-        export let init = func(method_value: string, target_value: string, header_list: [string, string][list],
-            body_bytes: uint8[list], client_value: string, scheme_value: string,
+        export const init = func(method_value: string, target_value: string, header_list: List<(string, string)>,
+            body_bytes: List<uint8>, client_value: string, scheme_value: string,
             id: string) {
             method = method_value;
             target = target_value;
@@ -87,8 +86,8 @@ export let App = module (
         };
 
         /// @brief The value of the first field named `name`, compared without ASCII case.
-        #NoDiscard
-        export let header = func(name: string) -> Optional<string> {
+        .NoDiscard
+        export const header = func(name: string) -> string? {
             last wanted = strings.to_ascii_lower(name);
             for (let field in headers) {
                 if (field[0] == wanted) {
@@ -99,82 +98,82 @@ export let App = module (
         };
 
         /// @brief The body as UTF-8 text; invalid UTF-8 is an error.
-        #NoDiscard
-        export let body_text = func -> Result<string> => strings.from_bytes(body);
+        .NoDiscard
+        export const body_text = func -> Result<string> => strings.from_bytes(body);
 
         /// @brief The method and target, such as "GET /parts?page=2".
-        export let.override to_string = func -> string => method .. " " .. target;
+        export override const to_string = func -> string => method + " " + target;
     );
 
     /// @brief Reads the body of a request handled by `Context.serve_streamed` as the client sends it.
-    #[Final, NotThreadSafe]
-    export let BodyReader = class (
+    .[NotThreadSafe]
+    export const BodyReader = class (
         /// @brief Whether the end of the body was read.
         let ended: bool = false;
 
         /// @brief Readers come from `Context.serve_streamed`.
-        export let init = func() {
+        export const init = func() {
         };
 
         /// @brief Up to `max` further body bytes, waiting for the client to send them; an empty list at the
         /// end of the body. Fails when the body cannot be read to its end: the client left, the request
         /// deadline (S-8) passed, or the body went past S-6.
-        #NoDiscard
-        export let read = func(max: int) -> Result<uint8[list]> {
+        .NoDiscard
+        export const read = func(max: int) -> Result<List<uint8>> {
             if (ended) {
-                last none: uint8[list] = new;
-                return Result<uint8[list]>.Ok(none);
+                last none: List<uint8> = new;
+                return Result<List<uint8>>.Ok(none);
             }
-            match (server.read_body(max < 1 ? 1 : max)) {
+            match (server.read_body(if (max < 1) 1 else max)) {
                 server.BytesOutcome.Error(code) => {
-                    return Result<uint8[list]>.Err(host_error.io(code, "request body read failed", ""));
+                    return Result<List<uint8>>.Err(host_error.io(code, "request body read failed", ""));
                 },
                 server.BytesOutcome.Ok(chunk) => {
                     if (chunk.length == 0) {
                         ended = true;
                     }
-                    return Result<uint8[list]>.Ok(chunk);
+                    return Result<List<uint8>>.Ok(chunk);
                 },
             }
-            last none: uint8[list] = new;
-            return Result<uint8[list]>.Ok(none);
+            last none: List<uint8> = new;
+            return Result<List<uint8>>.Ok(none);
         };
 
         /// @brief The rest of the body.
-        #NoDiscard
-        export let read_all = func -> Result<uint8[list]> {
-            last collected: uint8[list] = new;
+        .NoDiscard
+        export const read_all = func -> Result<List<uint8>> {
+            last collected: List<uint8> = new;
             while (true) {
                 match (read(65536)) {
                     Result.Err(problem) => {
-                        return Result<uint8[list]>.Err(problem);
+                        return Result<List<uint8>>.Err(problem);
                     },
                     Result.Ok(chunk) => {
                         if (chunk.length == 0) {
-                            return Result<uint8[list]>.Ok(collected);
+                            return Result<List<uint8>>.Ok(collected);
                         }
                         bytes.append_range(collected, chunk, 0, chunk.length);
                     },
                 }
             }
-            return Result<uint8[list]>.Ok(collected);
+            return Result<List<uint8>>.Ok(collected);
         };
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "BodyReader";
+        export override const to_string = func -> string => "BodyReader";
     );
 
     /// @brief Writes the body of a streamed response (`stream`) to the client as it is produced.
-    #[Final, NotThreadSafe]
-    export let BodyWriter = class (
+    .[NotThreadSafe]
+    export const BodyWriter = class (
         /// @brief Writers come from `Context.serve` for a streamed response.
-        export let init = func() {
+        export const init = func() {
         };
 
         /// @brief Sends `content` to the client now, as one chunk; waits while the client reads slowly
         /// (backpressure). Fails when the client left or the request deadline (S-8) passed.
-        #NoDiscard
-        export let write = func(content: uint8[list]) -> Result<Unit> {
+        .NoDiscard
+        export const write = func(content: List<uint8>) -> Result<Unit> {
             if (content.length == 0) {
                 return bytes.ok();
             }
@@ -185,53 +184,52 @@ export let App = module (
         };
 
         /// @brief Sends `content` as UTF-8.
-        #NoDiscard
-        export let write_text = func(content: string) -> Result<Unit> => write(strings.to_bytes(content));
+        .NoDiscard
+        export const write_text = func(content: string) -> Result<Unit> => write(strings.to_bytes(content));
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "BodyWriter";
+        export override const to_string = func -> string => "BodyWriter";
     );
 
     /// @brief An HTTP response: a status from 100 through 599, header fields, and the body bytes, or for a
     /// response made by `stream` a function that writes the body. The host writes Content-Length,
     /// Transfer-Encoding and Connection itself and ignores those fields here.
-    #Final
-    export let Response = class (
+    export const Response = class (
         /// @brief The status code.
         export last status: int;
         /// @brief Header fields in the order they are sent.
-        export last headers: [string, string][list];
+        export last headers: List<(string, string)>;
         /// @brief The body bytes, within the host's response limit (S-7); empty for a streamed response.
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief Whether the body is written by `producer` instead of `body`.
         let streamed: bool = false;
         /// @brief The function that writes a streamed body.
         let producer: func(BodyWriter) -> Result<Unit> = no_stream;
 
         /// @brief Builds a response from its parts.
-        export let init = func(code: int, fields: [string, string][list], content: uint8[list]) {
+        export const init = func(code: int, fields: List<(string, string)>, content: List<uint8>) {
             status = code;
             headers = fields;
             body = content;
         };
 
         /// @brief A copy with one more header field.
-        #NoDiscard
-        export let with_header = func(name: string, value: string) -> Response {
-            last fields: [string, string][list] = new;
+        .NoDiscard
+        export const with_header = func(name: string, value: string) -> Response {
+            last fields: List<(string, string)> = new;
             for (let field in headers) {
                 fields.append(field);
             }
-            fields.append([name, value]);
+            fields.append((name, value));
             last copy = new Response(status, fields, body);
-            return streamed ? copy.with_stream(producer) : copy;
+            return if (streamed) copy.with_stream(producer) else copy;
         };
 
         /// @brief A copy whose body is written by `function` while the client receives it, instead of `body`;
         /// `stream` builds one directly.
-        #NoDiscard
-        export let with_stream = func(function: func(BodyWriter) -> Result<Unit>) -> Response {
-            last content: uint8[list] = new;
+        .NoDiscard
+        export const with_stream = func(function: func(BodyWriter) -> Result<Unit>) -> Response {
+            last content: List<uint8> = new;
             last copy = new Response(status, headers, content);
             copy.streamed = true;
             copy.producer = function;
@@ -239,17 +237,17 @@ export let App = module (
         };
 
         /// @brief Whether the body is streamed by a function (`stream`).
-        #NoDiscard
-        export let is_streamed = func -> bool => streamed;
+        .NoDiscard
+        export const is_streamed = func -> bool => streamed;
 
         /// @brief Writes a streamed body through `writer`; `Context.serve` calls it after sending the head.
         /// For a response that is not streamed it writes nothing.
-        #NoDiscard
-        export let write_stream = func(writer: BodyWriter) -> Result<Unit> => producer(writer);
+        .NoDiscard
+        export const write_stream = func(writer: BodyWriter) -> Result<Unit> => producer(writer);
 
         /// @brief The status and the body size, such as "200 (5 bytes)".
-        export let.override to_string = func -> string =>
-            status.to_string() .. " (" .. body.length.to_string() .. " bytes)";
+        export override const to_string = func -> string =>
+            status.to_string() + " (" + body.length.to_string() + " bytes)";
     );
 
     /// @brief The producer of a response that is not streamed.
@@ -260,10 +258,10 @@ export let App = module (
     /// first; the body is not buffered and S-7 does not apply to it; the request deadline (S-8) bounds it.
     /// When `producer` fails, the connection is closed without the end of the body, so the client sees it
     /// truncated.
-    #NoDiscard
-    export let stream = func(status: int, fields: [string, string][list], producer: func(BodyWriter) -> Result<Unit>)
+    .NoDiscard
+    export let stream = func(status: int, fields: List<(string, string)>, producer: func(BodyWriter) -> Result<Unit>)
         -> Response {
-        last content: uint8[list] = new;
+        last content: List<uint8> = new;
         return new Response(status, fields, content).with_stream(producer);
     };
 
@@ -275,25 +273,24 @@ export let App = module (
     );
 
     /// @brief A streaming handler that calls a function.
-    #Final
-    export let FunctionStreamingHandler = class implements StreamingHandler (
+    export const FunctionStreamingHandler = class implements StreamingHandler (
         /// @brief The function that answers each request.
         last answer: func(Request, BodyReader) -> Result<Response>;
 
         /// @brief Wraps `function`.
-        export let init = func(function: func(Request, BodyReader) -> Result<Response>) {
+        export const init = func(function: func(Request, BodyReader) -> Result<Response>) {
             answer = function;
         };
 
         /// @brief Calls the function.
-        export let handle = func(request: Request, body: BodyReader) -> Result<Response> => answer(request, body);
+        export const handle = func(request: Request, body: BodyReader) -> Result<Response> => answer(request, body);
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "FunctionStreamingHandler";
+        export override const to_string = func -> string => "FunctionStreamingHandler";
     );
 
     /// @brief A streaming handler that calls `function` for each request.
-    #NoDiscard
+    .NoDiscard
     export let streaming_handler_of = func(function: func(Request, BodyReader) -> Result<Response>)
         -> StreamingHandler => new FunctionStreamingHandler(function);
 
@@ -305,86 +302,85 @@ export let App = module (
     );
 
     /// @brief A handler that calls a function.
-    #Final
-    export let FunctionHandler = class implements Handler (
+    export const FunctionHandler = class implements Handler (
         /// @brief The function that answers each request.
         last answer: func(Request) -> Result<Response>;
 
         /// @brief Wraps `function`.
-        export let init = func(function: func(Request) -> Result<Response>) {
+        export const init = func(function: func(Request) -> Result<Response>) {
             answer = function;
         };
 
         /// @brief Calls the function.
-        export let handle = func(request: Request) -> Result<Response> => answer(request);
+        export const handle = func(request: Request) -> Result<Response> => answer(request);
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "FunctionHandler";
+        export override const to_string = func -> string => "FunctionHandler";
     );
 
     /// @brief A handler that calls `function` for each request.
-    #NoDiscard
+    .NoDiscard
     export let handler_of = func(function: func(Request) -> Result<Response>) -> Handler =>
         new FunctionHandler(function);
 
     /// @brief A response whose body is UTF-8 text, with Content-Type text/plain; charset=utf-8.
-    #NoDiscard
+    .NoDiscard
     export let text = func(status: int, content: string) -> Response =>
         typed(status, "text/plain; charset=utf-8", content);
 
     /// @brief A response whose body is HTML, with Content-Type text/html; charset=utf-8.
-    #NoDiscard
+    .NoDiscard
     export let html = func(status: int, content: string) -> Response =>
         typed(status, "text/html; charset=utf-8", content);
 
     /// @brief A response whose body is JSON text the caller encoded, with Content-Type application/json.
-    #NoDiscard
+    .NoDiscard
     export let json = func(status: int, encoded: string) -> Response => typed(status, "application/json", encoded);
 
     /// @brief A response with no body, such as 204 or a redirect with a Location field added.
-    #NoDiscard
+    .NoDiscard
     export let empty = func(status: int) -> Response {
-        last fields: [string, string][list] = new;
-        last content: uint8[list] = new;
+        last fields: List<(string, string)> = new;
+        last content: List<uint8> = new;
         return new Response(status, fields, content);
     };
 
     /// @brief A response with the given content type and text body.
     let typed = func(status: int, content_type: string, content: string) -> Response {
-        last fields: [string, string][list] = new;
-        fields.append(["Content-Type", content_type]);
+        last fields: List<(string, string)> = new;
+        fields.append(("Content-Type", content_type));
         return new Response(status, fields, strings.to_bytes(content));
     };
 
     /// @brief The execution's view of its host: the assigned request, configuration and the log.
-    #[Final, NotThreadSafe]
-    export let Context = class (
+    .[NotThreadSafe]
+    export const Context = class (
         /// @brief Whether serve has been called.
         let served: bool = false;
 
         /// @brief Contexts come from `run`.
-        export let init = func() {
+        export const init = func() {
         };
 
         /// @brief The host configuration value of `key`: from the host's --config options, its configuration
         /// file, or the environment under its prefix. None when it is not set or there is no host.
-        #NoDiscard
-        export let config = func(key: string) -> Optional<string> {
+        .NoDiscard
+        export const config = func(key: string) -> string? {
             return match (server.config(key)) {
-                server.ConfigOutcome.Ok(found) => found[0] ? Optional<string>.Some(found[1]) : Optional<string>.None,
+                server.ConfigOutcome.Ok(found) => if (found[0]) Optional<string>.Some(found[1]) else Optional<string>.None,
                 server.ConfigOutcome.Error(_) => Optional<string>.None,
             };
         };
 
         /// @brief The SQL pool the host declares under `name` (docs/runtime/Sql.md). Err of kind NotFound
         /// when the host has no such pool, and CapabilityDenied when it has none at all.
-        #NoDiscard
-        export let sql_pool = func(name: string) -> Result<sql.Pool> => sql.pool(name);
+        .NoDiscard
+        export const sql_pool = func(name: string) -> Result<sql.Pool> => sql.pool(name);
 
         /// @brief Writes a JSON log record through the host, with this request's identifier. Without a host
         /// the record is dropped.
-        export let log = func(level: LogLevel, message: string) {
-            last fields: string[list] = new;
+        export const log = func(level: LogLevel, message: string) {
+            last fields: List<string> = new;
             match (server.log(level_code(level), message, fields)) {
                 server.DoneOutcome.Ok => {},
                 server.DoneOutcome.Error(_) => {},
@@ -394,15 +390,15 @@ export let App = module (
         /// @brief Adds `amount` (zero or more) to the host counter `name`, shown on the admin listener's
         /// /metrics. A name is [A-Za-z_:][A-Za-z0-9_:]*, at most 128 bytes, and keeps the kind it was first
         /// used with.
-        #NoDiscard
-        export let count = func(name: string, amount: int64) -> Result<Unit> => metric(name, 1 as uint32, amount);
+        .NoDiscard
+        export const count = func(name: string, amount: int64) -> Result<Unit> => metric(name, 1 as uint32, amount);
 
         /// @brief Sets the host gauge `name` to `value`, shown on the admin listener's /metrics.
-        #NoDiscard
-        export let gauge = func(name: string, value: int64) -> Result<Unit> => metric(name, 2 as uint32, value);
+        .NoDiscard
+        export const gauge = func(name: string, value: int64) -> Result<Unit> => metric(name, 2 as uint32, value);
 
         /// @brief Sends one metric to the host.
-        let metric = func(name: string, kind: uint32, value: int64) -> Result<Unit> {
+        const metric = func(name: string, kind: uint32, value: int64) -> Result<Unit> {
             return match (server.metric(name, kind, value)) {
                 server.DoneOutcome.Ok => bytes.ok(),
                 server.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "metric failed", "")),
@@ -412,8 +408,8 @@ export let App = module (
         /// @brief Like `serve`, but calls `handler` at once with an empty `Request.body` and a `BodyReader`, so
         /// the handler reads the body as the client sends it: a large upload is processed without holding it
         /// whole. What the handler leaves unread is discarded.
-        #NoDiscard
-        export let serve_streamed = func(handler: StreamingHandler) -> Result<Unit> {
+        .NoDiscard
+        export const serve_streamed = func(handler: StreamingHandler) -> Result<Unit> {
             if (served) {
                 return Result<Unit>.Err(errors.custom("app.serve", "serve was already called in this execution"));
             }
@@ -427,7 +423,7 @@ export let App = module (
                     if (assigned[0] == 2 as uint32) {
                         return send(empty(204));
                     }
-                    last none: uint8[list] = new;
+                    last none: List<uint8> = new;
                     last request = new Request(assigned[2], assigned[3], pairs_of(assigned[4]), none, assigned[6],
                         assigned[7], assigned[1]);
                     return answer(handler.handle(request, new BodyReader()));
@@ -442,8 +438,8 @@ export let App = module (
         /// status 500 and the body {"error":"internal"}, and the error is logged with the request identifier;
         /// it does not make `serve` fail. `serve` fails when there is no assigned request (for example under
         /// `neura run`), when it is called a second time, and when the response cannot be sent.
-        #NoDiscard
-        export let serve = func(handler: Handler) -> Result<Unit> {
+        .NoDiscard
+        export const serve = func(handler: Handler) -> Result<Unit> {
             if (served) {
                 return Result<Unit>.Err(errors.custom("app.serve", "serve was already called in this execution"));
             }
@@ -456,8 +452,8 @@ export let App = module (
         };
 
         /// @brief Answers a startup check or reads the body, calls the handler and responds.
-        let dispatch = func(handler: Handler,
-            assigned: [uint32, string, string, string, string[list], int64, string, string, int64])
+        const dispatch = func(handler: Handler,
+            assigned: (uint32, string, string, string, List<string>, int64, string, string, int64))
             -> Result<Unit> {
             if (assigned[0] == 2 as uint32) {
                 return send(empty(204));
@@ -477,13 +473,13 @@ export let App = module (
         };
 
         /// @brief Sends a handler's response, or 500 for its error.
-        let answer = func(outcome: Result<Response>) -> Result<Unit> {
+        const answer = func(outcome: Result<Response>) -> Result<Unit> {
             match (outcome) {
                 Result.Ok(response) => {
                     return send(response);
                 },
                 Result.Err(problem) => {
-                    log(LogLevel.Error, "handler failed: " .. errors.message(problem));
+                    log(LogLevel.Error, "handler failed: " + errors.message(problem));
                     return send(json(500, "{\"error\":\"internal\"}"));
                 },
             }
@@ -491,8 +487,8 @@ export let App = module (
         };
 
         /// @brief The whole request body.
-        let read_all = func(length: int64) -> Result<uint8[list]> {
-            last collected: uint8[list] = new;
+        const read_all = func(length: int64) -> Result<List<uint8>> {
+            last collected: List<uint8> = new;
             let wanted = 65536;
             if (length > 0 && length <= 1048576) {
                 wanted = length as int;
@@ -500,25 +496,25 @@ export let App = module (
             while (true) {
                 match (server.read_body(wanted)) {
                     server.BytesOutcome.Error(code) => {
-                        return Result<uint8[list]>.Err(host_error.io(code, "request body read failed", ""));
+                        return Result<List<uint8>>.Err(host_error.io(code, "request body read failed", ""));
                     },
                     server.BytesOutcome.Ok(chunk) => {
                         if (chunk.length == 0) {
-                            return Result<uint8[list]>.Ok(collected);
+                            return Result<List<uint8>>.Ok(collected);
                         }
                         if (collected.length == 0 && chunk.length as int64 == length) {
-                            return Result<uint8[list]>.Ok(chunk);
+                            return Result<List<uint8>>.Ok(chunk);
                         }
                         bytes.append_range(collected, chunk, 0, chunk.length);
                     },
                 }
             }
-            return Result<uint8[list]>.Ok(collected);
+            return Result<List<uint8>>.Ok(collected);
         };
 
         /// @brief Sends a complete response, or the head of a streamed one and then its body as the producer
         /// writes it.
-        let send = func(response: Response) -> Result<Unit> {
+        const send = func(response: Response) -> Result<Unit> {
             if (response.status < 100 || response.status > 599) {
                 return send(json(500, "{\"error\":\"internal\"}"));
             }
@@ -532,7 +528,7 @@ export let App = module (
                 match (response.write_stream(new BodyWriter())) {
                     Result.Ok(_) => {},
                     Result.Err(problem) => {
-                        log(LogLevel.Error, "streamed response failed: " .. errors.message(problem));
+                        log(LogLevel.Error, "streamed response failed: " + errors.message(problem));
                         return Result<Unit>.Err(problem);
                     },
                 }
@@ -548,21 +544,21 @@ export let App = module (
         };
 
         /// @brief A fixed description.
-        export let.override to_string = func -> string => "Context";
+        export override const to_string = func -> string => "Context";
     );
 
     /// @brief Pairs of a flat list of alternating names and values.
-    let pairs_of = func(flat: string[list]) -> [string, string][list] {
-        last pairs: [string, string][list] = new;
+    let pairs_of = func(flat: List<string>) -> List<(string, string)> {
+        last pairs: List<(string, string)> = new;
         for (let i = 0; i + 1 < flat.length; i += 2) {
-            pairs.append([flat[i], flat[i + 1]]);
+            pairs.append((flat[i], flat[i + 1]));
         }
         return pairs;
     };
 
     /// @brief The flat list of alternating names and values of `pairs`.
-    let flatten = func(pairs: [string, string][list]) -> string[list] {
-        last flat: string[list] = new;
+    let flatten = func(pairs: List<(string, string)>) -> List<string> {
+        last flat: List<string> = new;
         for (let pair in pairs) {
             flat.append(pair[0]);
             flat.append(pair[1]);
@@ -582,7 +578,7 @@ export let App = module (
     /// @brief Builds the context, calls `serve` and turns its result into the exit code: Ok for Ok; for an
     /// error, Failure after the error's message is written to the log (or, without a host, to the console's
     /// error stream).
-    #NoDiscard
+    .NoDiscard
     export let run = func(serve: func(Context) -> Result<Unit>) -> program.ExitCode {
         last context = new Context();
         match (serve(context)) {
@@ -598,11 +594,11 @@ export let App = module (
 
     /// @brief Logs a failure of serve through the host, or writes it to standard error without one.
     let report = func(message: string) {
-        last fields: string[list] = new;
-        match (server.log(4 as uint32, "serve failed: " .. message, fields)) {
+        last fields: List<string> = new;
+        match (server.log(4 as uint32, "serve failed: " + message, fields)) {
             server.DoneOutcome.Ok => {},
             server.DoneOutcome.Error(_) => {
-                console.error_line("serve failed: " .. message);
+                console.error_line("serve failed: " + message);
             },
         }
     };

@@ -1,18 +1,13 @@
 // State, a component with a handler, and a root's turns on the model host
 // (docs/apps/Components.md). Prints the renders, the click, and the host log.
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
-#Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
-
-    export let init = func(name: string, count: int32) => set;
-);
+.Immutable
+let Stock = class (export name: string, export count: int32);
 
 let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent) -> void) {
     <section class="stock">
@@ -22,7 +17,7 @@ let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent
     </section>
 };
 
-let make_stock = func(name: string) -> ui.Component {
+const make_stock = func(name: string) -> ui.Component {
     last state = new ui.State<Stock>(new Stock(name, 0));
     last restock = new func(event: ui.ClickEvent) {
         state.update(func(stock: Stock) -> Stock => new Stock(stock.name, stock.count + 12));
@@ -34,7 +29,7 @@ let make_stock = func(name: string) -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let host = new model.Host();
         let stock = make_stock("bolt");
         let root = result.expect<ui.Root>(ui.mount(host, "#app", stock), "mount");

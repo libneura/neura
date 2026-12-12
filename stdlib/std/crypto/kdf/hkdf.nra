@@ -1,35 +1,35 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Mac.Hmac as hmac;
+import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief HKDF of RFC 5869 over any digest: `extract` and `expand` (Stdlib.md section 21.6).
 ///
 /// The `info` argument of `expand` carries the domain-separation label: give each use of a key its own
 /// label, such as the UTF-8 bytes of "myapp v1 file key", so that keys for different purposes never coincide.
-/// @see [Std.Crypto.Kdf.Hkdf](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Hkdf)
-#Since("0.3.0")
+/// @see [Std.Crypto.Kdf.Hkdf](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Hkdf)
+.Since("0.3.0")
 export let Hkdf = module (
     /// @brief The pseudorandom key HMAC-H(salt, input key material). An empty salt stands for H's output length
     /// of zero bytes, as the RFC says.
-    #[NoDiscard, Since("0.3.0")]
-    export let extract = func<H: StreamingDigest<H>>(salt: uint8[list], input_key: uint8[list]) -> uint8[list] {
+    .[NoDiscard, Since("0.3.0")]
+    export let extract = func<H: StreamingDigest<H>>(salt: List<uint8>, input_key: List<uint8>) -> List<uint8> {
         crypto_policy.require(Algorithm.Hkdf);
-        last key = salt.length == 0 ? words.zeros(H.output_length()) : salt;
+        last key = if (salt.length == 0) words.zeros(H.output_length()) else salt;
         return hmac.mac<H>(key, input_key);
     };
 
     /// @brief `length` bytes of output keying material from the pseudorandom key and the info label. A length
     /// above 255 times H's output length traps with "invalid argument: HKDF output too long".
-    #[NoDiscard, Since("0.3.0")]
-    export let expand = func<H: StreamingDigest<H>>(prk: uint8[list], info: uint8[list], length: int) -> uint8[list] {
+    .[NoDiscard, Since("0.3.0")]
+    export let expand = func<H: StreamingDigest<H>>(prk: List<uint8>, info: List<uint8>, length: int) -> List<uint8> {
         crypto_policy.require(Algorithm.Hkdf);
         if (length < 0 || length > 255 * H.output_length()) {
             trap_with_message("invalid argument: HKDF output too long");
         }
-        let out: uint8[list] = new;
-        let previous: uint8[list] = new;
+        let out: List<uint8> = new;
+        let previous: List<uint8> = new;
         let counter = 1;
         while (out.length < length) {
             let mac = new hmac.Hmac<H>(prk);
@@ -46,9 +46,9 @@ export let Hkdf = module (
     };
 
     /// @brief `expand(extract(salt, input_key), info, length)`.
-    #[NoDiscard, Since("0.3.0")]
-    export let derive = func<H: StreamingDigest<H>>(salt: uint8[list], input_key: uint8[list], info: uint8[list],
-        length: int) -> uint8[list] {
+    .[NoDiscard, Since("0.3.0")]
+    export let derive = func<H: StreamingDigest<H>>(salt: List<uint8>, input_key: List<uint8>, info: List<uint8>,
+        length: int) -> List<uint8> {
         let prk = extract<H>(salt, input_key);
         last out = expand<H>(prk, info, length);
         words.wipe(prk);
@@ -56,7 +56,7 @@ export let Hkdf = module (
     };
 
     /// @brief `expand` with the UTF-8 bytes of a text label as the info.
-    #[NoDiscard, Since("0.3.0")]
-    export let expand_label = func<H: StreamingDigest<H>>(prk: uint8[list], label: string, length: int) -> uint8[list] =>
+    .[NoDiscard, Since("0.3.0")]
+    export let expand_label = func<H: StreamingDigest<H>>(prk: List<uint8>, label: string, length: int) -> List<uint8> =>
         expand<H>(prk, words.utf8(label), length);
 );

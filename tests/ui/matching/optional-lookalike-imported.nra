@@ -1,0 +1,9 @@
+// An enum of the program named Optional, imported under that name: its
+// `None` is a present value of `Optional?`, so the arm after it still sees
+// an optional subject (E0403), and a nil subject reaches that arm.
+import { Optional } from Lib.Kinds;
+const use = func(o: Optional) -> int => 1;
+const f = func(x: Optional?) -> int => match (x) {
+    Optional.None => 1,
+    _ => use(x),
+};

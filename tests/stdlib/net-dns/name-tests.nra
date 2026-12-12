@@ -1,9 +1,9 @@
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let names = import:Std.Net.Dns.Name;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let wire = import:Std.Net.Dns.Wire;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Dns.Name as names;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Net.Dns.Wire as wire;
 
 // Domain names: text form, label limits, and the wire codec with compression (RFC 1035 sections 2.3.4, 4.1.4).
 let NameTests = module (
@@ -58,8 +58,8 @@ let NameTests = module (
 
     // RFC 1035 section 4.1.4: F.ISI.ARPA at offset 20, FOO.F.ISI.ARPA at 40 (FOO then a pointer to 20), ARPA at 64
     // (a pointer to 26), and the root at 92.
-    let rfc1035_example = func -> uint8[list] {
-        last message: uint8[list] = new;
+    let rfc1035_example = func -> List<uint8> {
+        last message: List<uint8> = new;
         for (let i = 0; i < 93; i++) {
             message.append(0);
         }
@@ -122,27 +122,27 @@ let NameTests = module (
 
     export let test_pointer_loops_and_forward_pointers_rejected = func {
         // A pointer to itself.
-        last self_loop: uint8[list] = new;
+        last self_loop: List<uint8> = new;
         self_loop.append(192);
         self_loop.append(0);
         test.assert_err<names.DnsName>(new wire.WireReader(self_loop).read_name());
         // A forward pointer: offset 0 points to 2, where a valid name lies.
-        last forward = test.assert_ok<uint8[list]>(hex.decode("c002016100"));
+        last forward = test.assert_ok<List<uint8>>(hex.decode("c002016100"));
         test.assert_err<names.DnsName>(new wire.WireReader(forward).read_name());
         // Two pointers pointing at each other: 0 -> 2 is forward, 2 -> 0 then loops.
-        last mutual = test.assert_ok<uint8[list]>(hex.decode("0161c000"));
+        last mutual = test.assert_ok<List<uint8>>(hex.decode("0161c000"));
         // From offset 0: label "a" then a pointer to 0, which is not before the run start 0.
         test.assert_err<names.DnsName>(new wire.WireReader(mutual).read_name());
         // A label running past the end, and a reserved label type (01xxxxxx).
-        test.assert_err<names.DnsName>(new wire.WireReader(test.assert_ok<uint8[list]>(hex.decode("0561"))).read_name());
-        test.assert_err<names.DnsName>(new wire.WireReader(test.assert_ok<uint8[list]>(hex.decode("4000"))).read_name());
+        test.assert_err<names.DnsName>(new wire.WireReader(test.assert_ok<List<uint8>>(hex.decode("0561"))).read_name());
+        test.assert_err<names.DnsName>(new wire.WireReader(test.assert_ok<List<uint8>>(hex.decode("4000"))).read_name());
         // An empty input.
         test.assert_err<names.DnsName>(new wire.WireReader(new).read_name());
     };
 
     export let test_expanded_name_over_255_rejected = func {
         // Four 63-byte labels, ending in the root: 257 bytes once expanded.
-        last message: uint8[list] = new;
+        last message: List<uint8> = new;
         for (let n = 0; n < 4; n++) {
             message.append(63);
             for (let i = 0; i < 63; i++) {

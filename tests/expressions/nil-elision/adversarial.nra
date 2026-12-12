@@ -1,0 +1,167 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+.Immutable
+let Node = class (
+    export last value: int = 17;
+);
+
+let Holder = class (
+    export let item: Node? = nil;
+
+    export let clear = func {
+        item = nil;
+    };
+);
+
+let State = module (
+    export let item: Node? = new Node();
+
+    export let clear = func {
+        item = nil;
+    };
+);
+
+const reassign = func(node: Node? = nil) -> int {
+    let item = node;
+    if (item) {
+        console.println("{}", item.value);
+        item = nil;
+        return (item as Node).value;  // trap: reassignment
+    }
+    return 0;
+};
+
+const loop_ = func(node: Node) -> int {
+    let item: Node? = node;
+    if (!item) {
+        return 0;
+    }
+    for (let index = 0; ; item = nil) {
+        if (index == 1) {
+            return (item as Node).value;  // trap: loop
+        }
+        console.println("{}", (item as Node).value);
+        index += 1;
+        continue;
+    }
+};
+
+const capture = func -> int {
+    let item: Node? = nil;
+    let read = new func -> int => (item as Node).value;  // trap: closure
+    item = new Node();
+    console.println("{}", (item as Node).value);
+    return read();
+};
+
+const alias = func -> int {
+    let holder = new Holder();
+    holder.item = new Node();
+    let other = holder;
+    if (holder.item) {
+        other.clear();
+        return (holder.item as Node).value;  // trap: alias
+    }
+    return 0;
+};
+
+const read_destroyed = func -> int {
+    let holder = new Holder();
+    last saved: Holder? = holder;
+    if (saved) {
+        destroy holder;
+        return if (saved.item == nil) 0 else 1;  // trap: destroyed
+    }
+    return 0;
+};
+
+const mutate_field = func -> int {
+    let holder = new Holder();
+    holder.item = new Node();
+    if (holder.item) {
+        holder.item = nil;
+        return (holder.item as Node).value;  // trap: mutable-field
+    }
+    return 0;
+};
+
+const read_global = func -> int {
+    if (State.item) {
+        State.clear();
+        return (State.item as Node).value;  // trap: global
+    }
+    return 0;
+};
+
+const require_item = func(item: Node? = nil) -> int {
+    if (!item) {
+        trap_with_message("missing item");  // trap: explicit-guard
+    }
+    return item.value;
+};
+
+const read_generic = func<T: Node>(item: T) -> int => item.value;
+
+const choose = func(present: bool) -> Node? => if (present) new Node() else nil;
+
+const read_contract = func(item: Node?) -> int => (item as Node).value;  // trap: task-argument
+
+const task_argument = func -> int {
+    scope {
+        let child = spawn read_contract(nil);
+        return child.join();
+    }
+};
+
+const task_result = func -> int {
+    scope {
+        let child = spawn choose(false);
+        let item = child.join();
+        return (item as Node).value;  // trap: task-result
+    }
+};
+
+const run_case = func(mode: string) -> int {
+    if (mode == "reassignment") {
+        return reassign(new Node());
+    }
+    if (mode == "loop") {
+        return loop_(new Node());
+    }
+    if (mode == "closure") {
+        return capture();
+    }
+    if (mode == "alias") {
+        return alias();
+    }
+    if (mode == "destroyed") {
+        return read_destroyed();
+    }
+    if (mode == "mutable-field") {
+        return mutate_field();
+    }
+    if (mode == "global") {
+        return read_global();
+    }
+    if (mode == "explicit-guard") {
+        return require_item(nil);
+    }
+    if (mode == "generic") {
+        return read_generic<Node>(choose(false) as Node);  // trap: generic
+    }
+    if (mode == "task-argument") {
+        return task_argument();
+    }
+    if (mode == "task-result") {
+        return task_result();
+    }
+    trap_with_message("unknown case");
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{}", run_case(args[0]));
+        return program.ExitCode.Ok;
+    };
+);

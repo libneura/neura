@@ -1,0 +1,10 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-component-borrow.nra:6:11
+  |
+6 |     bump(&p.x);
+  |           ^^^
+  |           - this has type P?, which may be absent
+  |
+  = help: a test does not make this borrowable: it narrows reads of p, and a borrow of a component reaches the optional itself; borrow a copy and assign it back, as in 'if (p != nil) { let copy = p; ...; p = copy; }'
+
+For more information about this error, try `neura explain E0592`.

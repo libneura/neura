@@ -1,0 +1,9 @@
+error[E0595]: static field 'retries' of type int32 needs an initializer
+ --> $DIR/static-without-initializer.nra:2:23
+  |
+2 |     export static let retries: int;
+  |                       ^^^^^^^ int32 is never absent, so it has no value to start with
+  |
+  = help: give it a value here, or declare it with an optional type, 'int32?', to start absent
+
+For more information about this error, try `neura explain E0595`.

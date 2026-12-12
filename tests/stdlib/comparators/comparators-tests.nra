@@ -1,14 +1,14 @@
-let bools = import:Std.Core.Bool;
-let cell = import:Std.Core.Cell;
-let comparators = import:Std.Core.Comparators;
-let int32s = import:Std.Core.Int32;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Core.Bool as bools;
+import Std.Core.Cell as cell;
+import Std.Core.Comparators as comparators;
+import Std.Core.Int32 as int32s;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 let ComparatorsTests = module (
     // Insertion sort by a comparator, so the tests see the order it defines.
-    let sorted = func(input: int[list], c: func(int, int) -> ordering.Ordering) -> int[list] {
-        let output: int[list] = new;
+    let sorted = func(input: List<int>, c: func(int, int) -> ordering.Ordering) -> List<int> {
+        let output: List<int> = new;
         for (let value in input) {
             output.append(value);
             let i = output.length - 1;
@@ -22,7 +22,7 @@ let ComparatorsTests = module (
         return output;
     };
 
-    let text = func(values: int[list]) -> string {
+    let text = func(values: List<int>) -> string {
         return values.to_string();
     };
 

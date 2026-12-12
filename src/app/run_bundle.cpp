@@ -5,7 +5,10 @@
 
 #include "app/project.hpp"
 
+#include "cli/http_client_options.hpp"
 #include "cli/tool.hpp"
+#include "platform/environment.hpp"
+#include "platform/text.hpp"
 #include "project/files.hpp"
 #include "tooling/json.hpp"
 
@@ -16,10 +19,8 @@
 
 #ifdef _WIN32
 #include "platform/console.hpp"
-#include "platform/environment.hpp"
 #include "platform/error.hpp"
 #include "platform/process.hpp"
-#include "platform/text.hpp"
 #else
 #include <unistd.h>
 #endif
@@ -88,12 +89,13 @@ std::optional<fs::path> on_path(const std::string& name) {
 }
 #endif
 
-int exec(std::vector<std::string> arguments, std::ostream& err) {
+int exec(std::vector<std::string> arguments, [[maybe_unused]] TargetKind kind, std::ostream& err) {
 #ifdef _WIN32
     // Windows has no exec: the host runs as a child in a kill-on-close job,
-    // so it ends with this process, and its exit status is returned. Console
-    // events reach both processes; this one ignores them and lets the host
-    // decide (W10, W32).
+    // so it and its descendants end with this process. The server host
+    // shares this console and handles events itself. Keep the tool's own
+    // console handler for Electron, whose GUI does not share this console:
+    // cancelling this tool closes Electron's job (W10, W31, W32).
     std::cout.flush();
     std::cerr.flush();
     platform::Spawn spawn;
@@ -105,7 +107,8 @@ int exec(std::vector<std::string> arguments, std::ostream& err) {
     }
     spawn.arguments = std::move(arguments);
     spawn.job = platform::JobMode::kill_on_close;
-    platform::ignore_console_events();
+    spawn.new_process_group = kind == TargetKind::Desktop;
+    if (kind == TargetKind::Server) platform::ignore_console_events();
     std::error_code error;
     auto host = platform::Process::start(spawn, error);
     if (!host) {
@@ -175,6 +178,27 @@ std::optional<std::vector<std::string>> server_command(const VerifiedBundle& bun
         switch (capability) {
         case Capability::Fs: command.emplace_back("--allow-fs"); break;
         case Capability::Net: command.emplace_back("--allow-net"); break;
+        case Capability::HttpClient: {
+            // The http_client_origins requirement scopes the grant, to the
+            // bundle's connect list or to no origin when it has none. The
+            // operator's arguments may withdraw a scoped grant but not widen it.
+            const auto& manifest = bundle.manifest();
+            if (!manifest.requirements.contains("http_client_origins")) {
+                command.push_back(cli::http_client_option(nullptr));
+                break;
+            }
+            const auto connect = manifest.origins.find("connect");
+            const std::vector<std::string> none;
+            command.push_back(cli::http_client_option(connect == manifest.origins.end() ? &none : &connect->second));
+            for (const auto& argument : arguments) {
+                if (cli::widens_http_client(argument)) {
+                    err << "neura run: " << argument << " cannot widen the bundle's HTTP client origin list; "
+                        << "only --deny-http-client may follow --\n";
+                    return std::nullopt;
+                }
+            }
+            break;
+        }
         case Capability::Env: command.emplace_back("--allow-env"); break;
         default: break;
         }
@@ -187,19 +211,21 @@ std::optional<std::vector<std::string>> server_command(const VerifiedBundle& bun
 std::optional<std::vector<std::string>> desktop_command(const fs::path& root, const std::vector<std::string>& arguments,
                                                        std::ostream& err) {
     std::optional<fs::path> engine;
-    if (const char* env = std::getenv("NEURA_DESKTOP_ENGINE"); env && *env) engine = fs::path(env);
+    if (const auto env = platform::get_env("NEURA_DESKTOP_ENGINE"); env && !env->empty())
+        engine = platform::path_from_utf8(*env);
     else if (const auto installed = install_prefix() / "lib/neura/desktop/electron" / tool::executable_file("electron");
-             fs::exists(installed))
+             fs::is_regular_file(installed))
         engine = installed;
     fs::path host = install_prefix() / "share/neura/hosts/desktop/main.js";
     if (!fs::exists(host)) host = install_prefix() / "hosts/desktop/main.js";
-    if (const char* env = std::getenv("NEURA_DESKTOP_HOST"); env && *env) host = fs::path(env) / "main.js";
-    if (!engine || !fs::exists(*engine)) {
+    if (const auto env = platform::get_env("NEURA_DESKTOP_HOST"); env && !env->empty())
+        host = platform::path_from_utf8(*env) / "main.js";
+    if (!engine || !fs::is_regular_file(*engine)) {
         err << "neura run: the desktop engine target component is not installed: set NEURA_DESKTOP_ENGINE to the "
                "pinned Electron 45.3.3 executable\n";
         return std::nullopt;
     }
-    if (!fs::exists(host)) {
+    if (!fs::is_regular_file(host)) {
         err << "neura run: the desktop host is not installed at " << display_path(host)
             << " (set NEURA_DESKTOP_HOST to the directory holding main.js)\n";
         return std::nullopt;
@@ -209,20 +235,15 @@ std::optional<std::vector<std::string>> desktop_command(const fs::path& root, co
     return command;
 }
 
-} // namespace
-
-std::optional<std::vector<std::string>> host_command(const fs::path& directory, const std::vector<std::string>& arguments,
-                                                    std::ostream& err, bool allow_dev) {
+VerifiedBundle verify_host_bundle(const fs::path& directory, bool allow_dev) {
     BundleVerification verification;
     verification.supported_requirements = supported_requirements();
     verification.allow_dev = allow_dev;
-    auto bundle = verify_bundle_directory(directory, verification);
-#ifdef _WIN32
-    if (bundle.manifest().kind == TargetKind::Desktop) {
-        err << "neura run: " << windows_desktop_unavailable << '\n';
-        return std::nullopt;
-    }
-#endif
+    return verify_bundle_directory(directory, verification);
+}
+
+std::optional<std::vector<std::string>> host_command(const VerifiedBundle& bundle, const fs::path& directory,
+                                                    const std::vector<std::string>& arguments, std::ostream& err) {
     const auto root = fs::canonical(directory);
     switch (bundle.manifest().kind) {
     case TargetKind::Web:
@@ -236,13 +257,21 @@ std::optional<std::vector<std::string>> host_command(const fs::path& directory, 
     return std::nullopt;
 }
 
+} // namespace
+
+std::optional<std::vector<std::string>> host_command(const fs::path& directory, const std::vector<std::string>& arguments,
+                                                    std::ostream& err, bool allow_dev) {
+    return host_command(verify_host_bundle(directory, allow_dev), directory, arguments, err);
+}
+
 int run_bundle(const fs::path& directory, const std::vector<std::string>& arguments, std::ostream& out,
                std::ostream& err) {
     (void)out;
     try {
-        auto command = host_command(directory, arguments, err, false);
+        const auto bundle = verify_host_bundle(directory, false);
+        auto command = host_command(bundle, directory, arguments, err);
         if (!command) return 1;
-        return exec(std::move(*command), err);
+        return exec(std::move(*command), bundle.manifest().kind, err);
     } catch (const Diagnostic& diagnostic) {
         print_diagnostic(err, diagnostic);
         return 1;

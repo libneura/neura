@@ -1,0 +1,10 @@
+// A deferred `last` binding assigned in a loop by a multiple assignment
+// (E0442).
+const f = func() -> int {
+    last a: int;
+    let b = 0;
+    while (b < 3) {
+        a, b = 1, b + 1;
+    }
+    return b;
+};

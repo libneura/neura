@@ -101,6 +101,24 @@ public:
 
 enum class MigrateMode { Manual, OnStart };
 
+// The bound on one string or blob value, and on one statement's text, that a
+// program's own pool (neura run, neura test) has unless --sql-pool
+// <name>.max_value_bytes sets another, up to the maximum. A server host's
+// pools have the bound its worker channel can carry instead
+// (docs/runtime/Sql.md, "Memory bounds").
+// The least is 1 KiB: SQLite raises a smaller value bound to its own minimum,
+// and the host's own statements must fit the bound on statement text.
+inline constexpr std::size_t min_max_value_bytes = 1024;
+inline constexpr std::size_t default_max_value_bytes = 16 * 1024 * 1024;
+inline constexpr std::size_t max_max_value_bytes = 64 * 1024 * 1024;
+// The bound on the memory SQLite holds in the whole host process, for every
+// pool and connection together: sql.memory_bytes for neura-server-host,
+// --sql-memory-bytes for neura run and neura test. SQLite's soft limit, at
+// which page caches give memory back, is half of it.
+inline constexpr std::uint64_t min_memory_bytes = 8ull * 1024 * 1024;
+inline constexpr std::uint64_t default_memory_bytes = 256ull * 1024 * 1024;
+inline constexpr std::uint64_t max_memory_bytes = 16ull * 1024 * 1024 * 1024;
+
 struct PoolConfig {
     std::string name;
     // sqlite:<path>, sqlite::memory:, or a postgresql:// or postgres:// URI
@@ -113,6 +131,10 @@ struct PoolConfig {
     std::chrono::seconds acquire_timeout{5};  // S-10 seconds
     std::size_t page_rows = 1000;             // S-11
     std::size_t page_bytes = 1000 * 1000;     // below the worker channel's C-2 frame
+    // The longest string or blob a statement may build, bind or read, and
+    // the longest statement text (SQLite's SQLITE_LIMIT_LENGTH and
+    // SQLITE_LIMIT_SQL_LENGTH); longer is TooLarge.
+    std::size_t max_value_bytes = default_max_value_bytes;
     std::optional<std::filesystem::path> migrations;
     MigrateMode migrate = MigrateMode::Manual;
 
@@ -153,6 +175,13 @@ private:
 
 // Parses `--sql-pool name=url`; throws std::runtime_error with the reason.
 PoolConfig parse_pool_option(std::string_view text);
+// The process's bound on SQLite's memory from its setting's text; `key`
+// names the setting in the error.
+std::uint64_t parse_memory_bytes(std::string_view key, std::string_view text);
+// Sets the process's bound on SQLite's memory, for every pool, open or
+// opened later. Throws when SQLite was started in this process without its
+// memory statistics, so no bound could apply.
+void set_memory_bytes(std::uint64_t bytes);
 // Applies one configuration key below `sql.<pool>.`: url, password,
 // password_env, max_connections, max_waiting, acquire_timeout, page_rows,
 // migrations, migrate. Throws with the reason.
@@ -226,7 +255,9 @@ private:
 // pool that does not open, or a failed migration.
 class LocalSql {
 public:
-    explicit LocalSql(const std::vector<std::string>& options);
+    // `memory_bytes` is --sql-memory-bytes, the process's bound on SQLite's
+    // memory, when given.
+    explicit LocalSql(const std::vector<std::string>& options, const std::optional<std::string>& memory_bytes = {});
     ~LocalSql();
     nvm::SqlExchange* exchange() { return session_.get(); }
 

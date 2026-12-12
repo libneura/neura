@@ -1,0 +1,14 @@
+// A .ThreadSafe monitor that borrows its own field (E0609): the tag promises
+// that tasks may share its instances, and a borrowed field keeps them apart.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+.ThreadSafe
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,15 +18,12 @@ namespace neura {
 //
 // Nothing here is stored. Every fact is derived from a declaration, its type,
 // the tree of a body and the result summaries of PurityAnalysis, and checked
-// against them; no attribute, node field or .nir record carries one. Class
-// reference policy provenance is reserved for the class-hook milestone and
-// has no encoding here.
+// against them; no attribute, node field or .nir record carries one.
 //
-// No stage calls these functions yet and none rejects a program. The change
-// that enforces the region rules turns a finding into a diagnostic, on
-// lowering and again on the specialized, linked program. Until then the
-// analyses run in tests only, and the survey test lists what the repository's
-// programs would have to migrate.
+// check_storage() turns every finding into a diagnostic (E0451, E0452,
+// E0453 and E0479). The source loader runs it on the lowered program, and
+// every driver that specializes runs it again on the specialized, linked
+// program, before the optimizer.
 //
 // Values are tracked by origin: an array that a block creates (it belongs to
 // that block, or to the loop iteration that runs it), the parameter, global or
@@ -54,6 +52,16 @@ std::string_view describe_storage_class(StorageClass storage);
 // array it holds belongs to a block (see ArrayCreation). Nothing for any
 // other kind of symbol.
 std::optional<StorageClass> storage_class(const IrProgram& program, SymbolId symbol);
+
+// What the storage check follows in a value of `type`: whether it is or holds
+// an array, and whether it is or holds a primitive reference (&T), through
+// tuples, array elements, enum payloads (decided per group of enums that hold
+// one another) and type arguments. For tests of that walk.
+struct HeldStorage {
+    bool array = false;
+    bool reference = false;
+};
+HeldStorage held_storage(const IrProgram& program, const IrType& type);
 
 // -- Owners of fresh arrays --------------------------------------------------
 
@@ -103,6 +111,11 @@ enum class StorageStage {
     Lowered,     // as lowering produces it; generic declarations are the only copy
     Specialized, // after specialize(); generic declarations stay but are skipped
 };
+
+// The original array allocations retained by a ListPointer. The converter
+// uses ordinary managed heap operations for these sites, so every alias
+// sees the same storage for the collection's full lifetime.
+std::set<const IrNode*> retained_view_arrays(const IrProgram& program);
 
 // Every creation in the bodies of `program`, in body order and, within a body,
 // in evaluation order. Closure and reference classes that lowering and
@@ -181,10 +194,16 @@ enum class EscapeKind : std::uint8_t {
     ReferenceCapturedByClosure,  // a reference to a local or parameter, captured by a closure
     ReferenceRetainedByCall,     // such a reference, passed to a call that retains it
     ArrayInLongerLivedElement,   // stored in an array element with a longer or unknown lifetime
+    ArrayBacksManagedView,       // a ListPointer backing site cannot be proved to leave the region
     ArrayRetainedByCall,         // passed to a callee that may retain the value elsewhere
     ClosureNeedsOwnership,      // a capturing function value escapes its activation
     BoundNeedsOwnership,        // a bound receiver escapes its activation
     GeneratorNeedsOwnership,    // a capturing generator escapes its activation (E0479)
+    ArrayInBoxedPayload,        // kept in the heap box of a recursive enum's payload
+    ReferenceInListElement,     // a borrow of frame storage stored in a list element (E0452)
+    ReferenceInBoxedPayload,    // a borrow of frame storage kept in a recursive enum's payload box (E0452)
+    ReferenceAssignedToOuterBinding, // a borrow of an inner block's local kept in an outer binding (E0452)
+    ReferenceInLongerLivedElement,   // a borrow stored in an array element that outlives it (E0452)
 };
 
 std::string_view describe_escape_kind(EscapeKind kind);
@@ -205,6 +224,12 @@ struct StorageEscape {
     SymbolId symbol = no_symbol;
     // Where the value goes: the field, global or outer binding.
     SymbolId target = no_symbol;
+    // The type of the value that escapes, which may hold the array or the
+    // borrow rather than be one.
+    IrType value_type{};
+    // Whether the value is a borrow of an element or a component, a box
+    // that the function's frame holds whatever holds the place.
+    bool view = false;
 };
 
 // Every escape in the bodies of `program`, in body order. `stage` says whether

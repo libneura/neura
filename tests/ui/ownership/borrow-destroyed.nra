@@ -1,0 +1,13 @@
+// E0462 (default-deny): an operation the check does not list, here destroy,
+// is not given the lent target.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        destroy point;
+    });
+};

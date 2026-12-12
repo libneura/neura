@@ -1,9 +1,9 @@
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
-let groups = import:Std.Concurrent.WorkerGroup;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
-let test = import:Std.Test;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Concurrent.WorkerGroup as groups;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
+import Std.Test as test;
 
 // A small service taken through the phase 3 gate (Concurrency.md section
 // 16): a bounded queue sheds overload, a slow dependency is timed out, and
@@ -12,7 +12,7 @@ let test = import:Std.Test;
 // schedules, none of which may change an answer.
 let ServiceTests = module (
     // One request: how long the dependency takes, and where the answer goes.
-    let Request = enum (Ask { id: int, delay_ms: int64, reply: channels.Sender<int> });
+    const Request = enum (Ask { id: int, delay_ms: int64, reply: channels.Sender<int> });
 
     // What the body of a group counts: a body cannot reassign a binding it captures.
     let Tally = class (
@@ -51,7 +51,7 @@ let ServiceTests = module (
     };
 
     // The answers that are waiting, added up, and how many there are.
-    let collect = func(answers: channels.Receiver<int>) -> [int, int] {
+    let collect = func(answers: channels.Receiver<int>) -> (int, int) {
         let sum = 0;
         let count = 0;
         let more = true;
@@ -66,24 +66,24 @@ let ServiceTests = module (
                 },
             }
         }
-        return [sum, count];
+        return (sum, count);
     };
 
     export let test_a_slow_dependency_is_timed_out = func() -> void {
-        let [reply, answers, closer] = channels.open<int>(8);
+        let (reply, answers, closer) = channels.open<int>(8);
         groups.with_workers<Request>(2, 4, handle, func(group: groups.WorkerGroup<Request>) -> void {
             group.submit(Request.Ask { id: 1, delay_ms: 10, reply: reply });
             group.submit(Request.Ask { id: 2, delay_ms: 200, reply: reply });
             group.submit(Request.Ask { id: 3, delay_ms: 20, reply: reply });
         });
-        let [sum, count] = collect(answers);
+        let (sum, count) = collect(answers);
         test.assert_equal_int32(3, count);
         // 11: answered. 22: timed out. 31: answered.
         test.assert_equal_int32(11 + 22 + 31, sum);
     };
 
     export let test_overload_is_shed_and_shutdown_drains_the_queue = func() -> void {
-        let [reply, answers, closer] = channels.open<int>(8);
+        let (reply, answers, closer) = channels.open<int>(8);
         let tally = new Tally();
         groups.with_workers<Request>(2, 2, handle, func(group: groups.WorkerGroup<Request>) -> void {
             // Eight requests arrive before a worker has taken any: the
@@ -103,7 +103,7 @@ let ServiceTests = module (
         });
         test.assert_equal_int32(2, tally.accepted);
         test.assert_equal_int32(6, tally.shed);
-        let [sum, count] = collect(answers);
+        let (sum, count) = collect(answers);
         test.assert_equal_int32(2, count);
         test.assert_equal_int32(11 + 21, sum);
     };

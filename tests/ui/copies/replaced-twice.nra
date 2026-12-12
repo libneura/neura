@@ -1,4 +1,4 @@
 // A field is replaced once (edge case 47).
-let User = record (id: int64, name: string, active: bool);
-let user = new User(7, "Ada", true);
-let copy = new with(user) { name: "a", name: "b" };
+const User = record (id: int64, name: string, active: bool);
+let user = User(7, "Ada", true);
+let copy = with(user) { name: "a", name: "b" };

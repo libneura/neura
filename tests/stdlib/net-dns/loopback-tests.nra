@@ -1,16 +1,16 @@
 // test-options: --allow-net
 // host-dependent-counts: the kernel decides how the framed bytes are split between reads
-let duration = import:Std.Time.Duration;
-let ip_addr = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let system = import:Std.Net.Dns.SystemResolver;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import Std.Net.Core.IpAddr as ip_addr;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Net.Dns.SystemResolver as system;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // DNS over TCP framing (RFC 1035 section 4.2.2) over real loopback sockets, in one task: the server side writes
 // its framed response first (the kernel buffers it), then the client exchanges, then the server reads the query.
@@ -25,11 +25,11 @@ let LoopbackTests = module (
         last response = messages.response_to(query, messages.RcodeNoError);
         response.answers.append(new messages.ResourceRecord(query.question().name, messages.TypeA, messages.ClassIn,
             300, messages.RecordData.A(ipv4.of(192, 0, 2, 1))));
-        test.assert_ok<unit.Unit>(server.write(tcp_dns.frame(test.assert_ok<uint8[list]>(messages.encode(response)))));
+        test.assert_ok<unit.Unit>(server.write(tcp_dns.frame(test.assert_ok<List<uint8>>(messages.encode(response)))));
         last answer = test.assert_ok<messages.Message>(tcp_dns.exchange_on(client.read, client.write, query));
         test.assert_equal<int>(4660, answer.header.id);
         test.assert_equal_string("www.example.com. 300 IN A 192.0.2.1", answer.answers[0].to_string());
-        last received = test.assert_ok<uint8[list]>(tcp_dns.read_framed(server.read));
+        last received = test.assert_ok<List<uint8>>(tcp_dns.read_framed(server.read));
         last decoded = test.assert_ok<messages.Message>(messages.decode(received));
         test.assert(decoded.question().equals(query.question()));
         test.assert_ok<unit.Unit>(client.close());
@@ -38,9 +38,9 @@ let LoopbackTests = module (
     };
 
     export let test_system_resolver_finds_localhost = func {
-        last any = test.assert_ok<ip_addr.IpAddr[list]>(system.resolve("localhost", system.AnyFamily));
+        last any = test.assert_ok<List<ip_addr.IpAddr>>(system.resolve("localhost", system.AnyFamily));
         test.assert(any.length > 0);
-        last v4 = test.assert_ok<ip_addr.IpAddr[list]>(system.resolve("localhost", system.Ipv4Only));
+        last v4 = test.assert_ok<List<ip_addr.IpAddr>>(system.resolve("localhost", system.Ipv4Only));
         last loopback = test.assert_ok<ip_addr.IpAddr>(ip_addr.parse("127.0.0.1"));
         let found = false;
         for (let address in v4) {
@@ -48,6 +48,6 @@ let LoopbackTests = module (
         }
         test.assert(found);
         // A name under the reserved .invalid top-level domain never exists (RFC 6761 section 6.4).
-        test.assert_err<ip_addr.IpAddr[list]>(system.resolve("no-such-host.invalid", system.AnyFamily));
+        test.assert_err<List<ip_addr.IpAddr>>(system.resolve("no-such-host.invalid", system.AnyFamily));
     };
 );

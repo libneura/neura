@@ -1,15 +1,18 @@
 // test-options: --gpu=off --deny-all --max-steps 2000000000
-let certs = import:Std.Crypto.Pki.Certificate;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let sev = import:Std.Crypto.Enclave.SevSnp;
-let test = import:Std.Test;
-let time = import:Std.Time.Instant;
-let uint64s = import:Std.Core.UInt64;
-let vectors = import:SevSnpVectors;
+import Std.Crypto.Pki.Certificate as certs;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Crypto.Enclave.SevSnp as sev;
+import Std.Test as test;
+import Std.Time.Instant as time;
+import Std.Core.UInt64 as uint64s;
+import SevSnpVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 let SevSnpTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_milan_report_and_vendor_chain = func {
         last row = vectors.milan;
@@ -32,6 +35,11 @@ let SevSnpTests = module (
         test.assert(report.hash_code() == test.assert_ok(sev.parse(bytes)).hash_code());
     };
 
+    /// @brief Asserts that verification failed with exactly this error.
+    let refused = func(expected: string, result: Result<sev.Report>) {
+        test.assert_equal_string(expected, test.assert_err(result).to_string());
+    };
+
     export let test_evidence_rejections = func {
         last row = vectors.milan;
         last vcek = decode(row[1]);
@@ -43,20 +51,28 @@ let SevSnpTests = module (
         let measurement = decode(row[6]);
         last tcb = test.assert_ok(uint64s.parse(row[7]));
         // The public sample allows debugging. It must fail with the default policy.
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb));
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb + 1, true));
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ask, at, data, measurement, tcb, true));
+        last claims = "Custom(crypto.sev_snp: the report does not meet the expected claims or guest policy)";
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb));
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb + 1, true));
+        refused("Custom(crypto.sev_snp: the VCEK is not chained through the provisioned ASK)",
+            sev.verify(bytes, vcek, ask, ask, at, data, measurement, tcb, true));
         data[0] = data[0] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
         data[0] = data[0] ^ 1;
         measurement[0] = measurement[0] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused(claims, sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
         measurement[0] = measurement[0] ^ 1;
+        // A signed byte of the report body, then a byte of the chip ID that the VCEK is bound to.
         bytes[192] = bytes[192] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused("Custom(crypto.sev_snp: the VCEK report signature is invalid)",
+            sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
         bytes[192] = bytes[192] ^ 1;
         bytes[416] = bytes[416] ^ 1;
-        let _ = test.assert_err(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        refused("Custom(crypto.sev_snp: the VCEK does not match this report's chip, product and reported TCB)",
+            sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
+        // Unchanged, the same evidence is accepted.
+        bytes[416] = bytes[416] ^ 1;
+        let _ = test.assert_ok(sev.verify(bytes, vcek, ask, ark, at, data, measurement, tcb, true));
     };
 
     export let test_structural_rejections = func {
@@ -69,5 +85,39 @@ let SevSnpTests = module (
         bytes.append(0);
         let _ = test.assert_err(sev.parse(bytes));
         let _ = test.assert_err(sev.parse(new));
+    };
+
+    let parse_error = func(e: Error) -> string {
+        match (e) {
+            Error.Parse { kind, offset, message } => {
+                return kind.to_string() + " at " + offset.to_string() + ": " + message;
+            },
+            _ => {
+                test.fail("expected a Parse error");
+            },
+        }
+        return "";
+    };
+
+    // Path validation reads each certificate from its encoding. An AMD Milan ASK, which only the Milan CA parser
+    // accepts, is read by that parser; an encoding that neither parser accepts is the strict parser's Parse error.
+    export let test_validation_reads_a_milan_ca_from_its_encoding = func {
+        last row = vectors.milan;
+        last vcek = test.assert_ok(certs.parse(decode(row[1])));
+        let _ = test.assert_err(certs.parse(decode(row[2])));
+        last ask = test.assert_ok(sev.parse_milan_ca(decode(row[2])));
+        last ark = test.assert_ok(sev.parse_milan_ca(decode(row[3])));
+        let validation = new paths.ValidationOptions(time.of_epoch_seconds(test.assert_ok(int64s.parse(row[4])), 0));
+        validation.strict_profile = false;
+        last path = test.assert_ok(paths.validate(vcek, new([ask]), new([ark]), validation));
+        test.assert(path.chain.length == 3);
+        test.assert(path.chain[1].equals(ask));
+        // The ASK's subject common name "SEV-Milan" starts at byte 363; "SEV-Milaz" names no Milan CA.
+        test.assert(ask.der_bytes[371] == 110);
+        ask.der_bytes[371] = 122;
+        last strict = parse_error(test.assert_err(certs.parse(ask.der_bytes)));
+        last milan = parse_error(test.assert_err(sev.parse_milan_ca(ask.der_bytes)));
+        test.assert(strict != milan);
+        test.assert_equal_string(strict, parse_error(test.assert_err(paths.validate(vcek, new([ask]), new([ark]), validation))));
     };
 );

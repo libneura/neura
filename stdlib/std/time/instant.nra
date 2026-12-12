@@ -1,39 +1,43 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let duration = import:Std.Time.Duration;
-let hashing = import:Std.Core.Hash;
-let local_date = import:Std.Time.LocalDate;
-let local_date_time = import:Std.Time.LocalDateTime;
-let local_time = import:Std.Time.LocalTime;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Time.Duration as duration;
+import Std.Core.Hash as hashing;
+import Std.Core.Int64 as int64s;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
+import Std.Time.ZoneOffset as zone_offset;
 
 /// @brief A point on the UTC time line: int64 seconds since 1970-01-01T00:00:00Z and a nanosecond adjustment
 /// from 0 through 999,999,999 (Stdlib.md section 12.1).
 ///
 /// Leap seconds are ignored, as in POSIX time. Arithmetic is checked: a result beyond int64 seconds traps with
-/// reason 1.
-/// @see [Std.Time.Instant](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Instant)
-#Since("0.1.0")
+/// reason 1. The `checked_` members return `None` instead, and the `saturating_` members clamp to `Min` or `Max`
+/// (an instant) or to `Duration.Min` or `Duration.Max` (a difference), for times a program does not control,
+/// such as a date a peer sent.
+/// @see [Std.Time.Instant](https://github.com/libneura/neura/wiki/Stdlib-Time-Instant)
+.Since("0.1.0")
 export let Instant = module (
     /// @brief An immutable point on the UTC timeline, normalized to whole seconds and a nonnegative fraction.
-    #[Final, NoDiscard, Immutable, ThreadSafe]
-    export let Instant = class implements Comparable<Instant> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const Instant = class implements Comparable<Instant> (
         /// @brief The whole-second offset from the Unix epoch.
         export last epoch_seconds: int64;
         /// @brief The nanosecond fraction within the epoch second: 0 through 999,999,999.
         export last nanos: int;
 
         /// @brief Stores whole seconds and an already-normalized nanosecond adjustment.
-        export let init = func(epoch_seconds: int64, nanos: int) {
+        export const init = func(epoch_seconds: int64, nanos: int) {
             instance.epoch_seconds = epoch_seconds;
             instance.nanos = nanos;
         };
 
         /// @brief Milliseconds since the epoch, rounded toward negative infinity.
-        #Pure
-        export let to_epoch_millis = func -> int64 {
+        .Pure
+        export const to_epoch_millis = func -> int64 {
             last millis = (nanos / 1000000) as int64;
             if (epoch_seconds < 0) {
                 // Keeps the partial product in range when the sum is.
@@ -43,8 +47,8 @@ export let Instant = module (
         };
 
         /// @brief Adds a duration and normalizes the nanosecond fraction, borrowing or carrying as needed.
-        #Pure
-        export let plus = func(span: duration.Duration) -> Instant {
+        .Pure
+        export const plus = func(span: duration.Duration) -> Instant {
             last total = span.to_nanos();
             last whole = epoch_seconds + calendar.floor_div(total, calendar.NanosPerSecond);
             last part = (nanos as int64) + calendar.floor_mod(total, calendar.NanosPerSecond);
@@ -55,8 +59,8 @@ export let Instant = module (
         };
 
         /// @brief Subtracts a duration without negating it first, then normalizes the fraction.
-        #Pure
-        export let minus = func(span: duration.Duration) -> Instant {
+        .Pure
+        export const minus = func(span: duration.Duration) -> Instant {
             last total = span.to_nanos();
             last whole = epoch_seconds - calendar.floor_div(total, calendar.NanosPerSecond);
             last part = (nanos as int64) - calendar.floor_mod(total, calendar.NanosPerSecond);
@@ -66,9 +70,94 @@ export let Instant = module (
             return new(whole, part as int);
         };
 
+        /// @brief This instant plus `span`, or `None` when the result is beyond int64 seconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export const checked_plus = func(span: duration.Duration) -> Instant? {
+            last total = span.to_nanos();
+            // Both parts are small: |carry| is below 2^34, so only the last addition can overflow.
+            let carry = calendar.floor_div(total, calendar.NanosPerSecond);
+            let part = (nanos as int64) + calendar.floor_mod(total, calendar.NanosPerSecond);
+            if (part >= calendar.NanosPerSecond) {
+                carry++;
+                part -= calendar.NanosPerSecond;
+            }
+            return match (int64s.checked_add(epoch_seconds, carry)) {
+                Optional.Some(whole) => Optional<Instant>.Some(new Instant(whole, part as int)),
+                Optional.None => Optional<Instant>.None,
+            };
+        };
+
+        /// @brief This instant minus `span`, or `None` when the result is beyond int64 seconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export const checked_minus = func(span: duration.Duration) -> Instant? {
+            last total = span.to_nanos();
+            let carry = calendar.floor_div(total, calendar.NanosPerSecond);
+            let part = (nanos as int64) - calendar.floor_mod(total, calendar.NanosPerSecond);
+            if (part < 0) {
+                carry++;
+                part += calendar.NanosPerSecond;
+            }
+            return match (int64s.checked_sub(epoch_seconds, carry)) {
+                Optional.Some(whole) => Optional<Instant>.Some(new Instant(whole, part as int)),
+                Optional.None => Optional<Instant>.None,
+            };
+        };
+
+        /// @brief This instant plus `span`, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export const saturating_plus = func(span: duration.Duration) -> Instant => match (checked_plus(span)) {
+            Optional.Some(moment) => moment,
+            Optional.None => if (span.is_negative()) Min else Max,
+        };
+
+        /// @brief This instant minus `span`, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export const saturating_minus = func(span: duration.Duration) -> Instant => match (checked_minus(span)) {
+            Optional.Some(moment) => moment,
+            Optional.None => if (span.is_negative()) Max else Min,
+        };
+
+        /// @brief This instant minus `other`, or `None` when the difference does not fit a Duration (about 292
+        /// years either way).
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export const checked_duration_since = func(other: Instant) -> duration.Duration? {
+            // Seconds that differ by more than 2^34 cannot fit; testing that first keeps the subtraction in range.
+            last loose: int64 = 17179869184;
+            if ((epoch_seconds >= 0 && other.epoch_seconds < epoch_seconds - loose)
+                || (epoch_seconds < 0 && other.epoch_seconds > epoch_seconds + loose)) {
+                return Optional<duration.Duration>.None;
+            }
+            let whole = epoch_seconds - other.epoch_seconds;
+            let part = ((nanos - other.nanos) as int64);
+            if (whole > 0 && part < 0) {
+                whole--;
+                part += calendar.NanosPerSecond;
+            } else if (whole < 0 && part > 0) {
+                whole++;
+                part -= calendar.NanosPerSecond;
+            }
+            // The parts now share a sign; the whole seconds of a Duration are at most 9,223,372,036 either way, so
+            // the product is within int64 and only the sum can leave it.
+            if (whole > 9223372036 || whole < -9223372036) {
+                return Optional<duration.Duration>.None;
+            }
+            return match (int64s.checked_add(whole * calendar.NanosPerSecond, part)) {
+                Optional.Some(count) => Optional<duration.Duration>.Some(duration.of_nanos(count)),
+                Optional.None => Optional<duration.Duration>.None,
+            };
+        };
+
+        /// @brief This instant minus `other`, clamped to `Duration.Min` or `Duration.Max`.
+        .[Pure, Since("0.3.1")]
+        export const saturating_duration_since = func(other: Instant) -> duration.Duration =>
+            match (checked_duration_since(other)) {
+                Optional.Some(span) => span,
+                Optional.None => if (compare_to(other) == Ordering.Less) duration.Min else duration.Max,
+            };
+
         /// @brief This instant minus `other`. Traps (reason 1) when the difference does not fit a Duration.
-        #Pure
-        export let duration_since = func(other: Instant) -> duration.Duration {
+        .Pure
+        export const duration_since = func(other: Instant) -> duration.Duration {
             let whole = epoch_seconds - other.epoch_seconds;
             let part = ((nanos - other.nanos) as int64);
             // Moves a second between the parts when their signs differ, so
@@ -85,8 +174,8 @@ export let Instant = module (
 
         /// @brief Traps with "invalid argument: date out of range" when the local date is outside years
         /// -999,999 through 999,999.
-        #Pure
-        export let to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime {
+        .Pure
+        export const to_local = func(offset: zone_offset.ZoneOffset) -> local_date_time.LocalDateTime {
             last local_seconds = epoch_seconds + (offset.total_seconds as int64);
             last day = local_date.of_epoch_day(calendar.floor_div(local_seconds, calendar.SecondsPerDay));
             last second_of_day = calendar.floor_mod(local_seconds, calendar.SecondsPerDay);
@@ -95,50 +184,58 @@ export let Instant = module (
         };
 
         /// @brief Orders instants by epoch second and then by nanosecond adjustment.
-        #Pure
-        export let compare_to = func(other: Instant) -> Ordering {
+        .Pure
+        export const compare_to = func(other: Instant) -> Ordering {
             if (epoch_seconds != other.epoch_seconds) {
-                return if (epoch_seconds < other.epoch_seconds) -> Ordering.Less else -> Ordering.Greater;
+                return if (epoch_seconds < other.epoch_seconds) Ordering.Less else Ordering.Greater;
             }
             if (nanos < other.nanos) {
                 return Ordering.Less;
             }
-            return if (nanos > other.nanos) -> Ordering.Greater else -> Ordering.Equal;
+            return if (nanos > other.nanos) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of epoch seconds and nanosecond adjustments.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not moment: Instant) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is moment: Instant) {
                 return false;
             }
             return epoch_seconds == moment.epoch_seconds && nanos == moment.nanos;
         };
 
         /// @brief Combines the hashes of the seconds and nanosecond adjustment.
-        #Pure
-        export let.override hash_code = func -> uint32 {
+        .Pure
+        export override const hash_code = func -> uint32 {
             return hashing.combine(hashing.combine(17, hashing.of_int64(epoch_seconds)), nanos.hash_code());
         };
 
         /// @brief YYYY-MM-DDTHH:MM:SS, a fraction of 3, 6, or 9 digits (the shortest that is exact) when the
         /// nanoseconds are not zero, then Z. Years outside 0000 through 9999 have a sign and at least four
         /// digits; every int64 second count has a text.
-        #Pure
-        export let.override to_string = func -> string {
-            let [year, month, day] = calendar.civil_of(calendar.floor_div(epoch_seconds, calendar.SecondsPerDay));
+        .Pure
+        export override const to_string = func -> string {
+            let (year, month, day) = calendar.civil_of(calendar.floor_div(epoch_seconds, calendar.SecondsPerDay));
             last second_of_day = calendar.floor_mod(epoch_seconds, calendar.SecondsPerDay);
             last time_of_day = second_of_day * calendar.NanosPerSecond + (nanos as int64);
-            return calendar.date_text(year, month, day) .. "T" .. calendar.time_text(time_of_day) .. "Z";
+            return calendar.date_text(year, month, day) + "T" + calendar.time_text(time_of_day) + "Z";
         };
     );
 
     /// @brief The Unix epoch, 1970-01-01T00:00:00Z.
     export const Epoch: Instant = new Instant(0, 0);
 
+    /// @brief The latest instant: the largest int64 second count and 999,999,999 nanoseconds.
+    .Since("0.3.1")
+    export const Max: Instant = new Instant(9223372036854775807, 999999999);
+
+    /// @brief The earliest instant: the most negative int64 second count and zero nanoseconds.
+    .Since("0.3.1")
+    export const Min: Instant = new Instant(-9223372036854775807 - 1, 0);
+
     /// @brief `nanos` may be any int: whole seconds in it move into the seconds, and a negative remainder
     /// borrows one.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_epoch_seconds = func(seconds: int64, nanos: int) -> Instant {
         last adjustment = nanos as int64;
         last whole = seconds + calendar.floor_div(adjustment, calendar.NanosPerSecond);
@@ -146,7 +243,7 @@ export let Instant = module (
     };
 
     /// @brief Converts a signed millisecond count into normalized epoch seconds and nanoseconds.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_epoch_millis = func(millis: int64) -> Instant {
         last part = calendar.floor_mod(millis, 1000) * 1000000;
         return new(calendar.floor_div(millis, 1000), part as int);
@@ -157,15 +254,15 @@ export let Instant = module (
     ///
     /// Years are -999,999 through 999,999. Errors are those of LocalDate.parse and LocalTime.parse for the date
     /// and time, then those of ZoneOffset.parse for the offset.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<Instant> {
         last scan = new calendar.Scanner(text);
-        let [year, month, day] = calendar.read_date(scan);
+        let (year, month, day) = calendar.read_date(scan);
         scan.expect(84, "'T'");
         last time_of_day = calendar.read_time(scan);
         last offset = calendar.read_offset(scan);
         scan.finish();
-        return result.Result<Instant>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<Instant>.Err(scan.failure());
         last whole = calendar.floor_div(time_of_day, calendar.NanosPerSecond);
         last seconds = calendar.epoch_day_of(year, month, day) * calendar.SecondsPerDay + whole - (offset as int64);
         return result.Result<Instant>.Ok(new Instant(seconds, (time_of_day - whole * calendar.NanosPerSecond) as int));

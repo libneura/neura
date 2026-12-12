@@ -1,0 +1,13 @@
+error[E0911]: the constructor of 'Origin' is internal to its library
+  --> $DIR/internal-implicit-constructor.nra:7:18
+   |
+ 7 | let Zero = class:shapes.Origin ();
+   |                  ^^^^^^^^^^^^^ used outside the library that declares it
+  ::: $DIR/acme/shapes.nra:14:9
+   |
+14 |         .Internal
+   |         --------- 'init' is marked internal here
+   |
+   = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories
+
+For more information about this error, try `neura explain E0911`.

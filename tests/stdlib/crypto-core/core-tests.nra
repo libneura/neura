@@ -1,16 +1,16 @@
 // test-options: --gpu=off
-let.promote _ = import:Std.Crypto.Algorithm;
-let constant_time = import:Std.Crypto.Core.ConstantTime;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.Core.Secret;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.Core.SecretKey;
-let.promote _ = import:Std.Crypto.SymmetricKey;
-let test = import:Std.Test;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.ConstantTime as constant_time;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.Core.Secret;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.Core.SecretKey;
+import * from Std.Crypto.SymmetricKey;
+import Std.Test as test;
 
 // A primitive class used only as a key's algorithm type.
 let Marker = class (
-    export let.override to_string = func -> string => "Marker";
+    export override let to_string = func -> string => "Marker";
 );
 
 let CoreTests = module (
@@ -49,7 +49,7 @@ let CoreTests = module (
     };
 
     export let test_secret_bytes_redacts_copies_and_wipes = func {
-        let source: uint8[list] = new([9, 8, 7]);
+        let source: List<uint8> = new([9, 8, 7]);
         let secret = new SecretBytes(source);
         source[0] = 0;
         test.assert_equal_int32(9, secret.expose()[0] as int);
@@ -68,8 +68,8 @@ let CoreTests = module (
     };
 
     export let test_generic_secret = func {
-        let bytes: uint8[list] = new([5, 6]);
-        let secret = new Secret<uint8[list]>(bytes, zero_bytes);
+        let bytes: List<uint8> = new([5, 6]);
+        let secret = new Secret<List<uint8>>(bytes, zero_bytes);
         test.assert_equal_string("Secret(<redacted>)", secret.to_string());
         test.assert_equal_int32(6, secret.expose()[1] as int);
         secret.wipe();
@@ -105,7 +105,7 @@ let CoreTests = module (
         test.assert(!crypto_policy.allowed_by(fips, Algorithm.Sha1));
         test.assert(!crypto_policy.allowed_by(fips, Algorithm.Hpke));
         test.assert(crypto_policy.allowed_by(fips, Algorithm.OsEntropy));
-        test.assert(not crypto_policy.allowed_by(fips, Algorithm.HardwareEntropy));
+        test.assert(!crypto_policy.allowed_by(fips, Algorithm.HardwareEntropy));
         last cnsa = crypto_policy.Policy.Cnsa2_0;
         test.assert(crypto_policy.allowed_by(cnsa, Algorithm.Aes256Gcm));
         test.assert(crypto_policy.allowed_by(cnsa, Algorithm.Sha384));
@@ -114,7 +114,7 @@ let CoreTests = module (
         test.assert(crypto_policy.allowed_by(cnsa, Algorithm.MlKem1024));
         test.assert(!crypto_policy.allowed_by(cnsa, Algorithm.MlKem768));
         test.assert(crypto_policy.allowed_by(cnsa, Algorithm.OsEntropy));
-        test.assert(not crypto_policy.allowed_by(cnsa, Algorithm.HardwareEntropy));
+        test.assert(!crypto_policy.allowed_by(cnsa, Algorithm.HardwareEntropy));
     };
 
     export let test_set_policy = func {

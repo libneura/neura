@@ -1,7 +1,7 @@
-let random = import:Std.Random.Random;
-let reference = import:ReferenceUtf8;
-let test = import:Std.Test;
-let utf8s = import:Std.Encoding.Utf8;
+import Std.Random.Random as random;
+import ReferenceUtf8 as reference;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8s;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Utf8.validate runs
 // the neura.encoding.utf8_validate kernel; ReferenceUtf8 (support/) is the
@@ -9,7 +9,7 @@ let utf8s = import:Std.Encoding.Utf8;
 // sequence of up to two bytes, on every lead byte followed by every
 // boundary of the continuation ranges, and on seeded random bytes.
 let Utf8KernelOracle = module (
-    let agree = func(bytes: uint8[list]) {
+    let agree = func(bytes: List<uint8>) {
         test.assert_equal_int32(reference.validate(bytes), utf8s.validate(bytes));
     };
 
@@ -29,7 +29,7 @@ let Utf8KernelOracle = module (
     // the edges of the continuation ranges (Unicode Table 3-7), cut short
     // and followed by more text.
     export let test_edge_corpus = func {
-        let edges: uint8[list] = new([0, 127, 128, 143, 144, 159, 160, 191, 192, 255]);
+        let edges: List<uint8> = new([0, 127, 128, 143, 144, 159, 160, 191, 192, 255]);
         for (let lead = 192; lead < 256; lead++) {
             for (let second in edges) {
                 for (let third in edges) {
@@ -44,9 +44,9 @@ let Utf8KernelOracle = module (
     // Seeded random bytes, mostly valid text with errors mixed in.
     export let test_seeded_random = func {
         let source = random.seeded(20261111);
-        let valid: uint8[list][list] = new([new([97]), new([195, 169]), new([226, 130, 172]), new([240, 159, 152, 128]), new([10]), new([127])]);
+        let valid: List<List<uint8>> = new([new([97]), new([195, 169]), new([226, 130, 172]), new([240, 159, 152, 128]), new([10]), new([127])]);
         for (let round = 0; round < 300; round++) {
-            let bytes: uint8[list] = new;
+            let bytes: List<uint8> = new;
             let count = source.next_int_below(40);
             for (let i = 0; i < count; i++) {
                 if (source.next_int_below(8) == 0) {

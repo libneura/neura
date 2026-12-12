@@ -11,6 +11,7 @@ when the browser runtime, a browser, Node, the server host or the server example
 
 import argparse
 import http.client
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -92,16 +93,21 @@ def proxy_for(port, forwarded):
 
 
 def main():
+    host_check.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path, help='builds the front end')
     parser.add_argument('--server-neura', type=Path, help='builds the server image (default: --neura)')
     parser.add_argument('--server-source', type=Path, default=ROOT / 'examples/server/hello-server.nra')
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
-    parser.add_argument('--browser', action='append', default=[], help='chromium or firefox executable')
+    host_check.add_browser_arguments(parser)
     args = parser.parse_args()
     server_neura = (args.server_neura or args.neura).resolve()
-    server_host = server_neura.parent / 'neura-server-host'
-    browsers = [browser for browser in args.browser if shutil.which(browser)]
+    server_host = server_neura.parent / ('neura-server-host.exe' if os.name == 'nt' else 'neura-server-host')
+    try:
+        browsers = host_check.found_browsers(args)
+    except host_check.BrowsersMissing as error:
+        print(f'FAIL {error}', file=sys.stderr)
+        return 1
     missing = [what for what, present in (
         (f'{args.wasm}/nvm.wasm (the wasm-runtime preset)', (args.wasm / 'nvm.wasm').exists()),
         ('a browser', bool(browsers)), ('node', bool(shutil.which('node'))),
@@ -147,7 +153,7 @@ def main():
                         raise SystemExit(f'{server_host} did not listen on {port}')
                     time.sleep(0.1)
             for browser in browsers:
-                version = subprocess.check_output([browser, '--version'], text=True, timeout=10).strip()
+                version = host_check.browser_version(browser)
                 forwarded = []
                 report = host_check.run_browser(browser, bundle, timeout=120, handler=proxy_for(port, forwarded))
                 if 'error' in report:

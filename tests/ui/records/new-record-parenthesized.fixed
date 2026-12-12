@@ -1,0 +1,5 @@
+// A parenthesized 'new R(...)' (E0585): the error points at 'new', and the fix
+// removes 'new' and the blanks after it, leaving the parentheses.
+const R = record (x: int = 7);
+const f = func() -> int { let b = (R(2)).x; return b; };
+const g = func() -> int { let c = (  R(3)); return c.x; };

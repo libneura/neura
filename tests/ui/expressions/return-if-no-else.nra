@@ -1,5 +1,5 @@
-// A `return if` needs a final `else` (docs/design/Expressions030.md, Return
-// forms, edge case 49): E0264 where `else` was expected.
+// The retired `return if` without a final `else` is E0279 without a fix,
+// where `else` was expected.
 let pick = func(c: bool) -> int {
     return if (c) -> 1;
 };

@@ -1,21 +1,21 @@
 // Spawns whose handle is discarded next to spawns that are joined: the
 // scope still waits for the discarded tasks, and their numbers are used.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let tick = func(label: string, repeat: int) {
+const tick = func(label: string, repeat: int) {
     for (let i: int = 0; i < repeat; i++) {
         console.print_line(label + " " + i.to_string());
     }
 };
 
-let value = func(label: string, result: int) -> int {
+const value = func(label: string, result: int) -> int {
     tick(label, 2);
     return result;
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             spawn tick("detached one", 3);
             let joined = spawn value("joined", 7);

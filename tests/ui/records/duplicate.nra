@@ -1,2 +1,2 @@
 // Two components with one name (edge case 17).
-let P = record (x: int, x: int);
+const P = record (x: int, x: int);

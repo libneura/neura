@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Net.Tls.TlsConnector`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Net.Tls.TlsConnector`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -18,22 +18,24 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TlsConnector** · [`export let TlsConnector = class implements Connector<SocketAddr, TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L28)
-  Dials `address()` and completes a TLS client handshake for each `connect`. Tagged `#Final`.
-- **TlsConnector.TlsConnector** · [`export last config: TlsConfig`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L32)
+- **TlsConnector** · [`export const TlsConnector = class implements Connector<SocketAddr, TlsStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L26)
+  Dials `address()` and completes a TLS client handshake for each `connect`.
+- **TlsConnector.TlsConnector** · [`export last config: TlsConfig`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L30)
   The client configuration.
-- **TlsConnector.TlsConnector** · [`export let init = func(address: SocketAddr, client: TlsConfig)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L36)
+- **TlsConnector.TlsConnector** · [`export const init = func(address: SocketAddr, client: TlsConfig)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L34)
   A connector for `address`. A server configuration traps with "invalid argument: a TLS connector needs a client configuration".
-- **TlsConnector.TlsConnector** · [`export let address = func -> SocketAddr`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L45)
+- **TlsConnector.TlsConnector** · [`export const address = func -> SocketAddr`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L43)
   The address this connector dials.
-- **TlsConnector.TlsConnector** · [`export let connect = func -> Result<TlsStream>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L49)
-  Opens a TLS stream to `address()`; fails with Unsupported in a build without TLS. Tagged `#NoDiscard`.
-- **TlsConnector.TlsConnector** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L67)
+- **TlsConnector.TlsConnector** · [`export const connect = func -> Result<TlsStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L47)
+  Opens a TLS stream to `address()`; fails with Unsupported in a build without TLS. Tagged `.NoDiscard`.
+- **TlsConnector.TlsConnector** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L65)
   Text such as "TlsConnector(192.0.2.1:443)".
-- **TlsConnector** · [`export let version_code = func(version: TlsVersion) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L72)
-  The host's version number: 12 or 13. Tagged `#Pure`.
+- **TlsConnector** · [`export let version_code = func(version: TlsVersion) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-connector.nra#L70)
+  The host's version number: 12 or 13. Tagged `.Pure`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
 
-The contract of this module is [section 11.4 `Std.Net`](Stdlib-Design#114-stdnet) of the standard library specification, under its package, together with the module's source comments. This module was added in 0.3.0 and is proposed: it was implemented by autonomous agents and awaits the owner's confirmation. A member marked `@stub` in the source traps as unsupported in 0.3.0. The design note [`docs/design/Net030.md`](https://github.com/Kayyo321/neura/blob/main/docs/design/Net030.md) in the repository records how each item of the networking specification is provided, the tests, and the host service each stub needs. The source and the [language status](Status) identify shipped behavior.
+An OpenSSL-enabled build connects with certificate and hostname or numeric-address verification. An explicit trust bundle or client credential file needs the file capability. The configured version range is always enforced.
+
+See [section 11.4 `Std.Net`](Stdlib-Design#114-stdnet) and the source comments for the complete module contract.

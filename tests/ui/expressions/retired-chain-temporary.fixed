@@ -1,0 +1,20 @@
+// E0292: a chain whose subject is read once (a call) keeps it in a
+// temporary declared before the statement, `const chain_subject = ...;`,
+// when the statement reads the subject first: a declaration, a `return`,
+// an expression statement and the first `if` of a chain of them. A name
+// already visible, or an earlier temporary of the block, gives the next
+// name.
+const next = func() -> int => 2;
+
+const declared = func() -> bool {
+    let chain_subject = 0;
+    const chain_subject2 = next();
+    let first = chain_subject2 == 1 || chain_subject2 == 2;
+    const chain_subject3 = next();
+    if (chain_subject3 != 3 && chain_subject3 != 4) {
+        return first;
+    } else {
+        const chain_subject4 = next();
+        return chain_subject4 < 0 || chain_subject4 < chain_subject;
+    }
+};

@@ -7,15 +7,20 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace neura::launcher {
 
 // Version 2 added the task settings to the policy, version 3 the stack cell
-// limit (NVR 1.7 storage regions). A reader accepts every version; a writer
-// writes the current one.
-inline constexpr std::uint32_t container_version = 3;
+// limit (NVR 1.7 storage regions), version 4 a scoped HTTP client grant, and
+// version 5 the ebpf capability, with a policy flag saying whether the origin
+// list follows. An executable without an origin list or ebpf still uses
+// version 3, and one with an origin list but no ebpf version 4.
+inline constexpr std::uint32_t unscoped_container_version = 3;
+inline constexpr std::uint32_t scoped_container_version = 4;
+inline constexpr std::uint32_t container_version = 5;
 inline constexpr std::uint32_t max_parallel_workers = 1'024;
 
 struct Policy {
@@ -46,19 +51,32 @@ struct Descriptor {
     std::string toolchain_version;
 };
 
-// Recognizes the footer magic. Call read_container to validate the contents.
+class CorruptContainerError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// Recognizes the footer magic at EOF or before a PE certificate table.
+// Malformed PE bounds throw CorruptContainerError.
 bool is_container(std::span<const std::uint8_t> bytes);
 
-// Validate the footer, checksum, and policy. Image validation is the
-// caller's responsibility. The file overload reads only the footer and payload.
+// Validate the footer, checksum, and policy. Image validation is the caller's
+// responsibility. The file overload reads only the metadata and payload.
 Container read_container(std::span<const std::uint8_t> bytes);
 Container read_container(const std::filesystem::path& path);
+
+// The version an executable with these capabilities is written with.
+inline std::uint32_t policy_version(const nvm::Capabilities& capabilities) {
+    return capabilities.ebpf ? container_version
+        : capabilities.http_client_origins ? scoped_container_version : unscoped_container_version;
+}
 
 // A launcher must contain exactly one well-formed descriptor.
 std::optional<Descriptor> read_descriptor(std::span<const std::uint8_t> bytes);
 
 // Write a sibling temporary file and replace the destination after all writes
-// succeed. The launcher and image spans are copied without modification.
+// succeed. A signed PE launcher is copied up to its certificate table, with
+// the Security directory entry and PE checksum cleared.
 void write_executable(const std::filesystem::path& path, std::span<const std::uint8_t> launcher,
                       std::span<const std::uint8_t> image, const Policy& policy);
 

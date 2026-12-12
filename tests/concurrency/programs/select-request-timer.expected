@@ -1,0 +1,3 @@
+case 1 (timer due first): timer Fired; timer Fired; 
+case 2 (request due first): request Ok; request Ok; 
+case 3: taken Ok, ready again Ok

@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let.promote _ = import:Std.Crypto.CryptographicPrimitive;
-let aes = import:Std.Crypto.Internal.Aes;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
+import * from Std.Crypto.Algorithm;
+import * from Std.Crypto.CryptographicPrimitive;
+import Std.Crypto.Internal.Aes as aes;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
 
 /// @brief The raw AES block cipher of FIPS 197 (Stdlib.md section 21.7). A building block, not a mode.
 ///
@@ -9,18 +9,18 @@ let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
 /// Std.Crypto.Symmetric for data. The library offers no ECB or CBC mode. The S-box is a table indexed by
 /// secret bytes, so this code is not constant-time on cached hardware, and the runtime promises no constant
 /// time anyway.
-/// @see [Std.Crypto.Symmetric.AesBlock](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Symmetric-AesBlock)
-#Since("0.3.0")
+/// @see [Std.Crypto.Symmetric.AesBlock](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Symmetric-AesBlock)
+.Since("0.3.0")
 export let AesBlock = module (
     /// @brief An expanded AES-128, AES-192 or AES-256 key.
-    #[Final, Since("0.3.0")]
-    export let AesBlock = class implements CryptographicPrimitive<AesBlock> (
+    .[Since("0.3.0")]
+    export const AesBlock = class implements CryptographicPrimitive<AesBlock> (
         let cipher: aes.Cipher;
         let alg: Algorithm = Algorithm.Aes256;
 
         /// @brief Expands a 16-, 24- or 32-byte key; another length traps. Checks the policy for Aes128,
         /// Aes192 or Aes256.
-        export let init = func(key: uint8[list]) {
+        export const init = func(key: List<uint8>) {
             if (key.length == 16) {
                 alg = Algorithm.Aes128;
             } else if (key.length == 24) {
@@ -31,26 +31,26 @@ export let AesBlock = module (
         };
 
         /// @brief `Aes128`, `Aes192` or `Aes256`.
-        export let algorithm = func -> Algorithm => alg;
+        export const algorithm = func -> Algorithm => alg;
 
         /// @brief The encryption of one 16-byte block; another length traps.
-        export let encrypt_block = func(block: uint8[list]) -> uint8[list] {
+        export const encrypt_block = func(block: List<uint8>) -> List<uint8> {
             check(block);
             return cipher.encrypt(block, 0);
         };
 
         /// @brief The decryption of one 16-byte block; another length traps.
-        export let decrypt_block = func(block: uint8[list]) -> uint8[list] {
+        export const decrypt_block = func(block: List<uint8>) -> List<uint8> {
             check(block);
             return cipher.decrypt(block, 0);
         };
 
-        let check = func(block: uint8[list]) {
+        const check = func(block: List<uint8>) {
             if (block.length != 16) {
                 trap_with_message("invalid argument: AES block must be 16 bytes");
             }
         };
 
-        export let.override to_string = func -> string => "AesBlock(<redacted>)";
+        export override const to_string = func -> string => "AesBlock(<redacted>)";
     );
 );

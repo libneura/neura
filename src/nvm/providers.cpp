@@ -1,15 +1,22 @@
 #include "provider_internal.hpp"
+#include "hpack_provider.hpp"
+#include "http_fetch_provider.hpp"
+#include "generation_internal.hpp"
 
 #include "nvr/format.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <climits>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
+#include <optional>
 #include <thread>
+#include <variant>
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 #include <cpuid.h>
@@ -19,16 +26,18 @@
 #include <intrin.h>
 #endif
 #ifndef _WIN32
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 #ifdef __linux__
-#include <filesystem>
+#include <fcntl.h>
 #include <linux/netlink.h>
+#include <pthread.h>
+#include <sys/socket.h>
 #include <sys/auxv.h>
 #include <sys/random.h>
-#include <sys/socket.h>
 #elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #include <sys/random.h>
 #elif defined(_WIN32)
@@ -39,8 +48,15 @@
 
 #include <bcrypt.h>
 #include <io.h>
-#include <optional>
+#include <mutex>
+#include <winioctl.h>
 #include <string_view>
+#if defined(__MINGW32__) && defined(_UCRT)
+// Some MinGW UCRT headers omit this declaration although libucrt exports it.
+// Keep the thread-local UCRT API; a process-global CRT alias is not equivalent.
+extern "C" _CRTIMP _invalid_parameter_handler __cdecl
+_set_thread_local_invalid_parameter_handler(_invalid_parameter_handler);
+#endif
 #endif
 
 namespace neura::nvm {
@@ -720,6 +736,119 @@ ResolvedPath resolve_path(std::string_view path, bool follow_last) {
 #endif
 }
 
+#ifndef _WIN32
+
+namespace {
+
+// The flags of a directory opened only to name entries below it: O_PATH on
+// Linux, which needs no read permission, as a path lookup needs none.
+#ifdef O_PATH
+constexpr int search_flags = O_PATH | O_DIRECTORY | O_CLOEXEC;
+#else
+constexpr int search_flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+#endif
+
+// Whether `name` in `directory` is a symbolic link now.
+bool is_link(int directory, const char* name) {
+    struct stat info {};
+    return ::fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 && S_ISLNK(info.st_mode);
+}
+
+} // namespace
+
+int provider::retry_openat(int directory, const char* name, int flags) {
+    for (;;) {
+        const int descriptor = ::openat(directory, name, flags | O_CLOEXEC, 0666);
+        if (descriptor >= 0 || errno != EINTR) return descriptor;
+    }
+}
+
+// The code of a failed open of `name` in `directory` with O_NOFOLLOW: a link
+// found where the resolution saw none was put there after the check, and
+// is refused as the escape it would be.
+std::uint32_t provider::nofollow_failure(int directory, const char* name, int error) {
+    if ((error == ELOOP || error == ENOTDIR || error == EMLINK) && is_link(directory, name)) {
+        return host_error::capability_denied;
+    }
+    return host_error::from_errno(error);
+}
+
+CheckedPath provider::check_path_at(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
+                                    const std::string& path, bool follow_last, bool walk) {
+    CheckedPath checked;
+    if (!capabilities.fs) {
+        checked.error = host_error::capability_denied;
+        return checked;
+    }
+    if (!usable_text(path)) {
+        checked.error = host_error::invalid_input;
+        return checked;
+    }
+    if (prefixes.empty()) {
+        if (!walk) return checked;
+        checked.name = path;
+        if (fs_checked_hook) fs_checked_hook(path);
+        return checked;
+    }
+    const auto resolved = resolve_path(path, follow_last);
+    if (resolved.error != 0) {
+        checked.error = resolved.error;
+        return checked;
+    }
+    const auto prefix = std::find_if(prefixes.begin(), prefixes.end(),
+                                     [&resolved](const ResolvedPath& granted) { return resolved.within(granted); });
+    if (prefix == prefixes.end()) {
+        checked.error = host_error::capability_denied;
+        return checked;
+    }
+    if (!walk) return checked;
+    if (fs_checked_hook) fs_checked_hook(resolved.text());
+    checked.restricted = true;
+    // The walk starts above the prefix, so that the prefix's own last
+    // component, which may be a file, is opened like the rest.
+    const std::size_t base = prefix->components.empty() ? 0 : prefix->components.size() - 1;
+    ResolvedPath above;
+    above.components.assign(prefix->components.begin(), prefix->components.begin() + static_cast<std::ptrdiff_t>(base));
+    checked.directory = retry_openat(AT_FDCWD, above.text().c_str(), search_flags);
+    if (checked.directory < 0) {
+        checked.error = host_error::from_errno(errno);
+        return checked;
+    }
+    if (base == resolved.components.size()) {
+        // The root itself, under the prefix "/".
+        checked.name = ".";
+        return checked;
+    }
+    for (std::size_t i = base; i + 1 < resolved.components.size(); ++i) {
+        const char* component = resolved.components[i].c_str();
+        const int next = retry_openat(checked.directory, component, search_flags | O_NOFOLLOW);
+        if (next < 0) {
+            checked.error = nofollow_failure(checked.directory, component, errno);
+            return checked;
+        }
+        ::close(checked.directory);
+        checked.directory = next;
+    }
+    checked.name = resolved.components.back();
+    return checked;
+}
+
+std::string CheckedPath::descriptor_path() const {
+    if (directory < 0) return name;
+#ifdef __linux__
+    return "/proc/self/fd/" + std::to_string(directory) + "/" + name;
+#elif defined(F_GETPATH)
+    std::string text(PATH_MAX, '\0');
+    if (::fcntl(directory, F_GETPATH, text.data()) != 0) return {};
+    text.resize(std::char_traits<char>::length(text.c_str()));
+    return text + "/" + name;
+#else
+    return {};
+#endif
+}
+
+#endif
+
 #ifdef _WIN32
 
 namespace {
@@ -958,74 +1087,211 @@ bool hardware_word(std::uint64_t&) { return false; }
 bool hardware_available() { return false; }
 #endif
 
-#ifdef __linux__
-// A virtual machine generation change: the vmgenid driver (Linux 5.18 and
-// later; ACPI "VM Generation ID" under QEMU, Hyper-V and VMware, or the
-// device tree "microsoft,vmgenid") sends a uevent carrying NEW_VMGENID=1 when
-// the machine is restored from a snapshot or cloned. The socket is opened
-// only when such a device exists; without one, nothing is listened to.
+#if defined(__linux__)
+// Detector availability depends on the running guest, never on build headers.
+// Serialize observations with fork so the child cannot inherit a held mutex.
+struct VmGeneration {
+    pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+    pid_t owner = ::getpid();
+    std::uint64_t epoch = 0;
+    std::optional<std::uint64_t> observed;
+    int clock = -2; // -2: probe on next call; -1: unavailable for this process.
+    int events = -2;
+    // Consecutive VMClock reads shorter than its header.
+    int short_reads = 0;
+};
+// A short VMClock read is retried like other read errors; this many in a row
+// mean the device never gives a whole header, and VMClock is not used.
+constexpr int vmclock_short_read_limit = 3;
+VmGeneration vm_generation;
+
+void prepare_generation_fork() { ::pthread_mutex_lock(&vm_generation.mutex); }
+void finish_generation_fork() { ::pthread_mutex_unlock(&vm_generation.mutex); }
+void reset_generation_descriptors() {
+    if (vm_generation.clock >= 0) ::close(vm_generation.clock);
+    if (vm_generation.events >= 0) ::close(vm_generation.events);
+    vm_generation.clock = vm_generation.events = -2;
+    vm_generation.short_reads = 0;
+}
+void child_generation_fork() {
+    vm_generation.owner = ::getpid();
+    ++vm_generation.epoch;
+    // A netlink queue shared with the parent would let one consume the other's
+    // restore notification. Each child opens its own queue on first use.
+    reset_generation_descriptors();
+    finish_generation_fork();
+}
+[[maybe_unused]] const int vm_generation_fork_hooks =
+    ::pthread_atfork(prepare_generation_fork, finish_generation_fork, child_generation_fork);
+
 int vm_generation_socket() {
-    static const int descriptor = [] {
-        namespace fs = std::filesystem;
-        bool present = false;
-        for (const char* driver : {"/sys/bus/acpi/drivers/vmgenid", "/sys/bus/platform/drivers/vmgenid"}) {
-            std::error_code error;
-            for (const auto& entry : fs::directory_iterator(driver, error)) {
-                if (entry.is_symlink(error) && entry.path().filename() != "module") present = true;
-            }
+    namespace fs = std::filesystem;
+    bool present = false;
+    for (const char* driver : {"/sys/bus/acpi/drivers/vmgenid", "/sys/bus/platform/drivers/vmgenid"}) {
+        std::error_code error;
+        fs::directory_iterator entry(driver, error), end;
+        while (!error && entry != end) {
+            if (entry->path().filename() != "module" && entry->is_symlink(error)) present = true;
+            entry.increment(error);
         }
-        if (!present) return -1;
-        const int socket = ::socket(AF_NETLINK, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT);
-        if (socket < 0) return -1;
-        sockaddr_nl address{};
-        address.nl_family = AF_NETLINK;
-        address.nl_groups = 1; // Kernel uevents.
-        if (::bind(socket, reinterpret_cast<sockaddr*>(&address), sizeof address) != 0) {
-            ::close(socket);
-            return -1;
-        }
-        return socket;
-    }();
-    return descriptor;
+    }
+    if (!present) return -1;
+    const int socket = ::socket(AF_NETLINK, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT);
+    if (socket < 0) return -1;
+    sockaddr_nl address{};
+    address.nl_family = AF_NETLINK;
+    address.nl_groups = 1;
+    if (::bind(socket, reinterpret_cast<sockaddr*>(&address), sizeof address) != 0) {
+        ::close(socket);
+        return -1;
+    }
+    return socket;
 }
 
-// How many VM generation uevents arrived since the last call.
-std::uint64_t vm_generation_events() {
-    const int socket = vm_generation_socket();
+std::uint64_t vm_generation_events(int socket) {
     if (socket < 0) return 0;
     std::uint64_t count = 0;
-    char message[8192];
-    for (;;) {
-        const auto got = ::recv(socket, message, sizeof message, MSG_DONTWAIT);
+    // Bounded even when unrelated uevents arrive continuously. Overflow or a
+    // truncated kernel event conservatively triggers a reseed as well.
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        char bytes[8192];
+        sockaddr_nl sender{};
+        iovec buffer{bytes, sizeof bytes};
+        msghdr message{};
+        message.msg_name = &sender;
+        message.msg_namelen = sizeof sender;
+        message.msg_iov = &buffer;
+        message.msg_iovlen = 1;
+        const auto got = ::recvmsg(socket, &message, MSG_DONTWAIT);
         if (got < 0 && errno == EINTR) continue;
+        if (got < 0 && errno == ENOBUFS) ++count;
         if (got <= 0) break;
-        if (vm_generation_uevent(std::string_view(message, static_cast<std::size_t>(got)))) ++count;
+        // Only the kernel (port ID zero), never another userspace sender.
+        if (message.msg_namelen != sizeof sender || sender.nl_family != AF_NETLINK || sender.nl_pid != 0) continue;
+        if ((message.msg_flags & MSG_TRUNC) != 0 ||
+            generation_internal::vmgenid_event(std::string_view(bytes, static_cast<std::size_t>(got)))) ++count;
     }
     return count;
 }
-#endif
 
-// The process generation for neura.process.generation: it grows by one in a
-// child created by fork (detected by a change of process ID) and, on Linux
-// with a vmgenid device, after each restore or clone of the virtual machine.
-// On Windows it is the constant 0 (W21): there is no fork, and Windows gives
-// user mode no notification of a new virtual machine generation, so a
-// restore is not detected.
-std::uint64_t process_generation() {
-#ifndef _WIN32
-    static std::atomic<std::uint64_t> generation{0};
+bool vmclock_unavailable(int error) {
+    return error == EACCES || error == EPERM || error == ENODEV || error == ENOENT;
+}
+
+HostCompletion process_generation() {
+    struct Lock {
+        Lock() { prepare_generation_fork(); }
+        ~Lock() { finish_generation_fork(); }
+    } lock;
+    // Keep this check even with atfork: syscall-level forks can bypass libc.
+    const pid_t now = ::getpid();
+    if (vm_generation.owner != now) {
+        vm_generation.owner = now;
+        ++vm_generation.epoch;
+        reset_generation_descriptors();
+    }
+    if (vm_generation.events == -2) vm_generation.events = vm_generation_socket();
+    vm_generation.epoch += vm_generation_events(vm_generation.events);
+    if (vm_generation.clock == -2) {
+        const int clock = ::open("/dev/vmclock0", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (clock >= 0 || vmclock_unavailable(errno)) vm_generation.clock = clock;
+    }
+    if (vm_generation.clock >= 0) {
+        std::array<unsigned char, generation_internal::vmclock_size> snapshot{};
+        // The kernel supplies a coherent snapshot with a bounded seqcount
+        // retry. pread starts at zero on the cached descriptor every time.
+        ssize_t size = ::pread(vm_generation.clock, snapshot.data(), snapshot.size(), 0);
+        if (size < 0 && errno == EINTR) size = ::pread(vm_generation.clock, snapshot.data(), snapshot.size(), 0);
+        if (size >= 0 && static_cast<std::size_t>(size) < generation_internal::vmclock_header_size) {
+            // Too short to tell the layout: transient unless it repeats.
+            if (++vm_generation.short_reads >= vmclock_short_read_limit) {
+                ::close(vm_generation.clock);
+                vm_generation.clock = -1;
+            }
+        } else if (size >= 0) {
+            vm_generation.short_reads = 0;
+            const auto observation = generation_internal::vmclock_generation(
+                std::span(snapshot).first(static_cast<std::size_t>(size)));
+            if (!observation.valid) {
+                // An unknown layout or version does not change between reads.
+                ::close(vm_generation.clock);
+                vm_generation.clock = -1;
+            } else if (observation.generation && vm_generation.observed != observation.generation) {
+                vm_generation.observed = observation.generation;
+                ++vm_generation.epoch;
+            }
+        } else if (vmclock_unavailable(errno)) {
+            ::close(vm_generation.clock);
+            vm_generation.clock = -1;
+        }
+    }
+    // A missing, unreadable or unrecognized VMClock sample leaves the PID and
+    // netlink detectors active. Other open and read errors (EMFILE, EIO) and
+    // a short read are retried on the next call, a short read only up to
+    // vmclock_short_read_limit times in a row.
+    return HostCompletion::ok(scalar(vm_generation.epoch));
+}
+#elif defined(_WIN32)
+HostCompletion process_generation() {
+    // vmgenerationcounter.h specifies this ABI. Older SDKs and some cross
+    // toolchains omit the header, so use its documented control code and POD.
+    // The IOCTL requires BOTH read and write access even in polling mode:
+    // https://learn.microsoft.com/en-us/windows/win32/hyperv_v2/virtual-machine-generation-identifier
+    constexpr DWORD read_generation = CTL_CODE(FILE_DEVICE_ACPI, 1, METHOD_BUFFERED,
+                                              FILE_READ_ACCESS | FILE_WRITE_ACCESS);
+    struct VmGenerationId {
+        ULONGLONG low;
+        ULONGLONG high;
+    };
+    static std::mutex mutex;
+    static std::optional<VmGenerationId> previous;
+    static std::uint64_t generation = 0;
+    const std::lock_guard lock(mutex);
+    const platform::UniqueFile device(::CreateFileW(L"\\\\.\\VmGenerationCounter",
+        GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!device) {
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+            error == ERROR_ACCESS_DENIED || error == ERROR_PRIVILEGE_NOT_HELD) {
+            if (previous) {
+                previous.reset();
+                ++generation;
+            }
+            return HostCompletion::ok(scalar(generation));
+        }
+        return fail(host_error::from_win32(error));
+    }
+    VmGenerationId observed{};
+    DWORD returned = 0;
+    if (!::DeviceIoControl(device.get(), read_generation, nullptr, 0, &observed, sizeof observed, &returned, nullptr)) {
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_ACCESS_DENIED || error == ERROR_PRIVILEGE_NOT_HELD) {
+            if (previous) {
+                previous.reset();
+                ++generation;
+            }
+            return HostCompletion::ok(scalar(generation));
+        }
+        return fail(host_error::from_win32(error));
+    }
+    if (returned != sizeof observed) return fail(host_error::other);
+    if (!previous || previous->low != observed.low || previous->high != observed.high) {
+        previous = observed;
+        ++generation;
+    }
+    return HostCompletion::ok(scalar(generation));
+}
+#else
+HostCompletion process_generation() {
     static std::atomic<long> owner{static_cast<long>(::getpid())};
+    static std::atomic<std::uint64_t> generation{0};
     const long now = static_cast<long>(::getpid());
     long seen = owner.load();
     if (seen != now && owner.compare_exchange_strong(seen, now)) generation.fetch_add(1);
-#ifdef __linux__
-    if (const auto events = vm_generation_events(); events != 0) generation.fetch_add(events);
-#endif
-    return generation.load();
-#else
-    return 0;
-#endif
+    return HostCompletion::ok(scalar(generation.load()));
 }
+#endif
 
 #ifdef _WIN32
 // Sleeps below the system timer's default period (15.6 ms), which
@@ -1046,18 +1312,6 @@ bool sleep_precisely(std::int64_t nanos) {
 #endif
 
 } // namespace
-
-bool vm_generation_uevent(std::string_view message) {
-    // NUL-separated fields: "change@/devices/...", then KEY=VALUE pairs.
-    while (!message.empty()) {
-        const auto end = message.find('\0');
-        const auto field = message.substr(0, end);
-        if (field == "NEW_VMGENID=1") return true;
-        if (end == std::string_view::npos) break;
-        message.remove_prefix(end + 1);
-    }
-    return false;
-}
 
 StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, ConsoleSource& input,
                                    Capabilities capabilities)
@@ -1239,7 +1493,7 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
 
     add(signature("neura.process.generation", {}, HostType(Kind::Unsigned, 64)), [this](const HostRequest&) {
         if (!capabilities_.entropy) return denied();
-        return HostCompletion::ok(scalar(process_generation()));
+        return process_generation();
     });
 
     add(signature("neura.entropy.fill", {int32()}, byte_list()), [this](const HostRequest& request) {
@@ -1280,8 +1534,35 @@ StandardServices::StandardServices(ConsoleSink& output, ConsoleSink& error, Cons
         add_overlapping(std::move(signature), std::move(handler), std::move(begin));
     };
     add_net_services(adder, overlap, *tables_, capabilities_);
-    add_socket_services(adder, *tables_, capabilities_);
-    add_tls_services(adder, *tables_, capabilities_);
+    add_socket_services(adder, overlap, *tables_, capabilities_, prefixes_);
+    add_handoff_services(adder, *tables_, capabilities_);
+    add_ebpf_services(adder, *tables_, capabilities_, prefixes_);
+    // A service added as it is given, overlapping and cancellable at its own
+    // version: the fetch and TLS services, and new services such as the
+    // seqpacket ones, which never had a form without cancellation.
+    const OverlapAdder fetch_adder = [this](HostSignature signature, FunctionService::Handler handler,
+                                          FunctionService::Begin begin) {
+        services_.push_back(std::make_unique<FunctionService>(std::move(signature), std::move(handler),
+                                                            std::move(begin), true));
+    };
+    add_seqpacket_services(adder, fetch_adder, *tables_, capabilities_, prefixes_);
+    add_tls_services(adder, fetch_adder, *tables_, capabilities_, prefixes_);
+    const QuicAdder quic_adder = [this](HostSignature signature, FunctionService::Handler handler,
+                                        BackgroundWork* work) {
+        auto service = std::make_unique<FunctionService>(std::move(signature), std::move(handler));
+        service->set_background(work);
+        services_.push_back(std::move(service));
+    };
+    const QuicOverlapAdder quic_overlap = [this](HostSignature signature, FunctionService::Handler handler,
+                                                 FunctionService::Begin begin, BackgroundWork* work) {
+        auto service = std::make_unique<FunctionService>(std::move(signature), std::move(handler), std::move(begin),
+                                                         true);
+        service->set_background(work);
+        services_.push_back(std::move(service));
+    };
+    add_quic_services(quic_adder, quic_overlap, *tables_, capabilities_, prefixes_);
+    add_http_fetch_services(fetch_adder, capabilities_);
+    add_hpack_services(adder);
     add_ffi_services(adder, *tables_, capabilities_);
 }
 
@@ -1298,6 +1579,11 @@ void StandardServices::add(HostSignature signature, FunctionService::Handler han
 
 void StandardServices::add_overlapping(HostSignature signature, FunctionService::Handler handler,
                                        FunctionService::Begin begin) {
+    if (signature.version >= 2) {
+        services_.push_back(std::make_unique<FunctionService>(std::move(signature), std::move(handler),
+                                                               std::move(begin), true));
+        return;
+    }
     auto cancellable = signature;
     cancellable.version = 2;
     services_.push_back(std::make_unique<FunctionService>(std::move(signature), handler, begin, false));
@@ -1312,7 +1598,11 @@ void StandardServices::register_all(HostRegistry& registry) {
 void StandardServices::end_run() {
     close_files(*tables_);
     close_tls(*tables_);
+    close_quic(*tables_);
+    // Before the sockets: a map holds references to sockets, not their IDs.
+    close_ebpf(*tables_);
     close_sockets(*tables_);
+    tables_->unadopted.clear();
     close_native(*tables_);
 }
 

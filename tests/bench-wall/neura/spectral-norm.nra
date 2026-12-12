@@ -3,12 +3,12 @@
 // + i + 1), truncated to n by n, by ten rounds of the power method on A^T A,
 // as a float64 bit pattern. The size is the first argument;
 // java/SpectralNorm.java prints the same line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Math.Math as math;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let SpectralNorm = module:program.Entry (
     let entry = func(i: int, j: int) -> float64 {
@@ -16,7 +16,7 @@ export let SpectralNorm = module:program.Entry (
     };
 
     // out = A v
-    let multiply = func(n: int, v: float64[list], out: float64[list]) {
+    let multiply = func(n: int, v: List<float64>, out: List<float64>) {
         for (let i = 0; i < n; i = i + 1) {
             let sum = 0.0;
             for (let j = 0; j < n; j = j + 1) {
@@ -27,7 +27,7 @@ export let SpectralNorm = module:program.Entry (
     };
 
     // out = A^T v
-    let multiply_transposed = func(n: int, v: float64[list], out: float64[list]) {
+    let multiply_transposed = func(n: int, v: List<float64>, out: List<float64>) {
         for (let i = 0; i < n; i = i + 1) {
             let sum = 0.0;
             for (let j = 0; j < n; j = j + 1) {
@@ -37,7 +37,7 @@ export let SpectralNorm = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let u = lists.filled<float64>(n, 1.0);
         let v = lists.filled<float64>(n, 0.0);

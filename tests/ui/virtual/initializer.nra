@@ -1,9 +1,9 @@
 // An override has no initializer (edge case 82).
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    export let.override label: string = "x";
-        | get.override: label;
+    export override let label: string = "x";
+        | override get: label;
 );

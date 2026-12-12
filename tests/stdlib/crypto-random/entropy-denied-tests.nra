@@ -1,8 +1,8 @@
 // test-options: --gpu=off --deny-entropy
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let test = import:Std.Test;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Test as test;
 
 // With --deny-entropy, the operating system's bytes fail with CapabilityDenied, and so does a generator seeded
 // from them.
@@ -26,5 +26,11 @@ let EntropyDeniedTests = module (
 
     export let test_drbg_from_entropy_denied = func {
         let _ = test.assert_err(drbg.from_entropy());
+    };
+
+    export let test_fork_generation_denied = func {
+        last failure = test.assert_err(entropy.try_fork_generation());
+        test.assert_equal_string("CapabilityDenied: process generation failed", error.message(failure));
+        let _ = test.assert_err(drbg.fork_safe());
     };
 );

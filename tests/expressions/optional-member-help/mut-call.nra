@@ -1,0 +1,8 @@
+// A `mut` method changes the optional's record in place: it is called on a
+// copy, which is assigned back.
+const P = record (let x: int, let y: int) (
+    export mut const inc = func() { x += 1; };
+);
+const run = func(p: P?) {
+    p.inc();
+};

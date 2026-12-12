@@ -380,7 +380,8 @@ with tempfile.TemporaryDirectory() as temporary:
     bounds = root / "bounds.nra"
     bounds.write_text(TYPE_BOUNDS)
     listed = neura("check", "--swap-equality", "bounds.nra", cwd=root)
-    path = str(bounds.resolve())
+    # The command names a file as a diagnostic does, with '/' on every host.
+    path = bounds.resolve().as_posix()
     check(listed.returncode == 1 and listed.stdout == f"swap {path}:6:50 !== -> !=\n" + HAND_KEY.format(path) +
           HAND_I.format(path), "bounded type parameters:\n" + listed.stdout + listed.stderr)
     check(bounds.read_text() == MARKER + TYPE_BOUNDS.replace("a !== b;", "a != b;"), "bounds text:\n" + bounds.read_text())
@@ -403,7 +404,7 @@ with tempfile.TemporaryDirectory() as temporary:
     (project / "main.nra").write_text(PART_APP)
     for dry in (True, False):
         done = neura("check", "--swap-equality", *(["--dry-run"] if dry else []), "main.nra", cwd=project)
-        check(done.returncode == 1 and f"not given {(project / 'keys.nra').resolve()}: 2 comparisons change meaning "
+        check(done.returncode == 1 and f"not given {(project / 'keys.nra').resolve().as_posix()}: 2 comparisons change meaning "
               "unless it is swapped too\n" in done.stdout and "1 file of the program not given would change meaning"
               in done.stderr, f"not given (dry {dry}):\n" + done.stdout + done.stderr)
         check((project / "keys.nra").read_text() == PART_KEYS, "a file not given is not written")

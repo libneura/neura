@@ -614,8 +614,10 @@ class RecordDescriptorTests(unittest.TestCase):
                         for path in (image, stripped):
                             result = run('run', '--stats', *mode, path.name, cwd=path.parent, env=env)
                             # The image's size and directory are what differ.
+                            # A trap names the image with '/' on every host.
+                            directory = path.parent.resolve()
                             errors = re.sub(r', image bytes \d+', '', result.stderr).replace(
-                                str(path.parent.resolve()), '<directory>')
+                                str(directory), '<directory>').replace(directory.as_posix(), '<directory>')
                             outcomes.append((result.returncode, result.stdout, errors))
                         self.assertEqual(outcomes[0], outcomes[1], (mode, env))
                         self.assertRegex(outcomes[0][2], r'stats: steps \d+', (mode, env))

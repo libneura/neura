@@ -1079,7 +1079,7 @@ int swap_equality(const Options& options) {
         std::ifstream in(file, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (const auto marker = neura::equality_marker_of(text); marker.kind == Marker::Kind::Malformed)
-            malformed.emplace(platform::native_utf8_path(file), marker);
+            malformed.emplace(platform::utf8_path(file), marker);
     }
     const auto refuse_malformed = [&] {
         for (const auto& [name, marker] : malformed)
@@ -1231,7 +1231,7 @@ int swap_equality(const Options& options) {
         std::ifstream in(input, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (neura::equality_marker_of(text).kind == Marker::Kind::Marked)
-            std::cout << "marked " << platform::native_utf8_path(input) << " is 0.3.1 code already; it is left as "
+            std::cout << "marked " << platform::utf8_path(input) << " is 0.3.1 code already; it is left as "
                       << "it is\n";
     }
     for (const auto& [name, reason] : refused) std::cout << "refused " << name << " " << reason << "\n";

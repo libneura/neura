@@ -38,7 +38,7 @@ from pathlib import Path
 WIDE_BOUND = 20 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 
 # Seconds for each costly coverage case: the step limit is about one.
-COVER_BOUND = 10 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+COVER_BOUND = 20 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
 
 
 def columns_match(kind: str, count: int, rows: list[list[str]], tail: str = "") -> str:

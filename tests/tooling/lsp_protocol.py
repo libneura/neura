@@ -13,6 +13,10 @@ import tempfile
 import threading
 import unittest
 
+# How long a reply may take. CTest gives the scale of its own time limits, which a
+# slow configuration such as a sanitized build raises.
+REPLY_SECONDS = 30 * int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+
 BINARY = pathlib.Path(sys.argv.pop(1)).resolve()
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 
@@ -69,7 +73,7 @@ class Client:
         expected = self.sequence
         self.send({'jsonrpc': '2.0', 'id': expected, 'method': method, 'params': params})
         while True:
-            message = self.messages.get(timeout=30)
+            message = self.messages.get(timeout=REPLY_SECONDS)
             if isinstance(message, BaseException):
                 raise message
             if message.get('id') == expected:
@@ -125,10 +129,10 @@ class LanguageServerTests(unittest.TestCase):
         for body in (deep, b'{"jsonrpc": "2.0", "id": 98, '):
             self.client.process.stdin.write(f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
             self.client.process.stdin.flush()
-            message = self.client.messages.get(timeout=30)
+            message = self.client.messages.get(timeout=REPLY_SECONDS)
             while not isinstance(message, BaseException) and 'id' not in message:
                 self.client.notifications.append(message)
-                message = self.client.messages.get(timeout=30)
+                message = self.client.messages.get(timeout=REPLY_SECONDS)
             self.assertNotIsInstance(message, BaseException)
             self.assertIsNone(message['id'])
             self.assertEqual(message['error']['code'], -32700)
@@ -156,10 +160,10 @@ class LanguageServerTests(unittest.TestCase):
         self.client.process.stdin.flush()
 
     def next_reply(self):
-        message = self.client.messages.get(timeout=30)
+        message = self.client.messages.get(timeout=REPLY_SECONDS)
         while not isinstance(message, BaseException) and 'id' not in message:
             self.client.notifications.append(message)
-            message = self.client.messages.get(timeout=30)
+            message = self.client.messages.get(timeout=REPLY_SECONDS)
         self.assertNotIsInstance(message, BaseException)
         return message
 

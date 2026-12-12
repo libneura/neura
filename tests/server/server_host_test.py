@@ -950,21 +950,32 @@ def test_keep_alive_latency(args, image):
     if os.environ.get("NEURA_TEST_SANITIZERS") == "1":
         print("skipped: the latency limit does not hold in a sanitized build", flush=True)
         return
+    # That stall is in every response of a connection, so in every round; a
+    # busy runner slows one round and not the next, so the best of three
+    # rounds on one connection counts. Every round is printed, pass or fail:
+    # values in a narrow band near 40 ms are the stall, scattered ones are not.
     host = Host(args, image)
     try:
         connection = http.client.HTTPConnection("127.0.0.1", host.port, timeout=30)
-        times = []
-        for n in range(40):
-            started = time.perf_counter()
-            connection.request("GET", f"/info?n={n}")
-            response = connection.getresponse()
-            response.read()
-            times.append(time.perf_counter() - started)
-            time.sleep(0.01)
+        medians = []
+        for attempt in range(3):
+            times = []
+            for n in range(40):
+                started = time.perf_counter()
+                connection.request("GET", f"/info?n={attempt * 40 + n}")
+                response = connection.getresponse()
+                response.read()
+                times.append(time.perf_counter() - started)
+                time.sleep(0.01)
+            times.sort()
+            medians.append(times[len(times) // 2])
+            print(f"keep-alive latency: least {times[0] * 1000:.1f} ms, median {medians[-1] * 1000:.1f} ms, "
+                  f"most {times[-1] * 1000:.1f} ms", flush=True)
+            if medians[-1] < 0.03:
+                break
         connection.close()
-        times.sort()
-        median = times[len(times) // 2]
-        check(median < 0.03, f"keep-alive median latency {median * 1000:.1f} ms")
+        check(min(medians) < 0.03,
+              "keep-alive median latency " + ", ".join(f"{median * 1000:.1f}" for median in medians) + " ms")
     finally:
         host.stop()
 

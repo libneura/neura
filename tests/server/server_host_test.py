@@ -1367,7 +1367,20 @@ def test_process_bound(args, image):
             # S-1 + S-2 = 3; on Windows S-1 + S-2 + 1 (docs/runtime/ServerHost.md).
             bound = 4 if WINDOWS else 3
             check(0 < peak[0] <= bound, f"workers at the peak ({start}): {peak[0]}, the bound is {bound}")
-            check(len(host.children(zygote=True)) == (1 if start == "zygote" else 0), f"zygote count ({start})")
+            # A worker the zygote has just cloned keeps the name neura-zygote
+            # until it renames itself, and a zygote whose host thread ended
+            # moves to another thread between two readings (as in
+            # test_zygote_restart), so one reading can count two zygotes or
+            # none. The reading is repeated for a while; the count must still
+            # settle at exactly one.
+            expected = 1 if start == "zygote" else 0
+            deadline = time.monotonic() + 5
+            while True:
+                zygotes = host.children(zygote=True)
+                if len(zygotes) == expected or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+            check(len(zygotes) == expected, f"zygote count ({start}): {zygotes}")
         finally:
             stop.set()
             host.stop()

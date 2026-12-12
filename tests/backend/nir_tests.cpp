@@ -3039,7 +3039,8 @@ std::uint32_t forge_proof(IrProgram& program, std::string_view mutation) {
                 // right before the statement that projects.
                 for (auto* inner : {&items[i].body, &items[i].alternative})
                     if (region(*inner)) return true;
-                const auto& span = items[i].span;
+                // A copy: the insertion below moves the items.
+                const auto span = items[i].span;
                 auto store = forged_node(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
                 store.operands.push_back(forged_node(IrOp::Load, program.symbols[local].type, span, local));
                 store.operands.push_back(forged_node(IrOp::Load, program.symbols[absent].type, span, absent));

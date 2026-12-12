@@ -576,7 +576,7 @@ jobs:
 
       # The archive sizes against the previous published release's SDK archive, before the tests: on
       # the slower targets the packing below comes hours later. Only a report; check 14 of
-      # packaging/qualify.sh, with its 10% allowance, is the gate.
+      # packaging/qualify.sh, with its 20% allowance, is the gate.
       - name: Report the archive sizes before the tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
         env:

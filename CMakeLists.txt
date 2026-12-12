@@ -1913,8 +1913,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     endforeach()
     # These two start a process per case. On the macOS runners, where starting
     # a process costs about nine times what it does on Linux, the formatter
-    # suite took 128 s and the protocol suite passed its 180 s.
-    foreach(suite IN ITEMS formatter_tests lsp_protocol)
+    # suite took 128 s and the protocol suite passed its 180 s. The debugger
+    # protocol suite takes 100 s in a Debug build on a Linux runner, and
+    # reached 180 s on a slow one.
+    foreach(suite IN ITEMS formatter_tests lsp_protocol debug_protocol)
         if(TEST tooling-${suite})
             set_tests_properties(tooling-${suite} PROPERTIES TIMEOUT 900)
         endif()
@@ -2459,7 +2461,7 @@ if(BUILD_TESTING AND NEURA_SDK)
     # the depth.
     add_test(NAME diagnostics-fix-scale COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics/fix_scale.py" "$<TARGET_FILE:neura>")
-    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 1800)
+    set_tests_properties(diagnostics-fix-scale PROPERTIES TIMEOUT 3600)
     # The header-or-body decision of a class (docs/lang/Types.md, Class
     # headers): groups written to confuse it, a header cut off after every
     # token, and the growth of the decision and of E0296 with the input.

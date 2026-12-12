@@ -21,7 +21,9 @@ import sys
 import tempfile
 
 BUILDS = [[], ["--no-optimize"]]
-RUNS = [[f"--tier={tier}", f"--jit={jit}"] for tier in (0, 1, 2) for jit in ("on", "off")]
+# Windows has no JIT, and --jit=on is refused there.
+JITS = ("off",) if os.name == "nt" else ("on", "off")
+RUNS = [[f"--tier={tier}", f"--jit={jit}"] for tier in (0, 1, 2) for jit in JITS]
 
 
 def main():

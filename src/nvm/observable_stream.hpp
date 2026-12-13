@@ -29,6 +29,7 @@ public:
     // first shared mutation. The strict explicit-cancel profile bounds the batch.
     virtual void prepare_batch(std::span<const ObservableEvent>) = 0;
     [[nodiscard]] virtual bool allows_scope_deadline() const noexcept = 0;
+    [[nodiscard]] virtual bool allows_resident_scalar() const noexcept = 0;
     [[nodiscard]] virtual bool allows_scope_cancel_batch() const noexcept = 0;
     [[nodiscard]] virtual bool allows_clock_checkpoint() const noexcept = 0;
     // The copied, already validated VM request, not an arbitrary dispatch API.

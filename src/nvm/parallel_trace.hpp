@@ -223,7 +223,7 @@ class AsyncHostTranscript;
 
 class ObservableChannelStream final : public ObservableStream {
 public:
-    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint, ScopedAsyncCheckpoint, ScopedCancellableAsyncCheckpoint };
+    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint, ScopedAsyncCheckpoint, ScopedCancellableAsyncCheckpoint, ResidentChannels };
     ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy = Policy::ChannelsOnly);
     // This overload is capture-only; replay never receives a capability.
     ObservableChannelStream(Manifest manifest, std::size_t capacity, HostService& clock);
@@ -234,6 +234,7 @@ public:
     AsyncHostTranscript& async_host();
     void attach() override;
     void prepare_batch(std::span<const ObservableEvent>) override;
+    [[nodiscard]] bool allows_resident_scalar() const noexcept override { return policy_ == Policy::ResidentChannels; }
     [[nodiscard]] bool allows_scope_deadline() const noexcept override { return policy_ == Policy::ScopedDeadline || allows_clock_checkpoint() || allows_async_checkpoint(); }
     [[nodiscard]] bool allows_scope_cancel_batch() const noexcept override { return policy_ == Policy::ScopedCancelBatch || allows_clock_checkpoint(); }
     [[nodiscard]] bool allows_clock_checkpoint() const noexcept override { return policy_ == Policy::ClockCheckpoint; }

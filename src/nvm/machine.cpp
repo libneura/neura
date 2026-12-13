@@ -1422,6 +1422,19 @@ public:
         if (times_) times_->enter(category);
     }
 
+    bool compatible_observable_resident() const noexcept {
+        const auto* proof = limits_.reference_pair_reservation;
+        if (!proof) return false;
+        const auto width = proof->native_scalar_width;
+        return limits_.observable_stream && limits_.observable_stream->allows_resident_scalar() &&
+               (width == 1 || width == 2 || width == 4 || width == 8) && limits_.task_quantum == 1 &&
+               !limits_.prepared_spawn_evidence && !limits_.host_modes && proof->verify_native_scalar_fragments &&
+               !proof->verify_native_stores && !proof->verify_native_writer_handoff &&
+               !proof->reject_first_native_writer_handoff && !proof->withdraw_first_native_owner &&
+               !proof->verify_native_join_park && !proof->verify_native_join_reissue &&
+               !proof->reject_first_native_join_park && !proof->reject_first_native_join_reissue;
+    }
+
     void check_observable_profile() const {
         if (!limits_.observable_stream) return;
         if (const auto* mode = std::getenv("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT"); mode && std::string_view(mode) == "1")
@@ -1435,7 +1448,8 @@ public:
             limits_.tier_shadow || tier_shadow_enabled() || limits_.observer || limits_.chooser ||
             limits_.block_observer || limits_.task_dump || limits_.channel_commit_observer ||
             limits_.join_commit_observer || limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
-            limits_.reference_pair_reservation || limits_.scoped_app_request_steps ||
+            (limits_.reference_pair_reservation && !compatible_observable_resident()) ||
+            limits_.prepared_spawn_evidence || limits_.scoped_app_request_steps ||
             limits_.background_heap_release || limits_.verify_background_mark || limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("unsupported observable stream execution profile");
         const bool async = limits_.observable_stream->allows_async_checkpoint();
@@ -10585,6 +10599,8 @@ private:
     bool run_reference_pair_reservation(std::uint64_t allowance) {
         auto& evidence = *limits_.reference_pair_reservation;
         const bool scalar = evidence.verify_native_scalar_fragments;
+        if (limits_.observable_stream && !compatible_observable_resident())
+            unsupported_observable("unsupported resident observable reservation");
         if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum > fifo_max_proof_quantum ||
             reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
             times_ || scoped_step_budgets_ || gc_journal_ || heap_log_ ||
@@ -10597,7 +10613,7 @@ private:
         ++reference_pair_attempts_;
         // Pure graph fragments and their final eligible poll cannot publish
         // a channel effect. A later authoritative reference turn still
-        // invokes the specialized channel observer at the normal boundary.
+        // authorizes its channel effect at the normal reference boundary.
         if (scalar) return run_fifo_scalar_reservation(allowance, evidence);
         if (limits_.channel_commit_observer) return false;
         const auto credits = 2U * (1U + static_cast<unsigned>(limits_.task_quantum)); // Two store-and-poll turns.

@@ -1195,3 +1195,39 @@ This remains limited to one pending ordinary sleep and the
 defined virtual-clock schedule; no arbitrary cancellable host
 operation, concurrent provider side effects, H1 custody diagnostic,
 general parallel replay, or public v5 mode is qualified.
+
+
+### Resident scalar computation under observable channel authority
+
+The private `ResidentChannels` policy admits the existing bounded
+resident native FIFO proof only for pure scalar fragments at a
+one-poll quantum, with one, two, four, or eight native workers.
+It rejects native store ownership, prepared Spawn, native Join
+park/reissue, competing scheduler observers, provider modes, and
+the existing GC/H1 proof combinations. Workers can evaluate
+copied scalar operands, and the existing owner/steal protocol
+still verifies frame and root custody, wave identity, and the
+exact physical trail before reference retirement. They never
+invoke an observable stream or publish a shared channel effect.
+
+`nvm-resident-observable-stream` uses the existing verified NVR
+fixture transform: two dependent worker-evaluated scalar blocks
+feed a real subsequent reference-owned calculation, whose
+independently computed signed 32-bit total is handed through an
+ordinary unbuffered channel. The one reference authority
+reserves the original receiver record and validates the exact
+handoff against its queue and generation at the actual commit.
+Workerless controls and native captures at widths two, four and
+eight produce identical observable bytes and can reexecute at
+one genuinely active native worker, without any provider.
+
+The fixture checks real peer steals and stale lease refusals,
+then rejects wrong payloads, receiver IDs, generations, missing
+records or insufficient journal capacity without changing the
+actual registered waiter. A bounded startup failure, refused
+publication capacity, or refunded reservation leaves an
+unsealable prefix if execution is abandoned at that point.
+A later valid fallback can still finish the same logical
+archive. This does not establish ordering of effects performed
+by parallel workers; all such effects here remain on the
+canonical reference owner. No public v5 mode is enabled.

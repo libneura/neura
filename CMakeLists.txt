@@ -1838,6 +1838,15 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/resident-replay.cmake")
         set_tests_properties(nvm-resident-channel-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
 
+        add_test(NAME nvm-resident-observable-stream COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_live_private_read_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-scalar-replay.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-observable-stream"
+            -DOBSERVABLE_PROFILE=ON
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/resident-replay.cmake")
+        set_tests_properties(nvm-resident-observable-stream PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+
         add_test(NAME nvm-resident-host-replay COMMAND ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DCHECK=$<TARGET_FILE:neura_live_private_read_test>"
@@ -4398,7 +4407,7 @@ if(BUILD_TESTING)
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay
-        nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena
+        nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-observable-stream nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-resident-escrow-safepoint nvm-wide-ordinary-escrow-gc
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge

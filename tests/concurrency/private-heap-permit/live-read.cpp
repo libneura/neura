@@ -667,6 +667,7 @@ nvr::Image fifo_scalar_image(nvr::Image image, bool nonbinary = false, bool mana
 }
 
 #include "resident-replay.inc"
+#include "resident-observable.inc"
 
 void verify_resident_scalar_fragments(const nvr::Image& compiled) {
     const auto image = fifo_scalar_image(compiled);
@@ -1625,11 +1626,15 @@ void reject_configuration(const nvr::Image& image) {
 int main(int argc, char** argv) {
     try {
         if (argc == 3 && (std::string_view(argv[1]) == "--resident-channel-replay" ||
-                          std::string_view(argv[1]) == "--resident-host-replay")) {
+                          std::string_view(argv[1]) == "--resident-host-replay" ||
+                          std::string_view(argv[1]) == "--resident-observable-stream")) {
             std::ifstream replay(argv[2], std::ios::binary);
             check(static_cast<bool>(replay), "cannot open installed-SDK resident replay fixture");
             const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(replay)), {});
-            resident_replay::verify(nvr::load(bytes), std::string_view(argv[1]) == "--resident-host-replay");
+            if (std::string_view(argv[1]) == "--resident-observable-stream")
+                resident_observable::verify(nvr::load(bytes));
+            else
+                resident_replay::verify(nvr::load(bytes), std::string_view(argv[1]) == "--resident-host-replay");
             return 0;
         }
         check(argc >= 2 && argc <= 9, "expected compiled live read and optional GC/store/cancellation/wide/Join/Spawn fixtures");

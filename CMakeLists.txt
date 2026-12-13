@@ -1508,6 +1508,22 @@ if(TARGET neura_server_worker)
 endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(neura_native_app_response_gate_tests tests/server/native_app_response_gate_tests.cpp)
+    target_include_directories(neura_native_app_response_gate_tests PRIVATE src)
+    target_link_libraries(neura_native_app_response_gate_tests PRIVATE neura_nvm Threads::Threads)
+    neura_target_defaults(neura_native_app_response_gate_tests)
+    if(NEURA_SDK)
+        add_test(NAME server-native-app-response-fixture COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DHARNESS=$<TARGET_FILE:neura_native_app_response_gate_tests>"
+            "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/native-app-response-fixture.nvr"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/native-app-response-fixture.cmake")
+        set_tests_properties(server-native-app-response-fixture PROPERTIES TIMEOUT 90)
+    endif()
+endif()
+
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(neura_reactor_wakeup_tests
         src/nvm/reactor_wakeup.cpp tests/backend/reactor_wakeup_tests.cpp)
     target_include_directories(neura_reactor_wakeup_tests PRIVATE src)

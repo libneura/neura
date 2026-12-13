@@ -248,6 +248,13 @@ void encoding() {
     bundle.limits["W-1"] = std::uint32_t{40};
     reject([&] { write_bundle_manifest(bundle); }, "E1029", "exceeds W-1");
 
+    // The server host adds frame-ancestors 'none'; a policy's own directive
+    // would win in the browser.
+    const auto policy = *bundle.csp;
+    bundle.csp = policy + "; Frame-Ancestors https://other.example";
+    reject([&] { write_bundle_manifest(bundle); }, "E1029", "must not set frame-ancestors");
+    bundle.csp = policy;
+
     bundle.kind = TargetKind::Desktop;
     bundle.limits.clear();
     bundle.csp.reset();

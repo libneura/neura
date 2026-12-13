@@ -143,7 +143,7 @@ Before it listens, the host runs one worker with a *startup check*: `Context.ser
 
 ## Hosting a web bundle
 
-Running a `fullstack` bundle selects its embedded web directory and pins the web manifest digest. You can also use `--web-bundle` with a standalone server image. The host verifies the web bundle and its requirements at startup. It only serves files listed in the manifest and checks their length and digest again when reading them. The page gets the bundle's content security policy as a header, with `frame-ancestors 'none'` added (a `<meta>` policy cannot carry it), and `X-Frame-Options: DENY`: no other site can frame it. A file answer carries its SHA-256 as `ETag`, and a request whose `If-None-Match` names it gets 304; a page the host may render is never answered 304. A path under the base's `api/` is never a file, so a manifest entry there cannot shadow an endpoint.
+Running a `fullstack` bundle selects its embedded web directory and pins the web manifest digest. You can also use `--web-bundle` with a standalone server image. The host verifies the web bundle and its requirements at startup. It only serves files listed in the manifest and checks their length and digest again when reading them. The page gets the bundle's content security policy as a header, with `frame-ancestors 'none'` added (a `<meta>` policy cannot carry it), and `X-Frame-Options: DENY`: no other site can frame it. A bundle whose own policy has a `frame-ancestors` directive is refused (E1029), because a browser obeys only the first one and then ignores `X-Frame-Options`. A file answer carries its SHA-256 as `ETag`, and a request whose `If-None-Match` names it gets 304; a page the host may render is never answered 304. A path under the base's `api/` is never a file, so a manifest entry there cannot shadow an endpoint.
 
 Bodyless `GET` and `HEAD` requests within the web base can read these files. A request with `Neura-Version` always goes to the server image. For history routing, an unmatched browser navigation receives the page if the server answered 404. API, asset and development paths and malformed paths are excluded from history fallback. A dotted route needs an explicit HTML or navigation request. A development bundle requires `--web-dev` and exposes the reload version at `/__neura/dev`.
 
@@ -363,6 +363,12 @@ The host commits at most one change when it accepts a 2xx response head. An earl
 failure leaves the old session intact. Two concurrent renewals can consume a token only once.
 The loser receives 401. Expired rows are reclaimed before creating a session. A full or
 unavailable store at commit yields 503. A lost reply after commit can require a fresh login.
+`sessions.capacity` bounds the whole deployment, not one principal: about
+`sessions.capacity / sessions.per_principal` accounts that each log in repeatedly can fill it
+with live sessions, and then every other login receives 503 until those sessions expire. The
+host never evicts another principal's live session to make room, because that would let one
+user log others out. An application whose accounts anyone can create must therefore limit
+logins itself, per client and per account, before it calls `login` or `login_with`.
 Session changes are independent of application SQL transactions. Authenticated replies and
 session changes use `Cache-Control: private, no-store`, overriding `.Cache`.
 
@@ -381,7 +387,9 @@ and [cookie prefix rules](https://developer.mozilla.org/en-US/docs/Web/HTTP/Refe
 Existing deployments can still configure `auth.staff.token` for a bearer credential or
 the legacy `neura_session` cookie. Its principal is `auth.staff.principal` or the policy name.
 Omit that setting when using managed sessions exclusively. These static credentials last
-until the configuration changes. Login, renewal and logout operate only on managed cookies.
+until the configuration changes. A token must be at least 16 bytes long: the host refuses to start
+with a shorter `auth.<policy>.token`, which nothing would stop a client from guessing. Use a random
+value, such as 32 random bytes in hexadecimal. Login, renewal and logout operate only on managed cookies.
 Duplicate or conflicting credentials fail authorization. The host compares a presented value with
 each configured token through fixed-size SHA-256 digests, in time that does not depend on either
 length. An `Authorization: Bearer` header or a `neura_session` cookie whose value is a configured
@@ -414,7 +422,7 @@ changes nothing.
 
 `Context.config(key)` reads the environment variable `<prefix><key>` when `--config-env-prefix` is set, then the `--config` values, then the configuration file. The worker asks the host for each value over its channel. It never receives the whole configuration. Keys beginning with `sql.`, `auth.` or `sessions.` remain in the host and return `None`. The host also removes prefixed authentication and session settings from the worker environment, even with `--allow-env`.
 
-The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A worker replaces each copy of a request credential in a record's message, field names and field values with `[redacted]` and keeps the rest of the record: the values of the `Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key`, `X-Auth-Token` and `X-CSRF-Token` headers (the part after the scheme, each cookie's value) of at least 8 bytes. Shorter values are not treated as credentials, and no number of cookies changes that. During a login, renewal or logout the application started, its records are written as `[redacted]` whole. No request header switches the log off. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
+The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A worker replaces each copy of a request credential in a record's message, field names and field values with `[redacted]` and keeps the rest of the record. The credentials are the values of at least 8 bytes of the `Authorization` and `Proxy-Authorization` headers (the part after the scheme), the `X-API-Key`, `X-Auth-Token` and `X-CSRF-Token` headers, the host's session cookies (`__Host-neura_session`, `neura_session_dev` and the legacy `neura_session`), and the cookies named in `log.credential_cookies`. Any other cookie is client data, not a credential, so a client cannot blank chosen text in its own records (`Cookie: x=/admin/delete`). List an application's own session or API cookies there, separated by commas (`log.credential_cookies=sid, api_key`); a name that is not a cookie name stops the host at startup. A worker remembers at most 64 credentials and 64 KiB of them; past that, later values are not remembered, and the authorization headers and the host's session cookies are taken first, so a flood of other values cannot push them out. A message and each field are cut to the 16 KiB record limit before the search, which is linear in their length, and a credential that the cut ends in the middle of is replaced too. During a login, renewal or logout the application started, its records are written as `[redacted]` whole. No request header switches the log off. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
 
 `SIGTERM` and `SIGINT` stop accepting, answer 503 to new requests, wait up to S-12 for the requests in flight and for the worker of each answered request to exit (with `--record-dir`, after its trace is written; a worker past its grace period is still killed), kill the remaining workers and exit (status 0, or 1 when a request was still running). `SIGHUP` rereads the certificate and key; a failed reload keeps the previous pair. When the host itself is killed, its workers see their channel close and exit.
 
@@ -430,14 +438,16 @@ With `--admin-listen 127.0.0.1:9090` the host answers, outside worker admission 
 | `GET /readyz` | 200 `ready` after the startup check passed and the listeners are bound; 503 `starting` before, 503 `draining` during the drain |
 | `GET /metrics` | The Prometheus text format (version 0.0.4): `neura_http_responses_total` by status class, `neura_http_rejected_total`, `neura_http_timeouts_total`, `neura_worker_starts_total`, `neura_worker_abnormal_exits_total`, `neura_worker_retries_total`, the gauges `neura_http_in_flight`, `neura_workers_running` (slots in use, each held until its worker is reaped), `neura_workers_ready`, `neura_requests_waiting`, `neura_ready`, and every counter and gauge the program set with `Context.count` and `Context.gauge` |
 
-Another method is 405, another path 404. An application metric name is `[A-Za-z_:][A-Za-z0-9_:]*` of at most 128 bytes, keeps the kind it was first used with, and the host keeps at most 1,024 of them; a name past that answers `TooLarge`. The listener has no authentication: bind it to loopback or a private network.
+Another method is 405, another path 404. An application metric name is `[A-Za-z_:][A-Za-z0-9_:]*` of at most 128 bytes, keeps the kind it was first used with, and the host keeps at most 1,024 of them; a name past that answers `TooLarge`. The listener has no authentication: bind it to loopback or a private network. On a connection from a loopback address, the admin listener answers only a request whose one `Host` is `127.0.0.1`, `localhost` or `[::1]` with an admin listener's port, as `--local-hosts` requires of the main listeners; another is 421, so a page on another name that resolves to the loopback address (DNS rebinding) cannot read `/metrics`. A connection from another address, such as a health check by IP against an admin listener on a private network, is not restricted.
 
 ## Record and replay
 
 With `--record-dir`, each worker records its execution's host requests and completions. It masks
 incoming authorization, proxy authorization, cookies, Set-Cookie, X-API-Key, X-Auth-Token and
 X-CSRF-Token headers. A reply that sets a cookie, an outgoing HTTP call with a credential
-header, or a copy of a known credential elsewhere in the trace suppresses recording. A generated
+header, or a copy of a known credential elsewhere in the trace suppresses recording; here every
+cookie value of at least 8 bytes counts as a credential, not only those the log replaces, and a
+request with more credentials than the log's bound (64 values, 64 KiB) is not recorded. A generated
 `.Auth` call replays the principal lookup offline. A custom handler that inspects a masked value
 may diverge. Login, renewal and logout calls suppress the whole recording and redact subsequent
 application log messages. A request marked `Neura-Sensitive: 1` also suppresses recording; it does not change

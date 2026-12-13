@@ -149,6 +149,78 @@ export const Api = module (
 );""", "E0403", "expected string")
 
 
+def imported_opaque(p):
+    """An opaque alias read from a compiled .nir module keeps its identity in the importing compilation
+    (module.public_type), so every crossing of a generated encoding is refused exactly as for a source
+    import."""
+    (p.app / "tokens.nra").write_text("""export const Tokens = module (
+    .Opaque
+    export const Token = int64;
+    export const Pair = record (id: int64, token: Token);
+    export const Page = enum (Home, Item { id: Token });
+    export const make = func(value: int64) -> Token => value;
+    export const pair = func(value: int64) -> Pair => Pair(id: value, token: value);
+);
+""", encoding="utf-8")
+    run(p.neura, "emit-ir", p.app / "tokens.nra", "-o", p.app / "tokens.nir")
+    prelude = 'import "tokens.nir" as t;\n' + PRELUDE
+    crossing = "cannot cross an endpoint's wire schema"
+    p.reject(""".Server("/api")
+export const Api = module (
+    .[Endpoint("GET /token"), Public]
+    export const token = func() -> Result<t.Token> => Result<t.Token>.Ok(t.make(1));
+);""", "E0403", crossing, prelude=prelude)
+    p.reject("""const Wrapped = record (id: int64, token: t.Token);
+.Server("/api")
+export const Api = module (
+    .[Endpoint("GET /wrapped"), Public]
+    export const wrapped = func() -> Result<Wrapped> => Result<Wrapped>.Ok(Wrapped(id: 1, token: t.make(1)));
+);""", "E0403", crossing, prelude=prelude)
+    # A record the compiled module declares holds the opaque field too.
+    p.reject(""".Server("/api")
+export const Api = module (
+    .[Endpoint("GET /pair"), Public]
+    export const pair = func() -> Result<t.Pair> => Result<t.Pair>.Ok(t.pair(1));
+);""", "E0403", crossing, prelude=prelude)
+    p.reject("""const find = func(pool: sql.Pool, token: t.Token) -> Result<int64?> =>
+    sql<int64?>(pool) { SELECT id FROM parts WHERE id = {token} };""", "E0403", "cannot be a SQL parameter",
+             prelude=prelude)
+    p.reject("""const Row = record (id: t.Token, code: string);
+const rows = func(pool: sql.Pool) -> Result<Row> => sql<Row>(pool) { SELECT id, code FROM parts };""",
+             "E0403", "cannot be read from a SQL row", prelude=prelude)
+    p.reject("""const Page = enum (Home, Item { id: t.Token });
+.Route
+const Pages = table<Page, string> (Page.Home => "/", Page.Item => "/item/{id}");""",
+             "E0403", "cannot be a route parameter", "--app-target=web", prelude=prelude)
+    # An enum the compiled module declares keeps its opaque payload (module.public_payload).
+    p.reject(""".Route
+const Pages = table<t.Page, string> (t.Page.Home => "/", t.Page.Item => "/item/{id}");""",
+             "E0403", "cannot be a route parameter", "--app-target=web", prelude=prelude)
+    p.reject("""import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Dynamic.Variant as variants;
+const Holder = class (
+    export let token: t.Token;
+    export const init = func(value: t.Token) {
+        token = value;
+    };
+);
+const text = func(item: Holder) -> string => bridge.encode(variants.of(item));""",
+             "E0403", "cannot be reflected through 'of'", prelude=prelude)
+    p.reject("""import Std.Encoding.Json as json;
+let J = derive json.Codec<t.Pair>;""", "E0403", "cannot be encoded by Json.Codec", prelude=prelude)
+    p.reject('last text = $"{t.make(1)}";', "E0403", "cannot be converted to text", prelude=prelude)
+    p.reject("last boxed: any = t.make(1);", "E0403", "cannot be boxed in an 'any'", prelude=prelude)
+    p.reject("last same = t.make(1) == t.make(2);", "E0403", "no binary operations", prelude=prelude)
+    # The server build path refuses it as `check` does.
+    path = p.write(""".Server("/api")
+export const Api = module (
+    .[Endpoint("GET /token"), Public]
+    export const token = func() -> Result<t.Token> => Result<t.Token>.Ok(t.make(1));
+);""", prelude)
+    output = run(p.neura, "build", "--app-target=server", path, "-o", p.app / "opaque.nvr", fails="E0403")
+    assert crossing in output, output
+
+
 def query_writes(p):
     """A read-only endpoint (GET or HEAD) reaches a SQL write through a module parameter, a module handle or a
     handle of an injected contract: each call reaches every linked provider of the requirement (E1043)."""
@@ -349,6 +421,7 @@ def main(neura, source):
         shutil.copytree(source / "examples/server/checked-parts", app)
         probes = Probes(neura, app)
         opaque(probes)
+        imported_opaque(probes)
         query_writes(probes)
         compile_time(probes)
         live_holes(probes)

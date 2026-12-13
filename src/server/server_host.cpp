@@ -8,6 +8,7 @@
 #include "nvr/format.hpp"
 #include "platform/text.hpp"
 #include "runner/runner.hpp"
+#include "nvm/credential_headers.hpp"
 #include "server/http_listener.hpp"
 #include "server/process_confinement.hpp"
 #include "server/json_line.hpp"
@@ -2094,6 +2095,15 @@ public:
         limits.http.request_timeout = 5s;
         limits.http.head_timeout = 5s;
         listeners_.emplace(endpoints, limits);
+        // A connection from a loopback peer is answered only for a loopback
+        // Host name with an admin port, as --local-hosts does: a page on
+        // another name that resolves to the loopback address (DNS
+        // rebinding) cannot read /metrics. A connection from another
+        // address, such as a health check by IP, is not restricted.
+        for (const auto& endpoint : listeners_->endpoints()) {
+            const auto port = ":" + std::to_string(endpoint.port);
+            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) local_hosts_.push_back(name + port);
+        }
         thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
     }
 
@@ -2112,8 +2122,17 @@ private:
             }
             if (accepted.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
             if (accepted.status != http::AcceptStatus::Accepted) continue;
-            std::thread([this, connection = std::move(*accepted.connection)]() mutable {
-                const http::BufferedResponder respond = [this](const http::RequestHead& head, std::string_view) {
+            const bool local = loopback(accepted.connection->peer_address());
+            std::thread([this, local, connection = std::move(*accepted.connection)]() mutable {
+                const http::BufferedResponder respond = [this, local](const http::RequestHead& head, std::string_view) {
+                    if (local && !allowed(head)) {
+                        http::BufferedResponse response;
+                        response.status = 421;
+                        response.headers.push_back({"Content-Type", "text/plain; charset=utf-8"});
+                        response.headers.push_back({"Cache-Control", "no-store"});
+                        response.body = "misdirected\n";
+                        return response;
+                    }
                     return host_.admin(head);
                 };
                 try {
@@ -2124,8 +2143,27 @@ private:
         }
     }
 
+    static bool loopback(std::string_view address) {
+        return address.starts_with("127.") || address == "::1" || address.starts_with("::ffff:127.");
+    }
+
+    bool allowed(const http::RequestHead& head) const {
+        const http::Header* host = nullptr;
+        std::size_t hosts = 0;
+        for (const auto& header : head.headers) {
+            if (header.name != "host") continue;
+            host = &header;
+            ++hosts;
+        }
+        if (hosts != 1) return false;
+        auto value = host->value;
+        for (auto& c : value) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return std::ranges::find(local_hosts_, value) != local_hosts_.end();
+    }
+
     Host& host_;
     std::optional<http::ListenerSet> listeners_;
+    std::vector<std::string> local_hosts_;
     std::jthread thread_;
 };
 
@@ -2224,6 +2262,24 @@ int serve(HostOptions options, const char* argv0) {
     // Both are checked, with every sessions.* setting, before SQL pools open
     // or migrations apply: a typo fails the start and changes nothing.
     (void)SessionHost(options.config, options.config_base, false);
+    // The cookies a worker treats as credentials in log records, beyond the
+    // host's own (credential_headers.hpp). A worker reads the setting as
+    // Context.config does: the prefixed environment variable first.
+    {
+        std::optional<std::string> listed;
+        if (options.env_prefix) {
+#ifdef _WIN32
+            std::error_code error;
+            listed = neura::platform::get_env(*options.env_prefix + "log.credential_cookies", error);
+#else
+            if (const char* text = std::getenv((*options.env_prefix + "log.credential_cookies").c_str())) listed = text;
+#endif
+        }
+        if (const auto found = options.config.find("log.credential_cookies"); !listed && found != options.config.end())
+            listed = found->second;
+        if (listed && !neura::nvm::CredentialHeaders::cookie_names(*listed))
+            throw std::runtime_error("log.credential_cookies must list cookie names separated by commas");
+    }
     if (const auto found = options.config.find("sessions.origin");
         found != options.config.end() && !options.config.contains("origin"))
         options.config["origin"] = found->second;

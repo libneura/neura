@@ -25,6 +25,98 @@ def eventually(check, seconds=10):
         time.sleep(0.05)
 
 
+TRAPPING_WORKER = """import Std.App.Jobs as jobs;
+import Std.Core.Failure as failure;
+import Std.Core.Int32 as int32s;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        match (drain(args)) {
+            Result.Ok(count) => {
+                console.println("processed {}", count);
+                return program.ExitCode.Ok;
+            },
+            Result.Err(problem) => {
+                console.eprintln("process next job: {}", errors.message(problem));
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+
+    let drain = func(args: string[]) -> Result<int32> {
+        last max_attempts = int32s.parse(args[0])?;
+        last pool = sql.pool("main")?;
+        let count = 0;
+        while (true) {
+            match (jobs.run_next(pool, handle, max_attempts, 0)?) {
+                jobs.Outcome.Empty => {
+                    return Result<int32>.Ok(count);
+                },
+                jobs.Outcome.Done => {
+                    count++;
+                },
+                jobs.Outcome.Retrying(message) => {
+                    console.eprintln("job failed, will retry: {}", message);
+                },
+                jobs.Outcome.Failed(message) => {
+                    console.eprintln("job failed its last attempt: {}", message);
+                },
+            }
+        }
+        return Result<int32>.Ok(count);
+    };
+
+    let handle = func(tx: sql.Transaction, job: jobs.Job) -> Result<Unit> {
+        if (job.kind == "trap") {
+            failure.trap("the handler trapped");
+        }
+        if (job.kind == "long") {
+            return Result<Unit>.Err(errors.custom("jobs.long", job.payload));
+        }
+        last _ = tx.execute("INSERT INTO upload_receipts(job_id, uploaded_bytes) VALUES ($1, 0)", job.id)?;
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);
+"""
+
+
+def trapping_handler(neura, args, options, pool, db):
+    """A handler that traps kills its worker before run_next can record anything, so the claim records the
+    attempt first: the job is retried at most max_attempts times, then moves to the dead letters without
+    running, and the jobs behind it run. A returned error message is stored cut to Jobs.MaxErrorBytes."""
+    source, image = args.work / "trapping.nra", args.work / "trapping.nvr"
+    source.write_text(TRAPPING_WORKER, encoding="utf-8")
+    run(neura, "build", *options, source, "-o", image)
+    long_error = "é" * 3000
+    with db:
+        db.execute("INSERT INTO neura_jobs(id, kind, payload) VALUES ('trap-1', 'trap', ''), "
+                   "('trap-2', 'ok', ''), ('trap-3', 'long', ?)", (long_error,))
+    command = [neura, "run", "--sql-pool", pool, image, "--", "3"]
+    for attempt in (1, 2, 3):
+        died = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        assert died.returncode != 0 and "the handler trapped" in died.stderr, died
+        assert db.execute("SELECT attempts FROM neura_jobs WHERE id = 'trap-1'").fetchone() == (attempt,)
+        assert db.execute("SELECT count(*) FROM upload_receipts WHERE job_id = 'trap-2'").fetchone() == (0,)
+    done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and done.stdout.strip() == "processed 1", done
+    assert "did not finish its last attempt" in done.stderr, done
+    assert db.execute("SELECT count(*) FROM neura_jobs WHERE id = 'trap-1'").fetchone() == (0,)
+    assert db.execute("SELECT attempts FROM neura_failed_jobs WHERE id = 'trap-1'").fetchone() == (3,)
+    assert db.execute("SELECT count(*) FROM upload_receipts WHERE job_id = 'trap-2'").fetchone() == (1,)
+    # trap-3 failed its three attempts in that drain; its stored message is cut at a UTF-8 boundary.
+    stored = db.execute("SELECT attempts, last_error FROM neura_failed_jobs WHERE id = 'trap-3'").fetchone()
+    assert stored[0] == 3 and stored[1] == "é" * 1024, (stored[0], len(stored[1]))
+    with db:
+        db.execute("DELETE FROM neura_failed_jobs WHERE id LIKE 'trap-%'")
+        db.execute("DELETE FROM upload_receipts WHERE job_id LIKE 'trap-%'")
+
+
 def jobs_and_storage(neura, args, source, options):
     example = source / "examples/server/jobs-storage"
     database = args.work / "jobs.sqlite"
@@ -107,6 +199,31 @@ def jobs_and_storage(neura, args, source, options):
         assert drain_with() == ("processed 0", "")
         assert db.execute("SELECT * FROM upload_receipts ORDER BY job_id").fetchall() == [
             ("binary", 9), ("empty", 0)]
+        trapping_handler(neura, args, options, pool, db)
+        # Reclaim during an upload: the next chunk insert fails (the chunks'
+        # foreign key) and the upload fails cleanly, leaving nothing staged.
+        with socket.create_connection(("127.0.0.1", host.port), timeout=20) as slow:
+            slow.sendall(b"PUT /file?reclaimed HTTP/1.1\r\nHost: localhost\r\nContent-Length: 50000\r\n\r\n"
+                         + data[:40000])
+            eventually(lambda: db.execute("SELECT count(*) FROM neura_upload_chunks WHERE upload_id LIKE "
+                                          "'staged/%/reclaimed'").fetchone()[0] >= 2)
+            assert drain_with("5", "30", "0")[0] == "processed 0\nreclaimed 1"
+            slow.sendall(data[40000:50000])
+            response = http.client.HTTPResponse(slow)
+            response.begin()
+            assert response.status == 500, response.status
+        eventually(lambda: "uploads.reclaimed" in host.stderr() or "was reclaimed" in host.stderr())
+        request(host, "/file?reclaimed", status=404)
+        # Chunks whose staged row is gone (a schema without the foreign key,
+        # and a worker stopped after its row was reclaimed) are reclaimed too;
+        # a published upload's chunks are not.
+        with db:
+            db.execute("INSERT INTO neura_upload_chunks VALUES ('staged/1.2/orphan', 0, x'00'), "
+                       "('staged/1.2/orphan', 1, x'01')")
+        assert drain_with("5", "30", "0")[0] == "processed 0"
+        assert db.execute("SELECT count(*) FROM neura_upload_chunks WHERE upload_id LIKE 'staged/%'").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM neura_uploads WHERE staged").fetchone() == (0,)
+        assert request(host, "/file?binary")[0] == data
         for index in range(6):
             request(host, f"/file?concurrent{index}", "PUT", body=b"abc", status=201)
         with ThreadPoolExecutor(max_workers=2) as executor:

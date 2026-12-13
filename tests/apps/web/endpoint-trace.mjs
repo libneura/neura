@@ -6,7 +6,7 @@ const base = process.argv[2];
 const http = new FetchHost({ base, origins: [] });
 const record = new BrowserTrace();
 const body = new TextEncoder().encode('{"amount":12}');
-const headers = [['Neura-Version', '1'], ['Authorization', 'Bearer test-secret'], ['Content-Type', 'application/json']];
+const headers = [['Neura-Version', '1'], ['Authorization', 'Bearer test-secret-token-01'], ['Content-Type', 'application/json']];
 const args = ['POST', '/api/parts/1/restock', headers, body, 5_000_000_000n, 1];
 const call = 'neura.http.fetch/2';
 const reply = await record.invoke(call, args, () => http.fetch({
@@ -17,7 +17,7 @@ assert.equal(new TextDecoder().decode(reply.body), '1');
 assert.equal(record.requestIds.length, 1);
 const trace = record.snapshot();
 assert.equal(trace[0].args[2][1][1], '[redacted]');
-assert.equal(headers[1][1], 'Bearer test-secret');
+assert.equal(headers[1][1], 'Bearer test-secret-token-01');
 const replay = new BrowserTrace(trace);
 const again = await replay.invoke(call, args, () => assert.fail('replay repeated an action'));
 assert.deepEqual(again, reply);

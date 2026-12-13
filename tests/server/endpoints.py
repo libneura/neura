@@ -421,7 +421,7 @@ def exercise(host):
     assert "step limit" in host.stderr()
     send("POST", "9", 401, "bad")
     send("POST", "9", 401, "{}", Cookie="neura_session=wrong")
-    auth = {"Authorization": "Bearer known"}
+    auth = {"Authorization": "Bearer known-static-token"}
     send("POST", "9", 403, "{}", Origin="https://unrelated.example", **auth)
     send("POST", "9", 403, "{}", **{"Sec-Fetch-Site": "cross-site", **auth})
     for bad in ["{}", "null", '{"amount":null}', '{"amount":2147483648}', '{"amount":5,"amount":6}']:
@@ -430,10 +430,10 @@ def exercise(host):
     assert send("POST", "9", 200, '{"amount":-7}', **auth)[0] == b"0"
     # The legacy cookie is an ambient credential: a state-changing request it
     # authorizes must prove its origin, as with the managed cookie.
-    send("DELETE", "123?enabled=true", 403, Cookie="neura_session=known")
+    send("DELETE", "123?enabled=true", 403, Cookie="neura_session=known-static-token")
     own = f"http://127.0.0.1:{host.port}"
-    send("DELETE", "123?enabled=true", 403, Cookie="neura_session=known", Origin="https://unrelated.example")
-    assert send("DELETE", "123?enabled=true", 200, Cookie="neura_session=known", Origin=own)[0] == b'"alice"'
+    send("DELETE", "123?enabled=true", 403, Cookie="neura_session=known-static-token", Origin="https://unrelated.example")
+    assert send("DELETE", "123?enabled=true", 200, Cookie="neura_session=known-static-token", Origin=own)[0] == b'"alice"'
     send("DELETE", "123?enabled=1", 400, **auth)
     send("PUT", "9", 404)
 
@@ -559,7 +559,7 @@ def main(neura, host, source, work):
     api.write_text(API)
     image = work / "server.nvr"
     run(neura, "build", "--app-target=server", api, "-o", image)
-    server = Host(SimpleNamespace(host=host, work=work), image, "--config", "auth.staff.token=known",
+    server = Host(SimpleNamespace(host=host, work=work), image, "--config", "auth.staff.token=known-static-token",
                   "--config", "auth.staff.principal=alice")
     try:
         exercise(server)

@@ -433,7 +433,33 @@ std::string percent_decode(std::string_view text) {
 
 // One request per connection, read with a short deadline; answered from the
 // current bundle directory.
-void serve_request(Socket fd, const fs::path& bundle, const BuildState& state) {
+// Whether a request head names this server in exactly one Host field: a
+// loopback name with its port, as the server host's --local-hosts requires.
+// A page on another name that resolves to 127.0.0.1 (DNS rebinding) is
+// answered 421 and reads nothing.
+bool local_host(std::string_view head, std::uint16_t port) {
+    std::size_t found = 0;
+    bool allowed = false;
+    for (auto at = head.find("\r\n"); at != std::string_view::npos; at = head.find("\r\n", at + 2)) {
+        auto line = head.substr(at + 2, head.find("\r\n", at + 2) - at - 2);
+        const auto colon = line.find(':');
+        if (colon == std::string_view::npos) continue;
+        std::string name(line.substr(0, colon));
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (name != "host") continue;
+        ++found;
+        auto value = line.substr(colon + 1);
+        while (value.starts_with(' ') || value.starts_with('\t')) value.remove_prefix(1);
+        while (value.ends_with(' ') || value.ends_with('\t')) value.remove_suffix(1);
+        std::string text(value);
+        std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto suffix = ":" + std::to_string(port);
+        allowed = text == "127.0.0.1" + suffix || text == "localhost" + suffix || text == "[::1]" + suffix;
+    }
+    return found == 1 && allowed;
+}
+
+void serve_request(Socket fd, const fs::path& bundle, const BuildState& state, std::uint16_t port) {
     std::string request;
     char buffer[4096];
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -459,6 +485,8 @@ void serve_request(Socket fd, const fs::path& bundle, const BuildState& state) {
     const auto method = first.substr(0, space1);
     auto target = first.substr(space1 + 1, space2 - space1 - 1);
     const bool head = method == "HEAD";
+    if (!local_host(std::string_view(request).substr(0, request.find("\r\n\r\n") + 2), port))
+        return respond(fd, 421, "Misdirected Request", "text/plain", "misdirected\n", head);
     if (method != "GET" && !head) return respond(fd, 405, "Method Not Allowed", "text/plain", "GET only\n", false);
     target = target.substr(0, target.find_first_of("?#"));
     if (target == "/__neura/dev") {
@@ -678,7 +706,7 @@ int develop(const Options& options) {
                 const auto client = ::accept(listener, nullptr, nullptr);
                 if (client != INVALID_SOCKET) {
                     platform::set_no_inherit(client);
-                    serve_request(client, result->directory, state);
+                    serve_request(client, result->directory, state, bound);
                     platform::close_socket(client);
                 }
             }
@@ -699,7 +727,7 @@ int develop(const Options& options) {
                 const int client = ::accept(listener, nullptr, nullptr);
                 if (client >= 0) {
                     ::fcntl(client, F_SETFD, FD_CLOEXEC);
-                    serve_request(client, result->directory, state);
+                    serve_request(client, result->directory, state, bound);
                     ::close(client);
                 }
             } else if (entry.fd == STDIN_FILENO) {

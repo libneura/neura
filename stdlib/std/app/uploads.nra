@@ -81,9 +81,11 @@ export const Uploads = module (
     };
 
     /// @brief Deletes staged uploads that store or store_with began at least older_than_seconds ago and never
-    /// published or deleted, with their chunks, and returns how many it deleted. Run it from a periodic job with
-    /// an age well above the server's request deadline: a younger staged upload may still be in progress, and
-    /// one reclaimed while in progress fails to publish.
+    /// published or deleted, with their chunks, and returns how many it deleted. It also deletes staged chunks
+    /// whose staged row is gone, which a schema without the chunks' foreign key keeps when an upload's worker
+    /// stops after its row was reclaimed. Run it from a periodic job with an age well above the server's request
+    /// deadline: a younger staged upload may still be in progress, and one reclaimed while in progress fails with
+    /// uploads.reclaimed at its next chunk or at publication.
     .NoDiscard
     export const reclaim = func(pool: sql.Pool, older_than_seconds: int64) -> Result<int64> {
         if (older_than_seconds < 0) {
@@ -93,7 +95,13 @@ export const Uploads = module (
         return sql.in_transaction<int64>(pool, new func(transaction: sql.Transaction) -> Result<int64> {
             last _ = transaction.execute("DELETE FROM neura_upload_chunks WHERE upload_id IN (SELECT id FROM "
                 + "neura_uploads WHERE staged = TRUE AND staged_at <= $1)", cutoff)?;
-            return transaction.execute("DELETE FROM neura_uploads WHERE staged = TRUE AND staged_at <= $1", cutoff);
+            last removed = transaction.execute("DELETE FROM neura_uploads WHERE staged = TRUE AND staged_at <= $1",
+                cutoff)?;
+            // Staging IDs begin with "staged/", compared by bytes whatever the collation. A published upload,
+            // even one whose key begins so, has its row.
+            last _ = transaction.execute("DELETE FROM neura_upload_chunks WHERE substr(upload_id, 1, 7) = 'staged/' "
+                + "AND NOT EXISTS (SELECT 1 FROM neura_uploads WHERE neura_uploads.id = neura_upload_chunks.upload_id)")?;
+            return Result<int64>.Ok(removed);
         });
     };
 
@@ -136,8 +144,13 @@ export const Uploads = module (
             if (count > limit - size) {
                 return Result<int64>.Err(too_large());
             }
-            last _ = pool.execute("INSERT INTO neura_upload_chunks(upload_id, offset_bytes, data) VALUES ($1, $2, $3)",
-                staging, size, sql.bytes_value(block))?;
+            match (pool.execute("INSERT INTO neura_upload_chunks(upload_id, offset_bytes, data) VALUES ($1, $2, $3)",
+                staging, size, sql.bytes_value(block))) {
+                Result.Ok(_) => {},
+                Result.Err(problem) => {
+                    return Result<int64>.Err(chunk_failure(pool, staging, problem));
+                },
+            }
             size += count;
             block = body.read(16384)?;
         }
@@ -148,8 +161,7 @@ export const Uploads = module (
                 key, staging)?;
             last removed = transaction.execute("DELETE FROM neura_uploads WHERE id = $1 AND staged = TRUE", staging)?;
             if (removed != 1) {
-                return Result<int64>.Err(errors.custom("uploads.reclaimed",
-                    "the staged upload was reclaimed before it was published"));
+                return Result<int64>.Err(reclaimed());
             }
             publish(transaction, size)?;
             return Result<int64>.Ok(size);
@@ -163,6 +175,19 @@ export const Uploads = module (
             last _ = transaction.execute("DELETE FROM neura_uploads WHERE id = $1 AND staged = TRUE", staging)?;
             return Result<Unit>.Ok(Unit.Value);
         });
+    };
+
+    /// @brief The error of a staged upload that reclaim deleted before it was published.
+    const reclaimed = func -> errors.Error =>
+        errors.custom("uploads.reclaimed", "the staged upload was reclaimed before it was published");
+
+    /// @brief The error of a failed chunk insert: uploads.reclaimed when its staged row is gone (the chunks'
+    /// foreign key refuses the insert then), the insert's own error otherwise.
+    const chunk_failure = func(pool: sql.Pool, staging: string, problem: errors.Error) -> errors.Error {
+        return match (pool.query_page("SELECT id FROM neura_uploads WHERE id = $1", 1, staging)) {
+            Result.Ok(rows) => if (rows.size() == 0) reclaimed() else problem,
+            Result.Err(_) => problem,
+        };
     };
 
     /// @brief The error for a body larger than the caller's limit.

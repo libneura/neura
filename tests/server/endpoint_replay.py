@@ -21,7 +21,7 @@ def check(neura, host, source, node):
         traces.mkdir()
         server = Host(SimpleNamespace(host=host, work=work), image, "--record-dir", traces,
                       "--sql-pool", "main=sqlite::memory:", "--config", "sql.main.max_connections=1",
-                      "--config", "sql.main.migrate=on_start", "--config", "auth.staff.token=test-secret",
+                      "--config", "sql.main.migrate=on_start", "--config", "auth.staff.token=test-secret-token-01",
                       "--config", f"sql.main.migrations={app / 'server/migrations'}")
         try:
             output = run(node, source / "tests/apps/web/endpoint-trace.mjs", f"http://127.0.0.1:{server.port}")

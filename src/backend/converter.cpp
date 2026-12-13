@@ -5000,12 +5000,11 @@ void FunctionCompiler::compile_function() {
     // An endpoint's .MaxSteps is enforced by the budgeted task scope that
     // lowering put around its application call (docs/lang/FullStack.md), not
     // per call: its tasks are charged too, and the image keeps its tiers.
-    const auto budgeted_endpoint = has_tag(function, TagId::Endpoint) &&
-        std::ranges::any_of(c_.program().bodies, [&](const IrBody& body) {
-            return body.owner == origin_.symbol && std::ranges::any_of(body.instructions, [](const IrNode& node) {
-                       return node.op == IrOp::TaskScope && !node.operands.empty();
-                   });
-        });
+    // Only that exact wrapper, with the function's own steps, replaces the
+    // per-call limit; any other shape keeps it.
+    const auto budgeted_endpoint = std::ranges::any_of(c_.program().bodies, [&](const IrBody& body) {
+        return body.owner == origin_.symbol && endpoint_budget_wrapper(c_.program(), body);
+    });
     function_.max_steps = budgeted_endpoint ? 0 : call_step_limit(c_.program(), origin_.symbol);
     const auto owner = function.owner;
     if (owner != no_symbol && (c_.symbol(owner).kind == SymbolKind::Class ||

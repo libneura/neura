@@ -378,6 +378,16 @@ NEURA_TEST(verifier, rejects_malformed_task_scopes) {
         scope.operands.assign(2, IrNode{IrOp::Integer, type_named(TypeKind::Integer, "uint64"), scope.span,
                                        no_symbol, "100", {}, {}, {}, {}});
     });
+    // A budgeted scope is only lowering's wrapper of an endpoint's body
+    // (endpoint_budget_wrapper); a forged one elsewhere is refused, and the
+    // converter would keep the function's per-call step limit.
+    expect_issue(environment, task_fixture,
+                 "a budgeted task scope must be the whole body of an .Endpoint function, with its .MaxSteps steps",
+                 [](IrProgram& program) {
+        auto& scope = first(body_of(program, "Main.main"), IrOp::TaskScope);
+        scope.operands.push_back(IrNode{IrOp::Integer, type_named(TypeKind::Integer, "uint64"), scope.span, no_symbol,
+                                        "100", {}, {}, {}, {}});
+    });
     expect_issue(environment, task_fixture, "a task scope has an else region", [](IrProgram& program) {
         auto& scope = first(body_of(program, "Main.main"), IrOp::TaskScope);
         scope.alternative = scope.body;

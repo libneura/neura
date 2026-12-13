@@ -189,6 +189,21 @@ void validate_metadata(const BundleManifest& bundle, const Span& site) {
         if (!bundle.csp || bundle.csp->find_first_not_of(' ') == std::string::npos ||
             !std::ranges::all_of(*bundle.csp, [](unsigned char c) { return c >= 32 && c <= 126; }))
             refuse(site, "missing or malformed web bundle content-security policy");
+        // The server host appends frame-ancestors 'none' to the policy it
+        // sends, and a browser obeys only the first frame-ancestors
+        // directive, ignoring X-Frame-Options when the policy has one.
+        for (std::string_view rest = *bundle.csp; !rest.empty();) {
+            const auto semicolon = rest.find(';');
+            auto directive = rest.substr(0, semicolon);
+            while (directive.starts_with(' ') || directive.starts_with('\t')) directive.remove_prefix(1);
+            std::string name(directive.substr(0, directive.find_first_of(" \t")));
+            for (auto& c : name) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            if (name == "frame-ancestors")
+                refuse(site, "the web bundle content-security policy must not set frame-ancestors: the server "
+                             "host adds frame-ancestors 'none'");
+            if (semicolon == std::string_view::npos) break;
+            rest.remove_prefix(semicolon + 1);
+        }
         if (bundle.routing && *bundle.routing != "hash" && *bundle.routing != "history")
             refuse(site, "bundle routing must be \"hash\" or \"history\"");
         if (bundle.base && (!bundle.base->starts_with('/') || !bundle.base->ends_with('/') ||

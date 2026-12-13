@@ -695,17 +695,17 @@ public:
         }
         // Limit execution before the first step so a callback cannot perform
         // an over-budget effect. Nested callbacks may only tighten the limit.
+        // On exit the ceiling is restored first and the limit then recomputed
+        // from it, so an open scope's budget stays in force across the
+        // callback and the callback's own budget does not (refresh_step_limit).
         struct RestoreLimit {
-            std::uint64_t& limit;
-            std::uint64_t saved;
-            ~RestoreLimit() { limit = saved; }
-        } restore_limit{ceiling_steps_, ceiling_steps_};
-        // Restoring the ceiling restores the limit: an open scope's budget
-        // stays in force across the callback (refresh_step_limit).
-        struct RefreshLimit {
             State& state;
-            ~RefreshLimit() { state.refresh_step_limit(); }
-        } refresh_limit{*this};
+            std::uint64_t saved;
+            ~RestoreLimit() {
+                state.ceiling_steps_ = saved;
+                state.refresh_step_limit();
+            }
+        } restore_limit{*this, ceiling_steps_};
         if (step_budget && steps_ < ceiling_steps_)
             ceiling_steps_ = steps_ + std::min(*step_budget, ceiling_steps_ - steps_);
         refresh_step_limit();

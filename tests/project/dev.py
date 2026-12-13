@@ -308,6 +308,15 @@ def main():
         check(manifest.get('dev') is True, 'the dev bundle is marked dev')
         state = json.loads(get(base + '/__neura/dev'))
         check(state['version'] == 1 and not state['stylesOnly'], 'the first build is version 1')
+        # Only a loopback Host with the server's port is answered (DNS rebinding).
+        for host, expected in ((f'evil.example:{port}', 421), (f'localhost:{port + 1}', 421), ('localhost', 421),
+                               (f'localhost:{port}', 200), (f'[::1]:{port}', 200)):
+            with socket.create_connection(('127.0.0.1', port), timeout=5) as client:
+                client.sendall(f'GET /__neura/dev HTTP/1.1\r\nHost: {host}\r\n\r\n'.encode())
+                answer = b''
+                while chunk := client.recv(65536):
+                    answer += chunk
+            check(answer.startswith(f'HTTP/1.1 {expected} '.encode()), f'Host {host} is answered {expected}')
         before = len(dev.text())
         write(web / 'ui/base.css', 'body { margin: 1px; }\n')
         dev.wait_line(r'stylesheets swapped|page reloads', after=before)

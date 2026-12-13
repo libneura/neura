@@ -208,6 +208,9 @@ private:
     // The suspension indexes of the body being checked, in written order.
     std::vector<std::uint64_t> yields_;
 
+    // The body's endpoint budget wrapper (endpoint_budget_wrapper), if any.
+    const IrNode* endpoint_budget_ = nullptr;
+
     // The any tag tests that select the regions being checked: a constant
     // local of type any and the tag its AnyTag equals (AnyUnpack).
     std::vector<std::pair<SymbolId, std::uint32_t>> any_tags_;
@@ -1164,6 +1167,7 @@ private:
             }
             yields_.clear();
             base_start_ = constructor_start(body);
+            endpoint_budget_ = endpoint_budget_wrapper(program_, body) ? &body.instructions.front() : nullptr;
             check_region(body.instructions, context);
             if (!program_.records_erased) check_last_stores(body, context.function);
             check_yield_indexes(span);
@@ -1463,6 +1467,9 @@ private:
                 check_expression(budget, context, false);
                 if (budget.op != IrOp::Integer || budget.type != IrType{TypeKind::Integer, "uint64", no_symbol, {}})
                     report(budget.span, "a task scope budget must be a uint64 constant");
+                else if (&node != endpoint_budget_)
+                    report(node.span, "a budgeted task scope must be the whole body of an .Endpoint function, "
+                                      "with its .MaxSteps steps");
             }
             if (!node.alternative.empty()) {
                 report(node.span, "a task scope has an else region");
@@ -3447,6 +3454,25 @@ private:
 
 std::vector<VerificationIssue> verify_ir(const IrProgram& program) {
     return Verifier(program).run();
+}
+
+bool endpoint_budget_wrapper(const IrProgram& program, const IrBody& body) {
+    if (body.owner >= program.symbols.size() || body.instructions.size() != 1) return false;
+    const auto& function = program.symbols[body.owner];
+    const auto& scope = body.instructions.front();
+    if (function.kind != SymbolKind::Function || !has_tag(function, TagId::Endpoint) ||
+        scope.op != IrOp::TaskScope || scope.operands.size() != 1 || scope.symbol != no_symbol)
+        return false;
+    const auto& budget = scope.operands.front();
+    if (budget.op != IrOp::Integer || budget.type != IrType{TypeKind::Integer, "uint64", no_symbol, {}}) return false;
+    const auto value = optimization::integer_constant(budget);
+    if (!value || value->format.is_signed) return false;
+    try {
+        const auto steps = call_step_limit(program, body.owner);
+        return steps != 0 && value->unsigned_value == steps;
+    } catch (const Diagnostic&) {
+        return false;
+    }
 }
 
 namespace {

@@ -292,7 +292,7 @@ def serving(args, server, web, digest, postgres):
     assert pool["migrations_sha256"] == digest
     sql = ["--sql-pool", "main=sqlite::memory:", "--config", "sql.main.max_connections=1",
            "--config", "sql.main.migrate=on_start", "--config", f'sql.main.migrations={server / pool["migrations"]}',
-           "--config", "auth.staff.token=test-secret", "--config", "sql.main.migrations_sha256=" + digest]
+           "--config", "auth.staff.token=test-secret-token-01", "--config", "sql.main.migrations_sha256=" + digest]
     def refused(options, expected):
         host = Host(args, image, *options, expect_ready=False)
         assert host.stop() != 0 and expected in host.stderr(), host.stderr()
@@ -316,7 +316,7 @@ def serving(args, server, web, digest, postgres):
         assert before == [{"id": 1, "code": "bolt", "quantity": 0}], before
         action = path + "1/restock"
         request(host, action, "POST", version, b'{"amount":10}', status=401)
-        auth = {**version, "Authorization": "Bearer test-secret", "Content-Type": "application/json"}
+        auth = {**version, "Authorization": "Bearer test-secret-token-01", "Content-Type": "application/json"}
         request(host, action, "POST", {**auth, "Neura-Version": "2"}, b'{"amount":99}', status=409)
         assert request(host, action, "POST", auth, b'{"amount":12}')[0] == b"1"
         assert json.loads(request(host, path, headers=version)[0])[0]["quantity"] == 12

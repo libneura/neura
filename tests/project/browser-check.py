@@ -362,7 +362,7 @@ CHECK_PARTS = r"""(() => {
     if (step === 'inventory' && quantity === '0 in stock') return click(button, 'denied');
     if (step === 'denied' && error) {
         if (quantity !== '0 in stock') return {step, quantity};
-        document.cookie = 'neura_session=browser-test; Path=/; SameSite=Strict';
+        document.cookie = 'neura_session=browser-test-token; Path=/; SameSite=Strict';
         return click(button, 'refetch');
     }
     if (step === 'refetch' && !error && quantity === '12 in stock') return click(part, 'detail');
@@ -385,7 +385,7 @@ def checked_parts(browsers, neura, project, env):
         with log.open('w') as output:
             host = subprocess.Popen([neura, 'run', project / 'dist/fullstack', '--', '--listen', '127.0.0.1:0',
                                      '--sql-pool', f'main=sqlite:{database}',
-                                     '--config', 'auth.staff.token=browser-test'],
+                                     '--config', 'auth.staff.token=browser-test-token'],
                                     cwd=project, env=env, stdout=output, stderr=subprocess.STDOUT)
             try:
                 url = None

@@ -47,8 +47,8 @@ public:
         : channel_(channel), request_(std::move(request)), deadline_(deadline) {
         // A client's Neura-Sensitive header suppresses trace recording
         // (runner.cpp) but never switches the log off: client input must
-        // not be able to blank the request's log records.
-        for (const auto& [name, value] : request_.headers) credentials_.collect(name, value);
+        // not be able to blank the request's log records. The credentials
+        // are collected at the first log record (credentials()).
     }
 
     std::optional<nvm::ServerRequest> next() override { return request_; }
@@ -137,10 +137,32 @@ public:
         }
         // A handler can copy a credential of the request into a message or
         // a field. Replace only that value; keep the rest of the record.
+        // Each text is first cut to the record limit, which json_log_line
+        // enforces anyway, so the search is over bounded text; a credential
+        // the cut ends in the middle of is replaced too. Once the fields
+        // pass the limit, json_log_line keeps only the message.
+        const auto& credentials = this->credentials();
+        const auto redact = [&](std::string_view text) {
+            const bool cut = text.size() > max_log_record_bytes;
+            if (cut) {
+                text = text.substr(0, max_log_record_bytes);
+                while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xc0) == 0x80) text.remove_suffix(1);
+                if (!text.empty() && static_cast<unsigned char>(text.back()) >= 0xc0) text.remove_suffix(1);
+            }
+            return credentials.redact(text, cut);
+        };
         nvm::HeaderPairs kept;
-        kept.reserve(fields.size());
-        for (const auto& [name, value] : fields) kept.emplace_back(credentials_.redact(name), credentials_.redact(value));
-        std::cerr << json_log_line(level, request_.request_id, credentials_.redact(message), kept) << std::flush;
+        kept.reserve(std::min<std::size_t>(fields.size(), 64));
+        std::size_t total = 0;
+        for (const auto& [name, value] : fields) {
+            if (total > max_log_record_bytes) {
+                kept.emplace_back("truncated", "true");
+                break;
+            }
+            kept.emplace_back(redact(name), redact(value));
+            total += kept.back().first.size() + kept.back().second.size();
+        }
+        std::cerr << json_log_line(level, request_.request_id, redact(message), kept) << std::flush;
     }
 
     // An SQL call (operation 2): the Return body after its identifier and
@@ -224,6 +246,20 @@ private:
         pending_.append(frame.body.begin(), frame.body.end());
     }
 
+    // The request's credentials (credential_headers.hpp), with the cookie
+    // names the deployment lists in log.credential_cookies, which the host
+    // checked at startup.
+    const nvm::CredentialHeaders& credentials() {
+        if (!credentials_) {
+            std::vector<std::string> listed;
+            if (const auto setting = config("log.credential_cookies"))
+                listed = nvm::CredentialHeaders::cookie_names(*setting).value_or(std::vector<std::string>{});
+            credentials_.emplace(std::move(listed));
+            credentials_->collect_request(request_.headers);
+        }
+        return *credentials_;
+    }
+
     std::uint32_t failure() const {
         switch (channel_.status()) {
         case Channel::Status::TimedOut: return nvm::host_error::timed_out;
@@ -239,7 +275,7 @@ private:
     bool body_ended_ = false;
     bool body_broken_ = false;
     bool sensitive_ = false;
-    nvm::CredentialHeaders credentials_;
+    std::optional<nvm::CredentialHeaders> credentials_;
     Clock::time_point deadline_;
     std::uint32_t calls_ = 0;
 };

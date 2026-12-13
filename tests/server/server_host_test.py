@@ -1000,6 +1000,15 @@ def test_admin(args, image):
         check(status == 405, f"POST /livez: {status}")
         status, _, _ = request(admin, "GET", "/nothing")
         check(status == 404, f"admin 404: {status}")
+        # A connection from a loopback peer is answered only for a loopback
+        # Host with an admin port: a page on another name that resolves here
+        # (DNS rebinding) reads nothing. (A malformed Host is 400.)
+        for name in (f"evil.example:{admin}", "localhost", f"127.0.0.1:{admin + 1}", f"localhost:{admin}.evil"):
+            status, _, body = request(admin, "GET", "/metrics", headers={"Host": name})
+            check(status in (400, 421) and b"test_" not in body, f"admin Host {name}: {status}")
+        for name in (f"localhost:{admin}", f"LOCALHOST:{admin}", f"[::1]:{admin}"):
+            status, _, _ = request(admin, "GET", "/livez", headers={"Host": name})
+            check(status == 200, f"admin Host {name}: {status}")
         for _ in range(2):
             status, _, _ = request(host.port, "GET", "/metric")
             check(status == 200, f"/metric: {status}")

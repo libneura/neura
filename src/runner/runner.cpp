@@ -367,8 +367,11 @@ nvm::RunResult result_of(const nvm::Trace& trace) {
 // Do not write any part of a login, renewal, logout or explicitly private
 // request. Such a trace may also contain credentials in its body or SQL.
 // Returns why the trace is not written, or nothing.
+// A trace is refused rather than edited, so here every cookie of at least
+// CredentialHeaders::min_bytes counts as a credential, not only the cookies
+// the log treats as credentials.
 std::optional<std::string> recording_refusal(nvm::Trace& trace) {
-    nvm::CredentialHeaders credentials;
+    nvm::CredentialHeaders credentials({}, nvm::CredentialHeaders::Cookies::Every);
     const char* refusal = nullptr;
     const auto redact = [&](nvm::HostValue& list, bool incoming) {
         for (std::size_t i = 0; i + 1 < list.elements.size(); i += 2) {
@@ -407,6 +410,7 @@ std::optional<std::string> recording_refusal(nvm::Trace& trace) {
              (!entry.abandoned && entry.completion.success &&
               !redact(entry.completion.value.elements.at(1), false)))) return refusal;
     }
+    if (credentials.overflowed()) return "the request carries more credentials than a trace can check";
     if (credentials.empty()) return std::nullopt;
     const auto contains = [&](const auto& self, const nvm::HostValue& value) -> bool {
         if (credentials.mentions(value.bytes)) return true;

@@ -24,6 +24,7 @@ namespace error = nvm::host_error;
 
 constexpr std::string_view secure_cookie = "__Host-neura_session";
 constexpr std::string_view local_cookie = "neura_session_dev";
+constexpr std::size_t min_static_token_bytes = 16;
 
 std::string_view trim(std::string_view s) {
     while (s.starts_with(' ') || s.starts_with('\t')) s.remove_prefix(1);
@@ -309,6 +310,12 @@ class SessionHost::Store {};
 #endif
 
 SessionHost::SessionHost(const Config& config, const std::filesystem::path& base, bool open_store) : config_(config) {
+    // A static token is compared as presented, with no attempt limit: a
+    // short one could be guessed (ServerHost.md, static credentials).
+    for (const auto& [key, value] : config)
+        if (key.starts_with("auth.") && key.ends_with(".token") && value.size() < min_static_token_bytes)
+            throw std::runtime_error(key + " must be at least " + std::to_string(min_static_token_bytes) +
+                                     " bytes long");
     // `origin`: the deployment's own origins, comma-separated. The host
     // answers only requests whose Host names one of them (ServerHost.md).
     if (const auto site = config.find("origin"); site != config.end()) {

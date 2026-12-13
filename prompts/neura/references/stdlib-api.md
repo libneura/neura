@@ -115,6 +115,7 @@ export const Job = record (id: string, kind: string, payload: string)
 export const Outcome = enum (Empty, Done, Retrying(string), Failed(string))
 export const DefaultMaxAttempts: int32 = 5
 export const DefaultBackoffSeconds: int64 = 30
+export const MaxErrorBytes: int32 = 2048
 .NoDiscard export const enqueue = func(transaction: sql.Transaction, job: Job) -> Result<Unit>
 .NoDiscard export const run_next = func(pool: sql.Pool, perform: func(sql.Transaction, Job) -> Result<Unit>, max_attempts: int32 = 5, backoff_seconds: int64 = 30)
 ```

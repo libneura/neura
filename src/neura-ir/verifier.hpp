@@ -20,6 +20,14 @@ struct VerificationIssue {
 // program order, depth first.
 std::vector<VerificationIssue> verify_ir(const IrProgram& program);
 
+// Whether `body` is the wrapper lowering puts around an endpoint's
+// application call (FullStack.md, .MaxSteps): an .Endpoint function whose
+// whole body is one budgeted task scope, without a handle, whose uint64
+// budget equals the function's .MaxSteps steps. This is the only budgeted
+// task scope the verifier accepts, and IRtoNeuronConversion lets it replace
+// the function's per-call step limit.
+bool endpoint_budget_wrapper(const IrProgram& program, const IrBody& body);
+
 // The rules of started host requests (Concurrency.md section 6.1) on lowered
 // NeuraIR: the request scheduler operations appear only in the library files
 // of started requests, a request select arm (kind 4) waits on the

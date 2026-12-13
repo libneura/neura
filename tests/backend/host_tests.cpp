@@ -21,6 +21,8 @@
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #ifdef NEURA_HAS_SQL
+#include "nvm/credential_headers.hpp"
+#include "server/page_render.hpp"
 #include "server/sessions.hpp"
 #include "sql/sql_engine.hpp"
 #include "sql/sql_providers.hpp"
@@ -5286,6 +5288,108 @@ let Main = module : program.Entry (
         check(replayed.trace.outcome == recorded.outcome, "tier " + std::to_string(tier) + ": the same outcome");
         check_equal(replayed.trace.steps, recorded.steps, "tier " + std::to_string(tier) + ": the same steps");
     }
+}
+
+// A host that passes a step budget to invoke_callback limits the callback
+// only: once it returns, the outer run's limit is the one it had before. The
+// budget is exactly the callback's steps, so the outer run's next step would
+// pass a limit left at the callback's ceiling.
+NEURA_TEST(host, budgeted_callback_restores_the_outer_step_limit) {
+    auto image = hello_model();
+    image.constants.push_back({3, {'n', 'e', 's', 't', 'e', 'd'}});
+    image.constants.push_back({2, {37, 0, 0, 0}});
+    auto callback = image.functions[0];
+    callback.parameter_count = 0;
+    callback.blocks[0].exits[0].arguments[0].index = 2;
+    callback.blocks[1].exits[0].arguments[0].index = 3;
+    image.functions.push_back(std::move(callback));
+    image.callbacks = {{"neura.test.callback", 1, 1}};
+    image = nvr::load(nvr::encode(image));
+    const std::vector<std::string> arguments;
+    const auto answer = [](const nvm::HostRequest&) { return nvm::HostCompletion::ok(); };
+    const auto run = [&](std::optional<std::uint64_t> budget, std::uint64_t& spent) {
+        nvm::Execution execution(image, arguments);
+        const auto request = execution.advance();
+        check(request.kind == nvm::Event::Kind::HostRequest, "the outer run waits for its host request");
+        const auto before = execution.steps();
+        const auto result = execution.invoke_callback("neura.test.callback", 1, {}, answer, budget);
+        check(result && result->bits == 37, "the callback returns within its budget");
+        spent = execution.steps() - before;
+        execution.complete(nvm::HostCompletion::ok());
+        return execution.advance();
+    };
+    std::uint64_t spent = 0;
+    const auto unbudgeted = run(std::nullopt, spent);
+    check(unbudgeted.kind == nvm::Event::Kind::Completed, "the run completes without a budget");
+    check(spent > 0, "the callback takes steps");
+    std::uint64_t again = 0;
+    const auto budgeted = run(spent, again);
+    check_equal(again, spent, "the budgeted callback takes the same steps");
+    check(budgeted.kind == nvm::Event::Kind::Completed,
+          "the outer run continues past the callback's budget: " + std::string(nvm::describe(budgeted.trap.kind)));
+}
+
+
+// The server's first render links only to the paths that Std.Ui.Routing and
+// ui.mjs accept: a control character, which a browser strips, cannot turn a
+// path into a scheme-relative link.
+NEURA_TEST(host, rendered_links_follow_the_route_path_rule) {
+    for (const std::string_view path : {"/", "/parts/7", "/items/a%2Fb?tab=stock", "/a//b", "/a\\b"})
+        check(server::valid_route_path(path), "accepted: " + std::string(path));
+    const std::string long_path = "/" + std::string(8192, 'a');
+    for (const std::string_view path : {std::string_view(""), std::string_view("parts"), std::string_view("//evil.example"),
+                                        std::string_view("/\\evil.example"), std::string_view("/\t/evil.example"),
+                                        std::string_view("/\r\n/evil.example"), std::string_view("/a\x7f"),
+                                        std::string_view("/a\0b", 4), std::string_view(long_path)})
+        check(!server::valid_route_path(path), "refused: " + std::string(path.substr(0, 20)));
+    check(server::valid_route_path(std::string_view(long_path).substr(0, 8192)), "8 KiB is accepted");
+}
+
+// Log redaction remembers the authorization headers, the host's session
+// cookies and the listed cookies, not other cookies; its search is linear.
+NEURA_TEST(host, credential_headers_remember_only_credentials) {
+    using nvm::CredentialHeaders;
+    const nvm::HeaderPairs headers{{"cookie", "app=/admin/delete; listed=listed-value-1; neura_session=legacy-value-1"},
+                                   {"authorization", "Bearer bearer-value-1"},
+                                   {"x-api-key", "api-key-value-1"}};
+    CredentialHeaders credentials({"listed"});
+    credentials.collect_request(headers);
+    check_equal(credentials.redact("app=/admin/delete listed-value-1 legacy-value-1 bearer-value-1 api-key-value-1"),
+                std::string("app=/admin/delete [redacted] [redacted] [redacted] [redacted]"),
+                "only credentials are replaced");
+    // A value cut at the end of a cut text is replaced too.
+    check_equal(credentials.redact("x bearer-va", true), std::string("x [redacted]"), "a cut credential");
+    check_equal(credentials.redact("x bearer-va", false), std::string("x bearer-va"), "an uncut text");
+    // A trace counts every cookie.
+    CredentialHeaders every({}, CredentialHeaders::Cookies::Every);
+    every.collect_request(headers);
+    check(every.mentions("/admin/delete"), "a trace counts every cookie");
+    // A flood of junk values cannot push out the Bearer value or the
+    // session cookie: they are collected first.
+    nvm::HeaderPairs flood;
+    std::string cookies;
+    for (int i = 0; i < 1000; ++i) {
+        auto number = std::to_string(i);
+        number.insert(0, 4 - number.size(), '0');
+        cookies += "listed=junk-value-" + number + "; ";
+    }
+    flood.emplace_back("cookie", cookies + "neura_session=legacy-value-2");
+    flood.emplace_back("authorization", "Bearer bearer-value-2");
+    CredentialHeaders flooded({"listed"});
+    flooded.collect_request(flood);
+    check(flooded.overflowed(), "the flood passes the bound");
+    check_equal(flooded.redact("bearer-value-2 legacy-value-2 junk-value-0999 junk-value-0000"),
+                std::string("[redacted] [redacted] junk-value-0999 [redacted]"), "the first values stay remembered");
+    // The worst case of a naive search: a long value of one repeated byte
+    // with a different last byte, over a text of that byte.
+    CredentialHeaders slow({"listed"});
+    const auto value = std::string(60000, 'a') + "b";
+    slow.collect("cookie", "listed=" + value);
+    const auto text = std::string(16384, 'a');
+    const auto started = std::chrono::steady_clock::now();
+    for (int i = 0; i < 100; ++i) check(slow.redact(text) == text, "no occurrence");
+    check(slow.redact(text, true) == "[redacted]", "the cut text is the start of the value");
+    check(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "the search is linear");
 }
 
 } // namespace

@@ -28,11 +28,11 @@ def free_port():
 
 
 @contextmanager
-def serve(args, image, *, port=None, openssl=None, settings=(), persistent=False):
+def serve(args, image, *, port=None, openssl=None, settings=(), persistent=False, options=()):
     port = port or free_port()
     address = f"127.0.0.1:{port}"
     origin = ("https://" if openssl else "http://") + address
-    options = ["--worker-requests", "100", "--ready-workers", "2", "--max-workers", "4",
+    options = [*options, "--worker-requests", "100", "--ready-workers", "2", "--max-workers", "4",
                "--config", "sessions.origin=" + origin, "--config-env-prefix", "SESSION_TEST_",
                "--record-dir", args.work / "records"]
     if persistent:
@@ -117,14 +117,43 @@ def logs(send):
     message = probe(send, 3, cookie=many)
     assert many in message and message.endswith("end-marker"), message
     # A credential the handler logs is replaced by itself; the record stays.
-    message = probe(send, 4, cookie="app=application-cookie-value",
+    # A cookie is a credential only when the host manages it (the legacy
+    # neura_session too) or the deployment lists its name in
+    # log.credential_cookies: any other cookie cannot blank chosen text.
+    message = probe(send, 4, cookie="app=/admin/delete-everything; listed=listed-cookie-value",
                     headers=[("Authorization", "Bearer error-credential-probe")])
-    assert message == "probe-marker authorization=Bearer [redacted] cookie=app=[redacted]; probe4=x end-marker", message
+    assert message == ("probe-marker authorization=Bearer [redacted] "
+                       "cookie=app=/admin/delete-everything; listed=[redacted]; probe4=x end-marker"), message
     many = "; ".join(f"c{i}=long-cookie-value-{i}" for i in range(20))
-    message = probe(send, 5, cookie=many, headers=[("Authorization", "Bearer error-credential-probe")])
-    assert "long-cookie-value" not in message and "error-credential" not in message, message
-    assert message.startswith("probe-marker authorization=Bearer [redacted] cookie=c0=[redacted]"), message
-    assert "probe5=x end-marker" in message, message
+    message = probe(send, 5, cookie=many + "; neura_session=legacy-session-value",
+                    headers=[("Authorization", "Bearer error-credential-probe")])
+    assert "error-credential" not in message and "legacy-session-value" not in message, message
+    assert message.startswith("probe-marker authorization=Bearer [redacted] cookie=c0=long-cookie-value-0"), message
+    assert "neura_session=[redacted]; probe5=x end-marker" in message, message
+    # A flood of junk cookies cannot push the Bearer value out.
+    flood = "; ".join(f"j{i}=junk-cookie-value-{i}" for i in range(300))
+    message = probe(send, 6, cookie=flood, headers=[("Authorization", "Bearer error-credential-flood")])
+    assert "error-credential" not in message and message.startswith("probe-marker authorization=Bearer [redacted]"), \
+        message
+
+
+def large_logs(args, image):
+    """A 60 KB credential cookie and a log line that repeats it end quickly: each text is cut to the record
+    limit before the linear search, and a credential the cut ends in the middle of is replaced too."""
+    big = "".join(chr(97 + (i * 7) % 26) for i in range(60000))
+    for name in ("listed", "junk"):
+        with serve(args, image, settings=["log.credential_cookies=listed"],
+                   options=["--max-head-bytes", "131072"]) as send:
+            started = time.monotonic()
+            send("probe", cookie=f"probe-large=x; {name}={big}",
+                 headers=[("Authorization", "Bearer " + "a" * 3000)])
+            message = logged(send, "probe-large=x")
+            assert time.monotonic() - started < 5, time.monotonic() - started
+            assert "a" * 16 not in message, message[:200]
+            if name == "listed":
+                assert big[:16] not in message and "listed=[redacted]" in message, message[:300]
+            else:
+                assert big[:2000] in message, message[:300]
 
 
 def token(response):
@@ -149,7 +178,7 @@ def login(send, assertion, old=None, secure=False):
 
 def check(args, image, openssl):
     # The same configuration works with the optimized and unoptimized images.
-    with serve(args, image, openssl=openssl) as send:
+    with serve(args, image, openssl=openssl, settings=["log.credential_cookies=listed, other_session"]) as send:
         send("who", 401)
         send("write", 403)
         assert send("anonymous")[1] == ""
@@ -328,6 +357,17 @@ def storage(args, image):
         assert send("who", cookie=bobs[-1])[1] == "bob"
         with sqlite3.connect(database) as db:
             assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 4
+        # A table full of expired sessions of other principals: the login
+        # deletes them first and succeeds. (A full table of live sessions
+        # refuses a login with 503 and logs nobody out: capacity=1 above.)
+        with sqlite3.connect(database) as db:
+            db.execute("DELETE FROM sessions")
+            past = int(time.time()) - 10
+            db.executemany("INSERT INTO sessions VALUES (?, 'staff', ?, ?, ?)",
+                           [(f"{i:064x}", f"user{i}", past, past + 100) for i in range(4)])
+        login(send, "b")
+        with sqlite3.connect(database) as db:
+            assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
     with serve(args, image, settings=["sessions.ttl=1", "sessions.capacity=1"]) as send:
         expired = login(send, "a")
         time.sleep(1.1)
@@ -348,11 +388,14 @@ def main(neura, host, openssl):
             check(args, image, openssl if options else None)
         storage(args, image)
         hosts(args, image)
+        large_logs(args, image)
         for invalid in ("sessions.origin=http://external.example", "sessions.origin=https://bad/x",
                         "sessions.origin=http://127.0.0.1:65536", "sessions.ttl=0", "sessions.per_principal=0",
-                        "sessions.per_principal=x"):
+                        "sessions.per_principal=x", "log.credential_cookies=a;b", "log.credential_cookies=a,,b",
+                        "auth.staff.token=fifteen-bytes!!"):
             result = run_host(args, image, "--listen", "127.0.0.1:0", "--config", invalid, timeout=15)
-            assert result.returncode and "sessions." in result.stderr, result
+            key = "sessions." if invalid.startswith("sessions.") else invalid.split("=")[0]
+            assert result.returncode and key in result.stderr, result
         # Session settings are checked before any SQL pool opens or migrates.
         early = work / "early.sqlite3"
         result = run_host(args, image, "--listen", "127.0.0.1:0", "--sql-pool", f"main=sqlite:{early}",

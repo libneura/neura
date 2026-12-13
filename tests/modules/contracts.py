@@ -131,6 +131,16 @@ const Second = module:First (export override const get = func() -> int => 2;);
            "E0403", "cannot be converted to text")
     reject(imports + "last items: List<first.Token> = new; last text = items.to_string();",
            "E0403", "cannot be converted to text")
+    # Generated encodings read the representation, so they refuse an opaque
+    # alias from a .nir file as they do one from source.
+    reject(imports + "import Std.Encoding.Json as json; const Pair = record (token: first.Token); "
+           "let J = derive json.Codec<Pair>;", "E0403", "cannot be encoded by Json.Codec")
+    reject(imports + "import Std.Reflect.Dynamic.Variant as variants; "
+           "const box = func(token: first.Token) -> variants.Variant => variants.of(token);",
+           "E0403", "cannot be a type argument of 'of'")
+    reject(imports + 'import * from Std.Core.Result; .Server("/api") export const Api = module ('
+           '.[Endpoint("GET /token"), Public] export const token = func() -> Result<first.Token> => '
+           "Result<first.Token>.Ok(first.make()););", "E0403", "cannot cross an endpoint's wire schema")
     # Generic code over a module parameter or a handle does not know whether
     # the provider made an associated type opaque.
     rule = """let Rule = module (export const Move: type; export let make = func() -> Move;);

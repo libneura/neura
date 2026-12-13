@@ -320,8 +320,7 @@ std::optional<RenderedPage> render_page(const nvr::Image& image, std::string_vie
             answer.bits = ++handle;
         } else if (service.name == "neura.history.current" && args.empty()) {
             answer.bytes = history ? std::string(location) : "/";
-        } else if (service.name == "neura.history.link" && args.size() == 1 && args[0].bytes.starts_with('/') &&
-                   !args[0].bytes.starts_with("//") && !args[0].bytes.starts_with("/\\")) {
+        } else if (service.name == "neura.history.link" && args.size() == 1 && valid_route_path(args[0].bytes)) {
             answer.bytes = (history ? "" : "#") + args[0].bytes;
         } else if (service.name == "neura.ui.commit" && handle && args.size() == 2 && args[0].bits == 1) {
             auto markup = first_commit(args[1].bytes, max_bytes);

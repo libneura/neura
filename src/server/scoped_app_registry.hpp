@@ -18,6 +18,13 @@ namespace neura::server {
 class ScopedAppRegistry {
 public:
     using Clock = std::chrono::steady_clock;
+    // The optional non-owning clock is only for an isolated synthetic
+    // driver. Live readiness/physical providers must use the default.
+    // The driver owns the context and supplies monotonic readings.
+    struct SyntheticClock {
+        Clock::time_point (*read)(const void*) noexcept;
+        const void* context;
+    };
     struct Key {
         std::uint64_t domain, generation;
         std::uint32_t slot;
@@ -47,14 +54,19 @@ public:
     };
 
     explicit ScopedAppRegistry(nvm::Execution& vm, std::uint32_t capacity)
-        : vm_(vm), domain_(next_domain()), slots_(checked_capacity(capacity)) {}
+        : ScopedAppRegistry(vm, capacity, {nullptr, nullptr}) {}
+
+    ScopedAppRegistry(nvm::Execution& vm, std::uint32_t capacity, SyntheticClock clock)
+        : vm_(vm), domain_(next_domain()), slots_(checked_capacity(capacity)), clock_(clock) {
+        if (!clock.read && clock.context) throw std::invalid_argument("invalid synthetic App clock");
+    }
 
     ScopedAppRegistry(const ScopedAppRegistry&) = delete;
     ScopedAppRegistry& operator=(const ScopedAppRegistry&) = delete;
 
     std::optional<Key> enqueue(std::string_view target, Clock::time_point deadline) {
         require_owner();
-        const auto now = Clock::now();
+        const auto now = sample_now();
         if (draining_ || vm_.scoped_host_run_failed() || deadline <= now || deadline - now > std::chrono::seconds(5) || target.empty() ||
             target.size() > max_target || target.front() != '/' || !std::ranges::all_of(target, [](unsigned char c) {
                 return c >= 0x21 && c <= 0x7e && c != '#';
@@ -80,9 +92,10 @@ public:
         const auto origin = live_origin(event);
         if (!origin) return {};
         Slot* oldest = nullptr;
+        const auto now = sample_now();
         for (auto& slot : slots_) {
             if (slot.owner && (slot.owner->task == origin->task || slot.owner->scope == origin->scope)) return {};
-            if (slot.state == State::Queued && !slot.stop && Clock::now() < slot.deadline &&
+            if (slot.state == State::Queued && !slot.stop && now < slot.deadline &&
                 (!oldest || slot.order < oldest->order)) oldest = &slot;
         }
         if (!oldest) return {};
@@ -113,7 +126,7 @@ public:
     bool settle(const Receipt& receipt) {
         require_owner();
         auto* slot = find(receipt.request);
-        if (!slot || slot->stop || Clock::now() >= slot->deadline || slot->pending != receipt ||
+        if (!slot || slot->stop || sample_now() >= slot->deadline || slot->pending != receipt ||
             vm_.scoped_host_request_scope(receipt.owner.task, receipt.sequence) != receipt.owner.scope) return false;
         nvm::HostCompletion completion;
         switch (receipt.kind) {
@@ -136,9 +149,14 @@ public:
 
     bool cancel(Key request, Result reason = Result::Cancelled) {
         require_owner();
+        return cancel_at(request, reason, sample_now());
+    }
+
+private:
+    bool cancel_at(Key request, Result reason, Clock::time_point now) {
         auto* slot = find(request);
         if (!slot || slot->stop || (reason != Result::Cancelled && reason != Result::Timeout) ||
-            (reason == Result::Timeout && Clock::now() < slot->deadline)) return false;
+            (reason == Result::Timeout && now < slot->deadline)) return false;
         if (slot->owner && vm_.scoped_host_task_live(slot->owner->task, slot->owner->scope)) {
             if (!vm_.cancel_scoped_host_task(slot->owner->task, slot->owner->scope)) return false;
         } else if (slot->pending) return false;
@@ -147,6 +165,7 @@ public:
         return true;
     }
 
+public:
     // The VM's own Cancel notification authorizes the cancelled completion.
     // No receipt can win its old route again after this transition.
     bool cancellation_event(const nvm::Event& event) {
@@ -182,7 +201,7 @@ public:
         const bool failed = vm_.scoped_host_run_failed();
         if (!slot || (!failed && (slot->pending || (!slot->owner && !slot->stop)))) return {};
         if (slot->owner && vm_.scoped_host_task_live(slot->owner->task, slot->owner->scope)) return {};
-        const auto now = Clock::now();
+        const auto now = sample_now();
         Outcome result = failed ? Outcome{Result::Fault}
             : slot->stop ? Outcome{*slot->stop}
             : now >= slot->deadline ? Outcome{Result::Timeout}
@@ -242,7 +261,7 @@ private:
         if (!origin) return nullptr;
         for (auto& slot : slots_)
             if (slot.owner == origin && slot.order == token && slot.state == expected && !slot.pending &&
-                !slot.stop && Clock::now() < slot.deadline) return &slot;
+                !slot.stop && sample_now() < slot.deadline) return &slot;
         return nullptr;
     }
     Receipt issue(const nvm::Event& event, Slot& slot, Receipt::Kind kind) {
@@ -256,19 +275,24 @@ private:
         return slot.state != State::Free && slot.generation == key.generation ? &slot : nullptr;
     }
     void sweep() {
-        const auto now = Clock::now();
+        const auto now = sample_now();
         for (std::uint32_t i = 0; i < slots_.size(); ++i) {
             const auto& s = slots_[i];
             if (s.state == State::Free || s.stop) continue;
             const Key key{domain_, s.generation, i};
-            if (now >= s.deadline) cancel(key, Result::Timeout);
-            else if (draining_ && now >= *draining_) cancel(key);
+            if (now >= s.deadline) cancel_at(key, Result::Timeout, now);
+            else if (draining_ && now >= *draining_) cancel_at(key, Result::Cancelled, now);
         }
     }
+    Clock::time_point sample_now() const {
+        return clock_.read ? clock_.read(clock_.context) : Clock::now();
+    }
+
     const std::thread::id owner_ = std::this_thread::get_id();
     nvm::Execution& vm_;
     const std::uint64_t domain_;
     std::vector<Slot> slots_;
+    const SyntheticClock clock_;
     std::uint64_t order_ = 0;
     std::optional<Clock::time_point> draining_{};
 };

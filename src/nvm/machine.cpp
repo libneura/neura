@@ -1211,8 +1211,8 @@ public:
         if (const auto* mode = std::getenv("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT"); mode && std::string_view(mode) == "1") {
             if (!verify_h1_host_roots_ || limits_.observer || limits_.chooser || limits_.schedule ||
                 limits_.task_dump || limits_.block_observer || limits_.join_commit_observer ||
-                limits_.channel_commit_observer || limits_.reference_pair_reservation ||
-                limits_.scoped_app_request_steps || !limits_.host_scope_tracking ||
+                limits_.channel_commit_observer || limits_.reference_pair_reservation || limits_.observable_stream ||
+                limits_.scoped_app_request_steps || limits_.scoped_app_credit_lanes || !limits_.host_scope_tracking ||
                 (limits_.host_modes && std::ranges::any_of(*limits_.host_modes, [](auto mode) { return mode > 1; })))
                 throw std::invalid_argument("persistent HostWait custody requires the H1 root audit and private tracked FIFO scopes without callbacks");
             for (const auto& function : image_.functions) for (const auto& block : function.blocks)
@@ -1347,6 +1347,8 @@ public:
 
     void check_observable_profile() const {
         if (!limits_.observable_stream) return;
+        if (const auto* mode = std::getenv("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT"); mode && std::string_view(mode) == "1")
+            throw std::invalid_argument("observable stream cannot combine with persistent HostWait custody");
 #ifdef NEURA_WASM_RUNTIME
         throw std::invalid_argument("observable stream requires native reference execution");
 #endif

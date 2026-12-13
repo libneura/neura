@@ -99,6 +99,103 @@ void check_overlap(const char* path) {
               << cancels << " cancellation notices, status " << recorded.report.outcome << '\n';
 }
 
+void check_authoritative_events(const char* path) {
+    const auto image = read_image(path);
+    const ref::Profile profile{100'000, 256, 1, 0, true};
+    const auto serial = ref::record_overlap(image, profile);
+    const auto paired = ref::record_overlap_scalar_pairs(image, profile);
+    check(paired.committed_both > 0 && paired.capture.bytes == serial.bytes,
+          "scalar workers changed authoritative archive order");
+    check(ref::replay_overlap(image, profile, paired.capture.bytes) == serial.report,
+          "workerless replay did not verify authoritative operations");
+    check(serial.report.outcome == 11 && serial.report.peak_pending == 2,
+          "archived application must observe both virtual cancellations");
+
+    trace::Manifest manifest;
+    std::copy_n(serial.bytes.begin() + 8, manifest.size(), manifest.begin());
+    const auto archive = trace::decode(serial.bytes, manifest, profile.max_events);
+    std::array<unsigned, 8> counts{};
+    std::vector<trace::Operation> ops;
+    unsigned typed = 0;
+    for (const auto& [sequence, op] : archive.events) {
+        (void)sequence;
+        ops.push_back(op);
+        if (op.kind == trace::Kind::scheduler) {
+            ++counts.at(op.site);
+            check(op.occurrence == typed++, "selected lifecycle events have one monotonic identity sequence");
+        }
+    }
+    auto count = [&](trace::SchedulerEvent kind) { return counts[static_cast<unsigned>(kind)]; };
+    check(typed > 0 && typed == serial.report.archived_scheduler_events && ops.size() == typed + 9 &&
+          count(trace::SchedulerEvent::spawn) == 2 && count(trace::SchedulerEvent::start) == 3 &&
+          count(trace::SchedulerEvent::park) > 0 && count(trace::SchedulerEvent::wake) > 0 &&
+          count(trace::SchedulerEvent::finish) == 2 && count(trace::SchedulerEvent::cancel_scope) == 1 &&
+          count(trace::SchedulerEvent::deadline) == 1,
+          "missing authoritative lifecycle or deadline coverage");
+
+    auto with_ops = [&](const std::vector<trace::Operation>& mutant) {
+        trace::Journal journal(manifest, mutant.size());
+        for (const auto& op : mutant) {
+            auto ticket = journal.reserve();
+            check(ticket && ticket->commit([&]() noexcept { return op; }), "rebuild fixture envelope");
+        }
+        check(journal.finish(archive.outcome), "complete edited archive");
+        return journal.encode();
+    };
+    const auto first_spawn = std::ranges::find_if(ops, [](const auto& op) {
+        return op.kind == trace::Kind::scheduler && op.site == static_cast<unsigned>(trace::SchedulerEvent::spawn);
+    });
+    check(first_spawn != ops.end(), "find task creation");
+    const auto spawn_index = first_spawn - ops.begin();
+    check(spawn_index > 0, "there are events before task creation");
+    auto wrong_child = ops;
+    ++wrong_child[spawn_index].object;
+    expect(ref::Failure::diverged, [&] { ref::replay_overlap(image, profile, with_ops(wrong_child)); });
+
+    auto reordered = ops;
+    std::swap(reordered[spawn_index - 1], reordered[spawn_index]);
+    expect(ref::Failure::diverged, [&] { ref::replay_overlap(image, profile, with_ops(reordered)); });
+
+    auto missing = ops;
+    missing.erase(missing.begin() + spawn_index);
+    expect(ref::Failure::diverged, [&] { ref::replay_overlap(image, profile, with_ops(missing)); });
+
+    auto premature = ops;
+    const auto answer = std::ranges::find_if(premature, [](const auto& op) {
+        return op.kind == trace::Kind::answer && op.site == 2;
+    });
+    check(answer != premature.end(), "find virtual cancellation delivery");
+    std::rotate(premature.begin() + spawn_index, answer, answer + 1);
+    expect(ref::Failure::diverged, [&] { ref::replay_overlap(image, profile, with_ops(premature)); });
+
+    auto invalid_type = ops;
+    invalid_type[spawn_index].site = 999;
+    try {
+        (void)with_ops(invalid_type);
+        check(false, "invalid typed lifecycle event accepted");
+    } catch (const trace::InvalidCapture&) {}
+
+    auto limited = profile;
+    limited.max_events = archive.events.size() - 1;
+    expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, limited); });
+
+    auto old = profile;
+    old.archive_task_events = false;
+    const auto host_only = ref::record_overlap(image, old);
+    check(host_only.report.archived_scheduler_events == 0 &&
+          ref::replay_overlap(image, old, host_only.bytes) == host_only.report, "host-only profile remains compatible");
+    for (bool old_input : {false, true}) {
+        try {
+            (void)ref::replay_overlap(image, old_input ? profile : old,
+                                     old_input ? host_only.bytes : paired.capture.bytes);
+            check(false, "profile without required scheduler semantics accepted");
+        } catch (const trace::InvalidCapture&) {}
+    }
+    std::cout << "typed overlap: " << typed << " authoritative records + 9 virtual host records; "
+              << count(trace::SchedulerEvent::spawn) << " spawns, " << count(trace::SchedulerEvent::finish)
+              << " finishes; workerless replay and four semantic negative cases passed\n";
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -271,5 +368,8 @@ int main(int argc, char** argv) {
     std::cout << "scoped reference runs: " << replayed.requests << " observations, status " << replayed.outcome
               << ", " << replayed.steps << " steps; replayed step trap at budget " << *interrupted_at << '\n';
     expect(ref::Failure::unsupported, [&] { ref::record_overlap_scalar_pairs(bytes, profile); });
-    if (argc == 3) check_overlap(argv[2]);
+    if (argc == 3) {
+        check_overlap(argv[2]);
+        check_authoritative_events(argv[2]);
+    }
 }

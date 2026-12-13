@@ -20,7 +20,7 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
         throw Error(Failure::unsupported, "unsupported reference trace budget");
     }
     if (profile.overlap_quantum == 0 || profile.overlap_quantum > 16 || profile.overlap_variant > 7 ||
-        (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0))) {
+        (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0 || profile.archive_task_events))) {
         throw Error(Failure::unsupported, "unsupported overlap fixture variation");
     }
     nvr::LoadLimits load_limits;
@@ -68,6 +68,7 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
         hash.update(std::to_string(profile.overlap_quantum));
         hash.update("\n");
     }
+    if (profile.archive_task_events) hash.update("typed-authoritative-task-events-v1\n");
     hash.update(bytes);
     return hash.finish();
 }
@@ -200,11 +201,35 @@ struct Sleep {
     bool delivered = false;
 };
 
-// Streaming digest to compare the VM's ordered logical scheduler events
-// without retaining an unbounded event vector. The v5 envelope records
-// only host boundaries here; this digest is same-build evidence.
+std::optional<SchedulerEvent> archive_kind(TaskEvent::Kind kind) {
+    using Local = TaskEvent::Kind;
+    switch (kind) {
+    case Local::Spawn: return SchedulerEvent::spawn;
+    case Local::Start: return SchedulerEvent::start;
+    case Local::Park: return SchedulerEvent::park;
+    case Local::Wake: return SchedulerEvent::wake;
+    case Local::Finish: return SchedulerEvent::finish;
+    case Local::Cancel: return SchedulerEvent::cancel_scope;
+    case Local::DeadlineExpired: return SchedulerEvent::deadline;
+    case Local::Send:
+    case Local::Receive:
+    case Local::Close:
+    case Local::HostRequest:
+    case Local::HostCompletion:
+        // Adapter host records already cover the virtual provider boundaries.
+        // Channel events are digest evidence only, not trace semantics.
+        return std::nullopt;
+    }
+    throw Error(Failure::unsupported, "unknown scheduler observer event");
+}
+
+// The callback runs synchronously in the authoritative dispatcher, not in
+// scalar helpers. Omitted events still contribute to same-build evidence.
+template<typename Sink>
 class SchedulerObserver final : public TaskObserver {
 public:
+    SchedulerObserver(bool archive, Sink& sink) : archive_(archive), sink_(sink) {}
+
     void event(const TaskEvent& event) override {
         number(static_cast<unsigned>(event.kind));
         number(event.tick);
@@ -215,12 +240,24 @@ public:
         number(event.where.size());
         digest.update(event.where);
         ++count;
+        if (!archive_) return;
+        if (const auto kind = archive_kind(event.kind)) {
+            // Other identifies the child (spawn) or scope/timer (cancel or
+            // deadline), not a pointer or worker. No payload for lifecycle.
+            sink_(Operation{event.task, static_cast<std::uint64_t>(*kind), archived, event.other, event.tick,
+                            0, Kind::scheduler, 0});
+            ++archived;
+        }
     }
 
     util::Sha256 digest;
     std::uint64_t count = 0;
+    std::uint64_t archived = 0;
 
 private:
+    bool archive_;
+    Sink& sink_;
+
     void number(std::uint64_t value) {
         std::array<std::uint8_t, 8> bytes;
         for (auto& byte : bytes) {
@@ -234,7 +271,7 @@ private:
 template<typename Observe>
 Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
                    ScalarPairEvidence* pairs = nullptr) {
-    SchedulerObserver observer;
+    SchedulerObserver observer(profile.archive_task_events, observe);
     auto run_limits = limits(profile);
     run_limits.max_pending_requests = 2;
     run_limits.task_quantum = profile.overlap_quantum;
@@ -339,7 +376,7 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
             }
             if (const auto outcome = outcome_of(event)) {
                 return {*outcome, run.steps(), sequence, run.peak_tasks(), run.peak_pending_requests(),
-                        observer.count, observer.digest.finish()};
+                        observer.count, observer.digest.finish(), observer.archived};
             }
             throw Error(Failure::unsupported, "unsupported overlap terminal outcome");
         }
@@ -353,24 +390,31 @@ bool equals_observation(std::uint64_t value, const void* expected) noexcept {
 Recorded record_overlap_impl(std::span<const std::uint8_t> bytes, Profile profile, ScalarPairEvidence* pairs) {
     const auto image = load(bytes, profile, true);
     Journal journal(manifest(bytes, profile, true), profile.max_events);
-    // Pre-reserve the complete worst-case supported script before running so
-    // submission cannot consume the space its cancellation requires.
-    std::array<std::optional<Journal::Ticket>, overlap_events> credits{};
-    for (auto& credit : credits) {
+    // Pre-reserve the whole supported budget before running. In the typed
+    // profile a callback runs after its authoritative transition; it must
+    // always have a preallocated slot or discard this private capture.
+    const auto budget = profile.archive_task_events ? profile.max_events : overlap_events;
+    std::vector<Journal::Ticket> credits;
+    credits.reserve(budget);
+    if (budget < overlap_events) {
+        throw Error(Failure::incomplete, "not enough capacity for minimum overlap records");
+    }
+    for (std::size_t index = 0; index < budget; ++index) {
         auto ticket = journal.reserve();
         if (!ticket) {
             journal.mark_incomplete();
             throw Error(Failure::incomplete, "not enough trace capacity for both submission-to-cancellation lifetimes");
         }
-        credit.emplace(std::move(*ticket));
+        credits.push_back(std::move(*ticket));
     }
     unsigned count = 0;
     const auto report = overlap_run(image, profile, [&](const Operation& op) {
-        if (count == credits.size() || !credits[count++]->commit([&]() noexcept { return op; })) {
+        if (count == credits.size() || !credits[count++].commit([&]() noexcept { return op; })) {
             throw Error(Failure::incomplete, "overlap event budget exhausted");
         }
         return op.result;
     }, pairs);
+    credits.clear(); // Return unused pre-reserved records before sealing.
     if (!journal.finish(report.outcome)) throw Error(Failure::incomplete, "overlap events left incomplete");
     return {report, journal.encode()};
 }

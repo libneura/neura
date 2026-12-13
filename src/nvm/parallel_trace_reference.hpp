@@ -15,6 +15,9 @@ struct Profile {
     // Bounded overlap-fixture variation; synchronous observations require defaults.
     unsigned overlap_quantum = 1;
     unsigned overlap_variant = 0;
+    // Explicit separate manifest domain. Records authoritative task events
+    // in the overlap archive, not scheduler decisions or unpublished work.
+    bool archive_task_events = false;
 };
 
 struct Report {
@@ -26,6 +29,7 @@ struct Report {
     // Differential test observations, not additional replayable records.
     std::uint64_t scheduler_events = 0;
     Manifest scheduler_digest{};
+    std::uint64_t archived_scheduler_events = 0;
     bool operator==(const Report&) const = default;
 };
 

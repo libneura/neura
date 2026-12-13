@@ -39,7 +39,30 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_kind(std::uint8_t kind) {
-    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::limit);
+    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::scheduler);
+}
+
+void validate_shape(const Operation& op) {
+    if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
+    if (op.kind != Kind::scheduler) return;
+    if (op.phase != 0 || op.result != 0 || op.site < static_cast<unsigned>(SchedulerEvent::spawn) ||
+        op.site > static_cast<unsigned>(SchedulerEvent::deadline)) {
+        throw InvalidCapture("invalid scheduler event shape");
+    }
+    switch (static_cast<SchedulerEvent>(op.site)) {
+    case SchedulerEvent::spawn:
+        if (op.object == 0 || op.object == op.task) throw InvalidCapture("invalid spawned task identity");
+        break;
+    case SchedulerEvent::start:
+    case SchedulerEvent::park:
+    case SchedulerEvent::wake:
+    case SchedulerEvent::finish:
+        if (op.object != 0) throw InvalidCapture("unexpected object on task lifecycle event");
+        break;
+    case SchedulerEvent::cancel_scope:
+    case SchedulerEvent::deadline:
+        break;
+    }
 }
 
 } // namespace
@@ -95,7 +118,7 @@ std::vector<std::uint8_t> Journal::encode() const {
     for (std::size_t i = 0; i < storage_->committed_; ++i) {
         const auto& [sequence, op] = storage_->events_[i];
         const auto kind = static_cast<std::uint8_t>(op.kind);
-        if (!valid_kind(kind)) throw InvalidCapture("invalid event kind");
+        validate_shape(op);
         for (const auto value : {sequence, op.task, op.site, op.occurrence, op.object, op.input, op.result}) {
             put(out, value);
         }
@@ -134,7 +157,7 @@ Capture decode(std::span<const std::uint8_t> bytes, const Manifest& expected, st
         if (sequence != i) throw InvalidCapture("noncontiguous sequence");
         Operation op{get(body), get(body), get(body), get(body), get(body), get(body),
                      static_cast<Kind>(body[0]), body[1]};
-        if (!valid_kind(body[0])) throw InvalidCapture("invalid event kind");
+        validate_shape(op);
         body = body.subspan(2);
         capture.events.push_back({sequence, op});
     }

@@ -387,3 +387,41 @@ M6 gate. This corpus uses conservative reference ordering and native
 scalar lookahead with one workerless replay target. General parallel
 scheduling, multi-worker replay, real provider virtualization, and
 persistent service state are not qualified.
+
+### Typed authoritative task events
+
+The overlap adapter's opt-in `archive_task_events` profile interleaves
+typed lifecycle records with the nine existing virtual host records.
+A separate manifest domain rejects mixing the preceding host-only profile
+with the typed profile in either direction. The old host-only archive
+encoding and manifest are unchanged. The binary envelope has the same
+layout and adds a scheduler record kind. This is still an internal,
+same-build format.
+
+Task creation, first start, park, wake, finish, scope cancellation and
+deadline expiry use stable typed site codes, the VM's logical task and
+child/scope/timer identities, authoritative reference ticks, and a
+monotonic occurrence within this selected event stream. The synchronous
+VM observer runs at the dispatcher's state transitions, never in a scalar
+worker. Both capture and replay consume those records at that observer,
+including those emitted inside clock advancement and virtual delivery.
+The gate does not use the records to manufacture a task transition or
+request cancellation. It compares the transition the reference VM emitted.
+The outer outcome still binds root termination; a child finish record is
+not a serialized child result or stack snapshot.
+
+Capacity is pre-reserved before a run. If a callback outgrows this budget,
+the private execution is abandoned and the trace cannot be sealed. This
+may occur after an internal VM state change; no real provider effect can
+escape and no replayable result is published. The prototype does not store
+park reason text, full runnable decisions, atomics or channel payloads.
+Unselected observer events remain a same-build digest comparison only.
+It does not claim a lossless trace of all program observations.
+
+The installed-SDK test requires matching typed archives with and without
+scalar workers and replays the actual worker-assisted archive on one
+caller. It rejects the wrong spawned child identity, reordered task
+records, a missing spawn, premature virtual delivery, invalid typed
+envelope fields, insufficient capacity and the wrong profile. No real
+provider is available. This does not integrate a long-lived service
+(NWM2) or qualify general parallel replay.

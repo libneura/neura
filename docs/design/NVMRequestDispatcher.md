@@ -107,3 +107,47 @@ frame, per-execution flow control and deadlines, an I/O reactor with
 descriptor/timer integration, cancellation and physical cleanup accounting,
 provider affinity and pool review, a production isolation policy, and
 request-scoped recording.
+
+## Experimental multiplexed worker envelope
+
+`src/server/worker_mux.hpp` is an independent codec and bounded, externally
+serialized controller. It does not change the deployed worker wire v1. A
+future transport must explicitly select the multiplexed protocol on an
+authenticated dedicated channel before data frames, verify image/provider
+identity, and fail closed rather than interpreting identity-less frames.
+Startup checks remain separate from multiplexed assignments.
+
+The wire header begins with `NWM1`, then a direction byte (1 host to worker,
+2 worker to host), a little-endian 32-bit slot, 64-bit generation and 64-bit
+sequence, followed by one existing worker frame including its length and
+kind. The receiver must check direction against its actual source. Each
+slot starts at generation 1 and advances by exactly one on retirement.
+Each direction has its own sequence starting at zero. Counters cannot wrap.
+Provider calls have strictly increasing nonzero IDs within a generation.
+Only a matching `Return` consumes an outstanding call; same IDs on different
+streams or generations do not match.
+
+The controller bounds stream count, queued bytes (including headers), queued
+frame count, total body bytes in each direction, and outstanding calls per
+stream. It checks declared lengths and observes exact FIFO on each flow.
+When a frame returns Backpressure it has committed nothing; the transport
+may retry it after freeing credits. Malformed packets return Protocol and
+must fail the connection when received from a peer. A stale generation is
+discarded, never routed to its replacement. `Done` requires both body ends
+and no outstanding calls. An advisory `Cancel` does not free the slot or
+undo external effects. A Cancel crossing an already committed Done is
+ignored. Retirement requires terminal sequencing and drained controller
+queues as well as caller-confirmed VM and provider cleanup.
+
+The fixture drives two real independent VM contexts with interleaved frames
+through the existing Assign/Head body codecs. It returns equal call IDs in
+the opposite request order and retires one while the other is parked.
+Separate tests cover byte/frame credits, retries, FIFO, malformed packet
+refusal, cancellation crossing completion, and stale generations.
+
+Remaining gates include negotiated admission, atomic owner handoff, partial
+socket reads/writes, connection-level backpressure and fairness across
+streams, request-tagged provider admission and physical cancellation, bounded
+transport and consumed-frame storage, aborted partial-body and connection
+handling, and integrated verification under the existing OS worker policy.
+The queue controller does not solve head-of-line blocking on its own.

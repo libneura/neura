@@ -2544,13 +2544,17 @@ private:
     }
 
     // Makes the entry just created under `handle` an entry of region `index`.
-    template<typename Build>
-    std::uint64_t materialize_region_collection(std::uint64_t token, std::uint64_t words, Build&& build) {
+    template<bool Transferred = false, typename Allocate>
+    std::uint64_t materialize_region_collection(std::uint64_t token, std::uint64_t words, Allocate&& allocate_region) {
         auto& handles = region_handles(token);
         if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
         const auto cells = words + 1;
         ensure_stack_cells(cells, "region allocation of ");
-        const auto handle = heap_.create(build());
+        // Reserve both authority metadata and the heap header before
+        // consuming external storage. A failed reserve leaves no handle or
+        // region ownership published, and the parcel remains owned by RAII.
+        if constexpr (Transferred) handles.reserve(handles.size() + 1);
+        const auto handle = allocate_region();
         adopt(handles, handle);
         record_stack_cells(cells);
         return handle;
@@ -6591,15 +6595,25 @@ private:
             if (operand.kind == nvr::ValueKind::Slot && !frame.initialized[operand.index]) return false;
             expected[i] = operand.kind == nvr::ValueKind::Slot ? frame.slots[operand.index] : operand.constant;
         }
-        auto item = build.arena.take(exit->immediate, collection_width(exit->immediate),
-                                     std::span(expected).first(build.size));
-        if (!item) return false;
-
-        // Authoritative budget reservation, allocator, adoption and region
-        // membership are identical to reference RegionCollection. Until here
-        // the unpublished arena could not have become a managed GC root.
-        active_block_ = nullptr;
-        const auto handle = materialize_region_collection(owner.token, build.size, [&] { return std::move(*item); });
+        const auto values = std::span(expected).first(build.size);
+        const auto width = collection_width(exit->immediate);
+        std::uint64_t handle = 0;
+        if (width == ElementWidth::W8) {
+            auto parcel = build.arena.take_wide(exit->immediate, values);
+            if (!parcel) return false;
+            active_block_ = nullptr;
+            handle = materialize_region_collection<true>(owner.token, build.size, [&] {
+                return heap_.adopt_wide_array(std::move(*parcel));
+            });
+            ++limits_.scalar_pair_evidence->worker_region_arrays_adopted;
+        } else {
+            auto item = build.arena.take(exit->immediate, width, values);
+            if (!item) return false;
+            active_block_ = nullptr;
+            handle = materialize_region_collection(owner.token, build.size, [&] {
+                return heap_.create(std::move(*item));
+            });
+        }
         write_result(frame, exit->result_slot, handle);
         frame.block = exit->resume;
         ++limits_.scalar_pair_evidence->worker_region_arrays_committed;
@@ -8362,7 +8376,7 @@ private:
                 auto item = Heap::Builder::collection(kind, exit.immediate, width);
                 item.reserve(words);
                 for (std::size_t i = 1; i < args.size(); ++i) item.push(args[i]);
-                return item;
+                return heap_.create(std::move(item));
             });
         }
         case nvr::StateOp::RegionRepeat: {

@@ -17,11 +17,11 @@ namespace neura::nvm {
 //
 // The queue transfers exclusive ownership from worker to authority. Only the
 // authority can take a builder, after revalidating the current task's region
-// and the verified NVR inputs. Heap::create copies into its own allocator;
-// the worker allocation is never adopted as backing for VM native layouts.
+// and the verified NVR inputs. Only exact W8 storage may transfer directly;
+// narrower storage uses the existing Builder to preserve packing and widening.
 class WorkerArrayArena {
 public:
-    static constexpr std::size_t max_cells = 16;
+    static constexpr std::size_t max_cells = Heap::FinalizedWideArray::max_cells;
 
     WorkerArrayArena() = default;
     WorkerArrayArena(const WorkerArrayArena&) = delete;
@@ -32,7 +32,12 @@ public:
     bool allocate(std::uint32_t type, ElementWidth width, std::span<const std::uint64_t> words) {
         if (std::exchange(attempted_, true) || words.empty() || words.size() > max_cells) {
             array_.reset();
+            wide_.reset();
             return false;
+        }
+        if (width == ElementWidth::W8) {
+            wide_ = Heap::FinalizedWideArray::build(type, words);
+            return wide_.has_value();
         }
         auto array = Heap::Builder::collection(EntryKind::Array, type, width);
         array.reserve(words.size());
@@ -46,15 +51,26 @@ public:
                                       std::span<const std::uint64_t> expected) noexcept {
         attempted_ = true;
         auto array = std::exchange(array_, std::nullopt);
+        wide_.reset();
         if (!array || array->type() != type || width_ != width ||
             !std::ranges::equal(expected, array->references())) return std::nullopt;
         return array;
+    }
+
+    std::optional<Heap::FinalizedWideArray> take_wide(std::uint32_t type,
+                                                     std::span<const std::uint64_t> expected) noexcept {
+        attempted_ = true;
+        auto wide = std::exchange(wide_, std::nullopt);
+        array_.reset();
+        if (!wide || wide->type() != type || !std::ranges::equal(expected, wide->words())) return std::nullopt;
+        return wide;
     }
 
 private:
     bool attempted_ = false;
     ElementWidth width_ = ElementWidth::W1;
     std::optional<Heap::Builder> array_;
+    std::optional<Heap::FinalizedWideArray> wide_;
 };
 
 } // namespace neura::nvm

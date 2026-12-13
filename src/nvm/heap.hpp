@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <new>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -135,6 +136,40 @@ public:
         const void* data = nullptr;
         std::size_t length = 0;
         ElementWidth width = ElementWidth::W8;
+    };
+
+    // A bounded, initialized W8 payload owned outside the heap until
+    // authority publishes it. No managed Ref, page, or handle leaves Heap.
+    // Callers must establish the element type is a scalar integer. This
+    // deliberately does not support packed or potentially widening storage.
+    class FinalizedWideArray {
+    public:
+        static constexpr std::size_t max_cells = 16;
+        FinalizedWideArray(const FinalizedWideArray&) = delete;
+        FinalizedWideArray& operator=(const FinalizedWideArray&) = delete;
+        FinalizedWideArray(FinalizedWideArray&&) noexcept = default;
+        FinalizedWideArray& operator=(FinalizedWideArray&&) noexcept = default;
+
+        static std::optional<FinalizedWideArray> build(std::uint32_t type, std::span<const std::uint64_t> words) {
+            if (words.empty() || words.size() > max_cells) return std::nullopt;
+            auto bytes = std::make_unique_for_overwrite<std::uint64_t[]>(words.size());
+            std::ranges::copy(words, bytes.get());
+            return FinalizedWideArray(type, words.size(), std::move(bytes));
+        }
+
+        std::uint32_t type() const { return type_; }
+        std::span<const std::uint64_t> words() const {
+            if (!data_) return {};
+            return {data_.get(), count_};
+        }
+
+    private:
+        friend class Heap;
+        FinalizedWideArray(std::uint32_t type, std::size_t count, std::unique_ptr<std::uint64_t[]> data)
+            : type_(type), count_(count), data_(std::move(data)) {}
+        std::uint32_t type_;
+        std::size_t count_;
+        std::unique_ptr<std::uint64_t[]> data_;
     };
 
     class Builder;
@@ -521,6 +556,18 @@ public:
     std::uint64_t create_object(std::uint32_t layout, std::size_t fields) {
         reserve_handle();
         return store_new(&new_object(layout, fields)->head);
+    }
+
+    // Allocates a canonical header/handle and adopts the exact initialized
+    // worker buffer. If allocation fails, the caller still owns the parcel.
+    std::uint64_t adopt_wide_array(FinalizedWideArray&& array) {
+        if (array.words().empty()) throw std::invalid_argument("empty or consumed wide array parcel");
+        reserve_handle();
+        auto* item = new (blocks_.allocate(sizeof(ArrayEntry))) ArrayEntry{};
+        item->head = {EntryKind::Array, adopted_wide_flag, ElementWidth::W8, ElementWidth::W8,
+                      array.type_, array.count_};
+        item->data = reinterpret_cast<unsigned char*>(array.data_.release());
+        return store_new(&item->head);
     }
 
     // An array or list holding `elements`.
@@ -945,8 +992,16 @@ public:
                                      item->declared == ElementWidth::W4 || item->declared == ElementWidth::W8) &&
                                     (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
-                    (item->flags & ~(marked_flag | inline_flag | region_flag)) != 0 || (item->flags & marked_flag) != 0) {
+                    (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag)) != 0 ||
+                    (item->flags & marked_flag) != 0) {
                     return "the header of handle " + std::to_string(handle);
+                }
+                if ((item->flags & adopted_wide_flag) != 0 &&
+                    (item->kind != EntryKind::Array || (item->flags & inline_flag) != 0 ||
+                     item->declared != ElementWidth::W8 || item->storage != ElementWidth::W8 ||
+                     item->count == 0 || item->count > FinalizedWideArray::max_cells ||
+                     !reinterpret_cast<const ArrayEntry*>(item)->data)) {
+                    return "the adopted wide payload of handle " + std::to_string(handle);
                 }
                 live_blocks.push_back(item);
             }
@@ -1114,8 +1169,8 @@ public:
     // with a 16-byte header (offsets in bytes, host byte order):
     //
     //   0   kind            uint8   EntryKind
-    //   1   flags           uint8   bit 0 marked (collector only), bit 1
-    //                               "data is inline"
+    //   1   flags           uint8   bit 0 marked, bit 1 data is inline,
+    //                               bit 2 region, bit 3 adopted W8 payload
     //   2   declared width  uint8   ElementWidth the creator passed (W1 for
     //                               text and bytes, W8 for objects)
     //   3   storage width   uint8   ElementWidth the elements are stored at
@@ -1133,6 +1188,8 @@ public:
     //   elements, count of them at the storage width. Text and bytes are
     //   always inline at W1. An array whose storage widened has flag bit 1
     //   clear and data pointing to a separate buffer of count uint64 words.
+    //   An adopted W8 array has the same pointer-based access layout, with
+    //   a standalone ArrayEntry and an external payload released by delete[].
     // List: 16 data (a pointer to a separate buffer; while the capacity is
     //   zero, to a static block that holds nothing), 24 capacity (uint64, elements the buffer holds at the storage
     //   width), 32 version (uint64). Flag bit 1 is always clear. The buffer
@@ -1243,6 +1300,7 @@ private:
     static constexpr std::uint8_t inline_flag = 2;
     // NVR 1.7: the entry belongs to a storage region, not to the collector.
     static constexpr std::uint8_t region_flag = 4;
+    static constexpr std::uint8_t adopted_wide_flag = 8;
 
     // The header every entry starts with (Published layout).
     struct Entry {
@@ -1649,6 +1707,13 @@ private:
             return;
         }
         case EntryKind::Array:
+            if ((item->flags & adopted_wide_flag) != 0) {
+                // Payload did not come from Blocks. Reclaim it with its
+                // allocator even when the header is queued to the reclaimer.
+                delete[] reinterpret_cast<std::uint64_t*>(reinterpret_cast<ArrayEntry*>(item)->data);
+                blocks_.deallocate(item, sizeof(ArrayEntry), retired);
+                return;
+            }
             if ((item->flags & inline_flag) == 0) {
                 const auto length = static_cast<std::size_t>(item->count);
                 blocks_.deallocate(reinterpret_cast<ArrayEntry*>(item)->data, length * 8, retired);

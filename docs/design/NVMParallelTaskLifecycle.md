@@ -1,0 +1,171 @@
+# NVM parallel task lifecycle
+
+**M1 design and bounded model, not an enabled execution mode.** The
+[language contract](../lang/Concurrency.md) governs observable behavior.
+Keep the reference scheduler for conformance, schedule exploration and legacy
+replay. Its runnable FIFO is not a program guarantee; FIFO among eligible
+registered waiters on one object **is**. No new syntax or isolation exemption
+is required by this protocol.
+
+## Boundary in the reference implementation
+
+In [machine.cpp](../../src/nvm/machine.cpp), `Scheduler::current`, `polls`,
+`deciding`, and the active `frames_` represent one executing task. `park`
+moves that stack to the task, and scheduling moves the selected stack back.
+`complete_parked` and `commit_select` can write a continuation directly.
+`cancel_wait` distinguishes a cancelled operation from a request to cancel
+host work. `finish_task` publishes a result needed after frame release.
+None of this gives a second thread permission to enter the same execution.
+
+The first integration boundary is **wait registration through result delivery**:
+route a single kind of wait through a token and result slot, first on the
+reference path in differential tests. Keep its chooser, ticks, scheduling
+points, ordering, diagnostics and recorded results unchanged. Do not have a
+reactor call `make_runnable` or mutate the active frame. Before parallel use,
+convert *all* wake sites (including scope drain, joins, guard handoff, timers,
+started requests and host completions) and cover all root locations. A mixed
+direct-write and token path could deliver one operation twice.
+
+## State and authority
+
+- The run owns verified images, scope and task registries, object queues,
+  budgets, replay coordination and root registration. A worker owns scratch,
+  local queues, temporary credits and the currently claimed execution context.
+  A task owns its continuations, poll and select counters, cancellation context,
+  scope, operation identity, result and any suspended roots. Migration must
+  leave no borrowed reference in worker scratch.
+- A wait key is `(run incarnation, task slot, task generation, operation epoch)`.
+  Arms share that key and carry distinct arm indices. Never reuse an epoch
+  within a task; retire exhausted slots rather than wrap. Late notifications
+  contain values, not raw pointers. Resolve a key under registry protection,
+  pin the record, then revalidate under the transition lock. Logical trace and
+  public identities are separate from physical slots, queues and worker IDs.
+- A queue ticket owns a strong reference. Exactly one worker may exchange
+  the ticket for an execution lease. A pending result is rooted and immutable
+  until consumed once by the owner. Wait reason (channel, joining, host, etc.)
+  is metadata, not a separate ownership state.
+
+Each row commits under the synchronization policy below. Unlock publishes
+prior writes; the next lock acquisition observes them. A parked operation can
+have one winning outcome, not separate ready, cancellation and timeout wakes.
+
+| Transition | Actor and linearization point | Ownership, queue and cancellation |
+| --- | --- | --- |
+| Created → Runnable | Spawner publishes initialized task after resource and scope admission | One ticket, no worker. An inherited cancellation does not suppress first entry. |
+| Runnable → Running | Dispatcher or thief removes the sole ticket and installs its lease | One worker, no ticket. Acquire published frames and consume any pending result before application execution. |
+| Running → Runnable | Owner saves roots and continuation at an eligible turn boundary and exchanges lease for a ticket | No owner after publication. Never preempt in the middle of a language operation. |
+| Running → Parking | Owner checks readiness and registers all waits as one transaction | Retain lease, no ticket. Observe pre-existing cancellation according to operation semantics. A ready operation can commit without parking. |
+| Parking → Parking with permit | Winning notifier commits result and retires competing registrations | Owner still holds lease; no enqueue and no write to its frames. Later notifiers lose. |
+| Parking → Running | Owner consumes an early permit or resumes the continuation at the scheduling boundary | Same lease, no ticket. Charge the logical scheduling point even if no physical switch occurs. |
+| Parking → Parked | Owner publishes suspended roots and releases lease only if still unresolved | No worker or ticket. Recheck permit in the same transaction as release. |
+| Parked → Runnable | Winning notifier commits result and inserts the reserved ticket | No owner. Route via local or bounded injection queue; signal an idle worker. |
+| Running → Completed | Owner commits terminal result after required structured cleanup, relinquishing lease | No ticket or further wake. Notify joiners and scope via their own wait keys; retain the result until released. |
+| Completed → Retired | Registry closes lookup, drains pins and detaches the record | No owner, ticket, live waiter, join/result consumer, provider, GC, trace or diagnostic reference. Only then destroy storage. |
+
+An ordinary cancellation request publishes a signal, not a terminal state.
+A running task observes it cooperatively. A channel or timer may resume **to
+report cancellation**; a completed task cannot resume. Preserve already
+committed writes and partial byte counts. A plain join and scope drain cannot
+be cancelled. A started request may be asked to cancel, but its wait drains
+the actual response; logical cancellation does not release the provider's
+buffers or terminate OS work. A held application guard retains its documented
+ownership rules across task suspension; it is never an internal scheduler lock.
+
+## Synchronization and linearization
+
+Use a conservative, auditable first implementation. Pin stable records and
+reserve bounded commit storage (including the future wake ticket and lossless
+trace space) before entering a transition. If preparation fails, release
+reservations without changing application state. Replay eligibility is checked
+outside the lock set; revalidate the event cursor inside, retrying outside on
+a mismatch. Never wait for a predecessor while occupying a worker.
+
+1. Acquire the run transition mutex. It protects registry linkage, wait
+   outcomes, cancellation publication, commit accounting, and the observable
+   event cursor. It does **not** serialize isolated application computation.
+2. If separate object locks are needed, acquire the deduplicated affected set
+   in stable run-local object order. Include the other arms of any affected
+   parked select. Discover the set under transition protection; if reserved
+   scratch is insufficient, drop locks and retry with bounded additional
+   storage. Never acquire a lower-ranked object from a higher-ranked one.
+3. Acquire affected run queues in stable queue order, including injection.
+   Claim, steal, enqueue and requeue use this same order; a speculative queue
+   peek is not a lease. Never enter the run mutex from a held queue lock.
+4. Publish the transition and corresponding record under that exclusion;
+   the commit sequence is assigned **at** the mutation, not before competing
+   for it. Release in reverse order. Notify workers, free detached payloads,
+   run diagnostics and flush traces outside the locks.
+
+No application execution, foreign callback, I/O, unbounded allocation,
+worker sleep, blocking trace flush or incompatible collection rendezvous
+inside this lock set. Use bounded batches for fan-out: publish close or scope
+cancellation first, preserve waiter order and make later operations observe
+that publication even before cleanup drains. Pins that can be acquired
+outside the run lock require a separate reviewed reclamation protocol.
+
+For a buffered channel the commit is insertion or removal. For rendezvous it
+is the paired sender/receiver outcome and transfer, never one side alone.
+Close publishes the closed state. Registration appends after checking the
+predicate; withdrawal invalidates the key while preserving other eligible
+waiters. No arrival may skip an earlier eligible registration. A select
+evaluates operands once in source order, retains per-task rotation and checks
+ready arms before default before cancellation. Preserve timer arming on
+default. Duplicate objects share a lock but not an arm index; do not match a
+select with itself. Commit one winner and invalidate all losing registrations
+before exposing effects. A join or started-request arm is not a cancellable
+channel arm. For a host operation, route the actual completion through the
+same transition, respecting provider affinity and recorded effect ordering.
+
+The lock chain must establish the visibility edges in §5.4, including spawn,
+join, channel transfer, close, cancellation and protected state. Preserve
+public atomic ordering; do not infer weaker semantics from carrier migration.
+An H1 collection must observe each live root throughout handoff: register the
+destination before releasing the source, include pending result slots and
+provider-owned roots, and acknowledge safepoints only in a published state.
+No collector may wait for a worker while holding a lock it needs to publish.
+
+## Liveness and bounded execution
+
+An idle worker arms a sticky notification **before** its final queue check.
+Under the publication protocol a producer either publishes before that check
+or deposits a permit for an armed worker. A wait consumes a permit atomically
+or sleeps until one arrives; always recheck work after waking, including
+spurious wakes and steals. Wake one eligible worker per new unit of parallel
+demand, not every idle worker. Service global and older work after bounded
+local turns; bound steal attempts and park on exhaustion. Use one concurrency
+budget for nested parallel operations; a waiting parent must release capacity
+for its children.
+
+Progress assumes eventual worker service, cooperative boundaries, and an
+eventual resolution for waits that require external input. Idle workers alone
+are not a deadlock witness. Report internal wait cycles separately from
+pending providers, timers, budget starvation and replay dependencies.
+
+## Executable check and limits
+
+From the repository root:
+
+```sh
+python3 -B -m unittest discover -s tests/model -p test_parallel_task_lifecycle.py -v
+```
+
+The [finite model](../../tests/model/test_parallel_task_lifecycle.py) explores
+one reused slot, two generations, two possible claimants, a channel/timer
+wait followed by an uncancellable join, sticky cancellation and two delayed
+pins. It checks stale and duplicate notifications at every reachable state.
+Registration assumes neither arm was initially ready. The independent idle
+model covers one worker and one injection before, during or after suspension.
+Safety checks include ownership, ticket count, completion order and lifetime.
+Liveness uses a least fixed point: every maximal path of state-changing edges
+must reach retirement or a successful claim. Infinite retries without state
+change and indefinitely absent child or provider responses are excluded.
+Negative controls deliberately drop a permit, double-publish ownership and
+retire a pinned record.
+
+This checks abstract transitions, **not** C++ memory ordering, production
+queue or provider code, multi-task FIFO, replay, collector correctness or
+throughput. Before enabling parallel execution require implementation-level
+interleaving and weak-memory tests, differential conformance at one and many
+workers, sanitizer and pressure runs, cancellation and shutdown fault
+injection, and cross-worker replay validation. This model alone closes no
+production qualification gate.

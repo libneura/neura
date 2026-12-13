@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <charconv>
 #include <cstddef>
@@ -52,6 +53,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -387,6 +389,9 @@ std::optional<std::size_t> evaluate_outputs(const nvr::Graph& graph, std::span<c
 
 class Execution::State {
     struct ParallelItem;
+#ifndef NEURA_WASM_RUNTIME
+    struct ScalarCandidate;
+#endif
 
 public:
     State(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits,
@@ -583,9 +588,25 @@ public:
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
+        if (limits_.scalar_pair_evidence) {
+#ifdef NEURA_WASM_RUNTIME
+            throw std::invalid_argument("scalar-pair lookahead requires native threads");
+#else
+            if (!image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
+                std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
+                limits_.tier != 0 || limits_.graph_device ||
+                limits_.jit == jit::Mode::On || limits_.tier_shadow || tier_shadow_enabled() ||
+                limits_.parallel_workers != 1 || limits_.background_heap_release ||
+                limits_.verify_background_mark) {
+                throw std::invalid_argument("scalar-pair lookahead requires a tier-0 native task run without other workers");
+            }
+#endif
+        }
     }
 
     void initialize(FleetHeapCells& heap) {
+        if (limits_.scalar_pair_evidence)
+            throw std::invalid_argument("scalar-pair lookahead is unavailable inside a fleet");
         if (started_) return;
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
@@ -3039,6 +3060,9 @@ private:
             if (position >= scheduler.runnable.size()) position = 0;
         }
         scheduler.current = scheduler.runnable[position];
+#ifndef NEURA_WASM_RUNTIME
+        if (limits_.scalar_pair_evidence) prepare_scalar_pair(position);
+#endif
         scheduler.runnable.erase(scheduler.runnable.begin() + static_cast<std::ptrdiff_t>(position));
         scheduler.polls = 0;
         auto& task = current_task();
@@ -4885,9 +4909,179 @@ private:
         }
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    bool detached_scalar(std::uint32_t index) const {
+        if (index >= image_.types.size()) return false;
+        const auto& t = type(index);
+        return t.kind == nvr::TypeKind::Bool ||
+               ((t.kind == nvr::TypeKind::Signed || t.kind == nvr::TypeKind::Unsigned) &&
+                t.width != 0 && t.width <= 64);
+    }
+
+    bool capture_scalar_candidate(std::uint64_t id, ScalarCandidate& candidate) {
+        const auto& task = scheduler_->tasks.at(id);
+        const auto& frames = task.continuation.suspended();
+        if (id == 0 || task.state != TaskState::Runnable || frames.empty() ||
+            task.close_on_wake || task.deferred_fault || !frames.hooks.empty()) return false;
+        const auto depth = frames.size();
+        const auto& frame = frames.header(depth - 1);
+        if (frame.function >= image_.functions.size()) return false;
+        const auto& fn = image_.functions[frame.function];
+        if (frame.block >= fn.blocks.size()) return false;
+        const auto& block = fn.blocks[frame.block];
+        if (block.graph >= image_.graphs.size() || block.exits.empty() || block.exits.size() > 8) return false;
+        for (const auto& exit : block.exits) {
+            // The worker never picks an exit. Branches, polls and program
+            // traps are resolved by the authority in normal commit order.
+            if ((exit.kind != nvr::ExitKind::Continue && exit.kind != nvr::ExitKind::Trap) ||
+                !exit.arguments.empty() || exit.assignments.size() > 128 ||
+                (exit.kind == nvr::ExitKind::Continue && exit.resume >= fn.blocks.size())) return false;
+            for (const auto& assignment : exit.assignments)
+                if (assignment.slot >= fn.frame_types.size() || !detached_scalar(fn.frame_types[assignment.slot]) ||
+                    !detached_scalar(assignment.value.type)) return false;
+        }
+        const auto& graph = image_.graphs[block.graph];
+        if (graph.input_lanes > 1024 || graph.nodes.empty() || graph.nodes.size() > 4096 ||
+            graph.outputs.size() > 1024 || block.inputs.size() > 128) return false;
+        std::size_t edges = 0, high_water = graph.input_lanes;
+        for (const auto& node : graph.nodes) {
+            if (node.edges.size() > 16'384 - edges ||
+                (node.activation != nvr::Activation::Identity && node.activation != nvr::Activation::Relu)) return false;
+            edges += node.edges.size();
+            for (const auto& edge : node.edges)
+                if (edge.source >= high_water) return false;
+            ++high_water;
+        }
+        for (auto output : graph.outputs)
+            if (output >= high_water) return false;
+        candidate.wires.resize(high_water);
+        std::size_t lane = 0;
+        for (const auto& input : block.inputs) {
+            if (!detached_scalar(input.type)) return false;
+            std::uint64_t bits = 0;
+            if (input.kind == nvr::ValueKind::Slot && input.index < fn.frame_types.size() &&
+                fn.frame_types[input.index] == input.type && frames.initialized(depth - 1)[input.index]) {
+                bits = frames.slots(depth - 1)[input.index];
+            } else if (input.kind == nvr::ValueKind::Constant && input.index < const_values_.size() &&
+                       image_.constants[input.index].type == input.type) {
+                bits = const_values_[input.index];
+            } else {
+                return false;
+            }
+            const auto width = nvr::lane_count(type(input.type));
+            if (width > graph.input_lanes - lane) return false;
+            for (unsigned bit = 0; bit < width; ++bit)
+                candidate.wires[lane++] = static_cast<std::int64_t>((bits >> bit) & 1U);
+        }
+        if (lane != graph.input_lanes) return false;
+        candidate.graph = &graph;
+        candidate.task = id;
+        candidate.depth = depth;
+        candidate.function = frame.function;
+        candidate.block = frame.block;
+        return true;
+    }
+
+    void prepare_scalar_pair(std::size_t position) {
+        const auto& ready = scheduler_->runnable;
+        const auto claimed = ready[position];
+        if (scalar_pair_) {
+            for (auto& candidate : scalar_pair_->candidates) {
+                if (candidate.tick != 0 && !candidate.consumed) candidate.consumed = true;
+                if (!candidate.consumed && candidate.task == claimed) {
+                    candidate.tick = scheduler_->ticks + 1;
+                    return;
+                }
+            }
+            if (std::ranges::any_of(scalar_pair_->candidates, [](const auto& c) { return !c.consumed; })) return;
+            scalar_pair_.reset();
+        }
+        constexpr unsigned max_attempts = 64;
+        constexpr unsigned max_pairs = 8;
+        if (scalar_pair_attempts_ == max_attempts || scalar_pair_evaluations_ == max_pairs ||
+            ready.size() < 2 || claimed == 0 ||
+            steps_ >= limits_.max_steps || limits_.max_steps - steps_ < 2) return;
+        ++scalar_pair_attempts_;
+        try {
+            auto pair = std::make_unique<ScalarPair>();
+            if (!capture_scalar_candidate(claimed, pair->candidates[0])) return;
+            bool captured = false;
+            // A bounded scan of the existing runnable queue, never a
+            // change to scheduling order or a claim on another task.
+            for (std::size_t i = 0; i < std::min<std::size_t>(ready.size(), 8); ++i) {
+                if (i != position && capture_scalar_candidate(ready[i], pair->candidates[1])) {
+                    captured = true;
+                    break;
+                }
+            }
+            if (!captured) return;
+            ++scalar_pair_evaluations_;
+            std::atomic<unsigned> entered = 0;
+            std::atomic<bool> go = false;
+            {
+                std::array<std::jthread, 2> workers;
+                try {
+                    for (std::size_t i = 0; i < workers.size(); ++i) {
+                        auto& candidate = pair->candidates[i];
+                        workers[i] = std::jthread([&candidate, &entered, &go] {
+                            entered.fetch_add(1);
+                            entered.notify_one();
+                            go.wait(false);
+                            candidate.failed = evaluate_nodes(*candidate.graph, candidate.wires);
+                        });
+                    }
+                } catch (const std::system_error&) {
+                    go.store(true);
+                    go.notify_all();
+                    return;
+                }
+                for (auto seen = entered.load(); seen != 2; seen = entered.load()) entered.wait(seen);
+                go.store(true);
+                go.notify_all();
+            } // Both jobs joined; no worker can retain a graph or input.
+            pair->candidates[0].tick = scheduler_->ticks + 1;
+            ++limits_.scalar_pair_evidence->pairs;
+            scalar_pair_ = std::move(pair);
+        } catch (const std::bad_alloc&) {
+            // Optional detached evaluation consumed no language budget and
+            // changed no task. Fall back to the reference evaluator.
+        }
+    }
+
+    ScalarCandidate* claimed_scalar_candidate() {
+        for (auto& candidate : scalar_pair_->candidates)
+            if (!candidate.consumed && candidate.task == scheduler_->current &&
+                candidate.tick == scheduler_->ticks) return &candidate;
+        return nullptr;
+    }
+
+    bool scalar_candidate_matches(const ScalarCandidate& candidate, const nvr::Graph& graph) {
+        const auto frame = frames_.back();
+        return &graph == candidate.graph && frames_.size() == candidate.depth &&
+               frame.function == candidate.function && frame.block == candidate.block &&
+               std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, candidate.wires.begin());
+    }
+#endif
+
     std::optional<Event> finish_reference_step(std::vector<std::int64_t>& scratch, bool deferred_inputs) {
         const auto& graph = image_.graphs[active_block_->graph];
         auto outputs = lanes(outputs_, graph.outputs.size());
+#ifndef NEURA_WASM_RUNTIME
+        if (scalar_pair_) {
+            if (auto* candidate = claimed_scalar_candidate()) {
+                candidate->consumed = true;
+                if (!deferred_inputs && scalar_candidate_matches(*candidate, graph)) {
+                    auto& evidence = *limits_.scalar_pair_evidence;
+                    ++evidence.commits;
+                    if (++scalar_pair_->commits == 2) ++evidence.both_committed_pairs;
+                    if (candidate->failed) return fail_step(*candidate->failed);
+                    for (std::size_t i = 0; i < graph.outputs.size(); ++i)
+                        outputs[i] = candidate->wires[graph.outputs[i]];
+                    return finish_active_step();
+                }
+            }
+        }
+#endif
         // Every graph wire is overwritten before it is read. Keep the scratch
         // at its largest size when alternating between different graphs.
         auto wires = lanes(scratch, std::size_t{graph.input_lanes} + graph.nodes.size());
@@ -6251,6 +6445,28 @@ private:
     std::vector<std::uint64_t> globals_;
     std::vector<std::uint8_t> global_initialized_;
     FrameStack frames_;
+#ifndef NEURA_WASM_RUNTIME
+    struct ScalarCandidate {
+        // Worker inputs are just a read-only graph and a private wire arena.
+        const nvr::Graph* graph = nullptr;
+        std::vector<std::int64_t> wires;
+        std::optional<std::size_t> failed;
+        // Authority-only ticket, bound to one future reference dispatch.
+        std::uint64_t task = 0;
+        std::uint64_t tick = 0;
+        std::size_t depth = 0;
+        std::uint32_t function = 0;
+        std::uint32_t block = 0;
+        bool consumed = false;
+    };
+    struct ScalarPair {
+        std::array<ScalarCandidate, 2> candidates;
+        unsigned commits = 0;
+    };
+    std::unique_ptr<ScalarPair> scalar_pair_;
+    unsigned scalar_pair_attempts_ = 0;
+    unsigned scalar_pair_evaluations_ = 0;
+#endif
     std::unique_ptr<Scheduler> scheduler_;
     std::unique_ptr<Parallel> parallel_;
     // Set in the state that evaluates one parallel item.

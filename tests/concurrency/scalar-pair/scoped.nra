@@ -1,0 +1,30 @@
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+
+const calculate = func(seed: int) -> int {
+    let value = seed + 1;
+    for (let i = 0; i < 64; i++) {
+        value = value + i + seed;
+    }
+    if (cancellation.requested()) { return 1000 + value; }
+    return value;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            if (args.length == 1) {
+                let _ = group.cancel_after(durations.of_seconds(1));
+            }
+            let seed = 7;
+            if (args.length > 1) { seed = 2147483647; }
+            let a = spawn calculate(seed);
+            let b = spawn calculate(31);
+            console.print_line(a.join().to_string());
+            console.print_line(b.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -283,6 +283,44 @@ They include every order of a competing send, timer fire, close and cancel,
 plus actual threaded races, duplicate arms, buffered refill, and invalid or
 divergent replay decisions.
 
+## Experimental scalar continuation lookahead
+
+An internal Tier 0/native-only opt-in evaluates **one scalar graph block
+each for two ordinary runnable tasks** behind a two-worker start barrier.
+It is a limited NVM integration, not a parallel scheduler mode. The
+reference dispatcher is still the sole owner of task continuations,
+shared state, step charging, cancellation, trace and provider effects.
+No CLI switch or default mode is added.
+
+The reference dispatcher captures a ready task's depth, function, block and
+validated scalar input bits. Workers read the immutable NVR graph and
+write only private wire arenas. Neither worker receives an execution,
+frame pointer, managed handle, task object, callback or provider. The
+capture skips unsupported blocks, validates the bounded graph shape, and
+accepts only scalar-input graphs with continue/trap exits. Both workers
+arrive before either starts graph evaluation. The dispatcher joins both
+before modifying the run. Arrival evidence shows that both native workers
+were in flight; it does not assert how the OS placed them on physical cores.
+
+A result can be used once, when the reference order actually dispatches
+that task. The authority binds the ticket to that dispatch tick, checks
+depth and function/block identity, and rechecks the inputs from the
+ordinarily validated step. It charges the step and respects limits before
+the result can commit. The usual interpreter handles all exit selection,
+polls, traps and slot writes; a speculative graph error is observable only
+at its original execution point. A trap in another task can invalidate a
+whole computed result without any VM or external side effect.
+
+The experiment caps each run at eight two-worker batches and 64 capture
+attempts with up to eight candidate queue entries per scan. Each graph is
+limited to 1,024 input/output lanes, 4,096 nodes and 16,384 edges. That bounds
+speculative kernel work to 262,144 edge visits per run and roughly 80 KiB
+of wire buffers per batch, excluding normal native worker stacks and
+launch overhead. Those costs belong to the same resource budget and are
+not an application speedup. The current launch-and-join deliberately
+favors verification; later worker ownership and collection integration must
+not depend on this experiment meeting a throughput target.
+
 ## Executable check and limits
 
 From the repository root:

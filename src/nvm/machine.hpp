@@ -104,6 +104,14 @@ struct TierShadowHooks {
 
 // Bounds a run enforces. Exhaustion traps at the operation that would exceed
 // the bound, before the allocation, frame, or block it would start.
+// Internal evidence for the native Tier 0 scalar-pair experiment. Only the
+// reference dispatcher writes this; both evaluation workers are joined first.
+struct ScalarPairEvidence {
+    unsigned pairs = 0;
+    unsigned commits = 0;
+    unsigned both_committed_pairs = 0;
+};
+
 struct RunLimits {
     // Block evaluations, counting every block entered.
     std::uint64_t max_steps = 100'000'000;
@@ -209,6 +217,9 @@ struct RunLimits {
     // Compare immutable snapshots against the serial collector on a native
     // helper. Never lets the helper decide which entries to reclaim.
     bool verify_background_mark = false;
+    // Non-null explicitly enables scalar-pair lookahead on the reference
+    // scheduler. The counter storage is exclusive to and outlives the run.
+    ScalarPairEvidence* scalar_pair_evidence = nullptr;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

@@ -1735,6 +1735,21 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             --work "${CMAKE_CURRENT_BINARY_DIR}/observable-clock-checkpoint")
         set_tests_properties(nvm-observable-clock-checkpoint PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_observable_ordinary_async_host_test
+            src/nvm/parallel_trace.cpp src/nvm/parallel_trace_async_host.cpp
+            tests/concurrency/observable-stream/async-sleep.cpp)
+        target_link_libraries(neura_observable_ordinary_async_host_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_observable_ordinary_async_host_test)
+        add_test(NAME nvm-observable-ordinary-async-host COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/observable-stream/deadline.py"
+            --async-sleep
+            --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+            --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+            --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/observable-stream"
+            --check "$<TARGET_FILE:neura_observable_ordinary_async_host_test>"
+            --work "${CMAKE_CURRENT_BINARY_DIR}/observable-ordinary-async-host")
+        set_tests_properties(nvm-observable-ordinary-async-host PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_worker_join_completion_test
             src/nvm/parallel_trace.cpp tests/concurrency/worker-join-completion/check.cpp)
         target_link_libraries(neura_worker_join_completion_test PRIVATE neura_nvm neura_hash)
@@ -4338,7 +4353,7 @@ if(BUILD_TESTING)
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
-        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-worker-join-completion nvm-internal-channel-replay
+        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-wide-ordinary-escrow-gc

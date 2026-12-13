@@ -1,0 +1,20 @@
+import Std.Program as program;
+import Std.Concurrent.ObservableAsyncSleep as virtual_sleep;
+
+const pause = func(nanos: int64) -> int {
+    return if (virtual_sleep.sleep(nanos)) nanos as int else 0;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let late = spawn pause(29);
+            scope {
+                let early = spawn pause(13);
+                if (early.join() != 13) { return program.ExitCode.Failure; }
+            }
+            if (late.join() != 29) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1079,3 +1079,39 @@ log, or a general checkpoint of a live VM. Overlapping/cancellable
 providers, external writes, arbitrary provider failures, live
 service-state restoration and general parallel replay remain
 unqualified. No public v5 mode is enabled.
+
+
+### Owned asynchronous read-only host transcript
+
+The next internal fixture exercises two ordinary mode-1 HostWaits
+using the maintained `neura.clock.sleep` v1 provider and the actual
+pending-request loop. Both requests begin at virtual time zero and
+are genuinely parked in independent VM scopes. Only a successful,
+void completion is representable. The coordinator reserves both
+the copied intent and its eventual terminal record before the
+driver may submit work; outstanding terminal credits remain
+owned by their receipts until actual delivery publishes them.
+
+A receipt binds the VM task, structured scope, request sequence
+and a nonrecycled generation. Immediately before delivery, the
+owner checks the real parked request through the canonical VM
+query. Replay selects the next eligible receipt from the archive
+and checks its tick, identity, and bounded monotonic completion
+sample. It never constructs a provider or pending-request loop.
+No production scheduler, request ownership, or managed-root
+publication code is changed by this fixture.
+
+`nvm-observable-ordinary-async-host` records one case where the
+second request finishes first and another where both are ready in
+the same check and the driver returns them in request order.
+Replay follows the selected archive, not live timer or readiness
+events. A refused terminal leaves the VM pending entries and managed
+waits unchanged; a completion already removed from the driver
+queue is discarded rather than delivered. A denied provider start, abandoned work,
+stale receipt, or prepared but undelivered answer cannot produce a
+complete archive. Capacity shortage is checked before submission.
+
+This profile does not qualify composition with the experimental
+persistent-root custody probe. Cancellable operations, external
+write effects, provider-dependent failures, and general parallel
+M6 qualification remain out of scope.

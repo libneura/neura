@@ -10,7 +10,9 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("neura", "neurac", "stdlib", "fixtures", "check", "work"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--clock-restart", action="store_true")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--clock-restart", action="store_true")
+    mode_group.add_argument("--async-sleep", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
@@ -24,10 +26,12 @@ def main():
             (bin_dir / "lib").symlink_to(libs, target_is_directory=True)
         stdlib = root / "stdlib"
         shutil.copytree(args.stdlib, stdlib)
-        binding = stdlib / "std/concurrent/observable-deadline-fixture.nra"
+        module = "observable-async-sleep" if args.async_sleep else "observable-deadline-fixture"
+        binding_name = "async-sleep-binding.nra" if args.async_sleep else "deadline-binding.nra"
+        binding = stdlib / f"std/concurrent/{module}.nra"
         assert not binding.exists(), "test binding may not replace an installed module"
-        shutil.copy2(args.fixtures / "deadline-binding.nra", binding)
-        fixture = "clock-checkpoint" if args.clock_restart else "deadline"
+        shutil.copy2(args.fixtures / binding_name, binding)
+        fixture = "async-sleep" if args.async_sleep else "clock-checkpoint" if args.clock_restart else "deadline"
         for mode, flags in (("optimized", []), ("unoptimized", ["--no-optimize"])):
             image = root / f"{fixture}-{mode}.nvr"
             subprocess.run([bin_dir / "neura", "build", *flags, args.fixtures / f"{fixture}.nra", "-o", image],

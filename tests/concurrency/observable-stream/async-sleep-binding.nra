@@ -1,0 +1,12 @@
+// Private overlap v1 has no cancellation. It exercises the real maintained
+// clock provider without introducing a new production standard-library API.
+export let ObservableAsyncSleep = module (
+    const SleepOutcome = enum (Ok, Error(uint32));
+    let wait = func(nanos: int64) -> SleepOutcome host("neura.clock.sleep", 1);
+    export let sleep = func(nanos: int64) -> bool {
+        return match (wait(nanos)) {
+            SleepOutcome.Ok => true,
+            SleepOutcome.Error(_) => false,
+        };
+    };
+);

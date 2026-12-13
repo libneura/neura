@@ -38,10 +38,22 @@ const sleeper = func(out: channels.Sender<int>, seed: int, expected: int, second
 
 export let ReferenceSleep = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
+        if (args.length == 4 && args[3] == "wide") {
+            scope {
+                let first = spawn calculate(7);
+                let second = spawn calculate(31);
+                for (let i = 0; i < 12; i++) {
+                    spawn calculate(i + 70);
+                }
+                if (first.join() + second.join() != 6504) {
+                    return program.ExitCode.Status(95);
+                }
+            }
+        }
         let statuses = channels.open<int>(2);
-        let first_alternate = args.length == 3 && args[0] == "1";
-        let second_alternate = args.length == 3 && args[1] == "1";
-        let late = args.length == 3 && args[2] == "1";
+        let first_alternate = args.length >= 3 && args[0] == "1";
+        let second_alternate = args.length >= 3 && args[1] == "1";
+        let late = args.length >= 3 && args[2] == "1";
         let first_seed = if (first_alternate) 13 else 7;
         let second_seed = if (second_alternate) 37 else 31;
         let first_expected = if (first_alternate) 2862 else 2472;

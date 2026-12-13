@@ -20,7 +20,8 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
         throw Error(Failure::unsupported, "unsupported reference trace budget");
     }
     if (profile.overlap_quantum == 0 || profile.overlap_quantum > 16 || profile.overlap_variant > 7 ||
-        (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0 || profile.archive_task_events))) {
+        (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0 || profile.archive_task_events)) ||
+        (profile.wide_scalar_fixture && !profile.archive_task_events)) {
         throw Error(Failure::unsupported, "unsupported overlap fixture variation");
     }
     nvr::LoadLimits load_limits;
@@ -69,6 +70,7 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
         hash.update("\n");
     }
     if (profile.archive_task_events) hash.update("typed-authoritative-task-events-v1\n");
+    if (profile.wide_scalar_fixture) hash.update("wide-scalar-fixture-v1\n");
     hash.update(bytes);
     return hash.finish();
 }
@@ -281,12 +283,13 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
     std::vector<std::uint8_t> modes;
     for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
     run_limits.host_modes = &modes;
-    const std::array<std::string, 3> arguments{
+    const std::array<std::string, 4> arguments{
         profile.overlap_variant & 1U ? "1" : "0",
         profile.overlap_variant & 2U ? "1" : "0",
         profile.overlap_variant & 4U ? "1" : "0",
+        "wide",
     };
-    const auto args = std::span(arguments).first(profile.overlap_variant ? arguments.size() : 0);
+    const auto args = std::span(arguments).first(profile.wide_scalar_fixture ? 4 : profile.overlap_variant ? 3 : 0);
     Execution run(image, args, run_limits);
     std::array<Sleep, 2> sleeps{};
     unsigned submitted = 0, delivered = 0;
@@ -444,7 +447,10 @@ ScalarPairCapture record_overlap_scalar_pairs(std::span<const std::uint8_t> byte
             evidence.workers_started, evidence.workers_stopped};
 }
 
-Report replay_overlap(std::span<const std::uint8_t> bytes, Profile profile, std::span<const std::uint8_t> encoded) {
+namespace {
+
+Report replay_overlap_impl(std::span<const std::uint8_t> bytes, Profile profile, std::span<const std::uint8_t> encoded,
+                           ScalarPairEvidence* workers) {
     const auto image = load(bytes, profile, true);
     Gate gate(encoded, manifest(bytes, profile, true), profile.max_events);
     const auto report = overlap_run(image, profile, [&](const Operation& op) {
@@ -455,9 +461,53 @@ Report replay_overlap(std::span<const std::uint8_t> bytes, Profile profile, std:
         }
         require(gate.commit(op), GateStatus::committed);
         return op.result;
-    });
+    }, workers);
     require(gate.finish(report.outcome), GateStatus::complete);
     return report;
+}
+
+ScalarPairEvidence queued_probe(Profile profile, unsigned workers, bool recording) {
+    if (!profile.archive_task_events ||
+        (workers != 2 && workers != 4 && workers != 8 && (recording || workers != 1))) {
+        throw Error(Failure::unsupported, "queued replay evidence needs the typed overlap profile and a supported width");
+    }
+    ScalarPairEvidence evidence;
+    evidence.queued_workers = workers;
+    // An explicit diagnostic wall-time wait ensures a completed proposal
+    // reaches authority, without changing any ticks or effect order.
+    evidence.verify_wait_for_result = true;
+    evidence.verify_initial_worker_barrier = profile.wide_scalar_fixture;
+    return evidence;
+}
+
+QueuedEvidence verify_queue(const ScalarPairEvidence& evidence) {
+    if (evidence.workers_started != evidence.queued_workers || evidence.workers_stopped != evidence.queued_workers ||
+        !evidence.queued_jobs || !evidence.acquired_jobs || !evidence.worker_transitions || !evidence.worker_writes ||
+        evidence.acquired_jobs > evidence.queued_jobs || evidence.worker_transitions > evidence.blocks_committed ||
+        !evidence.peak_worker_leases || evidence.peak_worker_leases > evidence.queued_workers) {
+        throw Error(Failure::unsupported, "queued replay did not apply a verified worker delta with a joined pool");
+    }
+    return {evidence.queued_workers, evidence.queued_jobs, evidence.acquired_jobs, evidence.worker_transitions,
+            evidence.worker_writes, evidence.peak_worker_leases};
+}
+
+} // namespace
+
+Report replay_overlap(std::span<const std::uint8_t> bytes, Profile profile, std::span<const std::uint8_t> encoded) {
+    return replay_overlap_impl(bytes, profile, encoded, nullptr);
+}
+
+QueuedCapture record_overlap_queued(std::span<const std::uint8_t> bytes, Profile profile, unsigned workers) {
+    auto evidence = queued_probe(profile, workers, true);
+    auto captured = record_overlap_impl(bytes, profile, &evidence);
+    return {std::move(captured), verify_queue(evidence)};
+}
+
+QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> bytes, Profile profile,
+                                   std::span<const std::uint8_t> encoded, unsigned workers) {
+    auto evidence = queued_probe(profile, workers, false);
+    const auto report = replay_overlap_impl(bytes, profile, encoded, &evidence);
+    return {report, verify_queue(evidence)};
 }
 
 } // namespace neura::nvm::parallel_trace::reference

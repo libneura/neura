@@ -18,6 +18,9 @@ struct Profile {
     // Explicit separate manifest domain. Records authoritative task events
     // in the overlap archive, not scheduler decisions or unpublished work.
     bool archive_task_events = false;
+    // Test fixture adds eligible scalar tasks before opening the two-sleep
+    // scope. The wider logical workload is bound to the archive manifest.
+    bool wide_scalar_fixture = false;
 };
 
 struct Report {
@@ -73,6 +76,28 @@ struct ScalarPairCapture {
 // archive as record_overlap; replay always runs without scalar helpers.
 // A scheduler or environment that cannot commit a pair fails closed.
 ScalarPairCapture record_overlap_scalar_pairs(std::span<const std::uint8_t> image, Profile profile);
+
+// Explicit queued-worker proof. Records only the same authority
+// transitions as record_overlap, never speculative reads or stale jobs.
+struct QueuedEvidence {
+    unsigned workers;
+    unsigned jobs;
+    unsigned acquired;
+    unsigned applied_transitions;
+    unsigned applied_writes;
+    unsigned peak_worker_leases;
+};
+struct QueuedCapture {
+    Recorded capture;
+    QueuedEvidence evidence;
+};
+struct QueuedReplay {
+    Report report;
+    QueuedEvidence evidence;
+};
+QueuedCapture record_overlap_queued(std::span<const std::uint8_t> image, Profile profile, unsigned workers);
+QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> image, Profile profile,
+                                   std::span<const std::uint8_t> bytes, unsigned workers);
 
 inline constexpr std::uint64_t step_limit = std::uint64_t{1} << 32;
 

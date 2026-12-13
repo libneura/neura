@@ -196,6 +196,70 @@ void check_authoritative_events(const char* path) {
               << " finishes; workerless replay and four semantic negative cases passed\n";
 }
 
+void check_queued_archive(const char* path) {
+    const auto image = read_image(path);
+    const ref::Profile profile{100'000, 4096, 1, 7, true, true};
+    const auto serial = ref::record_overlap(image, profile);
+    for (unsigned width : {2, 4, 8}) {
+        const auto capture = ref::record_overlap_queued(image, profile, width);
+        check(capture.capture.bytes == serial.bytes && capture.capture.report == serial.report &&
+              capture.evidence.workers == width && capture.evidence.peak_worker_leases == width, "queued capture changed serial authority order or host effects");
+        const auto workerless = ref::replay_overlap(image, profile, capture.capture.bytes);
+        check(workerless == serial.report && workerless.outcome == 11 && workerless.peak_pending == 2 &&
+              workerless.archived_scheduler_events > 0 && workerless.requests == 3,
+              "queued archive failed workerless virtual cancellation replay");
+        std::array<unsigned, 2> transitions{};
+        std::array<unsigned, 2> writes{};
+        unsigned index = 0;
+        for (const unsigned replay_width : {1U, width}) {
+            const auto restored = ref::replay_overlap_queued(image, profile, capture.capture.bytes, replay_width);
+            check(restored.report == serial.report && restored.evidence.workers == replay_width &&
+                  restored.evidence.applied_transitions > 0 && restored.evidence.applied_writes > 0 &&
+                  restored.evidence.peak_worker_leases == replay_width,
+                  "queued replay changed authoritative events or did not apply native worker deltas");
+            transitions[index] = restored.evidence.applied_transitions;
+            writes[index] = restored.evidence.applied_writes;
+            ++index;
+        }
+        std::cout << "queued typed profile: captured width=" << width
+                  << " transitions=" << capture.evidence.applied_transitions
+                  << " writes=" << capture.evidence.applied_writes
+                  << " peak_worker_leases=" << capture.evidence.peak_worker_leases
+                  << " workerless_replay=match"
+                  << " replay_width_1_transitions=" << transitions[0]
+                  << " replay_original_width_transitions=" << transitions[1]
+                  << " replay_width_1_writes=" << writes[0]
+                  << " replay_original_width_writes=" << writes[1]
+                  << " typed_records=" << serial.report.archived_scheduler_events
+                  << " live_provider_effects=0\n";
+        if (width == 4) {
+            // Keep checksum and record shape valid; only the virtual
+            // cancellation outcome is impossible under the typed profile.
+            trace::Manifest manifest;
+            std::copy_n(capture.capture.bytes.begin() + 8, manifest.size(), manifest.begin());
+            const auto archived = trace::decode(capture.capture.bytes, manifest, profile.max_events);
+            trace::Journal wrong(manifest, archived.events.size());
+            unsigned altered = 0;
+            for (const auto& event : archived.events) {
+                auto op = event.operation;
+                if (op.kind == trace::Kind::answer && op.site == 2) {
+                    op.result = 0;
+                    ++altered;
+                }
+                auto ticket = wrong.reserve();
+                check(ticket && ticket->commit([&]() noexcept { return op; }), "construct wrong-effect trace");
+            }
+            check(altered == 2 && wrong.finish(archived.outcome), "archive altered cancellation outcomes");
+            expect(ref::Failure::diverged, [&] { ref::replay_overlap_queued(image, profile, wrong.encode(), 1); });
+        }
+        expect(ref::Failure::unsupported, [&] { ref::record_overlap_queued(image, profile, 1); });
+        expect(ref::Failure::unsupported, [&] { ref::replay_overlap_queued(image, profile, capture.capture.bytes, 3); });
+        auto host_only = profile;
+        host_only.archive_task_events = false;
+        expect(ref::Failure::unsupported, [&] { ref::record_overlap_queued(image, host_only, width); });
+    }
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -371,5 +435,6 @@ int main(int argc, char** argv) {
     if (argc == 3) {
         check_overlap(argv[2]);
         check_authoritative_events(argv[2]);
+        check_queued_archive(argv[2]);
     }
 }

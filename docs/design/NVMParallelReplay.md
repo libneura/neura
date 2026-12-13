@@ -459,3 +459,33 @@ envelope. The adapter does not record socket/worker-process scheduling,
 transport output, deadline/cancel races, streaming bodies, HTTP
 authentication or arbitrary hosts. The live WorkerMuxLoop fixture
 and this replay adapter share contracts, not transport execution.
+
+### Queued scalar worker widths
+
+The explicit queued diagnostic uses the same typed overlap archive and
+one authoritative reference dispatcher. The installed SDK fixture adds a
+wider scope of 14 scalar children before the two-sleep scope and checks
+two joined arithmetic results. This workload option is bound into the
+manifest. Worker width is **not**: verified scalar proposals do not define
+observable operations, so the same capture must replay independently of
+whether a worker proposed any eligible delta.
+
+The test captures with 2, 4 and 8 queued workers. For each width it checks
+matching bytes and application outcomes against the same workerless
+capture, then replays those exact bytes without workers, with one queued
+worker and with the original width. Captures and queued replays must
+start and join the requested worker counts, reach that many simultaneous
+worker leases in the diagnostic barrier, and apply at least one verified
+worker transition and scalar assignment. The authoritative archive still
+contains the virtual clock and two Cancelled outcomes, never effects from
+a speculative worker. An edited cancellation answer is rejected during
+one-worker replay.
+
+The diagnostic explicitly waits for proposals and uses an initial
+worker barrier to make these assertions reproducible. It is not a
+throughput benchmark or evidence that production dispatch blocks for
+optional work. These are detached scalar delta workers with a single
+effect authority, not simultaneous arbitrary Neura continuation or
+effect execution. Old host-only, typed-overlap and v1–4 compatibility
+remain unchanged when the wide option is off. None of these checks
+qualifies general parallel M6 replay.

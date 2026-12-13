@@ -3823,6 +3823,28 @@ if(BUILD_TESTING)
         endforeach()
     endfunction()
     neura_scale_test_timeouts()
+
+    # This intentionally lists the focused scheduler changes and their legacy
+    # boundary checks, not the production qualification or performance suite.
+    set(neura_scheduler_diagnostics
+        nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
+        nvm-mutator-rendezvous nvm-rendezvous-roots nvm-internal-shared-heap-proof
+        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-internal-channel-replay
+        nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge
+        nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring
+        server-request-dispatcher server-runner-diagnostics server-request-execution
+        server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
+        server-worker-mux-loop server-mux-bodyless-app
+        nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
+        concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit
+        nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract
+        nvm-w3-response-contract nvm-w4-response-contract nvm-w5-idle-contract nvm-w6-overload-contract
+        nvm-w7-write-contract nvm-w8-auth-contract nvm-w9-stream-contract)
+    foreach(test IN LISTS neura_scheduler_diagnostics)
+        if(TEST "${test}")
+            set_property(TEST "${test}" APPEND PROPERTY LABELS nvm-scheduler-diagnostics)
+        endif()
+    endforeach()
     # The longest tests start first under ctest --parallel, so they overlap
     # the many short ones instead of running alone at the end. The costs are
     # their seconds on the x86_64 Linux CI runner (release trial 16); a

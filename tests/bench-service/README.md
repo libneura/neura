@@ -1,5 +1,17 @@
 # W1 sustained comparison matrix
 
+Build the test targets in a Linux Release SDK build with testing enabled,
+then run the focused diagnostics:
+
+```sh
+ctest --test-dir build -L '^nvm-scheduler-diagnostics$' --output-on-failure
+```
+
+The label selects bounded scheduler, replay, local service, and
+benchmark-accounting checks supported by the build. It does not run
+matched sustained benchmarks, qualify scheduler modes, or replace the
+full reference, replay, security and service conformance suites.
+
 `w1.py` validates the wire contract with a few requests. It is not a
 production load generator. `matrix.py` freezes a run plan, checks live
 cgroup boundaries and reduces normalized observations from an independent

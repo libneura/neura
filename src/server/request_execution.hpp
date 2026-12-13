@@ -87,14 +87,15 @@ public:
 
     ~RequestExecution() { disarm_all(); }
 
-    Dispatch::Step step(const Dispatch::Ticket& ticket, bool cancelled, std::weak_ptr<Dispatch> dispatcher) {
+    Dispatch::Step step(const Dispatch::Ticket& ticket, bool cancelled, std::weak_ptr<Dispatch> dispatcher,
+                        const std::function<void()>& pulse = {}) {
         using Step = Dispatch::Step;
         if (cancelled) {
             abandon_pending();
             done_(std::nullopt);
             return Step::Finish;
         }
-        if (serial_wait_) return collect(ticket, std::move(dispatcher), /*park=*/true);
+        if (serial_wait_) return collect(ticket, std::move(dispatcher), /*park=*/true, pulse);
 
         auto event = vm_.advance_slice(limits_.steps_per_turn);
         if (!event) return Step::Yield;
@@ -106,11 +107,11 @@ public:
             return Step::Finish;
         case nvm::Event::Kind::HostRequest:
             start(*event);
-            return serial_wait_ ? collect(ticket, std::move(dispatcher), /*park=*/true) : Step::Yield;
+            return serial_wait_ ? collect(ticket, std::move(dispatcher), /*park=*/true, pulse) : Step::Yield;
         case nvm::Event::Kind::Poll:
         case nvm::Event::Kind::Waiting:
             if (event->timer) throw std::logic_error("timer reached asynchronous request driver");
-            return collect(ticket, std::move(dispatcher), event->kind == nvm::Event::Kind::Waiting);
+            return collect(ticket, std::move(dispatcher), event->kind == nvm::Event::Kind::Waiting, pulse);
         case nvm::Event::Kind::Cancel:
             pending_.cancel(event->sequence);
             return Step::Yield;
@@ -121,13 +122,14 @@ public:
 private:
     // Only arm when the context may park. A ready signal that arrived
     // before the ticket was armed is already in PendingRequests.
-    Dispatch::Step collect(const Dispatch::Ticket& ticket, std::weak_ptr<Dispatch> dispatcher, bool park) {
+    Dispatch::Step collect(const Dispatch::Ticket& ticket, std::weak_ptr<Dispatch> dispatcher, bool park,
+                           const std::function<void()>& pulse) {
         using Step = Dispatch::Step;
         if (park) {
             if (pending_.empty()) throw std::logic_error("request waits with no pending provider work");
             for (const auto& [sequence, wait] : waits_) {
-                wait->arm([dispatcher, ticket] {
-                    if (auto owner = dispatcher.lock()) owner->notify(ticket);
+                wait->arm([dispatcher, ticket, pulse] {
+                    if (auto owner = dispatcher.lock(); owner && owner->notify(ticket) && pulse) pulse();
                 });
             }
         }

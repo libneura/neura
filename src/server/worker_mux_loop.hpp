@@ -1,0 +1,281 @@
+#pragma once
+
+#ifdef __linux__
+
+#include "nvm/reactor_wakeup.hpp"
+#include "nvm/providers.hpp"
+#include "server/request_execution.hpp"
+#include "server/worker_mux_socket.hpp"
+
+#include <array>
+#include <map>
+#include <poll.h>
+
+namespace neura::server::worker {
+
+// Deliberately narrow local worker. An embedding supervisor must supply an
+// authenticated channel in a dedicated process and a reviewed frozen image.
+// No production HTTP, synchronous provider, user filesystem or credentials
+// are bound. The only provider returns numeric inputs through NWM1.
+class WorkerMuxLoop {
+public:
+    enum class Stop { Drained, Disconnected, Broken, Deadline };
+    struct Outcome {
+        Stop reason;
+        std::size_t admitted, rejected, cleaned, abandoned, wakeups;
+    };
+
+    static constexpr std::string_view input_service = "neura.worker.input_i32";
+    static constexpr std::uint32_t input_operation = 0x4e574d01;
+
+    // As with WorkerMuxSocket, descriptor ownership transfers on entry.
+    WorkerMuxLoop(int descriptor, MuxLimits limits, std::size_t packet_bytes, std::size_t bytes_per_pump,
+                  std::shared_ptr<const nvr::Image> image, std::size_t drain_after)
+        : socket_(descriptor, PeerRole::Worker, limits, packet_bytes, bytes_per_pump),
+          image_(std::move(image)), slots_(limits.slots), call_limit_(limits.stream_calls),
+          drain_after_(drain_after), dispatch_(std::make_shared<RequestExecution::Dispatch>(
+              slots_.size(), nvm::ResourceBudget(worker_budget(slots_.size())))),
+          mailbox_(1), publisher_(mailbox_.subscribe().value()), watch_(mailbox_.watch()) {
+        if (!image_ || !drain_after_ || limits.body_bytes < 4)
+            throw std::invalid_argument("invalid local multiplexed worker configuration");
+    }
+
+    Outcome run(Clock::time_point deadline) {
+        if (used_) throw std::logic_error("worker loop can only run once");
+        used_ = true;
+        Stop reason = Stop::Deadline;
+        while (Clock::now() < deadline) {
+            std::array<nvm::ReactorWakeup::Key, 1> events;
+            const auto wakes = mailbox_.drain(events).count;
+            wakeups_ += wakes;
+            bool progress = wakes != 0;
+
+            const auto read = socket_.read_once();
+            if (const auto failure = stopped(read)) { reason = *failure; break; }
+            if (const auto key = socket_.received()) {
+                auto frame = socket_.pop(*key);
+                if (!frame || !process(*key, std::move(*frame))) { reason = Stop::Broken; break; }
+            }
+            progress |= read == MuxIo::Progress || read == MuxIo::Retry;
+
+            for (unsigned turn = 0; turn < 8 && run_one(); ++turn) progress = true;
+            const auto before = output();
+            if (before == MuxResult::Protocol) { reason = Stop::Broken; break; }
+            progress |= before == MuxResult::Accepted;
+
+            const auto write = socket_.write_once();
+            if (const auto failure = stopped(write)) { reason = *failure; break; }
+            progress |= write == MuxIo::Progress || write == MuxIo::Retry;
+
+            for (auto& slot : slots_) {
+                if (slot.key && slot.done_queued && socket_.retire(*slot.key)) {
+                    slot = Slot{};
+                    ++cleaned_;
+                    progress = true;
+                }
+            }
+            if (draining() && !has_slots() && !socket_.writing()) { reason = Stop::Drained; break; }
+            if (progress) continue;
+
+            std::array<pollfd, 2> fds{{
+                {socket_.descriptor(), static_cast<short>(POLLIN | (socket_.writing() ? POLLOUT : 0)), 0},
+                {watch_.descriptor(), POLLIN, 0},
+            }};
+            // Recheck the absolute process deadline after interrupted waits.
+            const auto ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
+            const auto timeout = static_cast<int>(std::clamp<std::int64_t>(ms, 0, INT32_MAX));
+            if (::poll(fds.data(), fds.size(), timeout) < 0 && errno != EINTR) { reason = Stop::Broken; break; }
+        }
+        // Disconnect/timeout is a worker-level failure. Cancel every live
+        // local execution before destroying queues. Outstanding peer
+        // operations must be invalidated by the supervising endpoint.
+        std::size_t abandoned = 0;
+        for (auto& slot : slots_) if (slot.id && dispatch_->cancel(slot.id)) ++abandoned;
+        while (dispatch_->active() && run_one()) {}
+        if (dispatch_->active()) throw std::logic_error("could not retire cancelled worker executions");
+        mailbox_.close();
+        return {reason, admitted_, rejected_, cleaned_, abandoned, wakeups_};
+    }
+
+private:
+    struct Call {
+        std::shared_ptr<RequestReadiness> wake;
+        std::optional<nvm::HostCompletion> answer;
+        bool cancelled = false;
+    };
+
+    struct Slot {
+        std::optional<MuxKey> key;
+        RequestExecution::Dispatch::Id id;
+        std::uint64_t sequence = 0;
+        std::uint32_t last_call = 0, status = 500;
+        std::map<std::uint32_t, std::shared_ptr<Call>> calls;
+        std::deque<Frame> out;
+        std::optional<std::int32_t> result;
+        bool started = false, cancelled = false, finished = false, terminal = false, done_queued = false;
+    };
+
+    class Input final : public AsyncRequestService {
+    public:
+        Input(Slot& slot, std::size_t limit) : slot_(slot), limit_(limit) {}
+        const nvm::HostSignature& signature() const override { return signature_; }
+
+        Started begin_async(const nvm::HostRequest&, std::shared_ptr<RequestReadiness> wake) override {
+            if (slot_.calls.size() == limit_ || slot_.last_call == UINT32_MAX)
+                return nvm::HostCompletion::failed({nvm::host_error::other, {}, {}});
+            auto call = std::make_shared<Call>();
+            call->wake = std::move(wake);
+            const auto id = ++slot_.last_call;
+            slot_.calls.emplace(id, call);
+            Frame frame{FrameKind::Call, {}};
+            mux::append_le(frame.body, id, 4);
+            mux::append_le(frame.body, input_operation, 4);
+            slot_.out.push_back(std::move(frame));
+            nvm::PendingOperation pending;
+            pending.attempt = [call = std::move(call)](bool cancel) -> std::optional<nvm::HostCompletion> {
+                if (cancel) call->cancelled = true;
+                return call->answer;
+            };
+            return pending;
+        }
+
+    private:
+        Slot& slot_;
+        std::size_t limit_;
+        nvm::HostSignature signature_{std::string(input_service), 1, {},
+                                      {nvr::TypeKind::Signed, 32}, {nvr::TypeKind::Unsigned, 32}};
+    };
+
+    bool process(MuxKey key, Frame frame) {
+        if (key.slot >= slots_.size()) return false;
+        auto& slot = slots_[key.slot];
+        if (frame.kind == FrameKind::Assign) {
+            auto assign = decode_assign(frame.body);
+            if (slot.key || !assign || assign->body_length != 0 || assign->deadline != 0) return false;
+            slot.key = key;
+            if (draining()) { slot.status = 503; slot.finished = true; ++rejected_; }
+            else ++admitted_;
+            return true;
+        }
+        if (slot.key != key) return false;
+        switch (frame.kind) {
+        case FrameKind::BodyEnd:
+            if (!slot.finished) start(slot);
+            else slot.started = true;
+            return true;
+        case FrameKind::Cancel:
+            slot.cancelled = true;
+            if (slot.id && !slot.finished) dispatch_->cancel(slot.id);
+            return true;
+        case FrameKind::Return: {
+            const auto bytes = std::span(frame.body);
+            if (bytes.size() != 8 && bytes.size() != 12) return false;
+            const auto id = static_cast<std::uint32_t>(mux::read_le(bytes.first(4)));
+            const auto code = static_cast<std::uint32_t>(mux::read_le(bytes.subspan(4, 4)));
+            const auto found = slot.calls.find(id);
+            if (found == slot.calls.end() || (code ? bytes.size() != 8 : bytes.size() != 12)) return false;
+            auto call = std::move(found->second);
+            slot.calls.erase(found);
+            if (!call->cancelled) {
+                call->answer = code ? nvm::HostCompletion::failed({code, {}, {}})
+                                    : nvm::HostCompletion::ok({mux::read_le(bytes.subspan(8, 4)), {}, {}});
+                call->wake->signal();
+            }
+            return true;
+        }
+        default:
+            return false;
+        }
+    }
+
+    void start(Slot& slot) {
+        slot.started = true;
+        if (slot.cancelled) {
+            slot.status = 499;
+            slot.finished = true;
+            return;
+        }
+        RequestExecution::Services providers;
+        providers.push_back(std::make_unique<Input>(slot, call_limit_));
+        auto context = std::make_unique<RequestExecution>(image_, std::span<const std::string>{}, std::move(providers),
+            RequestExecution::Limits{128, 200000, 65536, call_limit_}, [&slot](std::optional<nvm::Event> event) {
+                slot.finished = true;
+                if (!event) slot.status = 499;
+                else if (event->kind == nvm::Event::Kind::Completed) {
+                    slot.status = 200;
+                    slot.result = event->status;
+                } else slot.status = 500;
+            });
+        slot.id = dispatch_->admit(context);
+        if (!slot.id) throw std::logic_error("worker slot did not reserve execution capacity");
+    }
+
+    bool run_one() {
+        return dispatch_->run_one([&](RequestExecution& context, auto ticket, bool cancelled) {
+            return context.step(ticket, cancelled, dispatch_, [publisher = publisher_] { (void)publisher.notify(); });
+        });
+    }
+
+    // Scan bounded slot storage round-robin. Any transport backpressure
+    // leaves this frame (and its sequence) uncommitted in the slot.
+    MuxResult output() {
+        if (socket_.writing()) return MuxResult::Backpressure;
+        for (std::size_t count = 0; count < slots_.size(); ++count) {
+            auto& slot = slots_[out_pos_];
+            out_pos_ = (out_pos_ + 1) % slots_.size();
+            if (!slot.key) continue;
+            if (slot.finished && slot.started && !slot.terminal && slot.calls.empty()) {
+                slot.terminal = true;
+                slot.out.push_back({FrameKind::Head, encode_head({slot.status, {}, slot.result ? 4 : 0})});
+                if (slot.result) {
+                    Frame body{FrameKind::BodyChunk, {}};
+                    mux::append_le(body.body, static_cast<std::uint32_t>(*slot.result), 4);
+                    slot.out.push_back(std::move(body));
+                }
+                slot.out.push_back({FrameKind::BodyEnd, {}});
+                slot.out.push_back({FrameKind::Done, {}});
+            }
+            if (slot.out.empty()) continue;
+            const auto& frame = slot.out.front();
+            const auto result = socket_.queue({*slot.key, Direction::WorkerToHost, slot.sequence, frame.kind, frame.body});
+            if (result == MuxResult::Accepted) {
+                ++slot.sequence;
+                slot.done_queued = frame.kind == FrameKind::Done;
+                slot.out.pop_front();
+                return result;
+            }
+            if (result != MuxResult::Backpressure) return MuxResult::Protocol;
+        }
+        return MuxResult::Backpressure;
+    }
+
+    bool draining() const { return admitted_ == drain_after_; }
+    bool has_slots() const { return std::ranges::any_of(slots_, [](const Slot& slot) { return slot.key.has_value(); }); }
+
+    static nvm::ResourceAmounts worker_budget(std::size_t slots) {
+        auto budget = nvm::ResourceBudget::unlimited();
+        budget[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = slots;
+        return budget;
+    }
+
+    static std::optional<Stop> stopped(MuxIo state) {
+        if (state == MuxIo::Closed) return Stop::Disconnected;
+        if (state == MuxIo::Protocol || state == MuxIo::Error) return Stop::Broken;
+        return std::nullopt;
+    }
+
+    WorkerMuxSocket socket_;
+    const std::shared_ptr<const nvr::Image> image_;
+    std::vector<Slot> slots_;
+    const std::size_t call_limit_, drain_after_;
+    const std::shared_ptr<RequestExecution::Dispatch> dispatch_;
+    nvm::ReactorWakeup mailbox_;
+    const nvm::ReactorWakeup::Publisher publisher_;
+    const nvm::ReactorWakeup::Watch watch_;
+    std::size_t admitted_ = 0, rejected_ = 0, cleaned_ = 0, wakeups_ = 0, out_pos_ = 0;
+    bool used_ = false;
+};
+
+} // namespace neura::server::worker
+
+#endif // __linux__

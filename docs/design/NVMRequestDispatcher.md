@@ -178,3 +178,42 @@ malformed input. It repeats the two-VM provider interleaving through both
 socket endpoints rather than only a memory queue. There is no worker process
 startup, handshake/negotiation, shared-service reactor policy, production
 provider or HTTP connection routing behind this test.
+
+### Isolated local worker-loop fixture
+
+`WorkerMuxLoop` drives the socket adapter and scoped reference
+`RequestExecution` through a single Linux poll loop. It watches the
+socket and one eventfd mailbox; independently parked request contexts
+publish a coalescing reactor hint after a valid dispatcher wake. Execution
+turns and network pumps have bounded work. The supervisor's absolute
+worker deadline bounds the loop, including shutdown on sockets that
+stop making progress.
+
+The worker shares one verified image. Every assignment owns an execution,
+diagnostics policy, request-scoped provider state, Call identities and
+outbound queue. The only bound service is an experimental signed-32-bit
+input provider. Calls reserve a bounded per-request slot before they are
+enqueued. Physical calls remain accounted after local cancellation until
+their Returns arrive. Completion, advisory cancellation and overload get
+separate terminal outcomes; Done waits for cleanup and a stream cannot
+retire before its own terminal packet leaves the adapter. Draining after
+a configured number of admissions refuses additional assignments and
+allows accepted ones to finish. A malformed or disconnected channel
+instead cancels active local executions and ends the worker loop.
+External host effects are not rolled back.
+
+The test launches a separate process with `posix_spawn` over an inherited
+AF_UNIX endpoint and no ambient environment credentials. Two executions run
+scoped tasks against identical request-local Call IDs. One completes from
+out-of-order returns, the other cancels while host replies drain, and a third
+receives a drain refusal. A separate process cancels an active execution on
+malformed input. This is an OS process boundary, not a sandbox.
+
+This local experiment accepts only bodyless assignments with no per-request
+wire deadline. It does not expose an HTTP service, negotiate NWM1, bind
+production providers, verify tenant policy, implement general streaming
+requests, or qualify production drain/replay semantics. Parent/worker
+authentication, verified deployment image transfer, real service reactor
+admission, operation deadlines, channel-loss policy for physical host work,
+and sandbox supervision remain integration requirements. Legacy worker v1
+and default deployment isolation are unchanged.

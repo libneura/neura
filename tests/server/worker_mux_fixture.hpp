@@ -47,6 +47,83 @@ inline nvr::Image request_image() {
     return load(encode(image));
 }
 
+inline nvr::Image scoped_image(bool scope_cancel = false, bool scope_timer = false) {
+    using namespace nvr;
+    auto image = request_image();
+    image.transferable_layouts.emplace();
+    image.types.push_back({TypeKind::Unsigned, 64});
+    const auto scheduler = [](SchedulerOp op, std::uint32_t resume, std::uint32_t result = absent,
+                              std::vector<Value> args = {}, std::uint32_t target = 0) {
+        Exit exit;
+        exit.kind = ExitKind::Scheduler;
+        exit.scheduler = op;
+        exit.resume = resume;
+        exit.result_slot = result;
+        exit.arguments = std::move(args);
+        exit.target = target;
+        Block block;
+        block.exits = {exit};
+        return block;
+    };
+    const auto slot = [](std::uint32_t type, std::uint32_t number) { return Value{ValueKind::Slot, type, number}; };
+    auto child = image.functions.front();
+    child.parameter_count = 0;
+    // Slots retain the same types and numbers as the serial fixture.
+    Function root;
+    root.parameter_count = 1;
+    root.frame_types = {3, 5, 5, 1, 1};
+    root.result_type = 1;
+    root.blocks = {
+        scheduler(SchedulerOp::ScopeEnter, 1),
+        scheduler(SchedulerOp::Spawn, 2, 1, {}, 1),
+        scheduler(SchedulerOp::Spawn, 3, 2, {}, 1),
+        scheduler(SchedulerOp::Join, 4, 3, {slot(5, 1)}),
+        scheduler(SchedulerOp::Join, 5, 4, {slot(5, 2)}),
+        scheduler(SchedulerOp::ScopeExit, 6),
+    };
+    Exit total;
+    total.kind = ExitKind::Return;
+    total.arguments = {{ValueKind::Lanes, 1, 0}};
+    // Pack each child result's low byte in a different part of int32.
+    Graph pack{64, {{Activation::Identity, 0, {}}}, {}};
+    for (unsigned i = 0; i < 8; ++i) pack.outputs.push_back(i);
+    for (unsigned i = 0; i < 8; ++i) pack.outputs.push_back(32 + i);
+    for (unsigned i = 0; i < 16; ++i) pack.outputs.push_back(64);
+    image.graphs.push_back(std::move(pack));
+    Block sum;
+    sum.graph = 1;
+    sum.inputs = {slot(1, 3), slot(1, 4)};
+    sum.exits = {total};
+    root.blocks.push_back(sum);
+    if (scope_cancel || scope_timer) {
+        root.frame_types.push_back(5);
+        root.blocks[0].exits[0].result_slot = 5;
+        root.blocks[2].exits[0].resume = 7;
+    }
+    if (scope_timer) {
+        image.types.push_back({TypeKind::Signed, 64});
+        image.constants.push_back({6, {55, 0, 0, 0, 0, 0, 0, 0}});
+        root.blocks.push_back(scheduler(SchedulerOp::ScopeSetDeadline, 3, absent,
+                                        {slot(5, 5), {ValueKind::Constant, 6, 0}}));
+    }
+    if (scope_cancel) {
+        root.frame_types.push_back(4);
+        Block trigger = child.blocks[0];
+        trigger.exits[0].result_slot = 3;
+        trigger.exits[0].resume = 8;
+        trigger.exits[0].error_slot = 6;
+        trigger.exits[0].error_resume = 9;
+        root.blocks.push_back(trigger);
+        root.blocks.push_back(scheduler(SchedulerOp::ScopeCancel, 3, absent, {slot(5, 5)}));
+        root.blocks.push_back(child.blocks[2]);
+        image.constants.push_back({1, {0, 0, 0, 0}});
+        child.blocks[2].exits[0].kind = ExitKind::Return;
+        child.blocks[2].exits[0].arguments = {{ValueKind::Constant, 1, 0}};
+    }
+    image.functions = {root, child};
+    return image;
+}
+
 inline std::vector<std::uint8_t> assign(std::string id, std::int64_t length = 0) {
     nvm::ServerRequest request;
     request.request_id = std::move(id);

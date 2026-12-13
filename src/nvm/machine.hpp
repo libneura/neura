@@ -309,6 +309,19 @@ struct WorkerHeapReadEvidence {
     unsigned private_write_refused = 0;
 };
 
+// Internal ordered reservation proof. The VM still executes both turns
+// serially; these counters do not arm or grant a native store.
+struct ReferencePairReservationEvidence {
+    bool rollback_first = false;
+    unsigned reservations = 0;
+    unsigned completed = 0;
+    unsigned budget_refusals = 0;
+    unsigned forced_rollbacks = 0;
+    unsigned reserved_steps = 0;
+    unsigned retired_steps = 0;
+    unsigned returned_steps = 0;
+};
+
 struct RunLimits {
     // Block evaluations, counting every block entered.
     std::uint64_t max_steps = 100'000'000;
@@ -434,6 +447,7 @@ struct RunLimits {
     // Parked-checkpoint policy. Cleanup is part of the original hard cap.
     std::uint64_t scoped_app_cleanup_steps = 0;
     std::uint64_t scoped_app_checkpoint_margin = 0;
+    ReferencePairReservationEvidence* reference_pair_reservation = nullptr;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

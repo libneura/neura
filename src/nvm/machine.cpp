@@ -1223,6 +1223,20 @@ public:
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
+        if (limits_.reference_pair_reservation) {
+#ifdef NEURA_WASM_RUNTIME
+            throw std::invalid_argument("reference pair reservation proof requires a native run");
+#else
+            if (limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
+                limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
+                !image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
+                std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
+                limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
+                limits_.host_scope_tracking || limits_.scoped_app_request_steps ||
+                limits_.background_heap_release || limits_.verify_background_mark)
+                throw std::invalid_argument("reference pair reservation requires an isolated tier-0 task run");
+#endif
+        }
         if (limits_.worker_heap_read_evidence) {
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("worker heap read proof requires native threads");
@@ -1287,6 +1301,8 @@ public:
     }
 
     void initialize(FleetHeapCells& heap) {
+        if (limits_.reference_pair_reservation)
+            throw std::invalid_argument("reference pair reservation is unavailable inside a fleet");
         if (limits_.worker_heap_read_evidence)
             throw std::invalid_argument("worker heap read proof is unavailable inside a fleet");
         if (scoped_step_budgets_)
@@ -7906,6 +7922,146 @@ private:
         return std::nullopt;
     }
 
+    struct ReservedReferenceTurn {
+        std::uint64_t task;
+        std::uint32_t function;
+        std::uint32_t store;
+        std::uint32_t poll;
+        std::uint32_t resume;
+        std::uint64_t call_steps;
+        std::uint64_t handle;
+        std::uint64_t index;
+        std::uint64_t replacement;
+        std::uintptr_t backing_begin;
+        std::uintptr_t backing_end;
+    };
+
+    std::optional<ReservedReferenceTurn> admit_reference_store_turn(std::uint64_t id) {
+        const auto& task = scheduler_->tasks.at(id);
+        const auto& frames = task.continuation.suspended();
+        if (id == 0 || !task.started || task.state != TaskState::Runnable ||
+            task.deferred_fault || task.close_on_wake || cancelled(task.context) ||
+            frames.empty() || !frames.hooks.empty()) return std::nullopt;
+        const auto& frame = frames.header(frames.size() - 1);
+        const auto& fn = image_.functions[frame.function];
+        const auto* store = private_read_exit(fn, frame.block);
+        if (!store || store->operation != nvr::StateOp::WriteElement) return std::nullopt;
+        const auto& next = fn.blocks[store->resume];
+        const auto& zero = image_.graphs[next.graph];
+        if (next.exits.size() != 1 || !next.inputs.empty() || zero.input_lanes ||
+            !zero.nodes.empty() || !zero.outputs.empty()) return std::nullopt;
+        const auto& poll = next.exits.front();
+        if (poll.kind != nvr::ExitKind::Continue || !poll.poll || !poll.assignments.empty() ||
+            !poll.arguments.empty() || poll.resume >= fn.blocks.size()) return std::nullopt;
+        const auto type_index = store->arguments[0].type;
+        const auto& element = type(type(type_index).reference);
+        if (element.width != 64 || (element.kind != nvr::TypeKind::Unsigned &&
+                                    element.kind != nvr::TypeKind::Signed)) return std::nullopt;
+        const auto inputs = *private_read_operands(fn, fn.blocks[frame.block], *store);
+        const ReadOperandPlan plan{store->arguments[0].index, type_index, inputs.index};
+        const auto resolved = resolve_frame_read(frames, plan);
+        const auto replacement = inputs.replacement ? resolve_scalar_slot(frames, *inputs.replacement) : std::nullopt;
+        if (!resolved || !replacement) return std::nullopt;
+        const auto owner = task_heap_permit(id, frames, false);
+        if (!owner || !permits_heap_read(*owner, plan, (*resolved)[0])) return std::nullopt;
+        const auto entry = heap_.find((*resolved)[0]);
+        if (!entry || !heap_.in_region(entry) || heap_.declared_width(entry) != ElementWidth::W8)
+            return std::nullopt;
+        const auto backing = heap_.elements(entry);
+        const auto start = reinterpret_cast<std::uintptr_t>(backing.data);
+        if (backing.width != ElementWidth::W8 || (*resolved)[1] >= backing.length ||
+            backing.length > (std::numeric_limits<std::uintptr_t>::max() - start) / 8) return std::nullopt;
+        return ReservedReferenceTurn{id, frame.function, frame.block, store->resume, poll.resume,
+            frames.remaining_steps(), (*resolved)[0], (*resolved)[1], *replacement,
+            start, start + backing.length * 8};
+    }
+
+    std::optional<Event> run_reference_pair_reservation(std::vector<std::int64_t>& scratch,
+                                                         std::uint64_t allowance, bool& progressed) {
+        static constexpr unsigned credits = 4; // Two ordinary Tier-0 steps per turn.
+        if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum != 1 ||
+            reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
+            limits_.channel_commit_observer || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
+            pending_ || scheduler_->runnable.size() < 2 || scheduler_->runnable.size() > 32 ||
+            !scheduler_->deadlines.empty() || !scheduler_->requests.empty() ||
+            !scheduler_->started.empty() || !scheduler_->cancellations.empty() || !scheduler_->budgets.empty() ||
+            scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - 2) return std::nullopt;
+        ++reference_pair_attempts_;
+        auto& evidence = *limits_.reference_pair_reservation;
+        auto& ready = scheduler_->runnable;
+        std::optional<ReservedReferenceTurn> one, two;
+        try {
+            one = admit_reference_store_turn(ready[0]);
+            if (!one) return std::nullopt;
+            two = admit_reference_store_turn(ready[1]);
+        } catch (const std::bad_alloc&) {
+            // Do not consume or change authority uses on a failed preflight.
+            return std::nullopt;
+        }
+        if (!two || one->task == two->task || one->handle == two->handle ||
+            (one->backing_end > two->backing_begin && two->backing_end > one->backing_begin))
+            return std::nullopt;
+        if (allowance < credits || steps_ > limits_.max_steps || limits_.max_steps - steps_ < credits ||
+            one->call_steps < credits / 2 || two->call_steps < credits / 2) {
+            ++evidence.budget_refusals;
+            return std::nullopt;
+        }
+
+        const auto before = steps_;
+        const auto tick = scheduler_->ticks;
+        const auto epoch = collections_;
+        const auto count = ready.size();
+        std::array<std::uint64_t, 32> original{};
+        std::ranges::copy(ready, original.begin());
+        // Reservation is local to the authority until the four real
+        // canonical charges retire. No mutation is precomputed or delegated;
+        // normal deque/plan/log allocations have not been made irrevocable.
+        struct Credits {
+            ReferencePairReservationEvidence& evidence;
+            const std::uint64_t& current;
+            std::uint64_t before;
+            unsigned reserved;
+            ~Credits() {
+                const auto used = static_cast<unsigned>(current - before);
+                evidence.retired_steps += used;
+                evidence.returned_steps += reserved - used;
+            }
+        } reserved{evidence, steps_, before, credits};
+        ++evidence.reservations;
+        evidence.reserved_steps += credits;
+        if (evidence.rollback_first && !evidence.forced_rollbacks) {
+            ++evidence.forced_rollbacks;
+            return std::nullopt;
+        }
+
+        progressed = true;
+        unsigned turn = 0;
+        for (const auto& task : {*one, *two}) {
+            const auto start = steps_;
+            if (auto event = reference_step(scratch)) return event;
+            const auto destination = heap_.find(task.handle);
+            if (steps_ != start + 1 || scheduler_->current != task.task ||
+                scheduler_->ticks != tick + turn + 1 || scheduler_->deciding || frames_.empty() ||
+                frames_.back().function != task.function || frames_.back().block != task.poll ||
+                !destination || task.index >= heap_.length(destination) ||
+                heap_.element(destination, static_cast<std::size_t>(task.index)) != task.replacement)
+                throw std::logic_error("reserved FIFO turn did not retire its canonical store");
+            if (auto event = reference_step(scratch)) return event;
+            const auto& suspended = scheduler_->tasks.at(task.task).continuation.suspended();
+            if (steps_ != start + 2 || !scheduler_->deciding || !frames_.empty() ||
+                ready.empty() || ready.back() != task.task || suspended.empty() || suspended.header(suspended.size() - 1).block != task.resume)
+                throw std::logic_error("reserved FIFO turn did not retire its ordinary poll");
+            ++turn;
+        }
+        if (collections_ != epoch || ready.size() != count || steps_ != before + credits)
+            throw std::logic_error("reserved FIFO pair changed resource or queue ownership");
+        for (std::size_t i = 0; i < count; ++i)
+            if (ready[i] != original[(i + 2) % count])
+                throw std::logic_error("reserved FIFO pair did not preserve exact ready order");
+        ++evidence.completed;
+        return std::nullopt;
+    }
+
     std::optional<std::uint64_t> try_worker_heap_access(const nvr::Exit& exit,
                                                     std::span<const std::uint64_t> args) {
         auto& evidence = *limits_.worker_heap_read_evidence;
@@ -8664,6 +8820,11 @@ private:
                               [[maybe_unused]] std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max()) {
         if (tier_) return tier_step(scratch);
 #ifndef NEURA_WASM_RUNTIME
+        if (limits_.reference_pair_reservation) [[unlikely]] {
+            bool progressed = false;
+            auto event = run_reference_pair_reservation(scratch, allowance, progressed);
+            if (progressed || event) return event;
+        }
         if (limits_.scalar_pair_evidence && limits_.scalar_pair_evidence->exclusive_scalar_lease) {
             try {
                 if (!started_) start();
@@ -10034,6 +10195,7 @@ private:
     Heap heap_;
 #ifndef NEURA_WASM_RUNTIME
     unsigned worker_heap_read_attempts_ = 0;
+    unsigned reference_pair_attempts_ = 0;
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;

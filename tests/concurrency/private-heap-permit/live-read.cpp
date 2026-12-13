@@ -37,6 +37,7 @@ struct Alternate : nvm::ScheduleChooser {
 struct Output {
     nvm::RunResult result;
     nvm::WorkerHeapReadEvidence evidence;
+    nvm::ReferencePairReservationEvidence reservation;
     std::vector<std::uint64_t> schedule;
     std::vector<EventKey> events;
     std::string text;
@@ -54,7 +55,7 @@ nvm::RunLimits settings(unsigned quantum, std::uint64_t cap) {
 
 Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
            bool worker, unsigned scenario, bool alternate = false, bool paired = false,
-           bool collect = false, bool write = false) {
+           bool collect = false, bool write = false, bool reserve = false, bool rollback = false) {
     Output output;
     Observer observer;
     Alternate chooser;
@@ -66,13 +67,17 @@ Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
     services.register_all(providers);
     providers.add(console);
     auto limits = settings(quantum, cap);
-    limits.observer = &observer;
+    if (!reserve) limits.observer = &observer;
     limits.schedule = &output.schedule;
     if (alternate) limits.chooser = &chooser;
     if (worker) limits.worker_heap_read_evidence = &output.evidence;
     output.evidence.verify_paired_reads = paired;
     output.evidence.verify_paired_read_collection = collect;
     output.evidence.verify_private_writes = write;
+    if (reserve) {
+        limits.reference_pair_reservation = &output.reservation;
+        output.reservation.rollback_first = rollback;
+    }
     const std::array<std::string, 2> args{"outside the array", "unsupported narrow element"};
     output.result = nvm::run(image, nvm::bind(image, providers), std::span(args).first(scenario), limits);
     output.events = std::move(observer.events);
@@ -460,6 +465,145 @@ void verify_live_writes(const nvr::Image& image) {
               << " stores_before_step_limit=" << near_limit << '\n';
 }
 
+nvr::Image poll_bounded_store_image(nvr::Image image) {
+    const auto graph = std::ranges::find_if(image.graphs, [](const auto& g) {
+        return !g.input_lanes && g.nodes.empty() && g.outputs.empty();
+    });
+    check(graph != image.graphs.end(), "missing empty graph for the store fixture poll");
+    const auto empty = static_cast<std::uint32_t>(graph - image.graphs.begin());
+    image.source_map.reset();
+    for (auto& fn : image.functions) {
+        for (std::uint32_t pc = 0; pc < fn.blocks.size(); ++pc) {
+            auto& block = fn.blocks[pc];
+            if (block.exits.size() != 1) continue;
+            auto& store = block.exits.front();
+            if (store.kind != nvr::ExitKind::State || store.operation != nvr::StateOp::WriteElement) continue;
+            const auto& type = image.types[store.arguments[0].type];
+            if (type.kind != nvr::TypeKind::Array || image.types[type.reference].width != 64) continue;
+            const auto original_resume = store.resume;
+            const auto pre = static_cast<std::uint32_t>(fn.blocks.size());
+            for (auto& from : fn.blocks)
+                for (auto& edge : from.exits)
+                    if (edge.resume == pc) edge.resume = pre;
+            store.resume = pre + 1;
+            nvr::Exit poll;
+            poll.poll = true;
+            poll.resume = pc;
+            fn.blocks.push_back({empty, {}, 0, {poll}});
+            poll.resume = original_resume;
+            fn.blocks.push_back({empty, {}, 0, {poll}});
+            return nvr::load(nvr::encode(image));
+        }
+    }
+    throw std::runtime_error("missing verified W8 private store body");
+}
+
+struct SlicedReservation {
+    nvm::ReferencePairReservationEvidence evidence;
+    std::vector<std::uint64_t> schedule;
+    std::vector<std::uint64_t> function_steps;
+    std::uint64_t steps = 0;
+    std::uint64_t peak_heap = 0;
+    std::uint64_t peak_stack = 0;
+    std::string output;
+    std::int32_t status = 0;
+};
+
+SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
+                                      bool rollback = false, bool custom = false, unsigned quantum = 1) {
+    SlicedReservation result;
+    result.evidence.rollback_first = rollback;
+    Alternate chooser;
+    nvm::StringSink sink, error;
+    nvm::StringSource input("");
+    nvm::ConsoleWriteLine console(sink);
+    nvm::StandardServices services(sink, error, input, {});
+    nvm::HostRegistry providers;
+    services.register_all(providers);
+    providers.add(console);
+    const auto bindings = nvm::bind(image, providers);
+    auto limits = settings(quantum, 100'000);
+    limits.schedule = &result.schedule;
+    if (reserve) limits.reference_pair_reservation = &result.evidence;
+    if (custom) limits.chooser = &chooser;
+    nvm::Execution exec(image, std::span<const std::string>{}, limits);
+    for (;;) {
+        const auto steps = exec.steps();
+        const auto event = exec.advance_slice(allowance);
+        check(exec.steps() - steps <= allowance, "reserved FIFO batch spent caller steps before authorization");
+        if (!event) continue;
+        if (event->kind == nvm::Event::Kind::Completed) {
+            result.steps = exec.steps();
+            result.function_steps = exec.function_steps();
+            result.peak_heap = exec.peak_heap_cells();
+            result.peak_stack = exec.peak_stack_cells();
+            result.output = sink.contents();
+            result.status = event->status;
+            return result;
+        }
+        check(event->kind == nvm::Event::Kind::HostRequest && !event->overlapping,
+              "unexpected event during reserved-slice fixture");
+        exec.complete(bindings.services.at(event->request.import)->invoke(event->request));
+    }
+}
+
+void verify_reference_pair_reservations(const nvr::Image& compiled) {
+    const auto image = poll_bounded_store_image(compiled);
+    const auto baseline = run_reserved_slices(image, 4, false);
+    const auto enough = run_reserved_slices(image, 4, true);
+    const auto rolled = run_reserved_slices(image, 4, true, true);
+    const auto narrow = run_reserved_slices(image, 3, true);
+    const auto chooser = run_reserved_slices(image, 4, true, false, true);
+    const auto chooser_reference = run_reserved_slices(image, 4, false, false, true);
+    const auto other_quantum = run_reserved_slices(image, 4, true, false, false, 2);
+    const auto quantum_reference = run_reserved_slices(image, 4, false, false, false, 2);
+    const auto parity = [](const auto& want, const auto& got) {
+        return want.steps == got.steps && want.schedule == got.schedule &&
+               want.function_steps == got.function_steps && want.peak_heap == got.peak_heap &&
+               want.peak_stack == got.peak_stack && want.output == got.output && got.status == want.status;
+    };
+    check(parity(baseline, enough) && parity(baseline, rolled) && parity(baseline, narrow) &&
+          parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
+          "reserved FIFO turns changed authoritative slice accounting or output");
+    const auto& good = enough.evidence;
+    const auto& returned = rolled.evidence;
+    check(good.completed && good.completed == good.reservations && good.retired_steps == 4 * good.completed &&
+          good.reserved_steps == good.retired_steps && !good.returned_steps,
+          "reservation did not retire both real staged steps for both FIFO turns");
+    check(returned.forced_rollbacks == 1 && returned.returned_steps == 4 && returned.completed &&
+          returned.retired_steps + returned.returned_steps == returned.reserved_steps,
+          "one forced rollback did not return every reservation credit");
+    check(narrow.evidence.budget_refusals && !narrow.evidence.reserved_steps &&
+          !chooser.evidence.reserved_steps && !other_quantum.evidence.reserved_steps,
+          "short caller allowance, custom chooser or unsupported quantum admitted a pair");
+    auto settings_serial = settings(1, 100'000);
+    auto settings_pair = settings_serial;
+    nvm::ReferencePairReservationEvidence records;
+    settings_pair.reference_pair_reservation = &records;
+    const std::array<std::string, 1> invalid{"bounds"};
+    for (auto args : {std::span<const std::string>{}, std::span<const std::string>{invalid}}) {
+        const auto a = record(image, settings_serial, args);
+        const auto b = record(image, settings_pair, args);
+        check(nvm::write_trace(a) == nvm::write_trace(b) &&
+              nvm::replay(image, b, args, settings_serial).matches &&
+              nvm::replay(image, a, args, settings_pair).matches,
+              "reservation changed success or bounds trap replay");
+    }
+    check(records.completed && records.retired_steps == 4 * records.completed,
+          "reservation was never exercised under record/replay");
+    auto limited = settings_pair;
+    limited.max_steps = 240;
+    auto ordinary_limited = settings_serial;
+    ordinary_limited.max_steps = 240;
+    const auto a = record(image, ordinary_limited, {});
+    const auto b = record(image, limited, {});
+    check(b.trap.kind == nvm::TrapKind::StepLimit && a.steps == b.steps && a.peak_heap_cells == b.peak_heap_cells &&
+          nvm::write_trace(a) == nvm::write_trace(b), "pair reservation changed cumulative StepLimit trap");
+    std::cout << "fifo_pair_turns_reserved=" << good.completed << " exact_steps_retired=" << good.retired_steps
+              << " rolled_back_credits=" << returned.returned_steps
+              << " small_slice_refusals=" << narrow.evidence.budget_refusals << '\n';
+}
+
 void reject_configuration(const nvr::Image& image) {
     nvm::WorkerHeapReadEvidence evidence;
     nvm::ScalarPairEvidence other;
@@ -499,7 +643,9 @@ int main(int argc, char** argv) {
             std::ifstream writing(argv[3], std::ios::binary);
             check(static_cast<bool>(writing), "cannot open compiled live-wide-store fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(writing)), {});
-            verify_live_writes(nvr::load(varied));
+            const auto image_write = nvr::load(varied);
+            verify_live_writes(image_write);
+            verify_reference_pair_reservations(image_write);
         }
         return 0;
     } catch (const std::exception& error) {

@@ -816,3 +816,35 @@ publications. Two real writes follow a grant; two genuinely armed writes
 leave both arrays unchanged on abort. Worker action after the grant needs
 no allocator or additional scheduling operation. This does not yet prove a
 VM queue retirement or reserve application instruction credits.
+
+### Actual reference reservation diagnostic
+
+The Tier-0 reservation diagnostic now inspects the live ready deque before a
+decision and takes only its first two already-started, independently rooted
+ordinary children. It verifies the exact W8 store and its direct,
+unconditional empty-graph poll successor, resolves initialized scalar
+operands, checks physical bounds and disjoint ranges, and excludes the
+external effects and dynamic state described above. Each child must have
+two remaining frame-call credits and both the cumulative budget and
+caller's slice must offer all four steps. A per-run limit bounds the
+admission attempts.
+
+The reservation contains four logical credits and is local to the
+authority: no worker, partial chooser or early store is invoked. The
+diagnostic retires the credits through four ordinary, serial reference
+steps and checks each actual store, poll, task/tick transition, and the
+exact resulting FIFO rotation. Its forced-rollback test returns all four
+credits without retaining a queue change or applying a store through the
+reservation path. A short caller slice, custom chooser, non-eligible
+current block or insufficient limit falls back to the unmodified reference
+path. The reference still owns normal tracing, cancellation, budgets,
+failure and event rules.
+
+This validates real readiness and precharge decisions but is not the
+irrevocable grant. In particular, reference `park` / `decide` can allocate
+deque/vector space, and reference block-plan and graph/statistics storage
+may still initialize. The grant cannot precede a nonallocating publication
+contract for those transitions. The next step is to reserve or replace
+those exact publication operations before arming the disjoint pair and
+prove that retirement from both granted frames can no longer fail or
+invoke application-visible callbacks.

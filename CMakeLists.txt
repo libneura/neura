@@ -1824,8 +1824,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         # The native v2 compatibility fixture uses Linux library names.
         add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/legacy.py"
-            --neura "$<TARGET_FILE:neura>" --runner "$<TARGET_FILE:neura-run>")
-        set_tests_properties(concurrency-legacy-traces PROPERTIES TIMEOUT 600)
+            --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            --runner "$<TARGET_FILE:neura-run>")
+        set_tests_properties(concurrency-legacy-traces PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
     endif()
 
     # Compare execution tiers at each quantum, including recorded scheduler

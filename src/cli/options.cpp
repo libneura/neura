@@ -559,6 +559,12 @@ Options read_options(int argc, char** argv) {
             if (!neura::jit::parse_mode(std::string(arg.substr(6)), options.limits.jit)) {
                 throw std::runtime_error("--jit expects off, on, or auto");
             }
+        } else if (arg.starts_with("--gc=")) {
+            if (!runs) throw std::runtime_error("--gc applies only to run and test");
+            const auto mode = arg.substr(5);
+            if (mode != "serial" && mode != "background-release")
+                throw std::runtime_error("--gc expects serial or background-release");
+            options.limits.background_heap_release = mode == "background-release";
         } else if (arg == "--tier-stats") {
             if (!runs) throw std::runtime_error("--tier-stats applies only to run and test");
             options.tier_stats = true;

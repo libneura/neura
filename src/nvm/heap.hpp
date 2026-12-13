@@ -2,6 +2,7 @@
 
 #include "addressable.hpp"
 #include "nvr/image.hpp"
+#include "sweep_reclaimer.hpp"
 
 #include <algorithm>
 #include <array>
@@ -141,7 +142,12 @@ public:
     Heap() = default;
     Heap(const Heap&) = delete;
     Heap& operator=(const Heap&) = delete;
-    ~Heap() { release_all(); }
+    ~Heap() {
+#ifndef NEURA_WASM_RUNTIME
+        sweep_reclaimer_.reset();
+#endif
+        release_all();
+    }
 
     // --- Lookup ---------------------------------------------------------
 
@@ -777,9 +783,36 @@ public:
 
     // Ends a collection: in handle order, clears the mark of every marked
     // entry and, for every unmarked one, calls `dropped(handle, cells)` and
-    // frees it. `dropped` must not use the heap.
+    // frees it. `dropped` must not use the heap. Returns the physical bytes
+    // handed to the optional helper after the handles were invalidated.
     template <typename Dropped>
-    void sweep(Dropped&& dropped) {
+    std::size_t sweep(Dropped&& dropped, bool background_release = false) {
+#ifndef NEURA_WASM_RUNTIME
+        if (background_release && !reclaimer_unavailable_) {
+            if (!sweep_reclaimer_) {
+                try {
+                    sweep_reclaimer_ = std::make_unique<detail::SweepReclaimer>();
+                } catch (const std::bad_alloc&) {
+                    reclaimer_unavailable_ = true;
+                } catch (const std::system_error&) {
+                    reclaimer_unavailable_ = true;
+                }
+            }
+            if (sweep_reclaimer_) {
+                sweep_entries(dropped, &sweep_reclaimer_->staging());
+                return sweep_reclaimer_->flush_ready();
+            }
+        }
+#else
+        static_cast<void>(background_release);
+#endif
+        sweep_entries(dropped, nullptr);
+        return 0;
+    }
+
+private:
+    template <typename Dropped>
+    void sweep_entries(Dropped& dropped, detail::RetiredBlocks* retired) {
         // Visits only the pages that exist, in ascending order, and drops
         // the released ones from live_pages_ as it goes.
         std::size_t kept = 0;
@@ -795,7 +828,7 @@ public:
                 const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
                 if (clear_mark(handle, item)) continue;
                 dropped(handle, cells_released_by(handle, Ref{item}));
-                drop_handle(handle, std::exchange(item, nullptr));
+                drop_handle(handle, std::exchange(item, nullptr), retired);
                 --stored->live;
             }
             if (stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
@@ -808,6 +841,7 @@ public:
         released_pages_ = 0;
     }
 
+public:
     // The pages the last sweep() visited: those that existed. For tests of
     // the cost of a collection; it decides nothing.
     std::size_t last_sweep_pages() const { return swept_pages_; }
@@ -1326,10 +1360,10 @@ private:
         }
 
         // Frees a block that allocate(`bytes`) returned.
-        void deallocate(void* block, std::size_t bytes) {
+        void deallocate(void* block, std::size_t bytes, detail::RetiredBlocks* retired = nullptr) {
             if (bytes == 0) return;
             if (!pooled || bytes > largest) {
-                ::operator delete(block);
+                if (!retired || !retired->add(block, bytes)) ::operator delete(block);
                 return;
             }
             const auto c = class_of(bytes);
@@ -1561,24 +1595,24 @@ private:
     }
 
     // Frees the entry's block and any buffer it owns.
-    void release(Entry* item) {
+    void release(Entry* item, detail::RetiredBlocks* retired = nullptr) {
         switch (item->kind) {
         case EntryKind::Object:
-            blocks_.deallocate(item, object_bytes(static_cast<std::size_t>(item->count)));
+            blocks_.deallocate(item, object_bytes(static_cast<std::size_t>(item->count)), retired);
             return;
         case EntryKind::List: {
             auto* l = reinterpret_cast<ListEntry*>(item);
             annotate_list(*l, static_cast<std::size_t>(item->count), static_cast<std::size_t>(l->capacity));
             blocks_.deallocate(l->array.data,
-                               static_cast<std::size_t>(l->capacity) * static_cast<std::size_t>(item->storage));
-            blocks_.deallocate(item, sizeof(ListEntry));
+                               static_cast<std::size_t>(l->capacity) * static_cast<std::size_t>(item->storage), retired);
+            blocks_.deallocate(item, sizeof(ListEntry), retired);
             return;
         }
         case EntryKind::Array:
             if ((item->flags & inline_flag) == 0) {
                 const auto length = static_cast<std::size_t>(item->count);
-                blocks_.deallocate(reinterpret_cast<ArrayEntry*>(item)->data, length * 8);
-                blocks_.deallocate(item, inline_bytes(length, item->declared));
+                blocks_.deallocate(reinterpret_cast<ArrayEntry*>(item)->data, length * 8, retired);
+                blocks_.deallocate(item, inline_bytes(length, item->declared), retired);
                 return;
             }
             break;
@@ -1586,7 +1620,7 @@ private:
         case EntryKind::Bytes:
             break;
         }
-        blocks_.deallocate(item, inline_bytes(static_cast<std::size_t>(item->count), item->storage));
+        blocks_.deallocate(item, inline_bytes(static_cast<std::size_t>(item->count), item->storage), retired);
     }
 
     bool clear_mark(std::uint64_t handle, Entry* item) {
@@ -1603,10 +1637,10 @@ private:
         return alias != storage_aliases_.end() && storage_groups_.at(alias->second.group).size() > 1;
     }
 
-    void drop_handle(std::uint64_t handle, Entry* item) {
+    void drop_handle(std::uint64_t handle, Entry* item, detail::RetiredBlocks* retired = nullptr) {
         const auto alias = storage_aliases_.find(handle);
         if (alias == storage_aliases_.end()) {
-            release(item);
+            release(item, retired);
             return;
         }
         const auto group = storage_groups_.find(alias->second.group);
@@ -1614,7 +1648,7 @@ private:
         std::erase(group->second, handle);
         if (group->second.empty()) {
             storage_groups_.erase(group);
-            release(item);
+            release(item, retired);
             return;
         }
         if (group->second.size() > 1) return;
@@ -1686,6 +1720,10 @@ private:
     std::size_t swept_pages_ = 0;
     std::uint64_t last_identity_ = 0;
     TextCounters text_counters_{};
+#ifndef NEURA_WASM_RUNTIME
+    std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;
+    bool reclaimer_unavailable_ = false;
+#endif
 };
 
 static_assert(Heap::kind_offset() == 0 && Heap::flags_offset() == 1 && Heap::declared_width_offset() == 2 &&

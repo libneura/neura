@@ -2119,10 +2119,15 @@ private:
                                              !scheduler_->guards.empty());
         // The sweep runs in handle order. Nothing it does depends on the
         // order: releasing scheduler records and subtracting cells commute.
-        heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
+        bool background_release = false;
+#ifndef NEURA_WASM_RUNTIME
+        background_release = limits_.background_heap_release && !item_ && !fleet_heap_ && !shadow_role_;
+#endif
+        const auto retired = heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
             if (resources) release_scheduler_object(handle);
             remove_live_cells(cells);
-        });
+        }, background_release);
+        if (times_ && retired != 0) times_->retired_bytes(retired);
         // A soft cell is not a root: one that nothing reaches is swept, and
         // its registration goes with it. Handles are never reused.
         std::erase_if(soft_cells_, [&](std::uint64_t handle) { return !heap_.find(handle); });

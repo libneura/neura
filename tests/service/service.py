@@ -930,6 +930,18 @@ def run_suite(work: Work) -> None:
     status, out, err = neura_run([f"--runtime-report={report}", hello])
     check(status == 0 and path_taken() == "direct", "--runtime-report of a direct run says direct")
 
+    # Background release is process-local, and its policy bit belongs to the
+    # launch envelope. Compare the daemon worker with default/direct execution.
+    gc_churn = str(work.image("gc-background-release", path=PROGRAMS / "gc-background-release.nra"))
+    gc_args = ["--max-heap-cells", "1400000", "--stats", "--tier-stats", gc_churn]
+    serial_gc = neura_run(["--gc=serial", *gc_args])
+    worker_gc = neura_run(["--runtime=required", f"--runtime-report={report}", "--gc=background-release", *gc_args])
+    stats_of = lambda output: [line for line in output.splitlines() if line.startswith(b"stats: ")]
+    gc_pause = re.search(rb"background release ([0-9]+) bytes", worker_gc[2])
+    check(serial_gc[:2] == worker_gc[:2] == (0, b"472120800\n") and stats_of(serial_gc[2]) == stats_of(worker_gc[2])
+          and path_taken().startswith("service") and gc_pause is not None and int(gc_pause[1]) > 0,
+          "the worker receives the GC option, frees blocks off-thread, and preserves output and heap accounting")
+
     # Case 58: what the service does not support.
     lists = work.root / "lists.txt"
     lists.write_text("a\n")

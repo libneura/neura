@@ -403,6 +403,7 @@ const char* usage_text() {
            "                           (default: --max-heap-cells)\n"
            "  --parallel-workers N     threads that evaluate the items of a parallel map (default 1)\n"
            "  --task-dump[=text|json]  print every task when one traps; SIGQUIT prints a dump at any time\n"
+           "  --gc=serial|background-release (run/test) opt in to freeing detached native storage on a helper\n"
            "  --virtual-time           timers, deadlines, and the clock follow a clock that moves only when\n"
            "                           every task is parked, so a timeout takes no real time\n"
            "  --schedules N            (test) run each test under up to N legal task schedules\n"

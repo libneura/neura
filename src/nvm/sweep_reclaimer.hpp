@@ -1,0 +1,138 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <new>
+#include <utility>
+
+#ifndef NEURA_WASM_RUNTIME
+#include <condition_variable>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#endif
+
+namespace neura::nvm::detail {
+
+// A batch owns only detached, individually allocated blocks. It never
+// contains entries from a pool, references into a live heap, or cleanup
+// callbacks. Destruction is also the synchronous fallback.
+class RetiredBlocks {
+public:
+    static constexpr std::size_t minimum_block = 64 * 1024;
+    static constexpr std::size_t maximum_bytes = 2 * 1024 * 1024;
+
+    RetiredBlocks() = default;
+    RetiredBlocks(const RetiredBlocks&) = delete;
+    RetiredBlocks& operator=(const RetiredBlocks&) = delete;
+    ~RetiredBlocks() { release(); }
+
+    [[nodiscard]] bool add(void* block, std::size_t bytes) noexcept {
+        if (bytes < minimum_block || bytes > maximum_bytes - bytes_ || count_ == blocks_.size()) return false;
+        blocks_[count_++] = block;
+        bytes_ += bytes;
+        return true;
+    }
+
+    [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
+    [[nodiscard]] std::size_t bytes() const noexcept { return bytes_; }
+
+    // Both objects are confined to the current thread or protected by the
+    // queue lock. The destination receives sole ownership of the blocks.
+    void swap(RetiredBlocks& other) noexcept {
+        blocks_.swap(other.blocks_);
+        std::swap(count_, other.count_);
+        std::swap(bytes_, other.bytes_);
+    }
+
+    void release() noexcept {
+        while (count_ != 0) ::operator delete(std::exchange(blocks_[--count_], nullptr));
+        bytes_ = 0;
+    }
+
+private:
+    std::array<void*, maximum_bytes / minimum_block> blocks_{};
+    std::size_t count_ = 0;
+    std::size_t bytes_ = 0;
+};
+
+#ifndef NEURA_WASM_RUNTIME
+// At most one submitted batch at a time, including while it is being
+// freed. With the producer's staging batch, extra retained storage is
+// bounded by 4 MiB. Never access the heap from the worker.
+class SweepReclaimer {
+public:
+    SweepReclaimer() = default;
+    SweepReclaimer(const SweepReclaimer&) = delete;
+    SweepReclaimer& operator=(const SweepReclaimer&) = delete;
+    ~SweepReclaimer() {
+        if (!worker_.joinable()) return;
+        {
+            std::lock_guard lock(mutex_);
+            closing_ = true;
+        }
+        ready_.notify_one();
+        worker_.join();
+    }
+
+    // Keep small batches across collections. A program that allocates and
+    // drops just one large object at a time must not wake a thread for each
+    // collection; the staging batch always stays inside its own byte cap.
+    RetiredBlocks& staging() noexcept { return staging_; }
+    std::size_t flush_ready() {
+        const auto bytes = staging_.bytes();
+        if (bytes < RetiredBlocks::maximum_bytes / 2) return 0;
+        if (submit(staging_)) return bytes;
+        staging_.release();
+        return 0;
+    }
+
+    // Called by the heap owner only. On a busy worker, lack of a thread,
+    // or scheduling contention, the producer retains ownership and frees
+    // the batch itself without waiting for the worker to catch up.
+    bool submit(RetiredBlocks& batch) {
+        if (batch.empty() || unavailable_) return false;
+        if (!worker_.joinable()) {
+            try {
+                worker_ = std::thread([this] { drain(); });
+            } catch (const std::system_error&) {
+                unavailable_ = true;
+                return false;
+            }
+        }
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock || occupied_) return false;
+        batch.swap(pending_);
+        occupied_ = true;
+        lock.unlock();
+        ready_.notify_one();
+        return true;
+    }
+
+private:
+    void drain() {
+        RetiredBlocks work;
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            ready_.wait(lock, [&] { return closing_ || occupied_; });
+            if (!occupied_) return; // Closing with no outstanding work.
+            pending_.swap(work);
+            lock.unlock();
+            work.release();
+            lock.lock();
+            occupied_ = false;
+        }
+    }
+
+    RetiredBlocks staging_; // Mutator only; destructor frees the final partial batch.
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    RetiredBlocks pending_;
+    bool occupied_ = false;
+    bool closing_ = false;
+    bool unavailable_ = false; // Only read and written by the producer.
+    std::thread worker_;
+};
+#endif
+
+} // namespace neura::nvm::detail

@@ -126,6 +126,7 @@ Envelope make_envelope(const cli::Options& options, std::span<const std::uint8_t
     if (options.stats) envelope.flags.emplace_back("stats");
     if (options.tier_stats) envelope.flags.emplace_back("tier-stats");
     if (limits.profile) envelope.flags.emplace_back("profile");
+    if (limits.background_heap_release) envelope.flags.emplace_back("gc-background-release");
     if (options.trace_wall_time) envelope.flags.emplace_back("trace-wall-time");
     if (options.virtual_time) envelope.flags.emplace_back("virtual-time");
     envelope.task_dump = !options.task_dump ? 0 : *options.task_dump == nvm::TaskDumpFormat::Text ? 1 : 2;
@@ -174,6 +175,7 @@ cli::Options options_of(const Envelope& envelope) {
     options.stats = envelope.flag("stats");
     options.tier_stats = envelope.flag("tier-stats");
     limits.profile = envelope.flag("profile");
+    limits.background_heap_release = envelope.flag("gc-background-release");
     options.trace_wall_time = envelope.flag("trace-wall-time");
     options.virtual_time = envelope.flag("virtual-time");
     if (envelope.task_dump == 1) options.task_dump = nvm::TaskDumpFormat::Text;

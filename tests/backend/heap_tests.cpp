@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(_WIN32)
@@ -91,6 +93,66 @@ NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {
     check_equal(reclaimed, std::uint64_t{2}, "the last handle releases the allocation exactly once");
     check(heap.storage_group(storage).empty(), "no group remains");
 }
+
+#ifndef NEURA_WASM_RUNTIME
+NEURA_TEST(heap, background_release_owns_and_drains_detached_batches) {
+    using nvm::detail::RetiredBlocks;
+    nvm::detail::SweepReclaimer helper;
+    RetiredBlocks batch;
+    const auto add_block = [&](std::size_t size) {
+        void* block = ::operator new(size);
+        if (!batch.add(block, size)) {
+            ::operator delete(block);
+            return false;
+        }
+        return true;
+    };
+    check(!add_block(RetiredBlocks::minimum_block - 1), "small blocks stay with the producer");
+    check(add_block(RetiredBlocks::maximum_bytes), "a batch accepts exactly its budget");
+    check(!add_block(RetiredBlocks::minimum_block), "a batch never exceeds its budget");
+    const auto submits_soon = [&] {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        do {
+            if (helper.submit(batch)) return true;
+            std::this_thread::yield();
+        } while (std::chrono::steady_clock::now() < until);
+        return false;
+    };
+    check(submits_soon() && batch.empty(), "the worker takes ownership of the first batch");
+    check(add_block(RetiredBlocks::minimum_block), "the producer can stage a second batch");
+    check(submits_soon() && batch.empty(), "the worker accepts another batch after draining the first");
+    // Destruction must drain the accepted work, including a pending batch.
+}
+
+NEURA_TEST(heap, background_release_preserves_handle_and_alias_semantics) {
+    Heap heap;
+    const auto cell = heap.create_object(7, 12'000);
+    const auto alias = heap.retain_storage(cell, live(heap, cell));
+    heap.set_field(live(heap, cell), 10, 42);
+    const std::string data(96 * 1024, 'a');
+    const auto kept = heap.create_text(EntryKind::Text, 2, data);
+    const auto dead = heap.create_text(EntryKind::Text, 2, data);
+    const auto list = heap.create_filled(EntryKind::List, 8, ElementWidth::W1, data.size(), 11);
+    const auto grown = heap.create_filled(EntryKind::Array, 8, ElementWidth::W1, data.size(), 1);
+    heap.set_element(live(heap, grown), data.size() - 1, 1024); // Detached widened buffer and original array.
+    check(heap.mark(alias, live(heap, alias)) && heap.mark(live(heap, kept)), "mark the live handles");
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> removed;
+    const auto on_drop = [&](std::uint64_t handle, std::uint64_t cells) { removed.emplace_back(handle, cells); };
+    heap.sweep(on_drop, true);
+    check(removed == decltype(removed){{cell, 0}, {dead, data.size() + 1}, {list, data.size() + 1},
+                                        {grown, data.size() + 1}}, "drop order and charged cells are unchanged");
+    check(!heap.find(cell) && !heap.find(dead) && !heap.find(list) && !heap.find(grown),
+          "the VM invalidates all dead handles immediately");
+    check_equal(heap.field(live(heap, alias), 10), std::uint64_t{42}, "the live alias still owns the entry");
+    check_equal(heap.text(live(heap, kept)), std::string_view(data), "live text is untouched");
+    removed.clear();
+    heap.sweep(on_drop, true);
+    check(removed == decltype(removed){{alias, 12'001}, {kept, data.size() + 1}}, "last alias owns the final charge");
+    const auto replacement = heap.create_text(EntryKind::Text, 2, data);
+    check(replacement > grown && !heap.find(alias), "retirement never recycles a handle");
+    check_equal(heap.check(), std::string(), "heap remains consistent while detached storage is freed");
+}
+#endif
 
 NEURA_TEST(heap, collecting_an_unreachable_storage_alias_preserves_the_cell) {
     Heap heap;

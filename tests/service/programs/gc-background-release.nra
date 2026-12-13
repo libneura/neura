@@ -1,0 +1,19 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let source = strings.repeat("abcdefghijklmnopqrstuvwxyz", 8192);
+        let digest = 0;
+        let i = 0;
+        while (i < 2400) {
+            let start = i % 25;
+            let value = source.slice(start, start + 196608);
+            digest = digest + value.byte_length + value.byte_at(0) as int;
+            i = i + 1;
+        }
+        console.print_line(digest.to_string());
+        return program.ExitCode.Ok;
+    };
+);

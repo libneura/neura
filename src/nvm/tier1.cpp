@@ -239,11 +239,26 @@ std::string TierTimes::describe(Clock::time_point end) const {
                       std::chrono::duration<double, std::milli>(std::max(duration, Clock::duration::zero())).count());
         return std::string(text);
     };
-    return "tier: time: total " + milliseconds(total) + " ms: load " + milliseconds(of(Category::Load)) +
+    auto report = "tier: time: total " + milliseconds(total) + " ms: load " + milliseconds(of(Category::Load)) +
            ", proving " + milliseconds(proving_) + ", searching " + milliseconds(searching_) + ", tier 0 " +
            milliseconds(of(Category::Tier0)) + ", tier 1 " + milliseconds(of(Category::Tier1)) + ", regions " +
            milliseconds(of(Category::Regions)) + ", collection " + milliseconds(of(Category::Collection)) +
            ", host " + milliseconds(of(Category::Host)) + ", other " + milliseconds(other) + "\n";
+    if (collection_intervals_ != 0) {
+        const auto rank = collection_intervals_ - collection_intervals_ / 100;
+        std::uint64_t seen = 0;
+        std::size_t bucket = 0;
+        for (; bucket < collection_us_.size(); ++bucket) {
+            seen += collection_us_[bucket];
+            if (seen >= rank) break;
+        }
+        const auto upper = bucket < 64 ? (std::uint64_t{1} << bucket) - 1 : max_collection_us_;
+        report += "tier: collection pauses " + std::to_string(collection_intervals_) + ", p99 <= " +
+                  std::to_string(std::min(upper, max_collection_us_)) + " us, max " +
+                  std::to_string(max_collection_us_) + " us, background release " +
+                  std::to_string(retired_bytes_) + " bytes\n";
+    }
+    return report;
 }
 
 #ifndef NEURA_WASM_RUNTIME

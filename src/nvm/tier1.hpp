@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -608,7 +609,14 @@ public:
     Category enter(Category next) {
         if (next == current_) return next;
         const auto now = Clock::now();
-        spent_[static_cast<std::size_t>(current_)] += now - since_;
+        const auto elapsed = now - since_;
+        spent_[static_cast<std::size_t>(current_)] += elapsed;
+        if (current_ == Category::Collection) {
+            const auto us = static_cast<std::uint64_t>(std::chrono::ceil<std::chrono::microseconds>(elapsed).count());
+            ++collection_intervals_;
+            ++collection_us_[std::bit_width(us)];
+            if (us > max_collection_us_) max_collection_us_ = us;
+        }
         since_ = now;
         return std::exchange(current_, next);
     }
@@ -637,7 +645,9 @@ public:
         Category previous_;
     };
 
-    // The line, with the timeline ending at `end`: the total from the start
+    void retired_bytes(std::uint64_t bytes) { retired_bytes_ += bytes; }
+
+    // The lines, with the timeline ending at `end`: the total from the start
     // to `end` and each category in milliseconds. `other` is the total less
     // every other category, never below zero.
     std::string describe(Clock::time_point end) const;
@@ -649,6 +659,10 @@ private:
     std::array<Clock::duration, 7> spent_{};
     Clock::duration proving_{};
     Clock::duration searching_{};
+    std::array<std::uint64_t, 65> collection_us_{};
+    std::uint64_t collection_intervals_ = 0;
+    std::uint64_t max_collection_us_ = 0;
+    std::uint64_t retired_bytes_ = 0;
 };
 
 // The highest tier the process allows: NEURA_TIER=0, 1, or 2 lowers it for

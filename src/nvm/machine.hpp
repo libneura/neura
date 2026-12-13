@@ -201,6 +201,11 @@ struct RunLimits {
     // (`neura run --record` and `--replay`) says so here, and the run says
     // the oracle is not applied.
     const char* tier_check_off = nullptr;
+    // Native, opt-in: free eligible storage on a helper after the VM has
+    // already reclaimed its handles and cells. The mark/sweep and all VM
+    // accounting remain deterministic. No helper for parallel items,
+    // fleet members, shadow runs or WebAssembly.
+    bool background_heap_release = false;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

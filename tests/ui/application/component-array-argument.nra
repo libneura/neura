@@ -1,0 +1,10 @@
+// A component runs at mount, from a closure its view keeps, so it cannot take an array its caller owns.
+import Std.Ui as ui;
+
+.Component
+const Badge = func(counts: int32[], label: string) -> ui.View {
+    let view = html() { <span>{label}: {counts.length}</span> };
+    return view();
+};
+
+let page = html(counts: int32[]) { <Badge counts={counts} label="parts" /> };

@@ -1,0 +1,48 @@
+// A view cannot retain an array its caller owns (E0451), so a hole, control head, attribute or projected
+// content that reads an array parameter is evaluated once while the template runs instead of being
+// watched: every shape below compiled before holes updated in place and still does. A component cannot
+// take an array argument (component-array-argument.nra).
+import Std.Ui as ui;
+
+const total = func(counts: int32[]) -> int32 {
+    let sum: int32 = 0;
+    for (let count in counts) {
+        sum += count;
+    }
+    return sum;
+};
+
+let direct = html(counts: int32[]) { <p>{ counts.length }</p> };
+
+let through_call = html(counts: int32[], reset: func(ui.ClickEvent) -> void) {
+    <p>{ total(counts) } parts</p>
+    <button type="button" on:click={reset}>Reset</button>
+};
+
+let looped = html(counts: int32[]) {
+    <ul>
+        @for (const count in counts; key: count) {
+            <li>{count} of { total(counts) }</li>
+        } @empty {
+            <li>No counts</li>
+        }
+    </ul>
+};
+
+let chosen = html(counts: int32[]) {
+    @if (total(counts) > 0) {
+        <p>{ total(counts) }</p>
+    } @else {
+        <p>None</p>
+    }
+};
+
+let attribute = html(counts: int32[]) { <p title={ $"{total(counts)} parts" }>Parts</p> };
+
+.Component
+const Frame = func(children: ui.View) -> ui.View {
+    let view = html() { <section>{children}</section> };
+    return view();
+};
+
+let projected = html(counts: int32[]) { <Frame><p>{ total(counts) }</p></Frame> };

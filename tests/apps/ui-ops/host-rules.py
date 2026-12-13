@@ -186,7 +186,7 @@ CODE = [
     ("src/neura-ir/lowering_ui.inc", "static bool starts_with_name(", None, "2a4246ffebf10b0a", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "e378a5d6b4ea702a", "allowedAttributeValue in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "831ff17dc9c6cf58",
+    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "0d538fe02b0e9ebb",
      "allowedAttribute and allowedAttributeValue in dom.mjs"),
     ("stdlib/std/ui.nra", "export let url = func(", None, "6e4e5f269630d5c9", "allowedUrl in dom.mjs"),
     ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e", "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),

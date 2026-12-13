@@ -68,6 +68,8 @@ private:
     std::map<std::string, Span, std::less<>> ids_;
     std::vector<std::pair<std::string, Span>> labels_;
     std::size_t node_count_ = 0;
+    // Whether each record or enum holds an array, for reads_array.
+    mutable std::map<SymbolId, bool> array_types_;
     std::size_t slot_count_ = 0;
 
     SymbolId required_member(SymbolId owner, std::string_view name, const Span& span) {
@@ -175,12 +177,13 @@ private:
         const auto method = compiler_.closure_method(environment.layout, callable, span, {});
         Context inner{method, method, context.receiver, 0, {compiler_.entries_[method].names}, &environment};
         std::vector<IrNode> statements;
+        // Marked first: binding a reference in the body consults it.
+        add_attribute(compiler_.symbol(method), AttributeId::UiFactory, attribute_symbol(descriptor_.symbol));
         const auto local = compiler_.save_temporary(invoke("begin", span), statements, inner, "$ui_dynamic");
         auto descriptor = render(local, statements, inner);
         auto result = node(IrOp::Return, span);
         result.operands.push_back(local);
         statements.push_back(std::move(result));
-        add_attribute(compiler_.symbol(method), AttributeId::UiFactory, attribute_symbol(descriptor_.symbol));
         compiler_.program_.bodies.push_back({method, std::move(statements)});
         auto callback = compiler_.closure_value(callable, environment, span);
         callback.text = owned_lambda;
@@ -198,6 +201,122 @@ private:
         return expr.match || std::ranges::any_of(expr.operands, [&](const auto& arg) { return may_observe(arg); });
     }
 
+    // An observer, a projected slot or a component's setup is a closure the
+    // view retains, and a retained closure cannot keep an array (E0451): the
+    // caller owns the array, and the view can outlive it. A dynamic part that
+    // reads an array local or parameter is therefore evaluated once while the
+    // template runs, as every hole was before views updated in place, and a
+    // component given an array renders inline like a call in a hole.
+    bool holds_array(const IrType& type, std::set<SymbolId>& seen) const {
+        if (type.kind == TypeKind::Array) return true;
+        if (std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_array(item, seen); }))
+            return true;
+        if ((type.kind != TypeKind::Record && type.kind != TypeKind::Enum) || type.symbol == no_symbol ||
+            !seen.insert(type.symbol).second)
+            return false;
+        if (const auto cached = array_types_.find(type.symbol); cached != array_types_.end()) return cached->second;
+        bool result = false;
+        const auto& symbols = compiler_.program_.symbols;
+        for (SymbolId id = 0; id < symbols.size() && !result; ++id) {
+            const auto& item = symbols[id];
+            if (item.owner != type.symbol) continue;
+            if (item.kind == SymbolKind::Field) result = holds_array(item.type, seen);
+            else if (item.kind == SymbolKind::Variant)
+                result = std::ranges::any_of(item.payload_types, [&](const IrType& payload) {
+                    return holds_array(payload, seen);
+                });
+        }
+        array_types_[type.symbol] = result;
+        return result;
+    }
+
+    bool holds_array(const IrType& type) const {
+        std::set<SymbolId> seen;
+        return holds_array(type, seen);
+    }
+
+    // Whether a local or parameter in scope holds an array, through the
+    // bodies of enclosing template closures.
+    bool any_array_local(const Context& context) const {
+        for (const Context* at = &context; at; at = at->closure ? &at->closure->enclosing : nullptr) {
+            for (const auto& scope : at->scopes)
+                for (const auto& [name, id] : scope)
+                    if (holds_array(compiler_.symbol(id).type)) return true;
+            for (const auto owner : {at->function, at->owner}) {
+                if (owner == no_symbol) continue;
+                for (const auto id : compiler_.symbol(owner).parameters)
+                    if (holds_array(compiler_.symbol(id).type)) return true;
+            }
+        }
+        return false;
+    }
+
+    bool array_local(std::string_view name, const Context& context, const Span& span) const {
+        SymbolId id = no_symbol;
+        try {
+            id = compiler_.find_unrecorded(name, context, span);
+        } catch (const Diagnostic&) {
+            return false; // Lowering the expression reports it.
+        }
+        if (id == no_symbol) return false;
+        const auto& item = compiler_.symbol(id);
+        return (item.kind == SymbolKind::Local || item.kind == SymbolKind::Parameter) && holds_array(item.type);
+    }
+
+    bool reads_array(const Expr& expr, const Context& context) const {
+        // A borrow written with '&' cannot be kept either: the closure would
+        // hold a copy, which is not the place (E0293).
+        if (expr.reference_mark) return true;
+        switch (expr.kind) {
+        case ExprKind::Name: return array_local(expr.text, context, expr.span);
+        // A nested function, match or template names locals in parts this
+        // walk does not read; assume it reads any array in scope.
+        case ExprKind::Lambda:
+        case ExprKind::Generator:
+        case ExprKind::Match:
+        case ExprKind::HtmlFactory:
+            return any_array_local(context);
+        default:
+            if (expr.match) return any_array_local(context);
+            return std::ranges::any_of(expr.operands, [&](const Expr& operand) { return reads_array(operand, context); });
+        }
+    }
+
+    bool reads_array(const std::vector<TemplateNode>& nodes, const Context& context) const {
+        return std::ranges::any_of(nodes, [&](const TemplateNode& item) { return reads_array(item, context); });
+    }
+
+    bool reads_array(const TemplateElement& element, const Context& context) const {
+        return std::ranges::any_of(element.attributes, [&](const TemplateAttribute& attr) {
+            const auto* expr = std::get_if<Expr>(&attr.value);
+            return expr && reads_array(*expr, context);
+        }) || reads_array(element.children, context);
+    }
+
+    bool reads_array(const TemplateNode& item, const Context& context) const {
+        if (const auto* hole = std::get_if<TemplateHole>(&item.value)) return reads_array(hole->expression, context);
+        if (const auto* element = std::get_if<std::shared_ptr<TemplateElement>>(&item.value))
+            return reads_array(**element, context);
+        if (const auto* choice = std::get_if<std::shared_ptr<TemplateIf>>(&item.value))
+            return std::ranges::any_of((*choice)->branches, [&](const TemplateIfBranch& branch) {
+                return (branch.condition && reads_array(*branch.condition, context)) ||
+                       reads_array(branch.children, context);
+            });
+        if (const auto* loop = std::get_if<std::shared_ptr<TemplateFor>>(&item.value))
+            return reads_array((*loop)->head.input, context) || reads_array((*loop)->head.key, context) ||
+                   reads_array((*loop)->children, context) ||
+                   ((*loop)->empty && reads_array(*(*loop)->empty, context));
+        if (const auto* match = std::get_if<std::shared_ptr<TemplateMatch>>(&item.value)) {
+            const auto& statement = (*match)->match;
+            return std::ranges::any_of(statement.expressions, [&](const Expr& e) { return reads_array(e, context); }) ||
+                   std::ranges::any_of(statement.arms, [&](const MatchArm& arm) {
+                       return arm.guard && reads_array(*arm.guard, context);
+                   }) ||
+                   std::ranges::any_of((*match)->bodies, [&](const auto& body) { return reads_array(body, context); });
+        }
+        return false;
+    }
+
     Json::Array render(const std::vector<TemplateNode>& nodes, std::uint32_t index, const IrNode& builder,
                        std::vector<IrNode>& code, Context& context, std::size_t depth, bool svg_contents = false) {
         Json::Array children;
@@ -213,7 +332,8 @@ private:
                     throw Diagnostic(child.span, "unknown attribute, property or event").with_code("E1002")
                         .label("SVG content is static");
                 if (const auto* hole = std::get_if<TemplateHole>(&child.value)) {
-                    children.push_back(observe(may_observe(hole->expression), index, builder, child.span, code, context,
+                    const bool live = may_observe(hole->expression) && !reads_array(hole->expression, context);
+                    children.push_back(observe(live, index, builder, child.span, code, context,
                         [&](const auto& target, auto& out, auto& inner) {
                             return render_hole(*hole, child.span, index, target, out, inner);
                         }));
@@ -227,7 +347,7 @@ private:
                     }) : match ? may_observe((*match)->match.expressions.front()) ||
                         std::ranges::any_of((*match)->match.arms, [](const auto& arm) { return arm.guard.has_value(); })
                         : may_observe((*loop)->head.input) || may_observe((*loop)->head.key);
-                    children.push_back(observe(live, index, builder, child.span, code, context,
+                    children.push_back(observe(live && !reads_array(child, context), index, builder, child.span, code, context,
                         [&](const auto& target, auto& out, auto& inner) {
                             if (choice) return render_if(**choice, child.span, index, target, out, inner, depth);
                             if (match) return render_match(**match, index, target, out, inner, depth);
@@ -549,6 +669,12 @@ private:
             if (compiler_.symbol(id).type != view)
                 throw Diagnostic(at, "invalid component slot").with_code("E1005")
                     .label("the parameter '" + std::string(name) + "' must be a ui.View");
+            // Content that reads an array renders now (reads_array).
+            if (reads_array(nodes, context)) {
+                values.emplace(id, compiler_.save_temporary(fragment(new_fragment(), nodes, at, code, context, depth + 1),
+                                                            code, context, "$ui_slot"));
+                return;
+            }
             // Give projected children their own mount. A signal observed
             // in a slot updates its displayed subtree, even when the
             // receiving component retains its view across parent updates.
@@ -557,10 +683,10 @@ private:
             const auto method = compiler_.closure_method(environment.layout, callable, at, {});
             Context inner{method, method, context.receiver, 0, {compiler_.entries_[method].names}, &environment};
             std::vector<IrNode> statements;
+            add_attribute(compiler_.symbol(method), AttributeId::UiFactory, attribute_symbol(descriptor_.symbol));
             auto returned = node(IrOp::Return, at);
             returned.operands.push_back(fragment(new_fragment(), nodes, at, statements, inner, depth + 1));
             statements.push_back(std::move(returned));
-            add_attribute(compiler_.symbol(method), AttributeId::UiFactory, attribute_symbol(descriptor_.symbol));
             compiler_.program_.bodies.push_back({method, std::move(statements)});
             auto thunk = compiler_.closure_value(callable, environment, at);
             thunk.text = owned_lambda;
@@ -579,6 +705,15 @@ private:
         }
         if (!children.empty()) slot_value("children", span, children);
 
+        // A component runs at mount, from a closure the view retains, and a
+        // retained closure cannot keep an array its caller owns (E0451).
+        for (auto id : parameters) {
+            const auto found = values.find(id);
+            if (found == values.end() || !holds_array(found->second.type)) continue;
+            throw Diagnostic(found->second.span, "array captured by an escaping closure").with_code("E0451")
+                .label(span, "this component runs when it is mounted, after the template, and keeps its arguments")
+                .help("pass a FrozenList, or call a factory in a hole, which runs while the template does");
+        }
         // Only the arguments run in the template. A fresh retained thunk
         // runs the effectful component body when this child is mounted.
         const auto callable = compiler_.callable_type({view}, span);
@@ -627,10 +762,11 @@ private:
     Json render_element(const TemplateElement& element, std::uint32_t index, const IrNode& builder,
                         std::vector<IrNode>& code, Context& context, std::size_t depth, bool svg_contents) {
         if (!element.svg && element.name.front() >= 'A' && element.name.front() <= 'Z') {
-            const bool live = std::ranges::any_of(element.attributes, [&](const auto& attr) {
-                const auto* expr = std::get_if<Expr>(&attr.value);
-                return expr && may_observe(*expr);
-            });
+            const bool live = !reads_array(element, context) &&
+                std::ranges::any_of(element.attributes, [&](const auto& attr) {
+                    const auto* expr = std::get_if<Expr>(&attr.value);
+                    return expr && may_observe(*expr);
+                });
             return observe(live, index, builder, element.opening, code, context,
                 [&](const auto& target, auto& out, auto& inner) {
                     return render_component(element, index, target, out, inner, depth);
@@ -657,7 +793,8 @@ private:
         Json::Array attributes;
         for (const auto& attribute : element.attributes) {
             const auto* expr = std::get_if<Expr>(&attribute.value);
-            const bool live = attribute.kind == AttributeKind::Binding || (expr && may_observe(*expr));
+            const bool live = attribute.kind == AttributeKind::Binding ||
+                (expr && may_observe(*expr) && !reads_array(*expr, context));
             attributes.push_back(observe(live, index, builder, attribute_span(attribute), code, context,
                 [&](const auto& target, auto& out, auto& inner) {
                     return bind_attribute(element, attribute, index, target, out, inner, svg_contents);

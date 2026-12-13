@@ -6,12 +6,12 @@ error[E1010]: effect not allowed while rendering: it reaches 'set', which calls 
 ...
    8 |         0 => { <p>{bump(count)}</p> },
      |                    ^^^^^^^^^^^ calls 'bump' while the view is built
-    ::: $ROOT/stdlib/std/ui.nra:1033:17
+    ::: $ROOT/stdlib/std/ui.nra:1205:17
      |
- 768 |                 if (same(value, next)) {
+ 783 |                 if (same(value, next)) {
      |                     ----------------- calls a function value here
 ...
-1033 |                 state.set(next);
+1205 |                 state.set(next);
      |                 --------------- calls 'set'
      |
      = note: a template may allocate and read, but it may not write what it did not create, assign a binding, make a host request, start or wait for tasks, or call a function value

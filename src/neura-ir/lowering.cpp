@@ -2414,6 +2414,21 @@ IrNode Lowering::bind_written_reference(const Expr& source, IrNode place, const 
         // A call returns a reference that no place holds; any other value
         // bound here is a place, which '&' marks (E0286).
         const bool place_bound = place.type != type || place.op == IrOp::Load || place.op == IrOp::Field;
+        // In a template's watched part a place of the template is a copy the
+        // closure holds, which cannot be borrowed. The missing '&' is the
+        // error, as where the part runs inline; with '&' the part runs inline.
+        if (source.reference_position && place_bound && context && context->closure &&
+            has_attribute(symbol(context->function), AttributeId::UiFactory) &&
+            place.type == borrowed_type(canonical_borrow(type, place.span)) &&
+            !can_bind_reference(place, canonical_borrow(type, place.span))) {
+            auto error = Diagnostic(source.span, "a place bound as a reference is written with '&'").with_code("E0286")
+                             .label("bound as a reference here");
+            if (const auto at = source_span(source.span.file, source.span.offset, 0))
+                error.suggest("write '&' before it", {{*at, "&"}}, Applicability::MachineApplicable);
+            else
+                error.help("write '&' before it");
+            throw error;
+        }
         auto result = bind_reference(std::move(place), type, context);
         if (source.reference_position && place_bound) note_missing_reference_mark(source);
         return result;

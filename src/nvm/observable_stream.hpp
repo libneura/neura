@@ -14,7 +14,7 @@ inline constexpr std::size_t observable_scope_wait_limit = 8;
 struct ObservableEvent {
     enum class Kind : std::uint8_t {
         ReceiveWait = 1, HandoffSend, ScopeCancel, ScopeDeadlineArm, ScopeDeadlineExpire, ScopeCancelBatch,
-        ClockIntent, ClockAnswer
+        ClockIntent, ClockAnswer, ScopeHostCancelChoice
     };
     Kind kind;
     std::uint64_t actor, tick, channel, waiter, generation, result;
@@ -36,10 +36,15 @@ public:
     // the pending frame. Only the owner can publish it after conversion.
     virtual std::uint64_t prepare_clock(const HostRequest&, std::uint64_t task, std::uint64_t tick) = 0;
     [[nodiscard]] virtual bool allows_async_checkpoint() const noexcept = 0;
+    [[nodiscard]] virtual bool allows_cancellable_async_checkpoint() const noexcept = 0;
+    virtual bool describe_host_cancel_choice(std::uint64_t task, std::uint64_t scope, std::uint64_t seq,
+                                             std::uint64_t tick, std::uint64_t sample, ObservableEvent&) const noexcept = 0;
+    virtual void route_observable_host_cancel(std::uint64_t sequence, std::uint64_t tick) = 0;
     [[nodiscard]] virtual bool has_prepared_async_completion() const noexcept = 0;
     [[nodiscard]] virtual bool checks_async_completion(std::uint64_t task, std::uint64_t scope,
                                                        std::uint64_t sequence, std::uint64_t tick) const noexcept = 0;
     [[nodiscard]] virtual std::uint64_t prepared_async_sample() const noexcept = 0;
+    [[nodiscard]] virtual bool prepared_async_cancelled() const noexcept = 0;
     virtual void publish_async_completion() = 0;
     // Only the VM authority calls this after publishing the operation.
     virtual void published() = 0;

@@ -72,6 +72,9 @@ void validate_shape(const Operation& op) {
             if (op.object == 1 && op.occurrence && !op.input &&
                 (op.phase == static_cast<std::uint8_t>(Step::ClockIntent) ? !op.result : op.result <= INT64_MAX)) return;
             break;
+        case Step::ScopeHostCancelChoice:
+            if (op.task && op.task != none && op.object && op.occurrence && op.result <= 1) return;
+            break;
         case Step::ScopeDeadlineArm:
             if (!op.object || !op.occurrence || op.input != none || op.result >= INT64_MAX) break;
             return;
@@ -277,8 +280,8 @@ EventKey key(const Operation& op) {
 Gate::Gate(std::span<const std::uint8_t> bytes, const Manifest& manifest, std::size_t max_events)
     : capture_(decode(bytes, manifest, max_events)) {}
 
-const Operation* Gate::next_operation() const noexcept {
-    return cursor_ < capture_.events.size() ? &capture_.events[cursor_].operation : nullptr;
+const Operation* Gate::next_operation(std::size_t offset) const noexcept {
+    return offset < capture_.events.size() - cursor_ ? &capture_.events[cursor_ + offset].operation : nullptr;
 }
 
 GateDecision Gate::inspect() const {
@@ -389,7 +392,10 @@ AsyncHostTranscript& ObservableChannelStream::async_host() {
 }
 
 bool ObservableChannelStream::has_prepared_async_completion() const noexcept {
-    return async_ && async_->prepared_.has_value();
+    return async_ && (async_->prepared_.has_value() ||
+        (allows_cancellable_async_checkpoint() && std::ranges::any_of(async_->live_, [](const auto& s) {
+            return s && s->choice && s->choice->notified;
+        })));
 }
 
 bool ObservableChannelStream::checks_async_completion(std::uint64_t task, std::uint64_t scope,
@@ -399,7 +405,19 @@ bool ObservableChannelStream::checks_async_completion(std::uint64_t task, std::u
 }
 
 std::uint64_t ObservableChannelStream::prepared_async_sample() const noexcept {
-    return async_ && async_->terminal_ ? async_->terminal_->result : 0;
+    return async_ ? async_->prepared_sample() : 0;
+}
+bool ObservableChannelStream::prepared_async_cancelled() const noexcept {
+    return async_ && async_->prepared_cancelled();
+}
+bool ObservableChannelStream::describe_host_cancel_choice(std::uint64_t task, std::uint64_t scope, std::uint64_t seq,
+                                                         std::uint64_t tick, std::uint64_t sample,
+                                                         ObservableEvent& event) const noexcept {
+    return async_ && async_->describe_choice({task, scope, seq}, tick, sample, event);
+}
+void ObservableChannelStream::route_observable_host_cancel(std::uint64_t sequence, std::uint64_t tick) {
+    if (!async_ || !allows_cancellable_async_checkpoint()) fail("unsupported observable host cancellation notice");
+    async_->route_cancel(sequence, tick);
 }
 void ObservableChannelStream::publish_async_completion() {
     if (!async_ || pending_count_ || state_ != State::open)
@@ -418,6 +436,7 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
     if (!attached_ || state_ != State::open || pending_count_ || has_prepared_async_completion() || events.empty() || events.size() > pending_.size())
         fail("observable transaction already active, closed, or over its batch bound");
     const auto& first = events.front();
+    const bool host_cancel = first.kind == Step::ScopeDeadlineExpire && allows_cancellable_async_checkpoint();
     if (first.kind == Step::ScopeCancelBatch) {
         if (!allows_scope_cancel_batch() || events.size() < 3 || first.channel != events.size() - 1)
             fail("unsupported scope cancellation batch");
@@ -432,11 +451,20 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
         if (!allows_scope_deadline() || events.size() != 2 || first.kind != Step::ScopeDeadlineExpire)
             fail("unsupported compound observable commitment");
         const auto& second = events[1];
-        if (second.kind != Step::ScopeCancel || second.actor != first.actor || second.tick != first.tick ||
-            second.result != first.channel || second.waiter == no_waiter ||
-            (async_ && first.result < std::max(mixed_scope_sample_, async_->last_sample_)))
+        if (async_ && first.result < std::max(mixed_scope_sample_, async_->last_sample_))
+            fail("observable scope time precedes an already committed sample");
+        if (host_cancel) {
+            ObservableEvent expected{};
+            if (second.kind != Step::ScopeHostCancelChoice || second.channel != first.channel || second.tick != first.tick ||
+                !describe_host_cancel_choice(second.actor, second.channel, second.waiter, second.tick, first.result, expected) ||
+                second.generation != expected.generation || second.result != expected.result)
+                fail("observable expiry has no exact ordinary host choice");
+        } else if (second.kind != Step::ScopeCancel || second.actor != first.actor || second.tick != first.tick ||
+                   second.result != first.channel || second.waiter == no_waiter) {
             fail("unsupported compound observable commitment");
+        }
     } else if (first.kind == Step::ClockIntent || first.kind == Step::ClockAnswer ||
+               first.kind == Step::ScopeHostCancelChoice ||
                (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline())) {
         fail("unsupported observable clock commitment");
     }
@@ -455,6 +483,18 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
                 credits_[i].emplace(std::move(*next));
             }
             pending_[i] = op;
+        }
+        if (gate_ && host_cancel) {
+            // The terminal's credit was held from issue in capture. In
+            // replay, look ahead without consuming it. A bad terminal
+            // suffix must not let the expiry or queue mutate.
+            const auto* terminal = gate_->next_operation();
+            const auto* surplus = gate_->next_operation(1);
+            if (!terminal || !async_->before_expiry_terminal_matches(events[1], first.result, *terminal) ||
+                (surplus && (surplus->kind == Kind::answer ||
+                    (surplus->kind == Kind::observable_commit &&
+                     surplus->phase == static_cast<std::uint8_t>(Step::ScopeHostCancelChoice)))))
+                throw InvalidCapture("ordinary host terminal suffix disagrees before scope expiry");
         }
         if (gate_ && allows_scope_cancel_batch() &&
             (first.kind == Step::ScopeCancelBatch || first.kind == Step::ScopeCancel)) {
@@ -532,8 +572,14 @@ void ObservableChannelStream::published() {
             fail("observable stream lost its reserved commitment");
         credits_[i].reset();
     }
-    if (async_ && pending_[0].phase == static_cast<std::uint8_t>(ObservableEvent::Kind::ScopeDeadlineExpire))
+    if (async_ && pending_[0].phase == static_cast<std::uint8_t>(ObservableEvent::Kind::ScopeDeadlineExpire)) {
         mixed_scope_sample_ = pending_[0].result;
+        if (allows_cancellable_async_checkpoint()) {
+            const auto& choice = pending_[1];
+            async_->publish_choice({ObservableEvent::Kind::ScopeHostCancelChoice, choice.task, choice.site, choice.object,
+                                    choice.input, choice.occurrence, choice.result}, mixed_scope_sample_);
+        }
+    }
     pending_count_ = 0;
 }
 

@@ -1154,3 +1154,44 @@ registration. The mode explicitly rejects the persistent H1
 custody diagnostic and does not support cancelling a scope that
 contains a parked host call, external effect writes, a public v5
 format, or general parallel M6 qualification.
+
+
+### One cancellable HostWait at an authoritative scope deadline
+
+The experimental `ScopedCancellableAsyncCheckpoint` policy
+represents one actual mode-2 `neura.clock.sleep` v2 request,
+started at virtual time zero in the scope whose deadline is
+selected before the driver polls. With the maintained provider
+and its canonical pending-request cancellation probe, expiry
+before the sleep is ready returns error 15; expiry at or after
+readiness preserves success even though cancellation was routed.
+The choice is determined at the expiry sample, not inferred from
+an application's result or from a later external response.
+
+Before touching the scope, timer, or cancellation queue, the
+reference owner prepares storage for exactly one native notice
+and reserves an atomic deadline and host-choice pair. The actual
+task, scope, sequence and generation must match the coordinator's
+live receipt. Its terminal record already has reserved credit.
+Replay also checks that exact next terminal without consuming
+it, so a missing, reordered, or inconsistent terminal suffix
+cannot cause even the expiry to commit. Only then does the
+canonical scheduler mark the scope and enqueue the notice.
+
+Delivery cannot consume the VM pending registration before the
+one canonical notice has been returned. The pre-delivery guard
+requires the same parked task and chosen success or typed
+error-15 payload. Conflicting late or duplicate receipts do not
+publish an outcome or wake a peer. The read-only diagnostics
+can inspect the actual pending registration after cancellation,
+but do not confer any of the App-facing delivery permissions.
+An abandoned or partially delivered run cannot seal.
+
+The installed-SDK fixture checks an independent real channel
+wait throughout the race and exercises provider readiness before,
+at, and after the scope expiry. It uses the maintained asynchronous
+provider during capture and constructs no provider during replay.
+This remains limited to one pending ordinary sleep and the
+defined virtual-clock schedule; no arbitrary cancellable host
+operation, concurrent provider side effects, H1 custody diagnostic,
+general parallel replay, or public v5 mode is qualified.

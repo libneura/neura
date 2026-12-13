@@ -1,5 +1,6 @@
 #include "machine.hpp"
 #include "observable_stream.hpp"
+#include "providers.hpp"
 
 #include "addressable.hpp"
 #include "graph_device.hpp"
@@ -1368,10 +1369,11 @@ public:
             throw std::invalid_argument("observable stream requires exact host scope tracking only for ordinary async");
         if (async) {
             if (image_.imports.size() != 1 || !limits_.host_modes || limits_.host_modes->size() != 1 ||
-                (*limits_.host_modes)[0] != 1)
-                throw std::invalid_argument("ordinary async checkpoint requires one uncancellable overlapping import");
+                (*limits_.host_modes)[0] != (limits_.observable_stream->allows_cancellable_async_checkpoint() ? 2 : 1))
+                throw std::invalid_argument("ordinary async checkpoint has an incompatible overlapping mode");
             const auto& sleep = image_.imports.front();
-            if (sleep.name != "neura.clock.sleep" || sleep.interface_version != 1 || sleep.parameter_types.size() != 1 ||
+            const auto interface_version = limits_.observable_stream->allows_cancellable_async_checkpoint() ? 2u : 1u;
+            if (sleep.name != "neura.clock.sleep" || sleep.interface_version != interface_version || sleep.parameter_types.size() != 1 ||
                 type(sleep.parameter_types[0]) != nvr::Type{nvr::TypeKind::Signed, 64} ||
                 type(sleep.success_type) != nvr::Type{nvr::TypeKind::Void} ||
                 type(sleep.error_type) != nvr::Type{nvr::TypeKind::Unsigned, 32})
@@ -2611,13 +2613,24 @@ private:
     ObservableStream* authorize_observable_async_delivery(std::uint64_t sequence, const HostCompletion& completion) {
         auto* stream = limits_.observable_stream;
         if (!stream || !stream->allows_async_checkpoint()) return nullptr;
-        if (!scheduler_ || finished_ || stream->failed() || !completion.success || completion.exit_status ||
-            completion.value != HostValue{})
+        if (!scheduler_ || finished_ || stream->failed())
             unsupported_observable("unsupported mixed ordinary async completion");
+        const bool cancel_result = stream->prepared_async_cancelled();
+        if (completion.exit_status || (cancel_result
+                ? completion.success || completion.value != HostValue{host_error::cancelled, {}, {}}
+                : !completion.success || completion.value != HostValue{}))
+            unsupported_observable("ordinary async completion disagrees with its authorized result");
         const auto pending = scheduler_->requests.find(sequence);
-        if (pending == scheduler_->requests.end() ||
-            !stream->checks_async_completion(pending->second, scoped_host_request_scope(pending->second, sequence),
-                                             sequence, scheduler_->ticks))
+        if (pending == scheduler_->requests.end())
+            unsupported_observable("mixed async completion lacks exact pending authority");
+        auto scope = scoped_host_request_scope(pending->second, sequence);
+        if (stream->allows_cancellable_async_checkpoint()) {
+            const auto parked = observable_host_wait_debug(pending->second, sequence);
+            if (!parked || !parked->scope_cancelled || !parked->cancel_sent || parked->cancellation_queued)
+                unsupported_observable("cancellable host completion preceded its exact VM notice");
+            scope = parked->scope;
+        }
+        if (!stream->checks_async_completion(pending->second, scope, sequence, scheduler_->ticks))
             unsupported_observable("mixed async completion lacks exact pending authority");
         // Do not let a future-sample answer outrun an independently armed
         // scope expiry, even when a malformed archive's host pair matches.
@@ -4819,6 +4832,8 @@ private:
             event.kind = Event::Kind::Cancel;
             event.sequence = scheduler.cancellations.front();
             event.tick = scheduler.ticks;
+            if (limits_.observable_stream && limits_.observable_stream->allows_cancellable_async_checkpoint())
+                limits_.observable_stream->route_observable_host_cancel(event.sequence, event.tick);
             scheduler.cancellations.pop_front();
             return event;
         }
@@ -5318,7 +5333,7 @@ private:
 
     // Ends the wait of a parked task whose context was cancelled, where the
     // operation can be cancelled. A join and a scope exit never are.
-    void cancel_wait(std::uint64_t id, Task& task) {
+    void cancel_wait(std::uint64_t id, Task& task, std::deque<std::uint64_t>* host_notice = nullptr) {
         switch (task.state) {
         case TaskState::Sending: {
             auto& target = channel(task.waiting_for);
@@ -5358,7 +5373,8 @@ private:
         case TaskState::HostWait:
             if (task.cancellable && !task.cancel_sent) {
                 task.cancel_sent = true;
-                scheduler_->cancellations.push_back(task.waiting_for);
+                if (host_notice) scheduler_->cancellations.swap(*host_notice);
+                else scheduler_->cancellations.push_back(task.waiting_for);
             }
             break;
         default:
@@ -5428,7 +5444,7 @@ private:
 
     // Already authorized and not idempotently cancelled. The scope deadline
     // path uses this same publication after its compound preflight.
-    void commit_scope_cancellation(std::uint64_t id, ScopeRecord& scope) {
+    void commit_scope_cancellation(std::uint64_t id, ScopeRecord& scope, std::deque<std::uint64_t>* host_notice = nullptr) {
         scope.cancelled = true;
         scope.cancelled_tick = scheduler_->ticks;
         emit(TaskEvent::Kind::Cancel, scope.owner, id, [&] {
@@ -5439,7 +5455,7 @@ private:
                 // The task's cancels, of a parked request and of its started
                 // ones (whatever it is doing), go to the driver in sequence order.
                 const auto queued = scheduler_->cancellations.size();
-                cancel_wait(task_id, task);
+                cancel_wait(task_id, task, host_notice);
                 cancel_started(task_id);
                 std::sort(scheduler_->cancellations.begin() + static_cast<std::ptrdiff_t>(queued),
                           scheduler_->cancellations.end());
@@ -6916,6 +6932,30 @@ private:
         scheduler_->deciding = true;
     }
 
+    ObservableEvent observable_host_cancel(std::uint64_t id, std::int64_t now) {
+        std::optional<ObservableEvent> observed;
+        if (!scheduler_->cancellations.empty() || !scheduler_->started.empty())
+            unsupported_observable("another host cancellation is already pending");
+        for (const auto& [task_id, task] : scheduler_->tasks) {
+            if (!task_id || task.state == TaskState::Finished || !within(task.context, id)) continue;
+            if (task.state == TaskState::HostWait) {
+                ObservableEvent event{};
+                const auto wait = observable_host_wait_debug(task_id, task.waiting_for);
+                if (observed || !wait || wait->scope != id || wait->scope_cancelled || wait->cancel_sent ||
+                    wait->cancellation_queued || !limits_.observable_stream->describe_host_cancel_choice(
+                        task_id, id, task.waiting_for, scheduler_->ticks, static_cast<std::uint64_t>(now), event))
+                    unsupported_observable("scope expiry did not identify one exact ordinary cancellable host wait");
+                observed = event;
+            } else if (task.state == TaskState::Sending || task.state == TaskState::Receiving ||
+                       task.state == TaskState::Selecting || task.state == TaskState::TimerWait ||
+                       task.state == TaskState::GuardWait) {
+                unsupported_observable("cancellable host expiry does not represent additional affected waiters");
+            }
+        }
+        if (!observed) unsupported_observable("cancellable host expiry requires one ordinary pending receipt");
+        return *observed;
+    }
+
     std::size_t advance_observable_clock(std::int64_t now) {
         auto& deadlines = scheduler_->deadlines;
         if (deadlines.empty() || deadlines.begin()->first > now) return 0;
@@ -6928,9 +6968,23 @@ private:
             unsupported_observable("stale or unsupported observable deadline expiry");
         const auto target = observable_deadline_->scope;
         ObservableEvent cancel{};
-        observable_cancel(target, std::span(&cancel, 1));
-        if (cancel.waiter == UINT64_MAX) unsupported_observable("observable expiry requires one live receiver");
-        cancel.actor = found->second.owner;
+        std::optional<std::deque<std::uint64_t>> host_notice;
+        if (limits_.observable_stream->allows_cancellable_async_checkpoint()) {
+            cancel = observable_host_cancel(target, now);
+            // Prepare queue storage before either journal authorization or
+            // scheduler mutation. The exact one notice then swaps into the
+            // canonical queue without allocation at commit.
+            try {
+                host_notice.emplace(1, cancel.waiter);
+            } catch (...) {
+                limits_.observable_stream->abandon();
+                throw;
+            }
+        } else {
+            observable_cancel(target, std::span(&cancel, 1));
+            if (cancel.waiter == UINT64_MAX) unsupported_observable("observable expiry requires one live receiver");
+            cancel.actor = found->second.owner;
+        }
         const std::array events{ObservableEvent{ObservableEvent::Kind::ScopeDeadlineExpire, found->second.owner,
             scheduler_->ticks, target, static_cast<std::uint64_t>(first->first), observable_deadline_->generation,
             static_cast<std::uint64_t>(now)}, cancel};
@@ -6941,7 +6995,7 @@ private:
         deadlines.erase(first);
         found->second.deadline_passed = true;
         emit(TaskEvent::Kind::DeadlineExpired, found->second.owner, target, [] { return std::string("scope"); });
-        commit_scope_cancellation(target, found->second);
+        commit_scope_cancellation(target, found->second, host_notice ? &*host_notice : nullptr);
         observable_deadline_.reset();
         commitment.publish();
         return 1;
@@ -6974,6 +7028,21 @@ private:
             head == queue.end() ? 0 : head->generation, registered == observable_waits_->end() ? 0 : registered->second,
             static_cast<std::size_t>(std::distance(queue.begin(), head)), queue.size(),
             static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context)};
+    }
+
+    std::optional<Execution::ObservableHostWaitDebug> observable_host_wait_debug(std::uint64_t id,
+                                                                                  std::uint64_t sequence) const {
+        if (!limits_.observable_stream || !limits_.observable_stream->allows_cancellable_async_checkpoint() ||
+            !scheduler_ || finished_ || !id) return {};
+        const auto pending = scheduler_->requests.find(sequence);
+        const auto task = scheduler_->tasks.find(id);
+        if (pending == scheduler_->requests.end() || pending->second != id || task == scheduler_->tasks.end()) return {};
+        const auto& waiting = task->second;
+        if (!waiting.cancellable || waiting.started_wait || waiting.state != TaskState::HostWait ||
+            waiting.waiting_for != sequence || waiting.pending.import != 0 || !scheduler_->scopes.contains(waiting.context))
+            return {};
+        return Execution::ObservableHostWaitDebug{waiting.context, cancelled(waiting.context), waiting.cancel_sent,
+            std::ranges::find(scheduler_->cancellations, sequence) != scheduler_->cancellations.end()};
     }
 
     // Expires every timer and scope deadline at or before `now`.
@@ -13505,6 +13574,10 @@ std::optional<Execution::ObservableDeadlineDebug> Execution::observable_deadline
 }
 std::optional<Execution::ObservableReceiverDebug> Execution::observable_receiver_debug(std::uint64_t task) const {
     return state_->observable_receiver_debug(task);
+}
+std::optional<Execution::ObservableHostWaitDebug> Execution::observable_host_wait_debug(std::uint64_t id,
+                                                                                         std::uint64_t sequence) const {
+    return state_->observable_host_wait_debug(id, sequence);
 }
 std::vector<TaskSiteProfile> Execution::task_profile() const { return state_->task_profile(); }
 std::string Execution::location(std::uint32_t function, std::uint32_t block) const {

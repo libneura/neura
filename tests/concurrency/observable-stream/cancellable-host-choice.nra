@@ -1,0 +1,31 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.ObservableDeadlineFixture as virtual_timer;
+import Std.Concurrent.ObservableCancellableSleep as sleep;
+
+const independent = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        _ => -1,
+    };
+};
+const targeted = func(nanos: int64) -> int { return sleep.code(nanos); };
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let pipe = channels.open<int>(0);
+        scope {
+            let peer = spawn independent(pipe[1]);
+            scope {
+                virtual_timer.arm(2, 20);
+                let duration: int64 = if (args.length == 0) 29 else if (args.length == 1) 13 else 20;
+                let waiter = spawn targeted(duration);
+                let expected = if (args.length == 0) 15 else 0;
+                if (waiter.join() != expected) { return program.ExitCode.Failure; }
+            }
+            let _ = pipe[0].send(17);
+            if (peer.join() != 17) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

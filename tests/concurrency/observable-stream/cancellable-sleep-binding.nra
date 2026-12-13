@@ -1,0 +1,12 @@
+// This private SDK binding exposes the standard cancellable asynchronous
+// service's actual typed outcome without changing the production library.
+export let ObservableCancellableSleep = module (
+    const SleepOutcome = enum (Ok, Error(uint32));
+    let wait = func(nanos: int64) -> SleepOutcome host("neura.clock.sleep", 2);
+    export let code = func(nanos: int64) -> int {
+        return match (wait(nanos)) {
+            SleepOutcome.Ok => 0,
+            SleepOutcome.Error(code) => code as int,
+        };
+    };
+);

@@ -206,7 +206,7 @@ public:
 
 private:
     friend class ObservableChannelStream;
-    [[nodiscard]] const Operation* next_operation() const noexcept;
+    [[nodiscard]] const Operation* next_operation(std::size_t offset = 0) const noexcept;
     GateDecision compare(const Operation& operation);
     GateDecision fail(GateDecision decision, GateStatus status);
     GateDecision advance(GateDecision decision);
@@ -223,7 +223,7 @@ class AsyncHostTranscript;
 
 class ObservableChannelStream final : public ObservableStream {
 public:
-    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint, ScopedAsyncCheckpoint };
+    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint, ScopedAsyncCheckpoint, ScopedCancellableAsyncCheckpoint };
     ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy = Policy::ChannelsOnly);
     // This overload is capture-only; replay never receives a capability.
     ObservableChannelStream(Manifest manifest, std::size_t capacity, HostService& clock);
@@ -238,11 +238,20 @@ public:
     [[nodiscard]] bool allows_scope_cancel_batch() const noexcept override { return policy_ == Policy::ScopedCancelBatch || allows_clock_checkpoint(); }
     [[nodiscard]] bool allows_clock_checkpoint() const noexcept override { return policy_ == Policy::ClockCheckpoint; }
     std::uint64_t prepare_clock(const HostRequest&, std::uint64_t task, std::uint64_t tick) override;
-    [[nodiscard]] bool allows_async_checkpoint() const noexcept override { return policy_ == Policy::ScopedAsyncCheckpoint; }
+    [[nodiscard]] bool allows_async_checkpoint() const noexcept override {
+        return policy_ == Policy::ScopedAsyncCheckpoint || allows_cancellable_async_checkpoint();
+    }
+    [[nodiscard]] bool allows_cancellable_async_checkpoint() const noexcept override {
+        return policy_ == Policy::ScopedCancellableAsyncCheckpoint;
+    }
+    bool describe_host_cancel_choice(std::uint64_t task, std::uint64_t scope, std::uint64_t seq,
+                                     std::uint64_t tick, std::uint64_t sample, ObservableEvent&) const noexcept override;
+    void route_observable_host_cancel(std::uint64_t sequence, std::uint64_t tick) override;
     [[nodiscard]] bool has_prepared_async_completion() const noexcept override;
     [[nodiscard]] bool checks_async_completion(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence,
                                                std::uint64_t tick) const noexcept override;
     [[nodiscard]] std::uint64_t prepared_async_sample() const noexcept override;
+    [[nodiscard]] bool prepared_async_cancelled() const noexcept override;
     void publish_async_completion() override;
     void published() override;
     void complete(std::uint32_t status) override;

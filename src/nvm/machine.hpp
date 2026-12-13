@@ -978,6 +978,13 @@ public:
         bool operator==(const ObservableReceiverDebug&) const = default;
     };
     std::optional<ObservableReceiverDebug> observable_receiver_debug(std::uint64_t task) const;
+    struct ObservableHostWaitDebug {
+        std::uint64_t scope;
+        bool scope_cancelled, cancel_sent, cancellation_queued;
+        bool operator==(const ObservableHostWaitDebug&) const = default;
+    };
+    // Read-only even after cancellation, unlike the actionable App query.
+    std::optional<ObservableHostWaitDebug> observable_host_wait_debug(std::uint64_t task, std::uint64_t sequence) const;
     // The scheduling decisions made so far; zero for an image without tasks.
     std::uint64_t tick() const;
     // The most values buffered in channels at once, and the most

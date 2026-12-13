@@ -158,3 +158,41 @@ The sustained Java W1 candidate is the version-pinned embedded Tomcat
 virtual-thread reference in that runbook, not the JDK smoke server.
 The Tomcat reference passed a local wire smoke; it has no matched,
 warmed throughput measurement yet.
+
+## Historical diagnostic commands and non-equivalent measurements
+
+From the repository root, run
+`python3 tests/bench-service/historical.py --neura MATCHING_BIN --host MATCHING_HOST`
+to print the historical commands without executing them. The frozen
+source reference is `ff7e996cccf542eac6f33688cec899d50181d936`. The
+published host test names its comparison build as `686c8194`; it does
+not establish that this historical source SHA is the exact measured
+candidate. The computational 3.87 ratio uses the documented
+`v0.2.1-rc.3` tag. The scheduler observations in Concurrency §12 name
+the fixture, run date, hardware and settings but no measured commit;
+report that provenance gap rather than assigning them a later SHA.
+
+- `channel-pipeline.nra` gives aggregate overhead of **two** channel
+  operations and scheduling versus an arithmetic loop. A one-way
+  handoff times publish to recipient resumption; a round trip times
+  send through receipt of the reply. Neither isolated value can be
+  recovered by dividing the pipeline delta. No such historical value
+  is claimed.
+- `parallel-primes.nra` compares isolated map workers, not ordinary
+  multicore tasks. Report the same-run output and elapsed time for each
+  mode and separate loop-relative from one-worker-relative ratios.
+- `task-chain.nvra` checks parked tasks up to the configured task-limit
+  trap. Sample Linux child `ru_maxrss` from the very same execution,
+  including the trap, and distinguish a delta across task counts from
+  physical attributable resident memory. Do not mix sampled `/proc`
+  RSS, child `ru_maxrss`, and full service cgroup measurements.
+- B-S2 is closed-loop with the old host configuration, not W1
+  capacity or the North Star. Task-burst traced p99 and p99.9 are
+  distinct from an HTTP service SLO.
+
+`--parked-smoke` limits execution to eight tasks and a five-second
+wall cap. It checks the trap and captures Linux child `wait4` peak
+RSS in the same run, but is not an estimate per task or a rerun of
+the historical hardware. This bounded check passed with the staged
+development SDK; historical full-scale timings, independent handoff
+and round-trip metrics, and controlled host load are still unverified.

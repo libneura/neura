@@ -119,7 +119,7 @@ def digest(path):
 def plan(args):
     profile = read(args.profile)
     rates = profile["rates"]
-    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4", "w7"):
+    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4", "w7", "w8"):
         raise ValueError("unknown workload")
     if (profile["measurement_seconds"] < 900 or profile["repetitions"] < 3
             or len(rates) < 2 or sorted(set(rates)) != rates or rates[0] <= 0):
@@ -162,6 +162,13 @@ def plan(args):
             raise ValueError("W4 must pin the workload generator/oracle and Neura image")
         if not isinstance(settings.get("crypto"), str) or not settings["crypto"].strip():
             raise ValueError("W4 must record cryptographic providers, ISA and VM configuration")
+    if profile.get("workload") == "w8":
+        if not {"workload", "image"} <= artifacts.keys():
+            raise ValueError("W8 must pin the policy oracle and Neura image")
+        if not isinstance(settings.get("auth"), str) or not settings["auth"].strip():
+            raise ValueError("W8 must pin synthetic key policy and authentication providers")
+        if profile.get("expected_decisions_per_ten") != {"allowed": 8, "unauthenticated": 1, "forbidden": 1}:
+            raise ValueError("wrong W8 benchmark decision mix")
     slots = []
     for r in range(profile["repetitions"]):
         for i, rate in enumerate(rates):
@@ -261,6 +268,32 @@ def assess(manifest, slot, sample, expected_budget):
     if set(counts) != {"ok", "late", "incorrect", "rejected", "timeout", "failed", "incomplete"} or (
             any(type(n) is not int or n < 0 for n in counts.values()) or sum(counts.values()) != expected):
         raise ValueError("outcomes do not reconcile with every scheduled arrival")
+    auth = sample.get("auth_decisions") if profile.get("workload") == "w8" else None
+    if profile.get("workload") == "w8":
+        mixture = profile["expected_decisions_per_ten"]
+        if expected % 10:
+            raise ValueError("W8 measurement must contain complete decision cycles")
+        if not isinstance(auth, dict) or set(auth) != set(mixture):
+            failures.append("missing required authentication decision classes")
+        else:
+            sums = dict(correct=0, incorrect=0)
+            for cls, weight in mixture.items():
+                row = auth[cls]
+                offered = expected // 10 * weight
+                if (row["offered"] != offered or any(type(row[k]) is not int or row[k] < 0
+                        for k in ("offered", "correct", "incorrect"))
+                        or row["correct"] + row["incorrect"] > offered):
+                    raise ValueError("authentication class counts do not match the frozen mix")
+                for key in sums:
+                    sums[key] += row[key]
+                if value(row, "p99_ms") > profile["p99_ms"]:
+                    failures.append("authentication class p99 exceeded")
+                if row["incorrect"]:
+                    failures.append(f"{cls} incorrect policy response")
+                elif (offered - row["correct"]) / offered >= profile["max_failure_fraction_exclusive"]:
+                    failures.append("authentication class failure threshold exceeded")
+            if sums != dict(correct=counts["ok"], incorrect=counts["incorrect"]):
+                raise ValueError("authentication classes do not reconcile with overall outcomes")
     if value(sample, "latency_sample_count") != expected:
         failures.append("missing arrival latency samples")
     if value(sample, "p99_ms") > profile["p99_ms"]:
@@ -282,7 +315,8 @@ def assess(manifest, slot, sample, expected_budget):
     return dict(id=slot["id"], failures=failures, goodput=counts["ok"] / duration,
                 service_cpu_seconds_per_success=used_cpu / counts["ok"] if counts["ok"] else None,
                 service_throttled_usec=b["service"]["cpu"]["throttled_usec"] - a["service"]["cpu"]["throttled_usec"],
-                service_peak_bytes=b["service"]["memory_peak"], database=db, downstream=deps, commit_audit=audit)
+                service_peak_bytes=b["service"]["memory_peak"], database=db, downstream=deps, commit_audit=audit,
+                auth_decisions=auth)
 
 
 def reduce(manifest, samples):
@@ -294,7 +328,8 @@ def reduce(manifest, samples):
     results = [assess(manifest, slot, sample, expected_budget) for slot, sample in zip(slots, samples)]
     # A failed gate is not always service saturation. Withhold the ratio for
     # invalid data or resource-control failures even at the highest load.
-    capacity_failures = {"p99 exceeded", "failure threshold exceeded", "queue growing"}
+    capacity_failures = {"p99 exceeded", "failure threshold exceeded", "queue growing",
+                         "authentication class failure threshold exceeded", "authentication class p99 exceeded"}
     invalid = any(set(result["failures"]) - capacity_failures for result in results)
     rates = manifest["profile"]["rates"]
     qualified = {}
@@ -310,7 +345,7 @@ def reduce(manifest, samples):
             qualified[engine] = min(row["goodput"] for row in rows_by_rate[rate])
     ratio = qualified["neura"] / qualified["java"] if len(qualified) == 2 else None
     name = manifest["profile"].get("workload", "w1")
-    if name not in ("w1", "w2", "w3", "w4", "w7"):
+    if name not in ("w1", "w2", "w3", "w4", "w7", "w8"):
         raise ValueError("unknown workload")
     return dict(results=results, bracketed_min_goodput=qualified, **{f"{name}_ratio": ratio},
                 notice=f"Candidate {name.upper()} point only; inspect evidence before qualification. Not NPI or Java parity.")

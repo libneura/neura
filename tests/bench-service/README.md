@@ -228,3 +228,8 @@ shedding, uncontrolled losses and recovery evidence.
 [W7 durable PostgreSQL writes](w7/README.md) requires matching transaction
 and durability settings, an independently reconciled database result
 per slot and a disposable local database.
+
+[W8 authentication and authorization](w8/README.md) applies real HMAC
+and tenant checks to ephemeral synthetic credentials. It accounts for
+eligible data access and correct authentication/authorization denials
+as separate decision classes.

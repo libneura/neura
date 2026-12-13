@@ -97,6 +97,25 @@ class Matrix(unittest.TestCase):
         data[0]["commit_audit"]["confirmed"] -= 1
         self.assertIsNone(reduce(manifest, data)["w7_ratio"])
 
+    def test_w8_wrong_allow_or_denial_cannot_be_hidden(self):
+        manifest, data = self.fixture()
+        mix = {"allowed": 8, "unauthenticated": 1, "forbidden": 1}
+        manifest["profile"].update(workload="w8", expected_decisions_per_ten=mix)
+        self.assertIsNone(reduce(manifest, data)["w8_ratio"])
+        for sample in data:
+            count = sample["outcomes"]["ok"]
+            sample["auth_decisions"] = {
+                cls: dict(offered=count // 10 * weight, correct=count // 10 * weight, incorrect=0, p99_ms=1)
+                for cls, weight in mix.items()
+            }
+        self.assertEqual(reduce(manifest, data)["w8_ratio"], 2)
+        sample = data[0]
+        sample["outcomes"]["ok"] -= 1
+        sample["outcomes"]["incorrect"] += 1
+        sample["auth_decisions"]["forbidden"]["correct"] -= 1
+        sample["auth_decisions"]["forbidden"]["incorrect"] += 1
+        self.assertIsNone(reduce(manifest, data)["w8_ratio"])
+
     def test_invalid_input(self):
         manifest, data = self.fixture()
         with self.assertRaises(ValueError):

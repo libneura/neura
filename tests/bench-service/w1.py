@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import time
 
+from auth_contract import auth_case, read_keys, validate_auth
 from digest_contract import digest_case, validate_digest
 from fanout_contract import fanout_request, validate_fanout
 from record_contract import record_request, validate_record
@@ -59,7 +60,10 @@ def lane(args, origin, index):
             start = time.monotonic_ns() - origin
             query = f"n={n}"
             method, payload, headers = "GET", None, {"Accept": "application/json"}
-            if args.workload == "w7":
+            decision = None
+            if args.workload == "w8":
+                target, headers["Authorization"], decision = auth_case(args.auth_keys, n)
+            elif args.workload == "w7":
                 method, target, payload = "POST", write_request(n), b""
             elif args.workload == "w4":
                 method, target = "POST", "/digest"
@@ -83,7 +87,11 @@ def lane(args, origin, index):
                         outcome = "incorrect"
                     else:
                         media = response.headers.get_content_type()
-                        if args.workload == "w7":
+                        if args.workload == "w8":
+                            outcome, identity = validate_auth(n, status, media, body,
+                                                              response.headers.get("WWW-Authenticate"), decision,
+                                                              unique_fields)
+                        elif args.workload == "w7":
                             outcome, identity = validate_write(n, status, media, body, unique_fields)
                         elif args.workload == "w4":
                             outcome, identity = validate_digest(n, status, media, body, unique_fields, expected)
@@ -101,7 +109,7 @@ def lane(args, origin, index):
                     connection.close()
             end = time.monotonic_ns() - origin
             rows.append(dict(n=n, due_ns=due, start_ns=start, end_ns=end,
-                             status=status, outcome=outcome, identity=identity))
+                             status=status, outcome=outcome, identity=identity, decision=decision))
     finally:
         connection.close()
     return rows
@@ -113,6 +121,8 @@ def summarize(rows, count, rate, deadline_ms):
     outcomes = Counter()
     identities = set()
     elapsed = []
+    decisions = {}
+    decision_delays = {}
     late = 0
     for n, row in enumerate(rows):
         due = n * SECOND // rate
@@ -130,6 +140,15 @@ def summarize(rows, count, rate, deadline_ms):
                 outcome = "late"
             identities.add(row["identity"])
         outcomes[outcome] += 1
+        if row.get("decision") is not None:
+            category = decisions.setdefault(row["decision"], dict(offered=0, correct=0, incorrect=0))
+            category["offered"] += 1
+            category["correct"] += outcome == "ok"
+            category["incorrect"] += outcome == "incorrect"
+            decision_delays.setdefault(row["decision"], []).append(delay)
+    for category, observations in decision_delays.items():
+        observations.sort()
+        decisions[category]["p99_ms"] = observations[math.ceil(.99 * len(observations)) - 1] / 1e6
     elapsed.sort()
     duration = max(count * SECOND / rate, max(row["end_ns"] for row in rows))
     return {
@@ -144,12 +163,14 @@ def summarize(rows, count, rate, deadline_ms):
             f"p{p}": elapsed[math.ceil(p * count / 100) - 1] for p in (50, 95, 99, 99.9, 100)
         },
         "competitive": False,
+        **({"auth_decisions": decisions} if decisions else {}),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workload", choices=("w1", "w2", "w3", "w4", "w7"), default="w1")
+    parser.add_argument("--workload", choices=("w1", "w2", "w3", "w4", "w7", "w8"), default="w1")
+    parser.add_argument("--synthetic-w8-keys", type=Path)
     parser.add_argument("--confirm-fresh-disposable-w7", action="store_true")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--count", type=int, default=8)
@@ -163,6 +184,13 @@ def main():
     if not (1 <= args.port <= 65535 and 1 <= args.count <= 100000 and 1 <= args.rate <= 100000
             and 1 <= args.connections <= min(args.count, 64) and 1 <= args.deadline_ms <= 60000):
         parser.error("invalid port, count (1–100000), rate (1–100000), connections (1–64, <= count) or deadline (1–60000 ms)")
+    if args.workload == "w8":
+        if args.synthetic_w8_keys is None:
+            parser.error("W8 requires an ephemeral synthetic key file")
+        try:
+            args.auth_keys = read_keys(args.synthetic_w8_keys)
+        except (OSError, ValueError):
+            parser.error("unable to read the W8 synthetic key file")
     with ThreadPoolExecutor(max_workers=args.connections) as pool:
         origin = time.monotonic_ns() + SECOND // 10
         futures = [pool.submit(lane, args, origin, i) for i in range(args.connections)]

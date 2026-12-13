@@ -1,0 +1,90 @@
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Core.Int32 as integers;
+import Std.Core.Optional as optional;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Encoding.Hex as hex;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let AuthServer = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let key = func(context: app.Context, principal: string) -> List<uint8> {
+        last raw = optional.value_or<string>(context.config("w8." + principal), "");
+        return match (hex.decode(raw)) {
+            Result.Ok(bytes) => if (bytes.length == 32) bytes else new,
+            Result.Err(_) => new,
+        };
+    };
+
+    let serve = func(context: app.Context) -> Result<Unit> {
+        last alpha = key(context, "alpha");
+        last beta = key(context, "beta");
+        last auditor = key(context, "auditor");
+        if (alpha.length == 0 || beta.length == 0 || auditor.length == 0
+            || hex.encode(alpha) == hex.encode(beta) || hex.encode(alpha) == hex.encode(auditor)
+            || hex.encode(beta) == hex.encode(auditor)) {
+            return Result<Unit>.Err(errors.custom("w8.configuration", "three distinct synthetic keys required"));
+        }
+        return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
+            route(request, alpha, beta, auditor)));
+    };
+
+    let unauthorized = func -> Result<app.Response> {
+        last response = app.json(401, "{\"error\":\"unauthenticated\"}");
+        response.headers.append(("WWW-Authenticate", "W8 realm=\"synthetic\""));
+        return Result<app.Response>.Ok(response);
+    };
+
+    let route = func(request: app.Request, alpha: List<uint8>, beta: List<uint8>, auditor: List<uint8>)
+        -> Result<app.Response> {
+        last id = match (integers.parse(request.query)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => -1,
+        };
+        if (request.method != "GET" || request.path != "/private" || id < 0 || id > 99999999
+            || request.query != id.to_string() || request.body.length != 0) {
+            return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+        }
+        let authorization = "";
+        let header_count = 0;
+        for (let field in request.headers) {
+            if (strings.to_ascii_lower(field[0]) == "authorization") {
+                authorization = field[1];
+                header_count++;
+            }
+        }
+        if (header_count != 1 || !strings.starts_with(authorization, "W8 ") || authorization.byte_length > 76) {
+            return unauthorized();
+        }
+        last parts = strings.split(authorization.slice(3, authorization.byte_length), ".");
+        if (parts.length != 2) {
+            return unauthorized();
+        }
+        last principal = parts[0];
+        last secret = if (principal == "alpha") alpha else if (principal == "beta") beta else
+            if (principal == "auditor") auditor else new;
+        if (secret.length == 0 || parts[1].byte_length != 64) {
+            return unauthorized();
+        }
+        last tag = match (hex.decode(parts[1])) {
+            Result.Ok(bytes) => bytes,
+            Result.Err(_) => new,
+        };
+        if (tag.length != 32 || hex.encode(tag) != parts[1]
+            || !hmac.verify<sha2.Sha256>(secret, strings.to_bytes("w8-v1\nGET\n/private\n" + request.query + "\n"
+                + principal), tag)) {
+            return unauthorized();
+        }
+        last tenant = if (id % 2 == 0) "alpha" else "beta";
+        if (principal != tenant) {
+            return Result<app.Response>.Ok(app.json(403, "{\"error\":\"forbidden\"}"));
+        }
+        return Result<app.Response>.Ok(app.json(200, "{\"id\":" + id.to_string() + ",\"tenant\":\"" + tenant
+            + "\",\"restricted\":" + (1 + id % 997).to_string() + "}"));
+    };
+);

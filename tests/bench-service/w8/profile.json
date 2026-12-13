@@ -1,0 +1,17 @@
+{
+  "workload": "w8",
+  "profile": "W8-http1-hmac-sha256-tenant-policy-v1",
+  "transport": "HTTP/1.1 keep-alive; numeric loopback; no TLS",
+  "request": "GET /private?<slot>; synthetic signed credentials",
+  "expected_decisions_per_ten": {"allowed": 8, "unauthenticated": 1, "forbidden": 1},
+  "warmup_seconds": 120,
+  "measurement_seconds": 900,
+  "request_deadline_ms": 100,
+  "p99_ms": 10,
+  "max_failure_fraction_exclusive": 0.001,
+  "max_generator_dispatch_p99_ms": 0.2,
+  "min_headroom_ratio": 1.5,
+  "rates": [100, 250, 500, 1000, 2000, 4000, 8000],
+  "repetitions": 3,
+  "connections": 64
+}

@@ -48,6 +48,10 @@ def main(neura: Path) -> None:
                 if not any(int(roots) > 0 and int(survivors) > 0 and int(parked) > 0
                            for roots, survivors, parked in epochs):
                     raise RuntimeError(f"{name} tier {tier}: no audited collection with parked frames")
+                if not re.search(rb"packet_mark=1 frame_roots=[1-9]\d*", observed.stderr):
+                    raise RuntimeError(f"{name} tier {tier}: actual collection did not consume a typed worker packet")
+                if not re.search(rb"temporary_roots=[1-9]\d*", observed.stderr):
+                    raise RuntimeError(f"{name} tier {tier}: no temporary allocation roots were published")
                 if b"VM root audit:" in baseline.stderr:
                     raise RuntimeError("root audit was accidentally enabled by default")
                 print(f"{name} tier {tier}: {len(epochs)} audited collections; "
@@ -58,6 +62,37 @@ def main(neura: Path) -> None:
         refused_jit = run("run", "--gpu=off", "--tier=2", "--jit=on", image, audit=True)
         if refused_jit.returncode == 0 or b"NEURA_VERIFY_VM_ROOTS requires --jit=off" not in refused_jit.stderr:
             raise RuntimeError("audit was not explicitly refused with native JIT requested")
+
+        # Const allocation starts before the first application frame exists.
+        # Build a constrained real image so an empty worker packet is valid
+        # and the initialized immutable nonworker roots must survive.
+        literals = ", ".join(f'"{i:03d}' + "q" * 93 + '"' for i in range(96))
+        init_source = Path(dest) / "init-roots.nra"
+        init_source.write_text(
+            "import Std.Io.Console as console;\n"
+            "import Std.Program as program;\n"
+            "export let Main = module : program.Entry (\n"
+            "    export let main = func(args: string[]) -> program.ExitCode {\n"
+            f"        let texts: string[] = [{literals}];\n"
+            "        console.print_line(texts[0].slice(0, 3) + texts[95].slice(0, 3));\n"
+            "        return program.ExitCode.Ok;\n"
+            "    };\n"
+            ");\n"
+        )
+        init_image = Path(dest) / "init-roots.nvr"
+        built = run("build", "--no-optimize", init_source, "-o", init_image)
+        if built.returncode:
+            raise RuntimeError(built.stderr.decode())
+        flags = ("run", "--gpu=off", "--jit=off", "--tier=0",
+                 "--max-heap-cells", 12000, init_image)
+        initialized = run(*flags, audit=True)
+        init_baseline = run(*flags)
+        if (initialized.returncode or init_baseline.returncode
+                or initialized.stdout != init_baseline.stdout
+                or initialized.stdout != b"000095\n"
+                or not re.search(rb"nonworker_roots=[1-9]\d* frames_present=0", initialized.stderr)):
+            raise RuntimeError(f"initializer did not use its nonworker root packet:\n{initialized.stderr.decode()}")
+        print("initializer: actual packet-marked collection before first application frame")
 
         expired_fixture = fixture.parent.parent / "vm-root-audit-expired.nra"
         expired_image = Path(dest) / "expired.nvr"

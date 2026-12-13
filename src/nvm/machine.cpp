@@ -16,6 +16,7 @@
 #ifndef NEURA_WASM_RUNTIME
 #include "driver.hpp"
 #include "parallel_workers.hpp"
+#include "rendezvous_roots.hpp"
 #include "jit/tier3_native.hpp"
 #ifdef NEURA_TEST_FRAME_HOOKS
 #include "tier3_frame_liveness.hpp"
@@ -667,7 +668,8 @@ public:
 #ifndef NEURA_WASM_RUNTIME
         if (const auto* mode = std::getenv("NEURA_VERIFY_VM_ROOTS"); mode && std::string_view(mode) == "1") {
             if (item_ || limits_.parallel_workers != 1 || limits_.graph_device ||
-                limits_.tier_shadow || tier_shadow_enabled() || tier_check_enabled()) {
+                limits_.background_heap_release || limits_.verify_background_mark ||
+                limits_.scalar_pair_evidence || limits_.tier_shadow || tier_shadow_enabled() || tier_check_enabled()) {
                 throw std::invalid_argument("NEURA_VERIFY_VM_ROOTS requires a serial interpreter without device or shadow execution");
             }
             verify_vm_roots_ = true;
@@ -2381,8 +2383,11 @@ private:
         }
     }
 
-    template <class Visit>
-    void visit_roots(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation, const Visit& visit) {
+    enum class WorkerRootSource { Frame, Region, Temporary, Builder };
+
+    template <class Visit, class WorkerVisit>
+    void visit_roots(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                     const Visit& visit, const WorkerVisit& visit_worker) {
         for (std::size_t i = 0; i < const_values_.size(); ++i) {
             if (nvr::is_reference(type(image_.constants[i].type).kind)) {
                 visit(const_values_[i]);
@@ -2393,11 +2398,11 @@ private:
                 visit(globals_[i]);
             }
         }
-        visit_frame_roots(frames_, visit);
+        visit_frame_roots(frames_, [&](auto handle) { visit_worker(handle, WorkerRootSource::Frame); });
         // Regions are roots: the entries they own are never swept, and the
         // references they hold keep their referents alive.
         for (const auto& region : frames_.regions) {
-            for (const auto handle : region.handles) visit(handle);
+            for (const auto handle : region.handles) visit_worker(handle, WorkerRootSource::Region);
         }
         for (const auto handle : static_handles_) visit(handle);
         if (scheduler_) {
@@ -2442,10 +2447,10 @@ private:
             }
         }
         for (const auto handle : temporary_roots) {
-            visit(handle);
+            visit_worker(handle, WorkerRootSource::Temporary);
         }
         if (allocation != nullptr) {
-            visit_heap_edges(*allocation, visit);
+            visit_heap_edges(*allocation, [&](auto handle) { visit_worker(handle, WorkerRootSource::Builder); });
         }
     }
 
@@ -2464,9 +2469,21 @@ private:
         }
     };
 
-    void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+    struct PublishedRoots {
+        std::span<const ManagedRoot> worker;
+        std::span<const ManagedRoot> other;
+    };
+
+    void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                        const PublishedRoots* published = nullptr) {
         const auto mark_root = [&](std::uint64_t handle) { mark(handle); };
-        visit_roots(temporary_roots, allocation, mark_root);
+        if (published) {
+            for (const auto& root : published->worker) mark_root(root.handle);
+            for (const auto& root : published->other) mark_root(root.handle);
+        } else {
+            visit_roots(temporary_roots, allocation, mark_root,
+                        [&](auto handle, WorkerRootSource) { mark_root(handle); });
+        }
         // Entries are drained so that the first child of an entry is
         // processed first. The marked set is what the roots reach, in any
         // order, and marking has no other effect, so only memory locality
@@ -2508,7 +2525,9 @@ private:
     // host results remain host data until conversion; any future provider that
     // retains managed handles must publish and retire them independently.
     struct RootAudit {
-        std::vector<ManagedRoot> published;
+        std::vector<ManagedRoot> worker;
+        std::vector<ManagedRoot> other;
+        std::array<std::size_t, 4> worker_sources{};
         std::vector<std::uint64_t> expired;
         std::vector<std::uint64_t> expected_survivors;
         std::size_t parked_frames = 0;
@@ -2547,7 +2566,7 @@ private:
         std::size_t root_visits = 0;
         std::size_t edge_visits = 0;
         try {
-            visit_roots(temporary_roots, allocation, [&](std::uint64_t handle) {
+            const auto capture_root = [&](std::uint64_t handle, std::optional<WorkerRootSource> source) {
                 if (++root_visits > Snapshot::max_roots) throw BudgetExhausted{};
                 if (handle != 0) snapshot->roots.push_back(handle);
                 // Root IDs are immutable, monotonically minted handles.
@@ -2555,14 +2574,18 @@ private:
                 // upgraded to published roots or expected survivors.
                 if (audit && handle != 0) {
                     if (const auto ref = heap_.find(handle)) {
-                        audit->published.push_back({handle, heap_.type(ref), heap_.kind(ref)});
+                        auto& roots = source ? audit->worker : audit->other;
+                        roots.push_back({handle, heap_.type(ref), heap_.kind(ref)});
+                        if (source) ++audit->worker_sources[static_cast<std::size_t>(*source)];
                     } else if (handle <= heap_.last_handle()) {
                         audit->expired.push_back(handle);
                     } else {
                         throw std::logic_error("VM root audit: root metadata names an unissued heap handle");
                     }
                 }
-            });
+            };
+            visit_roots(temporary_roots, allocation, [&](auto handle) { capture_root(handle, std::nullopt); },
+                        [&](auto handle, WorkerRootSource source) { capture_root(handle, source); });
             for (std::uint64_t h = heap_.next_live(0); h; h = heap_.next_live(h)) {
                 if (snapshot->nodes.size() == Snapshot::max_handles) return nullptr;
                 const auto ref = heap_.find(h);
@@ -2611,10 +2634,9 @@ private:
     }
 
     void check_root_audit(const RootAudit& audit) {
-        for (const auto& root : audit.published) {
-            if (!root.matches_live(heap_))
-                throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
-        }
+        const auto survived = [&](const auto& root) { return root.matches_live(heap_); };
+        if (!std::ranges::all_of(audit.worker, survived) || !std::ranges::all_of(audit.other, survived))
+            throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
         for (const auto handle : audit.expired) {
             if (heap_.find(handle))
                 throw std::logic_error("VM root audit: a previously expired root reappeared after sweep");
@@ -2626,9 +2648,12 @@ private:
         }
         if (expected != audit.expected_survivors.end())
             throw std::logic_error("VM root audit: sweep reclaimed a reachable object");
-        std::fprintf(stderr, "VM root audit: roots=%zu survivors=%zu parked_frames=%zu expired_roots=%zu\n",
-                     audit.published.size(), audit.expected_survivors.size(), audit.parked_frames,
-                     audit.expired.size());
+        std::fprintf(stderr,
+            "VM root audit: roots=%zu survivors=%zu parked_frames=%zu expired_roots=%zu "
+            "packet_mark=1 frame_roots=%zu region_roots=%zu temporary_roots=%zu builder_roots=%zu nonworker_roots=%zu frames_present=%d\n",
+            audit.worker.size() + audit.other.size(), audit.expected_survivors.size(), audit.parked_frames,
+            audit.expired.size(), audit.worker_sources[0], audit.worker_sources[1], audit.worker_sources[2],
+            audit.worker_sources[3], audit.other.size(), frames_.size() != 0 ? 1 : 0);
     }
 
     void finish_mark_probe(bool wait) {
@@ -2658,17 +2683,16 @@ private:
     }
 #endif
 
-    void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+    void collect_live(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                      const PublishedRoots* published = nullptr) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
-        std::optional<RootAudit> root_audit;
-        if (verify_vm_roots_) root_audit.emplace(gather_root_audit(temporary_roots, allocation));
         auto snapshot = prepare_mark_probe(temporary_roots, allocation);
 #endif
         TierTimes::Clock::time_point phase_start{};
         if (times_) phase_start = TierTimes::Clock::now();
-        mark_reachable(temporary_roots, allocation);
+        mark_reachable(temporary_roots, allocation, published);
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
         if (snapshot) {
@@ -2698,15 +2722,68 @@ private:
             remove_live_cells(cells);
         }, background_release);
         if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
-#ifndef NEURA_WASM_RUNTIME
-        if (root_audit) check_root_audit(*root_audit);
-#endif
         if (times_ && retired != 0) times_->retired_bytes(retired);
         // A soft cell is not a root: one that nothing reaches is swept, and
         // its registration goes with it. Handles are never reused.
         std::erase_if(soft_cells_, [&](std::uint64_t handle) { return !heap_.find(handle); });
         const auto headroom = limits_.max_heap_cells - live_cells_;
         next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+    }
+
+    void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+#ifndef NEURA_WASM_RUNTIME
+        if (verify_vm_roots_) {
+            // Only reached at the real serial allocation safepoint, after the
+            // interpreter has materialized its active frame state. A fresh
+            // task token scopes one handoff of this active-frame lease; the
+            // actual suspended NVM continuations remain in the nonworker
+            // packet on this serial path, with no worker migration.
+            if (fleet_heap_ || shadow_role_ || item_)
+                throw std::logic_error("VM root audit: unsupported collection context");
+            auto audit = gather_root_audit(temporary_roots, allocation);
+            if (!verify_root_world_)
+                verify_root_world_ = std::make_unique<RendezvousRoots>(1, detail::MarkSnapshot::max_roots, 1);
+            auto& world = *verify_root_world_;
+            try {
+                if (!world.enter(0)) throw std::logic_error("VM root audit: root worker unavailable");
+                const auto task = world.bind_task(0);
+                const auto epoch = world.request();
+                if (!task || !epoch) throw std::logic_error("VM root audit: cannot reserve handoff");
+                const auto parked = world.park_task(0, *task, audit.worker);
+                if (!parked) throw std::logic_error("VM root audit: incomplete worker packet");
+                const auto status = world.collect(*epoch, heap_, [&] {
+                    return std::span<const ManagedRoot>(audit.other);
+                }, [&](Heap&, auto worker, auto other) {
+                    // Require exact packet completeness and metadata even
+                    // for duplicate roots or roots also reachable via edges.
+                    const auto same_root = [](const ManagedRoot& a, const ManagedRoot& b) {
+                        return a.handle == b.handle && a.heap_type == b.heap_type && a.kind == b.kind;
+                    };
+                    if (!std::ranges::equal(worker, audit.worker, same_root) ||
+                        !std::ranges::equal(other, audit.other, same_root))
+                        throw std::logic_error("VM root audit: changed or incomplete collector packet");
+                    // The production tracer and sweep callbacks remain the
+                    // same. No rescan of roots can mask a dropped packet.
+                    const PublishedRoots packet{worker, other};
+                    collect_live({}, nullptr, &packet);
+                });
+                if (status != RendezvousRoots::Collect::Completed)
+                    throw std::logic_error("VM root audit: rejected safepoint root publication");
+                if (!world.claim_task(0, *parked))
+                    throw std::logic_error("VM root audit: expired safepoint handoff");
+                world.confirm_claim(0, *parked);
+                world.finish(0);
+            } catch (...) {
+                // No other thread enters this diagnostic world. Never try an
+                // unaudited fallback after publication/acquisition failure.
+                verify_root_world_.reset();
+                throw;
+            }
+            check_root_audit(audit);
+            return;
+        }
+#endif
+        collect_live(temporary_roots, allocation);
     }
 
     void collect_checkpoint(std::span<const std::uint64_t> roots, const Heap::Builder* allocation) {
@@ -6679,6 +6756,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;
+    std::unique_ptr<RendezvousRoots> verify_root_world_;
     std::optional<detail::GcJournal> gc_journal_;
 #endif
     std::uint64_t initial_handles_ = 0;

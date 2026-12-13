@@ -1659,7 +1659,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
         set_tests_properties(nvm-worker-channel-wake PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
-        add_executable(neura_worker_join_completion_test tests/concurrency/worker-join-completion/check.cpp)
+        add_executable(neura_worker_join_completion_test
+            src/nvm/parallel_trace.cpp tests/concurrency/worker-join-completion/check.cpp)
         target_link_libraries(neura_worker_join_completion_test PRIVATE neura_nvm)
         neura_target_defaults(neura_worker_join_completion_test)
         add_test(NAME nvm-worker-join-completion COMMAND ${CMAKE_COMMAND}

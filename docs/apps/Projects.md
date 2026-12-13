@@ -157,6 +157,11 @@ signal values, dependencies and handlers. The browser checks the block's SHA-256
 and image and WebAssembly digests. The checksum detects corruption. As with the page itself, the serving
 origin must be trusted.
 
+The renderer and browser derive the allowed object layouts from the verified image, following calls and
+branches from the entry point up to the first UI commit. Dynamic objects must have a matching allocation
+site and storage class (heap or region). This permits mutable UI classes that cannot cross task boundaries.
+The check limits possible layouts, not which branch a specific run took.
+
 The browser validates the first commit and compares the complete tree with the document. It adopts matching
 nodes, preserves edits and autofill, and attaches listeners. An integrity-checked script runs before
 the browser parses the form and queues up to 256 input, change, click, double-click, submit and keyboard

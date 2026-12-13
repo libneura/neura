@@ -5,6 +5,7 @@
 #include "allocation_fault.hpp"
 #include "decompiler/assembly.hpp"
 #include "nvm/tier1.hpp"
+#include "nvm/ui_layouts.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/records.hpp"
@@ -141,6 +142,39 @@ nvr::Image garbage_collection_image() {
 }
 
 } // namespace
+
+NEURA_TEST(vm, ui_layouts_follow_the_first_frame) {
+    nvr::Image image;
+    image.layouts.resize(4);
+    image.functions.resize(3);
+    image.imports.resize(1);
+    image.imports[0].name = "neura.ui.commit";
+    image.imports[0].interface_version = 1;
+    const auto exit = [&](unsigned function, unsigned block, nvr::ExitKind kind) -> nvr::Exit& {
+        auto& blocks = image.functions[function].blocks;
+        blocks.resize(block + 1);
+        auto& edge = blocks.back().exits.emplace_back();
+        edge.kind = kind;
+        edge.resume = block + 1;
+        return edge;
+    };
+    using Kind = nvr::ExitKind;
+    exit(0, 0, Kind::Call).target = 1;
+    exit(0, 1, Kind::Host).target = 0;
+    exit(0, 2, Kind::State).immediate = 2;
+    exit(0, 3, Kind::Return);
+    exit(1, 0, Kind::State).operation = nvr::StateOp::RegionObject;
+    auto& decode = exit(1, 1, Kind::State);
+    decode.operation = nvr::StateOp::TextFromUtf8;
+    decode.immediate = 1;
+    exit(1, 2, Kind::Return);
+    exit(2, 0, Kind::State).immediate = 3;
+    exit(2, 1, Kind::Return);
+    const nvm::UiLayouts schema(image);
+    check(schema.allows(0, true) && !schema.allows(0, false), "mutable region class");
+    check(schema.allows(1, false) && !schema.allows(1, true), "UTF-8 result on the heap");
+    check(!schema.allows(2) && !schema.allows(3), "no post-commit or disconnected allocations");
+}
 
 NEURA_TEST(vm, selected_exit_follows_the_graph) {
     // Exit 0 traps and exit 1 continues; a selector of 1 lets the run finish.

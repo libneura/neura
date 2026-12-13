@@ -87,6 +87,7 @@ std::string Execution::suspend_ui(std::size_t limit) {
     check_ui(s.frames_.regions.size() <= ui_controls && s.released_handles_.size() <= ui_controls &&
              s.current_task().scopes.size() <= ui_controls);
     s.collect({}, nullptr);
+    const UiLayouts layouts(s.image_);
     UiWriter out{limit, {}};
     out.put(1);
     out.put(s.steps_);
@@ -106,6 +107,7 @@ std::string Execution::suspend_ui(std::size_t limit) {
         out.put(static_cast<unsigned>(kind));
         out.put(s.heap_.type(ref));
         if (kind == EntryKind::Object) {
+            check_ui(layouts.allows(s.heap_.type(ref), s.heap_.in_region(ref)));
             out.put(s.heap_.identity(ref));
             const auto& fields = s.image_.layouts.at(s.heap_.type(ref)).fields;
             for (std::uint32_t i = 0; i < s.heap_.field_count(ref); ++i) {
@@ -185,6 +187,7 @@ std::string Execution::suspend_ui(std::size_t limit) {
 void Execution::resume_ui(std::string_view bytes) try {
     auto& s = *state_;
     check_ui(bytes.size() <= ui_cells);
+    const UiLayouts layouts(s.image_);
     UiReader in{bytes};
     check_ui(!s.started_ && s.arguments_.empty() && s.image_.transferable_layouts && in.take() == 1);
     s.start();
@@ -206,11 +209,7 @@ void Execution::resume_ui(std::string_view bytes) try {
         const auto kind = static_cast<EntryKind>(in.take(static_cast<unsigned>(EntryKind::Bytes)));
         const auto type = static_cast<std::uint32_t>(in.take(UINT32_MAX));
         if (kind == EntryKind::Object) {
-            // Any layout of the image: a UI heap holds the program's own
-            // classes, which are mostly not transferable between tasks, so
-            // the parallel-transfer table cannot bound it. Fields are
-            // checked below like every other slot.
-            check_ui(type < s.image_.layouts.size());
+            check_ui(layouts.allows(type));
             const auto fields = s.image_.layouts[type].fields.size();
             charge(1 + fields);
             heap.create_object(type, fields);
@@ -356,6 +355,8 @@ void Execution::resume_ui(std::string_view bytes) try {
         check_ui(!s.region_released(h));
         const auto type = heap.type(ref);
         if (heap.kind(ref) == EntryKind::Object) {
+            // Constants came from start(), not the continuation.
+            if (h > s.initial_handles_) check_ui(layouts.allows(type, heap.in_region(ref)));
             const auto& fields = s.image_.layouts[type].fields;
             for (std::uint32_t i = 0; i < fields.size(); ++i)
                 if (heap.initialized(ref, i)) validate(fields[i], heap.field(ref, i));

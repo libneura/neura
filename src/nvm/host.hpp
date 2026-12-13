@@ -177,6 +177,16 @@ struct PendingOperation {
     // real-time bound on the native wait and never moves the virtual clock.
     // Neither steps nor the trace depend on it.
     std::function<std::int64_t(std::int64_t now)> wake_at{};
+
+    // Internal phased operations may supply this instead of attempt. The
+    // driver owns wait_source throughout a readiness check. The callback
+    // runs only on that driver, after readiness for all sources is known.
+    // On returning no answer, it may replace the source for the next check,
+    // under the same request sequence, cancellation and deadline. Do not
+    // retain a reference to the slot. The operation must own any borrowed
+    // descriptors/handles and serialize their close with the driver; an
+    // external producer may signal but never touch the slot.
+    std::function<std::optional<HostCompletion>(WaitSource&, bool cancelled)> attempt_phase{};
 };
 
 // Event processing a provider must run while it holds live resources,

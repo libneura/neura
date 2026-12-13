@@ -647,6 +647,99 @@ void leased_descriptors() {
     check(lease.expired(), "cancelled operation retained its descriptor");
 }
 
+void phase_change() {
+    const auto operation = [](const std::shared_ptr<ExternalSignal>& signal,
+                              const std::shared_ptr<Pipe>& pipe, unsigned& attempts) {
+        auto op = with_source(ExternalWait{signal});
+        op.expire = [] { return value(77); };
+        op.attempt_phase = [pipe, &attempts](WaitSource& source, bool cancelled) -> std::optional<HostCompletion> {
+            ++attempts;
+            const bool external = std::holds_alternative<ExternalWait>(source);
+            if (cancelled) return value(external ? 11 : 12);
+            if (external) {
+                source = PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe};
+                return std::nullopt;
+            }
+            pipe->receive('p');
+            return value(42);
+        };
+        return op;
+    };
+    for (int scenario = 0; scenario < 5; ++scenario) {
+        Clock clock;
+        PendingRequests pending(clock);
+        auto signal = std::make_shared<ExternalSignal>();
+        auto pipe = std::make_shared<Pipe>();
+        unsigned attempts = 0;
+        auto op = operation(signal, pipe, attempts);
+        if (scenario >= 3) {
+            op.deadline = 10;
+            op.expire_without_attempt = true;
+        }
+        constexpr std::uint64_t sequence = 8;
+        pending.add(sequence, std::move(op), true);
+        check(pending.poll().empty() && attempts == 0, "unsignaled phase ran");
+        if (scenario == 1) {
+            pending.cancel(sequence);
+            completed(pending.poll(), sequence, 11, true);
+        } else if (scenario == 3) {
+            completed(pending.wait(std::nullopt), sequence, 77);
+            check(clock.time == 10 && attempts == 0, "virtual deadline should expire external phase");
+        } else {
+            signal->signal();
+            check(pending.poll().empty() && attempts == 1 && pending.size() == 1,
+                  "phase transition allocated another request or finished the old one");
+            signal->signal(); // Late producer completion for the previous phase.
+            check(pending.poll().empty() && attempts == 1, "stale signal reached native phase");
+            if (scenario == 2) {
+                pending.cancel(sequence);
+                completed(pending.poll(), sequence, 12, true);
+            } else if (scenario == 4) {
+                completed(pending.wait(std::nullopt), sequence, 77);
+                check(clock.time == 10 && attempts == 1, "virtual deadline should expire native phase");
+            } else {
+                pipe->send('p');
+                // Cancel first checks for a ready completion, including when
+                // readiness now belongs to the transitioned native source.
+                pending.cancel(sequence);
+                completed(pending.poll(), sequence, 42, true);
+            }
+        }
+        signal->signal();
+        pending.cancel(sequence);
+        check(pending.empty() && pending.poll().empty(), "stale signal yielded a second outcome");
+    }
+}
+
+void phase_fairness() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    Pipe still_idle;
+    const auto signal = std::make_shared<ExternalSignal>();
+    unsigned entered_native = 0;
+    auto phase = with_source(ExternalWait{signal});
+    phase.attempt_phase = [&](WaitSource& source, bool) -> std::optional<HostCompletion> {
+        ++entered_native;
+        source = PosixWait{{still_idle.reader(), PosixWait::Events::Read}};
+        return std::nullopt;
+    };
+    pending.add(1, std::move(phase), false);
+    auto idle = with_source(PosixWait{{still_idle.reader(), PosixWait::Events::Read}});
+    idle.attempt = [](bool) -> std::optional<HostCompletion> { throw std::logic_error("idle native wait ran"); };
+    pending.add(2, std::move(idle), false);
+    // There is no native wakeup. A mixed wait must still retry signaled
+    // external work within the existing driver retry bound.
+    std::jthread producer([signal] {
+        std::this_thread::sleep_for(3ms);
+        signal->signal();
+    });
+    const auto deadline = clock.now() + 500'000'000;
+    while (entered_native == 0 && clock.now() < deadline) {
+        check(pending.wait(deadline).empty(), "phase wait finished unexpectedly");
+    }
+    check(entered_native == 1 && clock.now() < deadline, "native wait starved external completion");
+}
+
 void native_events() {
     LiveClock clock;
     PendingRequests pending(clock);
@@ -836,6 +929,8 @@ int main() {
         external_cancel_and_deadline();
         replaced_descriptor();
         leased_descriptors();
+        phase_change();
+        phase_fairness();
         native_events();
         provider_wake_ups();
         background_work();

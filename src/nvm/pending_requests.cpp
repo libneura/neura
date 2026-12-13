@@ -773,6 +773,24 @@ const char* io_backend_name(IoBackend backend) {
     return "poll";
 }
 
+namespace {
+
+void validate_wait_source(const WaitSource& source) {
+    if (const auto* external = std::get_if<ExternalWait>(&source); external && !external->signal)
+        throw std::logic_error("an external wait needs a signal token");
+    if (const auto* windows = std::get_if<WindowsWait>(&source); windows && !windows->handle)
+        throw std::logic_error("a Windows wait needs a handle");
+}
+
+std::optional<HostCompletion> attempt_pending(PendingOperation& op, bool cancelled) {
+    if (!op.attempt_phase) return op.attempt(cancelled);
+    auto result = op.attempt_phase(op.wait_source, cancelled);
+    if (!result && !cancelled) validate_wait_source(op.wait_source);
+    return result;
+}
+
+} // namespace
+
 void PendingRequests::add(std::uint64_t sequence, std::variant<HostCompletion, PendingOperation> started,
                           bool cancellable) {
     Entry entry;
@@ -782,17 +800,13 @@ void PendingRequests::add(std::uint64_t sequence, std::variant<HostCompletion, P
         entry.answer = std::move(*completion);
     } else {
         entry.operation = std::move(std::get<PendingOperation>(started));
-        if (!entry.operation.attempt) throw std::logic_error("a pending host operation has no attempt function");
+        if (static_cast<bool>(entry.operation.attempt) == static_cast<bool>(entry.operation.attempt_phase)) {
+            throw std::logic_error("a pending host operation must supply one attempt function");
+        }
         if (entry.operation.deadline != none && !entry.operation.expire) {
             throw std::logic_error("a pending host operation with a deadline has no expire function");
         }
-        const auto& source = entry.operation.wait_source;
-        if (const auto* external = std::get_if<ExternalWait>(&source); external && !external->signal) {
-            throw std::logic_error("an external wait needs a signal token");
-        }
-        if (const auto* windows = std::get_if<WindowsWait>(&source); windows && !windows->handle) {
-            throw std::logic_error("a Windows wait needs a handle");
-        }
+        validate_wait_source(entry.operation.wait_source);
     }
     if (!entries_.emplace(sequence, std::move(entry)).second) {
         throw std::logic_error("host request " + std::to_string(sequence) + " started twice");
@@ -834,7 +848,7 @@ void PendingRequests::cancel(std::uint64_t sequence) {
     if (entry.answer || !entry.cancellable) return;
     check(0, sequence);
     if (entry.answer) return;
-    auto answer = entry.operation.attempt(true);
+    auto answer = attempt_pending(entry.operation, true);
     entry.answer = answer ? std::move(*answer) : HostCompletion::failed(HostValue{host_error::cancelled, {}, {}});
 }
 
@@ -882,7 +896,7 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
     std::optional<std::int64_t> now;
     for (const auto& check : checks) {
         auto& entry = *check.entry;
-        const auto& operation = entry.operation;
+        auto& operation = entry.operation;
         if (!now && (operation.deadline != none || operation.wake_at)) now = clock_.now();
         const bool due = operation.deadline != none && operation.deadline <= *now;
         // A provider timer that has come due: attempt again, but never expire.
@@ -890,7 +904,7 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
                            operation.wake_at(*now) <= *now;
         if (!check.ready && !due && !woken) continue;
         auto answer = due && operation.expire_without_attempt ? std::optional(operation.expire())
-                                                               : operation.attempt(false);
+                                                               : attempt_pending(operation, false);
         if (!answer && due) answer = operation.expire();
         if (answer) {
             entry.answer = std::move(*answer);

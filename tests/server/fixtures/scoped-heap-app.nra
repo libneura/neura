@@ -11,14 +11,33 @@ const Count = class (
 const make_count = func -> Count => new Count();
 const bump = func(state: Count) -> int => state.bump();
 
+const checkpoint_work = func(rounds: int) -> int {
+    let i = 0;
+    let sum = 0;
+    while (i < rounds) {
+        sum += i % 5;
+        i += 1;
+    }
+    return sum;
+};
+
 const handle = func(shared: guarded.Guarded<Count>, input: (uint64, string)) -> bool {
     last fields: List<(string, string)> = new;
     last body: List<uint8> = new;
     last request = new app.Request("GET", input[1], fields, body, "127.0.0.1", "http", input[0].to_string());
+    if (request.query == "soft-permit" || request.query == "soft-ignore") {
+        if (checkpoint_work(450) != 900) { return false; }
+    }
+    if (request.query == "before-checkpoint-hard") {
+        if (checkpoint_work(6000) != 12000) { return false; }
+    }
     // The host can hold this one scope before it reaches shared
     // state. No provider is called while the guard is held.
     match (wire.permit(input[0])) {
-        wire.Done.Error(_) => { return false; },
+        wire.Done.Error(_) => {
+            if (request.query == "soft-ignore") { return checkpoint_work(6000) == 12000; }
+            return false;
+        },
         wire.Done.Ok => {},
     }
     let local = "";

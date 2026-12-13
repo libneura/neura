@@ -268,14 +268,29 @@ reviewed fixture enables 4,096 logical steps per request and retains the
 fleet, started-I/O and detached execution configurations cannot silently
 select this budget profile.
 
-This first ceiling is fail-closed, not request-local recovery. If a
-charge cannot fit, the confined VM traps before the prohibited operation
-and the supervisor withholds staged successes until it has reaped the
-failed process. The host stages its bounded Receive payload before
-reserving the allowance. If copying that payload into the parked VM
-frame hits a managed allocation limit, the consumed receipt is never
-reused and no guest step resumes. Previously committed App state changes
-are not rolled back. A cooperative cancellation threshold with a cleanup allowance and
-replay of budget outcomes are separate work; no renewable process-wide
-budget, production service policy, or latency guarantee follows from
-this prototype.
+The host stages its bounded Receive payload before reserving the allowance.
+If copying that payload into the parked frame faults, the consumed receipt
+is never reused and no guest step resumes.
+
+### Cooperative exhaustion at parked checkpoints
+
+The reviewed fixture carves a 512-step cleanup reserve out of the existing
+4,096-step request ceiling. Ordinary work cannot spend that reserve. At
+an authoritative parked Permit or Respond, the owner can withhold success
+when ordinary allowance is within the configured checkpoint margin.
+It checks the actual task, sequence, scope, registry receipt, and
+deadline before cooperatively cancelling that scope. The real VM Cancel
+event supplies the error, and staged replies are discarded. The private
+bridge returns 503 after only the affected scope retires. Peers remain
+eligible and a fresh scope receives its own allowance.
+
+An authorized cancellation discards unused ordinary steps and opens at
+most the reserved cleanup steps. Guest cancellation cannot open the
+reserve. The VM does not asynchronously unwind frames, infer which
+instructions are cleanup, or roll back committed App state. Work that
+misses the supported checkpoint or exceeds its cleanup reserve traps
+before the prohibited operation. The confined child is reaped before
+the supervisor releases its physical assignments. Synthetic/replay
+clocks cannot select this policy. Recovery at arbitrary instructions,
+budget replay, renewable process-wide budgets and production
+qualification remain separate work.

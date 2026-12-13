@@ -87,7 +87,8 @@ public:
                         if (out->response) slot.reply = std::move(out->response);
                         else slot.reply = ScopedAppRegistry::Reply{
                             out->result == ScopedAppRegistry::Result::Timeout ? 504u
-                            : out->result == ScopedAppRegistry::Result::Cancelled ? 503u : 502u, {}};
+                            : (out->result == ScopedAppRegistry::Result::Cancelled ||
+                               out->result == ScopedAppRegistry::Result::BudgetExhausted) ? 503u : 502u, {}};
                         progress = true;
                     }
                 }
@@ -202,6 +203,8 @@ private:
         l.max_steps = 2'000'000;
         if (reviewed_) {
             l.scoped_app_request_steps = 4'096;
+            l.scoped_app_cleanup_steps = 512;
+            l.scoped_app_checkpoint_margin = 2'816;
             for (std::uint32_t i = 0; i < profile_.imports(); ++i)
                 if (profile_.operation(i) == server::ScopedAppProfileV1::Operation::Receive)
                     l.scoped_app_receive_import = i;

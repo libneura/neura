@@ -37,9 +37,10 @@ private:
 class Driver {
 public:
     explicit Driver(const nvr::Image& image, bool track = true, std::uint64_t request_steps = 0,
-                    std::uint64_t run_steps = 200'000, int tier = 0, std::uint64_t heap_cells = 65'536)
+                    std::uint64_t run_steps = 200'000, int tier = 0, std::uint64_t heap_cells = 65'536,
+                    std::uint64_t cleanup = 0, std::uint64_t margin = 0)
         : modes_(image.imports.size(), 2),
-          vm(image, std::span<const std::string>{}, limits(image, track, request_steps, run_steps, tier, heap_cells)),
+          vm(image, std::span<const std::string>{}, limits(image, track, request_steps, run_steps, tier, heap_cells, cleanup, margin)),
           routes(vm, 2) {
         check(image.transferable_layouts.has_value() && !image.native_library && image.callbacks.empty(),
               "fixture needs a non-native scoped application");
@@ -143,7 +144,8 @@ public:
     }
 
     nvm::RunLimits limits(const nvr::Image& image, bool track, std::uint64_t request_steps,
-                          std::uint64_t run_steps, int tier, std::uint64_t heap_cells) const {
+                          std::uint64_t run_steps, int tier, std::uint64_t heap_cells,
+                          std::uint64_t cleanup, std::uint64_t margin) const {
         nvm::RunLimits result;
         result.tier = tier;
         result.jit = jit::Mode::Off;
@@ -153,6 +155,8 @@ public:
         result.max_heap_cells = heap_cells;
         result.max_steps = run_steps;
         result.scoped_app_request_steps = request_steps;
+        result.scoped_app_cleanup_steps = cleanup;
+        result.scoped_app_checkpoint_margin = margin;
         if (request_steps)
             for (std::uint32_t i = 0; i < image.imports.size(); ++i)
                 if (image.imports[i].name == "neura.service.scoped.receive")
@@ -553,6 +557,66 @@ void request_resume_heap_fault(const nvr::Image& image) {
               "failed assignment materialization allowed a staged scope result");
 }
 
+void soft_budget_checkpoint(const nvr::Image& image) {
+    Driver driver(image, true, 4'096, 200'000, 0, 65'536, 512, 3'280);
+    bool refused_synthetic = false;
+    try {
+        Registry synthetic(driver.vm, 1, {[](const void*) noexcept { return Registry::Clock::time_point{}; }, nullptr});
+    } catch (const std::invalid_argument&) { refused_synthetic = true; }
+    check(refused_synthetic, "soft exhaustion accepted an unreplayable synthetic-clock configuration");
+
+    const auto heavy = driver.enqueue("/?soft-permit");
+    const auto peer = driver.enqueue("/?peer");
+    driver.until([&] { return driver.receive.size() == 2; });
+    for (const auto& slot : driver.receive) check(driver.routes.settle(slot), "checkpoint scope did not start");
+    driver.until([&] { return driver.permits.size() == 2; });
+    const auto permit_for = [&](Registry::Key key) {
+        const auto it = std::ranges::find_if(driver.permits, [&](const auto& each) { return each.request == key; });
+        check(it != driver.permits.end(), "checkpoint did not belong to its actual scope");
+        return *it;
+    };
+    const auto blocked = permit_for(heavy);
+    const auto allowed = permit_for(peer);
+    check(!driver.vm.cancel_scoped_app_at_budget_checkpoint(allowed.owner.task, blocked.owner.scope, blocked.sequence),
+          "cross-scope or obsolete budget checkpoint was accepted");
+    check(!driver.routes.settle(blocked) && !driver.routes.settle(blocked) && driver.routes.settle(allowed),
+          "budget checkpoint granted prohibited work or cancelled an unrelated request");
+    const auto exhausted = driver.fetch(heavy);
+    check(exhausted.result == Registry::Result::BudgetExhausted && !exhausted.response && driver.cancels == 1,
+          "soft exhaustion did not retire through exactly one authoritative VM cancellation");
+    reply(driver.fetch(peer), "peer:11");
+
+    const auto later = driver.enqueue("/?later");
+    driver.until([&] { return driver.receive.size() == 3; });
+    check(driver.routes.settle(driver.receive.back()), "soft exhaustion did not free capacity for a new scope");
+    driver.until([&] { return driver.permits.size() == 3; });
+    check(driver.routes.settle(permit_for(later)), "a later request inherited an exhausted allowance");
+    reply(driver.fetch(later), "later:12");
+    driver.until([&] { return driver.completed; });
+}
+
+void reserved_cleanup_limits(const nvr::Image& image) {
+    for (const bool ignore : {false, true}) {
+        Driver driver(image, true, 4'096, 200'000, 0, 65'536, 512, 3'280);
+        driver.allow_trap = true;
+        const auto request = driver.enqueue(ignore ? "/?soft-ignore" : "/?before-checkpoint-hard");
+        (void)driver.enqueue("/?unaffected-until-hard-fault");
+        driver.until([&] { return driver.receive.size() == 2; });
+        check(driver.routes.settle(driver.receive.front()), "limited scope did not start");
+        if (ignore) {
+            driver.until([&] { return !driver.permits.empty(); });
+            check(!driver.routes.settle(driver.permits.front()), "non-cooperative probe never entered soft cancellation");
+        }
+        driver.until([&] { return driver.failed; });
+        const auto detail = ignore ? "scoped App cleanup exhausted its 512 logical-step reserve"
+                                   : "scoped App ordinary work reached the reserved cleanup allowance";
+        check(driver.fault.kind == nvm::TrapKind::StepLimit && driver.fault.detail.starts_with(detail) &&
+              driver.cancels == (ignore ? 1u : 0u) && driver.permits.size() == (ignore ? 1u : 0u) &&
+              driver.responses == 0 && driver.fetch(request).result == Registry::Result::Fault,
+              "work borrowed reserved cleanup or ignored the hard cap after cooperative cancellation was offered");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
         check(argc == 2, "expected compiled SDK App fixture");
@@ -562,6 +626,8 @@ int main(int argc, char** argv) {
         const auto image = nvr::load(bytes);
         request_step_boundaries(image);
         request_resume_heap_fault(image);
+        soft_budget_checkpoint(image);
+        reserved_cleanup_limits(image);
         shared_heap(image, Stop::None);
         shared_heap(image, Stop::Cancel);
         shared_heap(image, Stop::Timeout);

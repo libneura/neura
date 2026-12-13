@@ -30,6 +30,18 @@ const descendant_work = func(rounds: int) -> int {
 const handle = func(totals: guarded.Guarded<Totals>, request: (uint64, string)) {
     match (wire.permit(request[0])) {
         wire.Done.Ok => {
+            if (request[1] == "/?soft-response" || request[1] == "/?soft-ignore") {
+                last staged = "must-not-escape:" + descendant_work(800).to_string();
+                match (wire.respond(request[0], 200 as uint32, staged)) {
+                    wire.Done.Error(_) => {
+                        if (request[1] == "/?soft-ignore" && descendant_work(6000) == 12000) {
+                            let _ = wire.respond(request[0], 500 as uint32, "cleanup exceeded its allowance");
+                        }
+                    },
+                    wire.Done.Ok => {},
+                }
+                return;
+            }
             last current = totals.with<int>(consume);
             let reply = "reviewed:" + current.to_string() + ":" + request[1];
             if (request[1] == "/?bounded-work") {

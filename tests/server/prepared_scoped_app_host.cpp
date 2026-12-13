@@ -476,23 +476,35 @@ void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
     // Twenty independent scopes each finish beneath the 4096 budget
     // although their combined work necessarily exceeds it.
     for (int i = 0; i < 20; ++i) send("/?bounded-work", 82 - 2 * i, ":640");
+    constexpr std::string_view checkpoint = "GET /?soft-response HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    check(::send(keep.value, checkpoint.data(), checkpoint.size(), MSG_NOSIGNAL) ==
+          static_cast<ssize_t>(checkpoint.size()), "could not send soft response admission test");
+    const auto withheld = tcp::reply(keep.value);
+    if (withheld != std::pair<int, std::string>{503, ""})
+        throw std::runtime_error("soft response checkpoint exposed staged success or killed the child: " +
+                                 std::to_string(withheld.first) + "/" + withheld.second);
+    send("/?after-soft", 42);
     check(child.relay.renewed >= 1 && ::kill(child.original_pid, 0) == 0,
           "reviewed App silently rolled to a new process");
     child.exited(true);
     platform::close_socket(keep.take());
     for (auto& responder : responders) responder.join();
-    check(child.relay.drain_acked && child.relay.assigned == 23 && child.relay.retired == 23 &&
+    check(child.relay.drain_acked && child.relay.assigned == 25 && child.relay.retired == 25 &&
           child.mailbox->active() == 0 && ::waitpid(child.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
           "reviewed App did not retire credits and reap");
 
-    Child limited(PreparedMuxProcess::start_reviewed_scoped_app(app, Clock::now() + 3s));
-    {
-        auto excessive = tcp::connect(at, listener.value, "/?over-budget", limited.mailbox, responders);
-        check(tcp::reply(excessive.value) == std::pair<int, std::string>{502, ""} &&
-              ::waitpid(limited.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
-              "descendant exhausted its request budget but exposed a staged success or unreaped failure");
-    }
-    limited.exited(false);
+    const auto fails_and_reaps = [&](std::string_view target) {
+        Child limited(PreparedMuxProcess::start_reviewed_scoped_app(app, Clock::now() + 3s));
+        {
+            auto excessive = tcp::connect(at, listener.value, target, limited.mailbox, responders);
+            check(tcp::reply(excessive.value) == std::pair<int, std::string>{502, ""} &&
+                  ::waitpid(limited.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
+                  "hard work or cleanup limit exposed a staged success or unreaped failure");
+        }
+        limited.exited(false);
+    };
+    fails_and_reaps("/?over-budget");
+    fails_and_reaps("/?soft-ignore");
 }
 
 int main(int argc, char** argv) {

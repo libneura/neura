@@ -47,7 +47,7 @@ public:
         std::uint32_t status;
         std::string body;
     };
-    enum class Result { Response, Cancelled, Timeout, Unanswered, Fault };
+    enum class Result { Response, Cancelled, Timeout, Unanswered, Fault, BudgetExhausted };
     struct Outcome {
         Result result;
         std::optional<Reply> response{};
@@ -59,6 +59,8 @@ public:
     ScopedAppRegistry(nvm::Execution& vm, std::uint32_t capacity, SyntheticClock clock)
         : vm_(vm), domain_(next_domain()), slots_(checked_capacity(capacity)), clock_(clock) {
         if (!clock.read && clock.context) throw std::invalid_argument("invalid synthetic App clock");
+        if (clock.read && vm.scoped_app_soft_budget_enabled())
+            throw std::invalid_argument("scoped App budget checkpoints cannot use a synthetic/replay clock");
     }
 
     ScopedAppRegistry(const ScopedAppRegistry&) = delete;
@@ -150,6 +152,13 @@ public:
         require_owner();
         auto* slot = find(receipt.request);
         if (!slot || !can_settle(receipt, *slot, sample_now())) return false;
+        if (receipt.kind != Receipt::Kind::Assign &&
+            vm_.cancel_scoped_app_at_budget_checkpoint(receipt.owner.task, receipt.owner.scope, receipt.sequence)) {
+            // The VM cancellation event owns delivery on the parked receipt.
+            slot->stop = Result::BudgetExhausted;
+            slot->reply.reset();
+            return false;
+        }
         nvm::HostCompletion completion;
         switch (receipt.kind) {
         case Receipt::Kind::Assign:

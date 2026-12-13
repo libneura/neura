@@ -980,6 +980,7 @@ class Execution::State {
     struct ScopedStepBudget {
         std::uint64_t scope = 0;
         std::uint64_t remaining = 0;
+        bool cleanup_open = false;
     };
     using ScopedStepBudgets = std::array<ScopedStepBudget, 8>;
 
@@ -1054,8 +1055,9 @@ public:
 
     void setup_scoped_app_budgets() {
         if (!limits_.scoped_app_request_steps) {
-            if (limits_.scoped_app_receive_import != nvr::absent)
-                throw std::invalid_argument("scoped App Receive ordinal requires a positive request budget");
+            if (limits_.scoped_app_receive_import != nvr::absent || limits_.scoped_app_checkpoint_margin ||
+                limits_.scoped_app_cleanup_steps)
+                throw std::invalid_argument("scoped App checkpoint policy requires a positive request budget");
             return;
         }
 #ifdef NEURA_WASM_RUNTIME
@@ -1073,6 +1075,10 @@ public:
             (*limits_.host_modes)[limits_.scoped_app_receive_import] != 2) {
             throw std::invalid_argument("scoped App step budgets require a private Tier-0 reference run");
         }
+        if (limits_.scoped_app_cleanup_steps >= limits_.scoped_app_request_steps ||
+            limits_.scoped_app_checkpoint_margin > limits_.scoped_app_request_steps - limits_.scoped_app_cleanup_steps ||
+            (limits_.scoped_app_checkpoint_margin && !limits_.scoped_app_cleanup_steps))
+            throw std::invalid_argument("scoped App cleanup reserve or checkpoint margin is outside its request budget");
         // These operations can charge detached steps or outlive the
         // structured receipt; neither belongs to this initial profile.
         using Op = nvr::SchedulerOp;
@@ -1370,6 +1376,20 @@ public:
         return true;
     }
 
+    bool scoped_app_soft_budget_enabled() const { return limits_.scoped_app_cleanup_steps != 0; }
+
+    bool cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence) {
+        if (!scoped_app_soft_budget_enabled() || !scope || scoped_host_request_scope(task, sequence) != scope)
+            return false;
+        const auto& owner = scheduler_->tasks.at(task);
+        if (!owner.cancellable || owner.pending.import == limits_.scoped_app_receive_import) return false;
+        const auto budget = inherited_scoped_budget(scope);
+        if (!budget || budget->scope != scope || budget->cleanup_open ||
+            budget->remaining - limits_.scoped_app_cleanup_steps > limits_.scoped_app_checkpoint_margin)
+            return false;
+        return cancel_scoped_host_task(task, scope);
+    }
+
     bool scoped_host_run_failed() const {
         return limits_.host_scope_tracking && finished_ &&
                (finished_->kind == Event::Kind::Trapped || finished_->status != 0);
@@ -1378,6 +1398,12 @@ public:
     bool cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope) {
         if (shadow_ || !scoped_host_task_live(task, scope) || scheduler_->scopes.at(scope).cancelled) return false;
         cancel_scope(scope);
+        if (scoped_app_soft_budget_enabled()) {
+            if (const auto budget = inherited_scoped_budget(scope); budget && budget->scope == scope) {
+                budget->remaining = std::min(budget->remaining, limits_.scoped_app_cleanup_steps);
+                budget->cleanup_open = true;
+            }
+        }
         return true;
     }
 
@@ -3765,9 +3791,15 @@ private:
     void charge_scoped_app_steps(std::uint64_t cost) {
         const auto budget = inherited_scoped_budget(current_task().context);
         if (!budget) return;
-        if (cost > budget->remaining)
+        if (cost > budget->remaining) {
+            if (budget->cleanup_open)
+                fault(TrapKind::StepLimit, "scoped App cleanup exhausted its " +
+                    std::to_string(limits_.scoped_app_cleanup_steps) + " logical-step reserve");
             fault(TrapKind::StepLimit, std::to_string(limits_.scoped_app_request_steps) +
                                        " logical steps of a scoped App request");
+        }
+        if (!budget->cleanup_open && cost > budget->remaining - limits_.scoped_app_cleanup_steps)
+            fault(TrapKind::StepLimit, "scoped App ordinary work reached the reserved cleanup allowance");
         budget->remaining -= cost;
     }
 
@@ -10720,6 +10752,10 @@ bool Execution::cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope)
 }
 bool Execution::start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence) {
     return state_->start_scoped_app_request_budget(task, sequence);
+}
+bool Execution::scoped_app_soft_budget_enabled() const { return state_->scoped_app_soft_budget_enabled(); }
+bool Execution::cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence) {
+    return state_->cancel_scoped_app_at_budget_checkpoint(task, scope, sequence);
 }
 bool Execution::scoped_host_run_failed() const { return state_->scoped_host_run_failed(); }
 std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->dump_tasks(format); }

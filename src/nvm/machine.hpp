@@ -427,6 +427,9 @@ struct RunLimits {
     std::uint64_t scoped_app_request_steps = 0;
     // Image-local ordinal bound by the embedding's typed Receive ABI.
     std::uint32_t scoped_app_receive_import = nvr::absent;
+    // Parked-checkpoint policy. Cleanup is part of the original hard cap.
+    std::uint64_t scoped_app_cleanup_steps = 0;
+    std::uint64_t scoped_app_checkpoint_margin = 0;
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -747,6 +750,9 @@ public:
     // Disabled budgets are a no-op; enabled budgets require one exact
     // live receipt and never replenish an existing scope's allowance.
     bool start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence);
+    bool scoped_app_soft_budget_enabled() const;
+    // Withhold one exact cancellable non-Receive success before commit.
+    bool cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence);
     bool scoped_host_run_failed() const;
 
     // The portable checkpoint of an isolated browser image at its first

@@ -1115,3 +1115,42 @@ This profile does not qualify composition with the experimental
 persistent-root custody probe. Cancellable operations, external
 write effects, provider-dependent failures, and general parallel
 M6 qualification remain out of scope.
+
+
+### One ordered stream for scoped expiry and ordinary async completion
+
+The private `ScopedAsyncCheckpoint` policy owns one journal or
+replay cursor for both the authoritative VM scope/time records and
+its two-slot owned ordinary host transcript. Held async terminal
+credits consume capacity in that same journal. The stream cannot
+finish normally while a host receipt is live or prepared but not
+delivered. Abandoning either side releases both forms of
+reservation and prevents export. There is no switching between
+independently valid archives.
+
+Admission is limited to Tier-0 reference execution, exact host
+scope tracking, and one ordinary noncancellable overlapping
+`neura.clock.sleep` v1 import. The VM continues to park that call
+through its existing scheduler and returns its copied request.
+Just before delivery, the Execution boundary revalidates the
+exact live task, owning scope, sequence, staged receipt and
+scheduler tick, plus the sanctioned successful void reply. The
+wrapper refuses a wrong delivery before the canonical pending
+map can be consumed. Normal conversion runs as before, followed
+by publication through the one stream. A prepared host terminal
+cannot be bypassed by advancing the VM or clock, and a future
+sample cannot jump an earlier scope deadline (deadline-first at
+a tie for this policy). Committed scope and host samples share a
+nondecreasing virtual-time floor.
+
+The SDK fixture overlaps two standard-provider wait operations
+under virtual time with a parked receiver in an independent timed scope. Its
+archive orders the early host delivery, scope expiry and
+cancellation, then the late host delivery. Replay uses the data
+only. A wrong native delivery order or shape, archive divergence,
+and insufficient compound credit are rejected while checking
+actual pending scopes, receiver queue membership and timer
+registration. The mode explicitly rejects the persistent H1
+custody diagnostic and does not support cancelling a scope that
+contains a parked host call, external effect writes, a public v5
+format, or general parallel M6 qualification.

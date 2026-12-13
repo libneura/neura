@@ -1,4 +1,5 @@
 #include "parallel_trace.hpp"
+#include "parallel_trace_async_host.hpp"
 
 #include "nvm/host.hpp"
 
@@ -362,6 +363,7 @@ std::size_t channel_capacity(std::size_t capacity) {
 ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy)
     : journal_(std::in_place, manifest, channel_capacity(capacity)), policy_(policy) {
     if (allows_clock_checkpoint()) throw InvalidCapture("clock capture requires its explicit typed provider");
+    if (allows_async_checkpoint()) async_.reset(new AsyncHostTranscript(*this, &*journal_, nullptr));
 }
 
 ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity, HostService& clock)
@@ -376,7 +378,34 @@ ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t 
 
 ObservableChannelStream::ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest,
                                                  std::size_t capacity, Policy policy)
-    : gate_(std::in_place, capture, manifest, channel_capacity(capacity)), policy_(policy) {}
+    : gate_(std::in_place, capture, manifest, channel_capacity(capacity)), policy_(policy) {
+    if (allows_async_checkpoint()) async_.reset(new AsyncHostTranscript(*this, nullptr, &*gate_));
+}
+
+ObservableChannelStream::~ObservableChannelStream() = default;
+AsyncHostTranscript& ObservableChannelStream::async_host() {
+    if (!async_) fail("observable stream has no ordinary scoped async coordinator");
+    return *async_;
+}
+
+bool ObservableChannelStream::has_prepared_async_completion() const noexcept {
+    return async_ && async_->prepared_.has_value();
+}
+
+bool ObservableChannelStream::checks_async_completion(std::uint64_t task, std::uint64_t scope,
+                                                      std::uint64_t sequence, std::uint64_t tick) const noexcept {
+    return async_ && attached_ && state_ == State::open && !pending_count_ &&
+           async_->expects_vm_delivery({task, scope, sequence}, tick);
+}
+
+std::uint64_t ObservableChannelStream::prepared_async_sample() const noexcept {
+    return async_ && async_->terminal_ ? async_->terminal_->result : 0;
+}
+void ObservableChannelStream::publish_async_completion() {
+    if (!async_ || pending_count_ || state_ != State::open)
+        fail("invalid mixed async terminal publication");
+    async_->publish_vm_terminal();
+}
 
 void ObservableChannelStream::attach() {
     if (attached_ || state_ != State::open) fail("observable channel stream must belong to exactly one run");
@@ -386,7 +415,7 @@ void ObservableChannelStream::attach() {
 void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> events) {
     using Step = ObservableEvent::Kind;
     constexpr auto no_waiter = std::numeric_limits<std::uint64_t>::max();
-    if (!attached_ || state_ != State::open || pending_count_ || events.empty() || events.size() > pending_.size())
+    if (!attached_ || state_ != State::open || pending_count_ || has_prepared_async_completion() || events.empty() || events.size() > pending_.size())
         fail("observable transaction already active, closed, or over its batch bound");
     const auto& first = events.front();
     if (first.kind == Step::ScopeCancelBatch) {
@@ -404,7 +433,8 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
             fail("unsupported compound observable commitment");
         const auto& second = events[1];
         if (second.kind != Step::ScopeCancel || second.actor != first.actor || second.tick != first.tick ||
-            second.result != first.channel || second.waiter == no_waiter)
+            second.result != first.channel || second.waiter == no_waiter ||
+            (async_ && first.result < std::max(mixed_scope_sample_, async_->last_sample_)))
             fail("unsupported compound observable commitment");
     } else if (first.kind == Step::ClockIntent || first.kind == Step::ClockAnswer ||
                (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline())) {
@@ -502,22 +532,27 @@ void ObservableChannelStream::published() {
             fail("observable stream lost its reserved commitment");
         credits_[i].reset();
     }
+    if (async_ && pending_[0].phase == static_cast<std::uint8_t>(ObservableEvent::Kind::ScopeDeadlineExpire))
+        mixed_scope_sample_ = pending_[0].result;
     pending_count_ = 0;
 }
 
 void ObservableChannelStream::complete(std::uint32_t status) {
-    if (!attached_ || state_ != State::open || pending_count_) fail("observable channel completion has unfinished effects");
+    if (!attached_ || state_ != State::open || pending_count_ || (async_ && !async_->settled()))
+        fail("observable channel completion has unfinished effects");
     if (gate_ ? gate_->finish(status).status != GateStatus::complete : !journal_->finish(status))
         fail("observable channel terminal outcome diverged");
     state_ = State::complete;
+    if (async_) async_->state_ = State::complete;
 }
 
 void ObservableChannelStream::abandon() noexcept {
     if (state_ != State::open) return;
+    state_ = State::incomplete;
+    if (async_) async_->abandon();
     for (auto& credit : credits_) credit.reset();
     pending_count_ = 0;
     if (journal_) journal_->mark_incomplete();
-    state_ = State::incomplete;
 }
 
 std::vector<std::uint8_t> ObservableChannelStream::encode() const {

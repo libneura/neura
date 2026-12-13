@@ -1360,10 +1360,23 @@ public:
             limits_.tier_shadow || tier_shadow_enabled() || limits_.observer || limits_.chooser ||
             limits_.block_observer || limits_.task_dump || limits_.channel_commit_observer ||
             limits_.join_commit_observer || limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
-            limits_.reference_pair_reservation || limits_.host_scope_tracking || limits_.scoped_app_request_steps ||
+            limits_.reference_pair_reservation || limits_.scoped_app_request_steps ||
             limits_.background_heap_release || limits_.verify_background_mark || limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("unsupported observable stream execution profile");
-        if (limits_.observable_stream->allows_clock_checkpoint()) {
+        const bool async = limits_.observable_stream->allows_async_checkpoint();
+        if (limits_.host_scope_tracking != async)
+            throw std::invalid_argument("observable stream requires exact host scope tracking only for ordinary async");
+        if (async) {
+            if (image_.imports.size() != 1 || !limits_.host_modes || limits_.host_modes->size() != 1 ||
+                (*limits_.host_modes)[0] != 1)
+                throw std::invalid_argument("ordinary async checkpoint requires one uncancellable overlapping import");
+            const auto& sleep = image_.imports.front();
+            if (sleep.name != "neura.clock.sleep" || sleep.interface_version != 1 || sleep.parameter_types.size() != 1 ||
+                type(sleep.parameter_types[0]) != nvr::Type{nvr::TypeKind::Signed, 64} ||
+                type(sleep.success_type) != nvr::Type{nvr::TypeKind::Void} ||
+                type(sleep.error_type) != nvr::Type{nvr::TypeKind::Unsigned, 32})
+                throw std::invalid_argument("unsupported ordinary async checkpoint import");
+        } else if (limits_.observable_stream->allows_clock_checkpoint()) {
             if (image_.imports.size() != 1 || limits_.host_modes)
                 throw std::invalid_argument("clock checkpoint requires one synchronous import and no provider mode table");
             const auto& clock = image_.imports.front();
@@ -1541,6 +1554,8 @@ public:
     try
 #endif
     {
+        if (limits_.observable_stream && limits_.observable_stream->has_prepared_async_completion())
+            unsupported_observable("deliver the exact prepared async completion before resuming");
         if (limits_.observable_stream && limits_.observable_stream->failed())
             throw std::invalid_argument("an abandoned observable run cannot resume");
         // A run with a shadow (NEURA_TIER_CHECK=2) runs this loop with its
@@ -1704,6 +1719,8 @@ public:
     try
 #endif
     {
+        if (limits_.observable_stream && limits_.observable_stream->has_prepared_async_completion())
+            unsupported_observable("deliver the exact prepared async completion before resuming");
         if (limits_.observable_stream && limits_.observable_stream->failed())
             throw std::invalid_argument("an abandoned observable run cannot resume");
         if (budget == 0) throw std::invalid_argument("a slice needs a positive step budget");
@@ -2578,6 +2595,29 @@ private:
             frame.initialized[slot] = 1;
         }
         frames.back().block = completion.success ? pending.success_block : pending.error_block;
+    }
+
+    ObservableStream* authorize_observable_async_delivery(std::uint64_t sequence, const HostCompletion& completion) {
+        auto* stream = limits_.observable_stream;
+        if (!stream || !stream->allows_async_checkpoint()) return nullptr;
+        if (!scheduler_ || finished_ || stream->failed() || !completion.success || completion.exit_status ||
+            completion.value != HostValue{})
+            unsupported_observable("unsupported mixed ordinary async completion");
+        const auto pending = scheduler_->requests.find(sequence);
+        if (pending == scheduler_->requests.end() ||
+            !stream->checks_async_completion(pending->second, scoped_host_request_scope(pending->second, sequence),
+                                             sequence, scheduler_->ticks))
+            unsupported_observable("mixed async completion lacks exact pending authority");
+        // Do not let a future-sample answer outrun an independently armed
+        // scope expiry, even when a malformed archive's host pair matches.
+        // This strict profile defines deadline-first at a time tie.
+        const auto sample = stream->prepared_async_sample();
+        if (!sample || sample > INT64_MAX)
+            unsupported_observable("mixed async completion has an invalid virtual sample");
+        if (!scheduler_->deadlines.empty() &&
+            scheduler_->deadlines.begin()->first <= static_cast<std::int64_t>(sample))
+            unsupported_observable("mixed async completion attempted to overtake an earlier scope deadline");
+        return stream;
     }
 
     void deliver(std::uint64_t sequence, const HostCompletion& completion) {
@@ -6903,6 +6943,8 @@ private:
 
     // Expires every timer and scope deadline at or before `now`.
     std::size_t advance_clock(std::int64_t now) {
+        if (limits_.observable_stream && limits_.observable_stream->has_prepared_async_completion())
+            unsupported_observable("deliver the exact prepared async completion before advancing");
         if (limits_.observable_stream && limits_.observable_stream->failed())
             throw std::invalid_argument("an abandoned observable run cannot advance its clock");
         if (!scheduler_ || finished_) return 0;
@@ -11350,7 +11392,8 @@ private:
             }
             Event event;
             event.kind = Event::Kind::HostRequest;
-            auto* const observable = limits_.observable_stream;
+            auto* const observable = limits_.observable_stream && !limits_.observable_stream->allows_async_checkpoint()
+                ? limits_.observable_stream : nullptr;
             event.request.sequence = observable ? sequence_ : sequence_++;
             event.request.import = exit.target;
             auto remaining = limits_.max_heap_cells;
@@ -13393,6 +13436,16 @@ std::uint64_t Execution::peak_pending_requests() const { return state_->peak_pen
 // What enters a run from outside (completions, deliveries, clock readings,
 // callbacks) reaches its shadow too (NEURA_TIER_CHECK=2, tier_shadow.inc).
 void Execution::deliver(std::uint64_t sequence, const HostCompletion& completion) {
+    if (auto* stream = state_->authorize_observable_async_delivery(sequence, completion)) {
+        try {
+            state_->deliver(sequence, completion);
+            if (!stream->failed()) stream->publish_async_completion();
+        } catch (...) {
+            stream->abandon();
+            throw;
+        }
+        return;
+    }
     state_->deliver(sequence, completion);
     if (state_->shadow_) state_->shadow_deliver(sequence, completion);
 }
@@ -13413,6 +13466,8 @@ std::string Execution::location(std::uint32_t function, std::uint32_t block) con
 }
 
 std::optional<Event> Execution::begin_step(GraphStep& step) {
+    if (state_->limits_.observable_stream && state_->limits_.observable_stream->allows_async_checkpoint())
+        state_->unsupported_observable("mixed async checkpoint requires whole reference or slice advancement");
     auto event = state_->begin_step(step);
     if (event && state_->shadow_) state_->shadow_event(*event);
     return event;

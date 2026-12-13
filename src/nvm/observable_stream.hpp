@@ -35,6 +35,12 @@ public:
     // Authorize both records before obtaining the observation or touching
     // the pending frame. Only the owner can publish it after conversion.
     virtual std::uint64_t prepare_clock(const HostRequest&, std::uint64_t task, std::uint64_t tick) = 0;
+    [[nodiscard]] virtual bool allows_async_checkpoint() const noexcept = 0;
+    [[nodiscard]] virtual bool has_prepared_async_completion() const noexcept = 0;
+    [[nodiscard]] virtual bool checks_async_completion(std::uint64_t task, std::uint64_t scope,
+                                                       std::uint64_t sequence, std::uint64_t tick) const noexcept = 0;
+    [[nodiscard]] virtual std::uint64_t prepared_async_sample() const noexcept = 0;
+    virtual void publish_async_completion() = 0;
     // Only the VM authority calls this after publishing the operation.
     virtual void published() = 0;
     virtual void complete(std::uint32_t status) = 0;

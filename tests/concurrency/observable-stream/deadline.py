@@ -1,5 +1,6 @@
 """Build the private virtual-time fixtures in a disposable SDK overlay."""
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ def main():
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument("--clock-restart", action="store_true")
     mode_group.add_argument("--async-sleep", action="store_true")
+    mode_group.add_argument("--mixed-async", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
@@ -26,12 +28,17 @@ def main():
             (bin_dir / "lib").symlink_to(libs, target_is_directory=True)
         stdlib = root / "stdlib"
         shutil.copytree(args.stdlib, stdlib)
-        module = "observable-async-sleep" if args.async_sleep else "observable-deadline-fixture"
-        binding_name = "async-sleep-binding.nra" if args.async_sleep else "deadline-binding.nra"
-        binding = stdlib / f"std/concurrent/{module}.nra"
-        assert not binding.exists(), "test binding may not replace an installed module"
-        shutil.copy2(args.fixtures / binding_name, binding)
-        fixture = "async-sleep" if args.async_sleep else "clock-checkpoint" if args.clock_restart else "deadline"
+        bindings = []
+        if args.async_sleep or args.mixed_async:
+            bindings.append(("observable-async-sleep", "async-sleep-binding.nra"))
+        if not args.async_sleep:
+            bindings.append(("observable-deadline-fixture", "deadline-binding.nra"))
+        for module, name in bindings:
+            binding = stdlib / f"std/concurrent/{module}.nra"
+            assert not binding.exists(), "test binding may not replace an installed module"
+            shutil.copy2(args.fixtures / name, binding)
+        fixture = ("mixed-async-scope" if args.mixed_async else "async-sleep" if args.async_sleep else
+                   "clock-checkpoint" if args.clock_restart else "deadline")
         for mode, flags in (("optimized", []), ("unoptimized", ["--no-optimize"])):
             image = root / f"{fixture}-{mode}.nvr"
             subprocess.run([bin_dir / "neura", "build", *flags, args.fixtures / f"{fixture}.nra", "-o", image],
@@ -39,6 +46,9 @@ def main():
             print(f"{mode}:", flush=True)
             if not args.clock_restart:
                 subprocess.run([args.check, image], check=True, timeout=20)
+                if args.mixed_async:
+                    subprocess.run([args.check, image, "--h1-refusal"], check=True, timeout=20,
+                                   env={**os.environ, "NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"})
                 continue
             archive = root / f"{mode}.checkpoint"
             subprocess.run([args.check, "capture", image, archive], check=True, timeout=20)

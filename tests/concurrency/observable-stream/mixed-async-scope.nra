@@ -1,0 +1,31 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.ObservableDeadlineFixture as virtual_timer;
+import Std.Concurrent.ObservableAsyncSleep as virtual_sleep;
+
+const pause = func(nanos: int64) -> int {
+    return if (virtual_sleep.sleep(nanos)) nanos as int else 0;
+};
+const receive = func(input: channels.Receiver<int>) -> bool {
+    return match (input.receive()) {
+        channels.Received.Cancelled => true,
+        _ => false,
+    };
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let pipe = channels.open<int>(0);
+        scope {
+            let late = spawn pause(29);
+            let early = spawn pause(13);
+            scope {
+                virtual_timer.arm(2, 20);
+                let targeted = spawn receive(pipe[1]);
+                if (!targeted.join()) { return program.ExitCode.Failure; }
+            }
+            if (late.join() != 29 || early.join() != 13) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

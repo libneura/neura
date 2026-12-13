@@ -219,21 +219,31 @@ private:
 // Bounded experimental bridge for the strict VM channel protocol.
 // Neither this interface nor the codec creates providers or an independent
 // scheduler. The same owner invokes it in order for one Execution only.
+class AsyncHostTranscript;
+
 class ObservableChannelStream final : public ObservableStream {
 public:
-    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint };
+    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint, ScopedAsyncCheckpoint };
     ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy = Policy::ChannelsOnly);
     // This overload is capture-only; replay never receives a capability.
     ObservableChannelStream(Manifest manifest, std::size_t capacity, HostService& clock);
     ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest, std::size_t capacity,
                             Policy policy = Policy::ChannelsOnly);
 
+    ~ObservableChannelStream() override;
+    AsyncHostTranscript& async_host();
     void attach() override;
     void prepare_batch(std::span<const ObservableEvent>) override;
-    [[nodiscard]] bool allows_scope_deadline() const noexcept override { return policy_ == Policy::ScopedDeadline || allows_clock_checkpoint(); }
+    [[nodiscard]] bool allows_scope_deadline() const noexcept override { return policy_ == Policy::ScopedDeadline || allows_clock_checkpoint() || allows_async_checkpoint(); }
     [[nodiscard]] bool allows_scope_cancel_batch() const noexcept override { return policy_ == Policy::ScopedCancelBatch || allows_clock_checkpoint(); }
     [[nodiscard]] bool allows_clock_checkpoint() const noexcept override { return policy_ == Policy::ClockCheckpoint; }
     std::uint64_t prepare_clock(const HostRequest&, std::uint64_t task, std::uint64_t tick) override;
+    [[nodiscard]] bool allows_async_checkpoint() const noexcept override { return policy_ == Policy::ScopedAsyncCheckpoint; }
+    [[nodiscard]] bool has_prepared_async_completion() const noexcept override;
+    [[nodiscard]] bool checks_async_completion(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence,
+                                               std::uint64_t tick) const noexcept override;
+    [[nodiscard]] std::uint64_t prepared_async_sample() const noexcept override;
+    void publish_async_completion() override;
     void published() override;
     void complete(std::uint32_t status) override;
     void abandon() noexcept override;
@@ -243,6 +253,7 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> encode() const;
 
 private:
+    friend class AsyncHostTranscript;
     [[noreturn]] void fail(const char*);
     std::optional<Journal> journal_;
     std::optional<Gate> gate_;
@@ -253,6 +264,8 @@ private:
     HostService* clock_ = nullptr;
     State state_ = State::open;
     bool attached_ = false;
+    std::uint64_t mixed_scope_sample_ = 0;
+    std::unique_ptr<AsyncHostTranscript> async_;
 };
 
 } // namespace neura::nvm::parallel_trace

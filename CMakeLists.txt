@@ -1921,6 +1921,17 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-escrow-gc"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/ordinary-escrow-gc/resident.cmake")
         set_tests_properties(nvm-resident-escrow-safepoint PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+        foreach(resident_width 4 8)
+            add_test(NAME nvm-resident-escrow-safepoint-${resident_width} COMMAND ${CMAKE_COMMAND}
+                "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DCHECK=$<TARGET_FILE:neura_ordinary_escrow_gc_test>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/ordinary-escrow-gc/pressure-resident-wide.nra"
+                "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-escrow-gc-${resident_width}"
+                "-DPROBE_WIDTH=${resident_width}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/ordinary-escrow-gc/resident.cmake")
+            set_tests_properties(nvm-resident-escrow-safepoint-${resident_width}
+                PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+        endforeach()
         add_test(NAME nvm-wide-ordinary-escrow-gc COMMAND ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DCHECK=$<TARGET_FILE:neura_ordinary_escrow_gc_test>"

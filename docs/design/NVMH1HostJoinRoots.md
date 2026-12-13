@@ -144,3 +144,13 @@ collector default nor language-level scheduling order changes.
 True parallel managed mutation still requires authoritative
 stack/register root publication, barriers and lifetime validation
 on every participating tier.
+
+The fixture suite qualifies two resident workers with the original
+authority pressure shape and four/eight with a separate matched
+eight-child shape. Its shorter transient allocations preserve the
+same 900-cell ceiling. With eight children, only the parent can
+own an allocating turn while all eight worker slots can be
+physically checked in. All widths compare against the unchanged
+serial reference with that width's own image and the same
+heap, scheduling, and execution limits. This is correctness
+coverage, not parallel GC throughput evidence.

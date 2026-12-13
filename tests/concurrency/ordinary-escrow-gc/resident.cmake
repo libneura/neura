@@ -1,3 +1,6 @@
+if(NOT DEFINED PROBE_WIDTH)
+    set(PROBE_WIDTH 2)
+endif()
 foreach(mode IN ITEMS optimized unoptimized)
     set(flags)
     if(mode STREQUAL "unoptimized")
@@ -8,7 +11,7 @@ foreach(mode IN ITEMS optimized unoptimized)
     if(NOT built EQUAL 0)
         message(FATAL_ERROR "${mode} resident safepoint fixture failed to build: ${built}\n${build_output}\n${build_error}")
     endif()
-    execute_process(COMMAND "${CHECK}" "${IMAGE}-${mode}.nvr" 2 resident
+    execute_process(COMMAND "${CHECK}" "${IMAGE}-${mode}.nvr" "${PROBE_WIDTH}" resident
         RESULT_VARIABLE checked OUTPUT_VARIABLE check_output ERROR_VARIABLE check_error TIMEOUT 30)
     if(NOT checked EQUAL 0)
         message(FATAL_ERROR "${mode} resident safepoint fixture failed: ${checked}\n${check_output}\n${check_error}")

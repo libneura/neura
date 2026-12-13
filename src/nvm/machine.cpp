@@ -460,6 +460,13 @@ public:
         // Setting up an execution is part of loading for --tier-stats.
         time_as(TierTimes::Category::Load);
 #ifndef NEURA_WASM_RUNTIME
+        if (const auto* mode = std::getenv("NEURA_VERIFY_VM_ROOTS"); mode && std::string_view(mode) == "1") {
+            if (item_ || limits_.parallel_workers != 1 || limits_.graph_device ||
+                limits_.tier_shadow || tier_shadow_enabled() || tier_check_enabled()) {
+                throw std::invalid_argument("NEURA_VERIFY_VM_ROOTS requires a serial interpreter without device or shadow execution");
+            }
+            verify_vm_roots_ = true;
+        }
         if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1")
             heap_.prefetch_handle_pages(limits_.max_handles);
         if (!item_ && !limits_.tier_shadow) {
@@ -516,6 +523,9 @@ public:
         // the platform cannot run it.
         if (tier2_) {
             const auto mode = jit::combine(limits_.jit, jit::environment_mode());
+            if (verify_vm_roots_ && mode == jit::Mode::On) {
+                throw std::invalid_argument("NEURA_VERIFY_VM_ROOTS requires --jit=off and NEURA_TIER3=off");
+            }
             const auto available = jit::availability(mode);
             if (!available.error.empty()) throw std::invalid_argument(available.error);
             jit_ = available.enabled;
@@ -541,6 +551,9 @@ public:
                 off = !tier_->machine_code() ? tier_->machine_code_off() : "native code is off (--jit=off or NEURA_JIT=off)";
             }
             tier_->note_native(tier3_native_, off);
+        }
+        if (verify_vm_roots_ && (jit_ || tier3_)) {
+            throw std::invalid_argument("NEURA_VERIFY_VM_ROOTS requires --jit=off and NEURA_TIER3=off");
         }
 #endif
     }
@@ -2254,11 +2267,55 @@ private:
     }
 
 #ifndef NEURA_WASM_RUNTIME
+    // Diagnostic-only root publication. The ordinary root walk remains
+    // authoritative; the check compares its frame TracePlans to a direct
+    // scan, then compares an immutable reachability walk against real sweep.
+    // Never retain Heap::Ref, region slots, or frame addresses in the packet.
+    // This assumes materialized interpreter frames and serial heap ownership.
+    // Native/JIT/AOT participation needs per-safepoint stack/register maps,
+    // materialized inlined/temporary roots and pending return/exception state,
+    // plus a release/acquire handoff for runtime-owned continuations. Pending
+    // host results remain host data until conversion; any future provider that
+    // retains managed handles must publish and retire them independently.
+    struct VerifyRoot {
+        std::uint64_t handle;
+        std::uint32_t heap_type;
+        EntryKind kind;
+    };
+    struct RootAudit {
+        std::vector<VerifyRoot> published;
+        std::vector<std::uint64_t> expired;
+        std::vector<std::uint64_t> expected_survivors;
+        std::size_t parked_frames = 0;
+    };
+
+    void verify_frame_root_plan(const FrameStack& frames) {
+        // Independent direct scan of initialized typed slots. Traverse
+        // without allocating a second root array for large sparse frames.
+        std::size_t frame = 0;
+        std::size_t slot = 0;
+        const auto direct_root = [&]() -> std::optional<std::uint64_t> {
+            for (; frame < frames.size(); ++frame, slot = 0) {
+                const auto& types = image_.functions[frames.header(frame).function].frame_types;
+                for (; slot < types.size(); ++slot) {
+                    if (frames.initialized(frame)[slot] && nvr::is_reference(type(types[slot]).kind))
+                        return frames.slots(frame)[slot++];
+                }
+            }
+            return std::nullopt;
+        };
+        visit_frame_roots(frames, [&](std::uint64_t handle) {
+            if (direct_root() != handle) throw std::logic_error("VM root audit: frame TracePlan mismatch");
+        });
+        if (direct_root()) throw std::logic_error("VM root audit: initialized reference missing from TracePlan");
+    }
+
     // Copy a bounded epoch, never lend mutable heap storage to the helper.
     // Limits bound copied data and visitor calls, not the time spent scanning
     // tables of scalar slots that the typed visitor skips.
     std::shared_ptr<const detail::MarkSnapshot> capture_mark_snapshot(
-        std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+        RootAudit* audit = nullptr) {
         using Snapshot = detail::MarkSnapshot;
         struct BudgetExhausted {};
         auto snapshot = std::make_shared<Snapshot>();
@@ -2268,6 +2325,18 @@ private:
             visit_roots(temporary_roots, allocation, [&](std::uint64_t handle) {
                 if (++root_visits > Snapshot::max_roots) throw BudgetExhausted{};
                 if (handle != 0) snapshot->roots.push_back(handle);
+                // Root IDs are immutable, monotonically minted handles.
+                // Legal expired aliases are recorded as absent, never
+                // upgraded to published roots or expected survivors.
+                if (audit && handle != 0) {
+                    if (const auto ref = heap_.find(handle)) {
+                        audit->published.push_back({handle, heap_.type(ref), heap_.kind(ref)});
+                    } else if (handle <= heap_.last_handle()) {
+                        audit->expired.push_back(handle);
+                    } else {
+                        throw std::logic_error("VM root audit: root metadata names an unissued heap handle");
+                    }
+                }
             });
             for (std::uint64_t h = heap_.next_live(0); h; h = heap_.next_live(h)) {
                 if (snapshot->nodes.size() == Snapshot::max_handles) return nullptr;
@@ -2289,6 +2358,53 @@ private:
             return nullptr;
         }
         return snapshot;
+    }
+
+    RootAudit gather_root_audit(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        RootAudit audit;
+        verify_frame_root_plan(frames_);
+        if (scheduler_) {
+            for (const auto& [id, task] : scheduler_->tasks) {
+                const auto& frames = task.continuation.suspended();
+                verify_frame_root_plan(frames);
+                if (task.state != TaskState::Runnable && task.state != TaskState::Running &&
+                    task.state != TaskState::Finished)
+                    audit.parked_frames += frames.size();
+            }
+        }
+        // Root source selection (constants, initialized globals/frames,
+        // regions/static handles, task results/waits/select/stashes, timers,
+        // caller temporaries and unpublished Builder edges) is shared with
+        // mark_reachable(). Heap/layout and scheduler-object edges are shared
+        // too. Only the frame-slot scan and reachability algorithm are
+        // independent: this cannot detect a missing non-frame source or edge
+        // in both collectors. Pending host results remain unmanaged data.
+        const auto snapshot = capture_mark_snapshot(temporary_roots, allocation, &audit);
+        if (!snapshot) throw std::runtime_error("VM root audit: root/graph verification capacity exceeded");
+        audit.expected_survivors = snapshot->reachable();
+        return audit;
+    }
+
+    void check_root_audit(const RootAudit& audit) {
+        for (const auto& root : audit.published) {
+            const auto found = heap_.find(root.handle);
+            if (!found || heap_.type(found) != root.heap_type || heap_.kind(found) != root.kind)
+                throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
+        }
+        for (const auto handle : audit.expired) {
+            if (heap_.find(handle))
+                throw std::logic_error("VM root audit: a previously expired root reappeared after sweep");
+        }
+        auto expected = audit.expected_survivors.begin();
+        for (auto live = heap_.next_live(0); live; live = heap_.next_live(live)) {
+            if (expected == audit.expected_survivors.end() || *expected++ != live)
+                throw std::logic_error("VM root audit: sweep survivors disagree with independent reachability");
+        }
+        if (expected != audit.expected_survivors.end())
+            throw std::logic_error("VM root audit: sweep reclaimed a reachable object");
+        std::fprintf(stderr, "VM root audit: roots=%zu survivors=%zu parked_frames=%zu expired_roots=%zu\n",
+                     audit.published.size(), audit.expected_survivors.size(), audit.parked_frames,
+                     audit.expired.size());
     }
 
     void finish_mark_probe(bool wait) {
@@ -2322,6 +2438,8 @@ private:
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
+        std::optional<RootAudit> root_audit;
+        if (verify_vm_roots_) root_audit.emplace(gather_root_audit(temporary_roots, allocation));
         auto snapshot = prepare_mark_probe(temporary_roots, allocation);
 #endif
         TierTimes::Clock::time_point phase_start{};
@@ -2356,6 +2474,9 @@ private:
             remove_live_cells(cells);
         }, background_release);
         if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
+#ifndef NEURA_WASM_RUNTIME
+        if (root_audit) check_root_audit(*root_audit);
+#endif
         if (times_ && retired != 0) times_->retired_bytes(retired);
         // A soft cell is not a root: one that nothing reaches is swept, and
         // its registration goes with it. Handles are never reused.
@@ -6060,6 +6181,7 @@ private:
     Heap heap_;
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::MarkProbe> mark_probe_;
+    bool verify_vm_roots_ = false;
     std::optional<detail::GcJournal> gc_journal_;
 #endif
     std::uint64_t initial_handles_ = 0;

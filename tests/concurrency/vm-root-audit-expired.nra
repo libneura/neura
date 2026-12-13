@@ -1,0 +1,32 @@
+// Verification-only fixture: explicit destruction leaves a borrowed owner
+// with an expired handle. Collect while the caller retains an aliased handle;
+// it must not cause the collector to regard it as a surviving object.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Owner = class (
+    export let value: int = 37;
+);
+
+const churn = func() -> void {
+    let count: int = 0;
+    for (let i: int = 0; i < 1000; i++) {
+        let garbage = "temporary " + i.to_string();
+        count += garbage.byte_length;
+    }
+    console.print_line(count.to_string());
+};
+
+const use_after_collection = func(a: &int, owner: Owner) -> void {
+    destroy owner;
+    churn();
+    console.print_line(a.to_string());
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let owner = new Owner();
+        use_after_collection(&owner.value, owner);
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,61 @@
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Core.Int32 as integers;
+import Std.Text.Strings as strings;
+import Std.Program as program;
+import W3.FanoutRoutes as fanout;
+import W4.DigestRoutes as digest;
+import W8.PrivateRoutes as private_api;
+import W9.StreamRoutes as streaming;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let MixedService = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> {
+        last a = fanout.origin(context, "w3.port0");
+        last b = fanout.origin(context, "w3.port1");
+        last c = fanout.origin(context, "w3.port2");
+        last alpha = private_api.key(context, "alpha");
+        last beta = private_api.key(context, "beta");
+        last auditor = private_api.key(context, "auditor");
+        if (a == "" || b == "" || c == "" || !private_api.keys_valid(alpha, beta, auditor)) {
+            return Result<Unit>.Err(errors.custom("w10.configuration", "local endpoints and throwaway W8 keys required"));
+        }
+        return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> {
+            last path = request.path;
+            if (path == "/digest") {
+                return digest.digest(request);
+            }
+            if (path == "/private") {
+                return private_api.route(request, alpha, beta, auditor);
+            }
+            if (path == "/ok" || path == "/fail" || path == "/slow" || path == "/mixed" || path == "/corrupt") {
+                return fanout.route(a, b, c, request);
+            }
+            if (path == "/stream" || path == "/early" || path == "/ping") {
+                return streaming.route(request);
+            }
+            if (path == "/info") {
+                return info(request);
+            }
+            return Result<app.Response>.Ok(app.json(404, "{\"error\":\"missing\"}"));
+        }));
+    };
+
+    let info = func(request: app.Request) -> Result<app.Response> {
+        if (request.method != "GET" || !strings.starts_with(request.query, "n=")) {
+            return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+        }
+        last n = match (integers.parse(request.query.slice(2, request.query.byte_length))) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => -1,
+        };
+        if (n < 0 || n > 999999999 || request.query != "n=" + n.to_string()) {
+            return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+        }
+        return Result<app.Response>.Ok(app.json(200, "{\"method\":\"GET\",\"query\":\"" + request.query
+            + "\",\"client\":\"" + request.client + "\",\"id\":\"" + request.request_id + "\"}"));
+    };
+);

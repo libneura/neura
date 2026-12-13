@@ -1,0 +1,20 @@
+{
+  "profile": "W10-http1-mixed-isolated-soak-v1",
+  "endpoint": "one service address, numeric loopback only",
+  "rate_per_second": 10,
+  "duration_seconds": 86400,
+  "gauge_every_seconds": 60,
+  "gauge_jitter_seconds": 2,
+  "report_window_seconds": 900,
+  "warmup_seconds": 120,
+  "request_deadline_ms": 1000,
+  "p99_ms": 200,
+  "failure_fraction_exclusive": 0.001,
+  "reconnect_policy": "one planned connection per arrival, no retries or replacement arrivals",
+  "tail_reference_seconds": 3600,
+  "max_retained_memory_increase_bytes": 67108864,
+  "max_retained_fd_increase": 16,
+  "max_retained_process_increase": 8,
+  "max_queue_depth": 64,
+  "min_generator_headroom_ratio": 1.5
+}

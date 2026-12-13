@@ -1,0 +1,48 @@
+import Std.App as app;
+import Std.Core.Int32 as integers;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as clocks;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let StreamRoutes = module (
+    export let serve = func(context: app.Context) -> Result<Unit> =>
+        context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> => route(request)));
+
+    export let route = func(request: app.Request) -> Result<app.Response> {
+        if (request.method == "GET" && request.path == "/ping" && request.query == "" && request.body.length == 0) {
+            return Result<app.Response>.Ok(app.json(200, "{\"ok\":true}"));
+        }
+        last n = match (integers.parse(request.query)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => -1,
+        };
+        last early = request.path == "/early";
+        if (request.method != "GET" || request.body.length != 0 || (request.path != "/stream" && !early)
+            || n < 1 || n > 2048 || request.query != n.to_string()) {
+            return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+        }
+        last fields: List<(string, string)> = new([("Content-Type", "application/octet-stream")]);
+        return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> =>
+            produce(writer, n, early)));
+    };
+
+    let produce = func(writer: app.BodyWriter, n: int32, early: bool) -> Result<Unit> {
+        last block: List<uint8> = new;
+        for (let index = 0; index < 4096; index++) {
+            block.append((index % 251) as uint8);
+        }
+        for (let index = 0; index < n; index++) {
+            block[0] = ((index >> 24) & 255) as uint8;
+            block[1] = ((index >> 16) & 255) as uint8;
+            block[2] = ((index >> 8) & 255) as uint8;
+            block[3] = (index & 255) as uint8;
+            writer.write(block)?;
+            if (early && index == 0 && n > 1) {
+                last clock = new clocks.SystemClock();
+                clock.sleep(durations.of_millis(250))?;
+            }
+        }
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);

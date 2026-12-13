@@ -82,10 +82,9 @@ public final class TomcatPrivate extends HttpServlet {
         resp.getOutputStream().write(bytes);
     }
 
-    public static void main(String[] args) throws Exception {
-        if (args.length != 5) throw new IllegalArgumentException("port maxConnections backlog instance syntheticKeysFile");
+    static TomcatPrivate fromKeys(Path keyFile) throws IOException {
         var properties = new Properties();
-        try (var input = Files.newInputStream(Path.of(args[4]))) {
+        try (var input = Files.newInputStream(keyFile)) {
             properties.load(input);
         }
         var keys = new java.util.HashMap<String, byte[]>();
@@ -100,6 +99,11 @@ public final class TomcatPrivate extends HttpServlet {
             }
             keys.put(user, key);
         }
-        TomcatInfo.run(new TomcatPrivate(keys), "/*", args);
+        return new TomcatPrivate(keys);
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 5) throw new IllegalArgumentException("port maxConnections backlog instance syntheticKeysFile");
+        TomcatInfo.run(fromKeys(Path.of(args[4])), "/*", args);
     }
 }

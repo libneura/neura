@@ -103,13 +103,17 @@ public final class TomcatFanout extends HttpServlet {
         resp.getOutputStream().write(body);
     }
 
-    public static void main(String[] args) throws Exception {
-        if (args.length != 7) throw new IllegalArgumentException("port maxConnections backlog instance port0 port1 port2");
+    static TomcatFanout fromPorts(String[] args, int offset) {
         int[] ports = new int[3];
         for (int i = 0; i < 3; i++) {
-            ports[i] = Integer.parseInt(args[4 + i]);
+            ports[i] = Integer.parseInt(args[offset + i]);
             if (ports[i] < 1 || ports[i] > 65535) throw new IllegalArgumentException("invalid fixture port");
         }
-        TomcatInfo.run(new TomcatFanout(ports), "/*", args);
+        return new TomcatFanout(ports);
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 7) throw new IllegalArgumentException("port maxConnections backlog instance port0 port1 port2");
+        TomcatInfo.run(fromPorts(args, 4), "/*", args);
     }
 }

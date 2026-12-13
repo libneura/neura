@@ -249,3 +249,7 @@ as separate decision classes.
 [W9 chunked streaming](w9/README.md) verifies ordered payload blocks
 and paced readers over loopback. Its matched profile requires
 accounting for buffering, both reader classes and bounded cleanup.
+
+[W10 mixed-service soak](w10/README.md) composes the synthetic routes on
+one listener, with a bounded localhost smoke and a separately authorized
+24-hour evidence plan and auditor, not a sustained traffic generator.

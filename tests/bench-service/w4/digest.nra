@@ -1,52 +1,7 @@
 import Std.App as app;
-import Std.Crypto.Hash.Sha2 as sha2;
 import Std.Program as program;
-import Std.Encoding.Hex as hex;
-import * from Std.Core.Result;
-import * from Std.Core.Unit;
+import DigestRoutes as routes;
 
-let DigestServer = module:program.Entry (
-    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
-
-    let serve = func(context: app.Context) -> Result<Unit> =>
-        context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> => digest(request)));
-
-    let invalid = func -> Result<app.Response> => Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
-
-    let digest = func(request: app.Request) -> Result<app.Response> {
-        if (request.path != "/digest" || request.method != "POST" || request.query != ""
-            || request.body.length == 0 || request.body.length > 4096) {
-            return invalid();
-        }
-        last packed: List<uint8> = new;
-        let value: uint32 = 0;
-        let digits = 0;
-        let count = 0;
-        for (let octet in request.body) {
-            if (octet == 10) {
-                if (digits == 0 || count >= 128) {
-                    return invalid();
-                }
-                packed.append((value >> 24) as uint8);
-                packed.append(((value >> 16) & 255) as uint8);
-                packed.append(((value >> 8) & 255) as uint8);
-                packed.append((value & 255) as uint8);
-                count++;
-                value = 0;
-                digits = 0;
-            } else {
-                if (octet < 48 || octet > 57 || digits >= 9 || (digits > 0 && value == 0)) {
-                    return invalid();
-                }
-                value = value * 10 + ((octet as uint32) - 48);
-                digits++;
-            }
-        }
-        if (digits != 0 || count == 0) {
-            return invalid();
-        }
-        last hash = hex.encode(sha2.sha256(packed));
-        return Result<app.Response>.Ok(app.json(200, "{\"count\":" + count.to_string()
-            + ",\"sha256\":\"" + hash + "\"}"));
-    };
+let Digest = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(routes.serve);
 );

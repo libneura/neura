@@ -21,7 +21,9 @@ namespace neura::nvm {
 // Fixed worker indices. Before destroying the wrapper, the caller must
 // quiesce/join every entrant, mutator and collector API call. A previously
 // acquired Collection may outlive the wrapper; the caller must still retain
-// the heap and published roots until it is done. This is not integrated into NVM.
+// the heap and published roots until it is done. The VM uses this in
+// opt-in rooted reference-authority diagnostics; this does not support
+// general parallel managed mutation.
 class MutatorRendezvous {
     struct SharedState;
 

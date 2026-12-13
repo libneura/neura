@@ -18,7 +18,7 @@ namespace neura::nvm::parallel_trace {
 // Experimental internal v5 envelope. No CLI support, scheduler integration,
 // provider dispatch, or semantic replay. A compatible caller supplies stable
 // identities and validates operations before committing.
-enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit, scheduler, channel_commit, select_commit, scoped_receipt };
+enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit, scheduler, channel_commit, select_commit, scoped_receipt, join_commit };
 // Stable site codes within Kind::scheduler; VM observer enum values,
 // source positions, and diagnostic strings are intentionally not on wire.
 enum class SchedulerEvent : std::uint8_t {
@@ -28,6 +28,10 @@ enum class ChannelEvent : std::uint8_t {
     buffered_send = 1, buffered_receive = 2, handoff_send = 3, handoff_receive = 4,
     cancelled_send = 5, cancelled_receive = 6,
 };
+// Private signed i32 plain join profile. The operation's task is the
+// receiving parent, object its completed child, site the spawning scope,
+// occurrence the profile's logical event ordinal, input the scheduler tick.
+enum class JoinEvent : std::uint8_t { parked = 1, immediate };
 // Internal shared-heap App profile. Object is the actual VM owning scope,
 // task is the issuer, occurrence is the VM host sequence, input is the
 // logical request ordinal, result packs tick and typed outcome.

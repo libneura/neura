@@ -3,9 +3,11 @@
 #include "nvm/parallel_trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/format.hpp"
+#include "util/sha256.hpp"
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -120,18 +122,28 @@ void same(const Output& a, const Output& b) {
           "worker join wake outlived its exact return");
 }
 
-// The typed journal covers actual authoritative task lifecycle events,
-// not discarded native work or an arbitrary provider transcript.
+// Record live authoritative observations in order. No events are recovered
+// from printed output, displaced frame slots, or the worker's proposal.
 namespace pt = nvm::parallel_trace;
-std::vector<pt::Operation> typed_operations(const Output& out) {
-    std::vector<pt::Operation> operations;
-    for (const auto& [kind, tick, id, other, detail, where] : out.events) {
-        (void)detail;
-        (void)where;
+constexpr std::size_t join_capacity = 512;
+
+class LiveJoin final : public nvm::TaskObserver, public nvm::JoinCommitObserver, public nvm::HostService {
+public:
+    explicit LiveJoin(pt::Journal& journal, std::size_t capacity = join_capacity) {
+        tickets_.reserve(capacity);
+        for (std::size_t i = 0; i < capacity; ++i) {
+            auto reservation = journal.reserve();
+            check(reservation.has_value(), "could not reserve join capture before execution");
+            tickets_.push_back(std::move(*reservation));
+        }
+    }
+    explicit LiveJoin(pt::Gate& gate) : gate_(&gate) {}
+
+    void event(const nvm::TaskEvent& e) override {
         using Event = nvm::TaskEvent::Kind;
         using Site = pt::SchedulerEvent;
-        std::optional<Site> site;
-        switch (kind) {
+        Site site;
+        switch (e.kind) {
         case Event::Spawn: site = Site::spawn; break;
         case Event::Start: site = Site::start; break;
         case Event::Park: site = Site::park; break;
@@ -139,35 +151,223 @@ std::vector<pt::Operation> typed_operations(const Output& out) {
         case Event::Finish: site = Site::finish; break;
         case Event::Cancel: site = Site::cancel_scope; break;
         case Event::DeadlineExpired: site = Site::deadline; break;
-        default: break;
+        case Event::HostRequest:
+        case Event::HostCompletion: return; // Captured by the sole synthetic binding.
+        default: throw pt::InvalidCapture("unsupported operation in typed join fixture");
         }
-        if (site) operations.push_back({id, static_cast<std::uint64_t>(*site), operations.size(),
-                                       other, tick, 0, pt::Kind::scheduler, 0});
+        emit({e.task, static_cast<unsigned>(site), used_, e.other, e.tick, 0, pt::Kind::scheduler, 0});
     }
-    return operations;
+
+    void committed(const nvm::JoinCommit& e) override {
+        using Kind = nvm::JoinCommit::Kind;
+        if (e.kind == Kind::Unsupported) throw pt::InvalidCapture("typed join requires signed i32");
+        const auto phase = e.kind == Kind::Parked ? pt::JoinEvent::parked : pt::JoinEvent::immediate;
+        emit({e.parent, e.scope, used_, e.child, e.tick, e.value, pt::Kind::join_commit,
+              static_cast<std::uint8_t>(phase)});
+        ++joins;
+        if (e.kind == Kind::Parked) ++parked;
+    }
+
+    const nvm::HostSignature& signature() const override { return signature_; }
+    nvm::HostCompletion invoke(const nvm::HostRequest& request) override {
+        // Virtual console: validate the actual typed call at its boundary.
+        // No delegate, sink, syscalls, output or unbounded data is reachable.
+        const auto& text = request.arguments.at(0).bytes;
+        std::int32_t value = 0;
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (result.ec != std::errc{} || result.ptr != text.data() + text.size() ||
+            value < -7 || value > 26 || text != std::to_string(value) ||
+            request.arguments.size() != 1 || calls >= 12) throw pt::InvalidCapture("unsupported virtual join console");
+        emit({0, 1, request.sequence, 0, calls++, static_cast<std::uint32_t>(value), pt::Kind::intent, 0});
+        return nvm::HostCompletion::ok();
+    }
+
+    void release() { tickets_.clear(); }
+    unsigned joins = 0, parked = 0, calls = 0;
+private:
+    void emit(const pt::Operation& op) {
+        if (gate_) {
+            auto decision = gate_->commit(op);
+            if (decision.status != pt::GateStatus::committed)
+                throw pt::InvalidCapture("live join diverged at event " + std::to_string(decision.sequence));
+        } else if (used_ == tickets_.size() || !tickets_[used_].commit([&]() noexcept { return op; })) {
+            throw pt::InvalidCapture("typed join archive incomplete");
+        }
+        ++used_;
+    }
+    const nvm::HostSignature signature_{"neura.console.write_line", 1, {{nvr::TypeKind::Text, 0, 0}},
+        {nvr::TypeKind::Void, 0, 0}, {nvr::TypeKind::Unsigned, 32, 0}};
+    pt::Gate* gate_ = nullptr;
+    std::vector<pt::Journal::Ticket> tickets_;
+    std::size_t used_ = 0;
+};
+
+struct JoinProfile {
+    unsigned quantum, scenario;
+    bool alternate;
+};
+
+pt::Manifest manifest(std::span<const std::uint8_t> bytes, JoinProfile profile) {
+    util::Sha256 hash;
+    hash.update("internal live NVM signed i32 join profile v1; reference Tier 0; 100000 steps; virtual console");
+    hash.update(bytes);
+    hash.update(std::array{static_cast<std::uint8_t>(profile.quantum), static_cast<std::uint8_t>(profile.scenario),
+                           static_cast<std::uint8_t>(profile.alternate)});
+    return hash.finish();
 }
 
-void typed_parity(const Output& serial, const Output& workers) {
-    const auto before = typed_operations(serial);
-    const auto after = typed_operations(workers);
-    check(before == after && !before.empty(), "typed scheduler operations differ");
-    const pt::Manifest test_manifest{0x4a, 0x4f, 0x49, 0x4e};
-    const auto archive = [&](const auto& ops) {
-        pt::Journal journal(test_manifest, ops.size());
-        for (const auto& op : ops) {
-            auto reservation = journal.reserve();
-            check(reservation && reservation->commit([&]() noexcept { return op; }),
-                  "typed lifecycle capture failed");
+std::uint64_t typed_run(const nvr::Image& image, JoinProfile p, LiveJoin& audit,
+                        nvm::ScalarPairEvidence* evidence = nullptr) {
+    nvm::HostRegistry providers;
+    providers.add(audit);
+    if (image.imports.size() != 1) throw pt::InvalidCapture("join fixture requires exactly one typed virtual import");
+    using Op = nvr::SchedulerOp;
+    for (const auto& fn : image.functions) for (const auto& b : fn.blocks) for (const auto& e : b.exits)
+        if (e.kind == nvr::ExitKind::Scheduler && (e.scheduler == Op::Select || e.scheduler == Op::ParallelStart ||
+            e.scheduler == Op::ParallelFinish || e.scheduler == Op::TimerOpen || e.scheduler == Op::TimerWait ||
+            e.scheduler == Op::ScopeSetDeadline || nvr::is_request_operation(e.scheduler)))
+            throw pt::InvalidCapture("unrepresented select, clock or asynchronous join fixture operation");
+    if (image.native_library || !image.callbacks.empty()) throw pt::InvalidCapture("native join fixture is unsupported");
+    auto limits = settings(p.quantum, 100'000);
+    Alternate alternate;
+    limits.chooser = p.alternate ? &alternate : nullptr;
+    limits.observer = &audit;
+    limits.join_commit_observer = &audit;
+    limits.tier_check_off = "internal live typed join oracle";
+    limits.scalar_pair_evidence = evidence;
+    const std::array<std::string, 3> args{"cancel", "overflow", "again"};
+    class NoClock final : public nvm::TaskClock {
+        std::int64_t now() override { return 0; }
+        void wait_until(std::int64_t) override { throw pt::InvalidCapture("unexpected join fixture wait"); }
+        bool virtual_time() const override { return true; }
+    } clock;
+    const auto result = nvm::run(image, nvm::bind(image, providers), std::span(args).first(p.scenario), limits, &clock);
+    if (!result.completed) {
+        const auto status = nvm::exit_status(result.trap);
+        if (p.scenario == 2 && status == 136) return 136;
+        throw pt::InvalidCapture("unrepresented join fixture trap");
+    }
+    const bool counts = p.scenario == 3 ? audit.calls == 0 && audit.joins == 2
+                                        : audit.calls == 12 && audit.joins == 12;
+    if (result.status || !counts || p.scenario == 2)
+        throw pt::InvalidCapture("join fixture did not complete all outcomes");
+    return 0;
+}
+
+template<class F> void rejects(F action) {
+    try { action(); } catch (const pt::InvalidCapture&) { return; }
+    throw std::logic_error("altered typed join archive was accepted");
+}
+
+std::vector<std::uint8_t> encode_join(pt::Capture trace) {
+    pt::Journal journal(trace.manifest, trace.events.size());
+    for (const auto& event : trace.events) {
+        auto credit = journal.reserve();
+        check(credit && credit->commit([&]() noexcept { return event.operation; }), "could not seal negative join trace");
+    }
+    check(journal.finish(trace.outcome), "could not finish negative join trace");
+    return journal.encode();
+}
+
+void verify_typed(const nvr::Image& image, std::span<const std::uint8_t> raw) {
+    unsigned archived = 0, accepted_wakes = 0, cancelled = 0, traps = 0, ready_reads = 0;
+    for (const JoinProfile profile : {JoinProfile{1, 0, false}, {1, 1, false}, {5, 0, true}, {1, 2, false}, {1, 3, false}}) {
+        const auto mf = manifest(raw, profile);
+        const auto replay = [&](std::span<const std::uint8_t> bytes, nvm::ScalarPairEvidence* evidence = nullptr) {
+            pt::Gate gate(bytes, mf, join_capacity);
+            LiveJoin audit(gate);
+            check(gate.finish(typed_run(image, profile, audit, evidence)).status == pt::GateStatus::complete,
+                  "typed join replay left unexpected observations");
+            return audit.parked;
+        };
+        std::vector<std::uint8_t> oracle;
+        for (unsigned width : {0U, 1U, 2U, 4U, 8U}) {
+            pt::Journal journal(mf, join_capacity);
+            LiveJoin audit(journal);
+            nvm::ScalarPairEvidence workers;
+            if (width) enable(workers, width);
+            const auto outcome = typed_run(image, profile, audit, width ? &workers : nullptr);
+            audit.release();
+            check(journal.finish(outcome), "typed join capture failed");
+            const auto bytes = journal.encode();
+            if (!width) oracle = bytes;
+            check(bytes == oracle, "worker-compiled join changed signed or ordered archive values");
+            if (width) {
+                if (profile.scenario == 0 && profile.quantum == 1)
+                    check(workers.worker_join_wakes > 0 && audit.parked > 0, "typed archive admitted a vacuous worker join");
+                const auto parked = replay(bytes);
+                nvm::ScalarPairEvidence same_width;
+                enable(same_width, width);
+                check(replay(bytes, &same_width) == parked &&
+                      same_width.worker_join_wakes == workers.worker_join_wakes,
+                      "same-topology replay bypassed the authoritative worker join");
+                accepted_wakes += workers.worker_join_wakes;
+                cancelled += profile.scenario == 1;
+                traps += profile.scenario == 2;
+            }
+            const auto decoded = pt::decode(bytes, mf, join_capacity);
+            archived += decoded.events.size();
+            ready_reads += std::ranges::count_if(decoded.events, [](const auto& event) {
+                return event.operation.kind == pt::Kind::join_commit &&
+                       event.operation.phase == static_cast<unsigned>(pt::JoinEvent::immediate);
+            });
         }
-        check(journal.finish(0), "typed lifecycle could not seal");
-        return journal.encode();
-    };
-    const auto bytes = archive(before);
-    check(bytes == archive(after), "typed scheduler archive bytes differ");
-    pt::Gate replay(bytes, test_manifest, before.size());
-    for (const auto& op : after)
-        check(replay.commit(op).status == pt::GateStatus::committed, "typed scheduler replay diverged");
-    check(replay.finish(0).status == pt::GateStatus::complete, "typed scheduler replay did not finish");
+        if (profile.quantum != 1 || profile.scenario != 0) continue;
+        const auto decoded = pt::decode(oracle, mf, join_capacity);
+        const auto where = std::ranges::find_if(decoded.events, [](const auto& e) {
+            return e.operation.kind == pt::Kind::join_commit &&
+                   e.operation.phase == static_cast<unsigned>(pt::JoinEvent::parked);
+        });
+        check(where != decoded.events.end() && where != decoded.events.begin() && where + 1 != decoded.events.end(),
+              "typed negative fixture needs a parked canonical join");
+        const auto i = static_cast<std::size_t>(where - decoded.events.begin());
+        const auto& finish = (where - 1)->operation;
+        const auto& wake = (where + 1)->operation;
+        check(finish.kind == pt::Kind::scheduler && finish.site == static_cast<unsigned>(pt::SchedulerEvent::finish) &&
+              finish.task == where->operation.object && wake.kind == pt::Kind::scheduler &&
+              wake.site == static_cast<unsigned>(pt::SchedulerEvent::wake) && wake.task == where->operation.task &&
+              wake.input == where->operation.input && finish.input == where->operation.input,
+              "result publication is not between exact child finish and parent wake");
+        for (unsigned alteration = 0; alteration < 9; ++alteration) {
+            auto corrupted = decoded;
+            auto& op = corrupted.events.at(i).operation;
+            switch (alteration) {
+            case 0: ++op.site; break;
+            case 1: ++op.object; break;
+            case 2: ++op.task; break;
+            case 3: ++op.occurrence; break;
+            case 4: ++op.input; break;
+            case 5: op.result ^= 1; break;
+            case 6: op.phase = static_cast<unsigned>(pt::JoinEvent::immediate); break;
+            case 7: std::swap(corrupted.events.at(i), corrupted.events.at(i + 1)); break;
+            case 8: corrupted.events.erase(corrupted.events.begin() + i); break;
+            }
+            const auto bytes = encode_join(std::move(corrupted));
+            rejects([&] { (void)replay(bytes); });
+        }
+
+        auto invalid_shape = decoded;
+        invalid_shape.events[i].operation.result = std::uint64_t{1} << 32;
+        rejects([&] { (void)encode_join(invalid_shape); });
+        auto incompatible = mf;
+        incompatible[0] ^= 1;
+        rejects([&] { (void)pt::Gate(oracle, incompatible, join_capacity); });
+
+        nvm::ScalarPairEvidence stale;
+        enable(stale, 2);
+        stale.verify_reject_first_worker_join = true;
+        check(replay(oracle, &stale) && stale.worker_join_stale_permits > 0,
+              "a stale worker permit did not fall back to the same committed join");
+
+        pt::Journal tiny(mf, 1);
+        LiveJoin short_capture(tiny, 1);
+        rejects([&] { (void)typed_run(image, profile, short_capture); });
+        tiny.mark_incomplete();
+        rejects([&] { (void)tiny.encode(); });
+    }
+    check(ready_reads >= 5, "an immediate join result was not observed at every topology");
+    std::cout << "live typed join archives=25 events=" << archived << " committed worker wakes=" << accepted_wakes
+              << " ready join reads=" << ready_reads << " cancellation cases=" << cancelled << " overflow cases=" << traps << '\n';
 }
 
 void verify(const nvr::Image& image, unsigned width) {
@@ -187,8 +387,6 @@ void verify(const nvr::Image& image, unsigned width) {
                         const auto rejected = run(image, q, cap, width, scenario, alternate, true);
                         same(baseline, rejected);
                         stale += rejected.evidence.worker_join_stale_permits;
-                        typed_parity(baseline, tested);
-                        typed_parity(baseline, rejected);
                     }
                 }
             }
@@ -300,6 +498,7 @@ int main(int argc, char** argv) {
         check(static_cast<bool>(file), "cannot open worker join fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
         const auto image = nvr::load(bytes);
+        verify_typed(image, bytes);
         for (auto width : {1U, 2U, 4U, 8U}) verify(image, width);
         for (auto width : {2U, 4U, 8U}) cancel_at_join_boundary(image, width, false);
         for (auto width : {1U, 2U, 4U, 8U}) cancel_at_join_boundary(image, width, true);

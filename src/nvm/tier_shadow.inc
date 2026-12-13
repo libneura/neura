@@ -201,6 +201,7 @@
         limits.jit = jit::Mode::Off;
         limits.tier_times = nullptr;
         limits.observer = nullptr;
+        limits.join_commit_observer = nullptr;
         limits.block_observer = nullptr;
         limits.task_dump = nullptr;
         limits.schedule = nullptr;

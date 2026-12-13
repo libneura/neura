@@ -773,3 +773,39 @@ archive; neither profile is public, interchangeable, or a general
 parallel or rolling-service replay guarantee. Real client socket timing,
 deployment effects, authentication contents, arbitrary scope capture,
 and recovery after an OS-level process fault remain outside this profile.
+
+### Live signed child results at plain Join commit
+
+The installed-SDK worker-join diagnostic records typed signed i32 child
+results from the actual reference authority, not from console output or
+a subsequent reconstruction of generic task observations. For a parked
+plain join, the authority publishes the observation after validating the
+exact child and writing the parent's suspended result slot, and before
+making that parent runnable. The successful child Finish therefore
+precedes the value and the receiving parent's Wake follows it at the
+same tick. An already finished child's synchronous result read is a
+distinct observation. Worker-returned values, stale permits that fall
+back to the interpreter, and ordinary reference results all pass through
+the same boundary. Lease identity, worker number, and frame addresses
+are not observable.
+
+This separate internal archive binds the exact SDK image, fixture
+inputs, and reference configuration. Each record carries the logical
+parent, child, spawning scope, operation sequence, tick, result bits
+and parked/immediate phase. Replay re-executes the legal authority
+operation and verifies the record before the parent can continue; it
+cannot substitute a value or call a live provider. The only installed
+fixture import is replaced by an in-memory validating virtual console.
+Capture pre-reserves bounded journal space. It cannot export a complete
+archive after exhaustion or an unsupported operation.
+
+The corpus covers ordinary execution, a cancelled parent scope,
+alternate schedule selection and a checked child overflow; true native
+1/2/4/8-worker recordings are checked against workerless and
+corresponding-width re-execution. The test requires an actual
+worker-sourced parked wake, verifies that a deliberately rejected permit
+produces the same authoritative observation, and rejects modified or
+missing values, identities, phases and ordering. It does not qualify
+select arms, managed child results, arbitrary host actions, or general
+parallel replay. The v1–4 trace formats and default execution remain
+unchanged.

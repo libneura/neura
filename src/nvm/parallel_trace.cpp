@@ -39,11 +39,17 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_kind(std::uint8_t kind) {
-    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::scoped_receipt);
+    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::join_commit);
 }
 
 void validate_shape(const Operation& op) {
     if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
+    if (op.kind == Kind::join_commit) {
+        if (!op.site || !op.object || op.object == op.task || op.result > UINT32_MAX ||
+            (op.phase != static_cast<unsigned>(JoinEvent::parked) &&
+             op.phase != static_cast<unsigned>(JoinEvent::immediate))) throw InvalidCapture("invalid scalar join event");
+        return;
+    }
     if (op.kind == Kind::scoped_receipt) {
         const auto code = static_cast<ReceiptResult>(op.result & 0xffU);
         const auto stage = static_cast<ReceiptStage>(op.phase);

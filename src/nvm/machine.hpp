@@ -128,6 +128,22 @@ public:
     virtual void selected(std::uint64_t, std::uint64_t, std::uint32_t, std::uint64_t, std::uint64_t) {}
 };
 
+// Optional internal scalar join evidence. The same canonical authority
+// observes both native-worker sourced and reference results; no pointers,
+// physical slots, lease ids or mutable frames leave the commit boundary.
+struct JoinCommit {
+    enum class Kind : std::uint8_t { Parked = 1, Immediate, Unsupported };
+    Kind kind;
+    std::uint64_t tick, parent, child, scope;
+    std::uint32_t value;
+};
+class JoinCommitObserver {
+public:
+    virtual ~JoinCommitObserver() = default;
+    // Runs after the result write, before any parked parent is made runnable.
+    virtual void committed(const JoinCommit&) = 0;
+};
+
 // Bounds a run enforces. Exhaustion traps at the operation that would exceed
 // the bound, before the allocation, frame, or block it would start.
 // Internal evidence for the native Tier 0 scalar-pair experiment. Only the
@@ -368,6 +384,8 @@ struct RunLimits {
     // Private reference embedding: permit queries of real pending host
     // requests' structured scope. Not part of the image or trace wire.
     bool host_scope_tracking = false;
+    // Internal diagnostic only; do not re-enter the VM from the callback.
+    JoinCommitObserver* join_commit_observer = nullptr;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

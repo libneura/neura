@@ -18,6 +18,16 @@ const requester = func(seed: int) -> int {
 
 export let Main = module : program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
+        if (args.length == 3) {
+            scope {
+                let child = spawn leaf(3);
+                let first = child.join();
+                // This second read cannot park: the first join returned.
+                let again = child.join();
+                if (first != 2 || again != first) { return program.ExitCode.Failure; }
+            }
+            return program.ExitCode.Ok;
+        }
         scope (group) {
             if (args.length == 2) { spawn requester(2147483647); }
             else { spawn requester(0); }

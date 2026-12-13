@@ -5018,6 +5018,9 @@ private:
             const auto& child = child_task(arguments.front());
             if (child.state == TaskState::Finished) {
                 write_result(frame, exit.result_slot, child.result);
+                if (limits_.join_commit_observer)
+                    observe_join(JoinCommit::Kind::Immediate, self, arguments.front(), child.context, child.result_type,
+                                 child.result);
             } else {
                 task.plain_join_wait().register_child(arguments.front(), exit.result_slot);
                 park(TaskState::Joining);
@@ -5517,6 +5520,14 @@ private:
         }
     }
 
+    void observe_join(JoinCommit::Kind kind, std::uint64_t parent, std::uint64_t child, std::uint64_t scope,
+                      std::uint32_t result_type, std::uint64_t value) {
+        const bool supported = result_type != nvr::absent && type(result_type).kind == nvr::TypeKind::Signed &&
+                               type(result_type).width == 32;
+        limits_.join_commit_observer->committed({supported ? kind : JoinCommit::Kind::Unsupported,
+            scheduler_->ticks, parent, child, scope, supported ? static_cast<std::uint32_t>(value) : 0});
+    }
+
     void finish_task(std::uint64_t result) {
         const auto id = scheduler_->current;
 #ifndef NEURA_WASM_RUNTIME
@@ -5582,6 +5593,8 @@ private:
                 // frame at commit. Preserve roots and the Wake event at the
                 // same boundary; a parallel worker must not write this frame.
                 write_result(parent.continuation.suspended().back(), ready->destination, ready->value);
+                if (limits_.join_commit_observer)
+                    observe_join(JoinCommit::Kind::Parked, parent_id, id, scope.id, result_type, ready->value);
                 make_runnable(parent_id, parent);
 #ifndef NEURA_WASM_RUNTIME
                 if (leased_join) ++limits_.scalar_pair_evidence->worker_join_wakes;

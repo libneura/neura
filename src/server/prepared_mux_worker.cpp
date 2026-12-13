@@ -270,7 +270,14 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     if (Clock::now() >= deadline) throw std::runtime_error("prepared worker startup deadline before spawn");
     code = ::posix_spawn(&pid, executable.c_str(), &actions.list, nullptr, argv, env);
     if (code) throw std::system_error(code, std::generic_category(), "spawn prepared worker");
+    // Keep no copy of the child's endpoint while waiting for Ready. An
+    // early child exit must be visible as EOF, not after our deadline.
     (void)::close(child.take());
+    (void)::close(socket_source.take());
+    (void)::close(image_source.take());
+    (void)::close(sealed.take());
+    (void)::close(null_source.take());
+    (void)::close(null.take());
     PreparedMuxProcess worker(host.take(), pid);
     receive_ready(worker.channel_, pid, approved, deadline);
     return worker;

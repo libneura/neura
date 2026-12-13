@@ -1,0 +1,11 @@
+{
+  "profile": "W5-http1-quiescent-epoch-v1",
+  "host": "127.0.0.1",
+  "transport": "HTTP/1.1 persistent channels, one validated application probe at either boundary",
+  "levels": [32, 1000, 10000, 50000, 100000],
+  "measure_idle_ms": 1000,
+  "server_idle_timeout_ms": 10000,
+  "max_probe_timeout_ms": 1000,
+  "failures_allowed": 0,
+  "repetitions": 3
+}

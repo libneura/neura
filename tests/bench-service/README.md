@@ -216,3 +216,7 @@ downstream accounting before a ratio can be reported.
 [W4 parsing and SHA-256](w4/README.md) uses seeded POST bodies, a
 language-independent byte/digest oracle and a CPU/memory-matched
 profile.
+
+[W5 idle transport sockets](w5/README.md) reports a bounded no-traffic
+epoch and checks original socket liveness, full-tree descriptor counts,
+and cgroup memory when separate qualifying resources are visible.

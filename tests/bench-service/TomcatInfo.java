@@ -28,6 +28,10 @@ public final class TomcatInfo extends HttpServlet {
     }
 
     static void run(HttpServlet servlet, String path, String[] args) throws Exception {
+        run(servlet, path, args, 5000);
+    }
+
+    static void run(HttpServlet servlet, String path, String[] args, int idleMs) throws Exception {
         int port = Integer.parseInt(args[0]);
         int maxConnections = Integer.parseInt(args[1]);
         int acceptCount = Integer.parseInt(args[2]);
@@ -46,8 +50,8 @@ public final class TomcatInfo extends HttpServlet {
         protocol.setMaxConnections(maxConnections);
         protocol.setAcceptCount(acceptCount);
         protocol.setMaxKeepAliveRequests(-1);
-        protocol.setConnectionTimeout(5000);
-        protocol.setKeepAliveTimeout(5000);
+        protocol.setConnectionTimeout(idleMs);
+        protocol.setKeepAliveTimeout(idleMs);
 
         var context = server.addContext("", empty.toString());
         Tomcat.addServlet(context, "benchmark", servlet);

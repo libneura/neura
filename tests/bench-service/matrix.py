@@ -83,10 +83,10 @@ def topology(cpus):
     return groups
 
 
-def capture(args):
-    service_path, generator_path = group_paths(args.service_cgroup, args.generator_cgroup)
+def capture_pair(service_cgroup, generator_cgroup, service_pid, generator_pid):
+    service_path, generator_path = group_paths(service_cgroup, generator_cgroup)
     service, generator = group(service_path), group(generator_path)
-    for path, pid in ((service_path, args.service_pid), (generator_path, args.generator_pid)):
+    for path, pid in ((service_path, service_pid), (generator_path, generator_pid)):
         if str(pid) not in get(path, "cgroup.procs").splitlines():
             raise ValueError(f"PID {pid} is not in {path}")
     a, b = set(service["cpus"]), set(generator["cpus"])
@@ -103,7 +103,12 @@ def capture(args):
                 uname=list(platform.uname()), topology=siblings, service=service, generator=generator,
                 service_path=str(service_path), generator_path=str(generator_path),
                 service_inode=service_path.stat().st_ino, generator_inode=generator_path.stat().st_ino)
-    write(args.output, data)
+    return data
+
+
+def capture(args):
+    write(args.output, capture_pair(args.service_cgroup, args.generator_cgroup,
+                                    args.service_pid, args.generator_pid))
 
 
 def digest(path):

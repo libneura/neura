@@ -1,0 +1,40 @@
+import Std.App as app;
+import Std.Core.Int32 as integers;
+import Std.Data.Sql as sql;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let RecordServer = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> => match (context.sql_pool("w2")) {
+        Result.Err(problem) => Result<Unit>.Err(problem),
+        Result.Ok(pool) => context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
+            route(pool, request))),
+    };
+
+    let route = func(pool: sql.Pool, request: app.Request) -> Result<app.Response> {
+        if (request.method != "GET" || request.path != "/record") {
+            return Result<app.Response>.Ok(app.text(400, "invalid request"));
+        }
+        last id = match (integers.parse(request.query)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => -1,
+        };
+        if (id < 0 || id > 65535 || request.query != id.to_string()) {
+            return Result<app.Response>.Ok(app.text(400, "invalid request"));
+        }
+        return match (pool.query_one("SELECT points, balance FROM bench_w2.records WHERE id = $1::int4", id as int64)) {
+            Result.Err(_) => Result<app.Response>.Ok(app.text(500, "database read failed")),
+            Result.Ok(row) => match (row.int64("points")) {
+                Result.Err(_) => Result<app.Response>.Ok(app.text(500, "database read failed")),
+                Result.Ok(points) => match (row.int64("balance")) {
+                    Result.Err(_) => Result<app.Response>.Ok(app.text(500, "database read failed")),
+                    Result.Ok(balance) => Result<app.Response>.Ok(app.json(200, "{\"id\":" + id.to_string()
+                        + ",\"points\":" + points.to_string() + ",\"balance\":" + balance.to_string() + "}")),
+                },
+            },
+        };
+    };
+);

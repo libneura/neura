@@ -1,0 +1,21 @@
+{
+  "workload": "w2",
+  "profile": "W2-http1-pg-point-read-v1",
+  "transport": "HTTP/1.1 keep-alive; numeric loopback; no TLS",
+  "request": "GET /record?<permuted 16-bit integer key>",
+  "database": "dedicated PostgreSQL 18.7 loopback TCP W2 database, indexed lookup of one row",
+  "max_pool_connections": 8,
+  "max_pool_waiting": 64,
+  "pool_acquire_timeout_ms": 1000,
+  "db_statement_timeout_ms": 1000,
+  "warmup_seconds": 120,
+  "measurement_seconds": 900,
+  "request_deadline_ms": 100,
+  "p99_ms": 10,
+  "max_failure_fraction_exclusive": 0.001,
+  "max_generator_dispatch_p99_ms": 0.2,
+  "min_headroom_ratio": 1.5,
+  "rates": [100, 250, 500, 1000, 2000, 4000, 8000],
+  "repetitions": 3,
+  "connections": 64
+}

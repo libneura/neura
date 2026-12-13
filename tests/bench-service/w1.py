@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded open-loop W1 correctness diagnostic. Never produces a competitive score."""
+"""Bounded open-loop W1/W2 correctness diagnostic. Never produces a competitive score."""
 
 import argparse
 from collections import Counter
@@ -10,6 +10,8 @@ import math
 from pathlib import Path
 import re
 import time
+
+from record_contract import record_request, validate_record
 
 SECOND = 1_000_000_000
 LOOPBACK = "127.0.0.1"
@@ -53,10 +55,11 @@ def lane(args, origin, index):
                 time.sleep(remaining / SECOND)
             start = time.monotonic_ns() - origin
             query = f"n={n}"
+            target = record_request(n) if args.workload == "w2" else "/info?" + query
             outcome, identity, status = "backlog_expired", None, None
             if start - due < args.deadline_ms * 1_000_000:
                 try:
-                    connection.request("GET", "/info?" + query, headers={"Accept": "application/json"})
+                    connection.request("GET", target, headers={"Accept": "application/json"})
                     response = connection.getresponse()
                     status = response.status
                     body = response.read(1025)
@@ -64,7 +67,11 @@ def lane(args, origin, index):
                         connection.close()
                         outcome = "incorrect"
                     else:
-                        outcome, identity = validate(status, response.headers.get_content_type(), body, query)
+                        media = response.headers.get_content_type()
+                        if args.workload == "w2":
+                            outcome, identity = validate_record(n, status, media, body, unique_fields)
+                        else:
+                            outcome, identity = validate(status, media, body, query)
                 except TimeoutError:
                     outcome = "timeout"
                     connection.close()
@@ -121,6 +128,7 @@ def summarize(rows, count, rate, deadline_ms):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workload", choices=("w1", "w2"), default="w1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--count", type=int, default=8)
     parser.add_argument("--rate", type=int, default=10, help="scheduled arrivals per second")
@@ -137,7 +145,7 @@ def main():
         rows = sorted((row for job in futures for row in job.result()), key=lambda row: row["n"])
     result = summarize(rows, args.count, args.rate, args.deadline_ms)
     with args.output.open("x", encoding="utf-8") as output:
-        json.dump(dict(profile="W1-smoke-v1", connections=args.connections, deadline_ms=args.deadline_ms,
+        json.dump(dict(profile=f"{args.workload.upper()}-smoke-v1", connections=args.connections, deadline_ms=args.deadline_ms,
                        summary=result, samples=rows), output, indent=2)
     print(json.dumps(result, indent=2))
     return int(result["failure_fraction"] != 0)

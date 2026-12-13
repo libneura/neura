@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan, capture and reduce a versioned W1 sustained loopback matrix."""
+"""Plan, capture and reduce a versioned sustained loopback matrix."""
 
 import argparse
 import hashlib
@@ -114,6 +114,8 @@ def digest(path):
 def plan(args):
     profile = read(args.profile)
     rates = profile["rates"]
+    if profile.get("workload", "w1") not in ("w1", "w2"):
+        raise ValueError("unknown workload")
     if (profile["measurement_seconds"] < 900 or profile["repetitions"] < 3
             or len(rates) < 2 or sorted(set(rates)) != rates or rates[0] <= 0):
         raise ValueError("need at least 900 seconds, three repetitions and two ascending positive loads")
@@ -140,6 +142,11 @@ def plan(args):
                ("neura_start", "java_start", "generator_start", "jdk", "java_framework",
                 "neura_revision", "hardware", "isolation", "generator_method")):
         raise ValueError("missing pinned run settings (see runbook)")
+    if profile.get("workload") == "w2":
+        if not {"postgres", "seed", "image"} <= artifacts.keys():
+            raise ValueError("W2 must pin the PostgreSQL build, seed and Neura image")
+        if not isinstance(settings.get("postgres"), str) or not settings["postgres"].strip():
+            raise ValueError("W2 must pin PostgreSQL settings, resource limits and connection policy")
     slots = []
     for r in range(profile["repetitions"]):
         for i, rate in enumerate(rates):
@@ -165,12 +172,24 @@ def value(mapping, key, minimum=0):
 def assess(manifest, slot, sample, expected_budget):
     profile = manifest["profile"]
     a, b = sample["before"], sample["after"]
+    db = sample.get("database") if profile.get("workload") == "w2" else None
     expected = slot["rate"] * profile["measurement_seconds"]
     if any(sample[key] != slot[key] for key in ("id", "engine", "rate", "repetition")):
         raise ValueError("wrong matrix slot")
     if sample["artifacts"] != manifest["artifacts"]:
         raise ValueError("artifact identity mismatch")
     failures = []
+    if profile.get("workload") == "w2":
+        # Normalized evidence from the independent DB domain; raw host
+        # counters and the resource configuration must still be reviewed.
+        if not isinstance(db, dict) or db.get("eligible") is not True or (
+                db.get("settings") != manifest.get("settings", {}).get("postgres")):
+            failures.append("database control or headroom unverified")
+        else:
+            value(db, "cpu_seconds")
+            value(db, "peak_memory_bytes", minimum=1)
+            if value(db, "max_client_connections", minimum=1) > profile["max_pool_connections"]:
+                failures.append("database connection cap exceeded")
     if (a["boot_id"], a["topology"], budget(a)) != expected_budget or (
             b["boot_id"], b["topology"], budget(b)) != expected_budget:
         failures.append("resource or topology mismatch")
@@ -211,7 +230,7 @@ def assess(manifest, slot, sample, expected_budget):
     return dict(id=slot["id"], failures=failures, goodput=counts["ok"] / duration,
                 service_cpu_seconds_per_success=used_cpu / counts["ok"] if counts["ok"] else None,
                 service_throttled_usec=b["service"]["cpu"]["throttled_usec"] - a["service"]["cpu"]["throttled_usec"],
-                service_peak_bytes=b["service"]["memory_peak"])
+                service_peak_bytes=b["service"]["memory_peak"], **({"database": db} if db is not None else {}))
 
 
 def reduce(manifest, samples):
@@ -238,8 +257,11 @@ def reduce(manifest, samples):
             # Conservative minimum among repetitions at the accepted offered rate.
             qualified[engine] = min(row["goodput"] for row in rows_by_rate[rate])
     ratio = qualified["neura"] / qualified["java"] if len(qualified) == 2 else None
-    return dict(results=results, bracketed_min_goodput=qualified, w1_ratio=ratio,
-                notice="Candidate W1 point only; inspect evidence before qualification. Not NPI or Java parity.")
+    name = manifest["profile"].get("workload", "w1")
+    if name not in ("w1", "w2"):
+        raise ValueError("unknown workload")
+    return dict(results=results, bracketed_min_goodput=qualified, **{f"{name}_ratio": ratio},
+                notice=f"Candidate {name.upper()} point only; inspect evidence before qualification. Not NPI or Java parity.")
 
 
 def main():
@@ -269,7 +291,7 @@ def main():
         else:
             write(args.output, reduce(read(args.manifest), read(args.samples)))
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"W1 matrix unavailable: {error}", file=sys.stderr)
+        print(f"service matrix unavailable: {error}", file=sys.stderr)
         return 2
     return 0
 

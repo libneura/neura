@@ -204,3 +204,7 @@ slots and report them; never include warmup, startup or an actively
 compiling JVM window in the warm sample. Preserve JIT/GC diagnostics
 and CPU time from the warm sample rather than moving them outside its
 accounting. Startup is a separate result.
+
+The independently versioned [W2 PostgreSQL read fixture](w2/README.md)
+uses the same planner/reducer with a different profile. It must not be
+combined with W1 into a score without a separately defined aggregate.

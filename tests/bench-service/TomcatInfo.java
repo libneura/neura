@@ -27,7 +27,7 @@ public final class TomcatInfo extends HttpServlet {
         resp.getOutputStream().write(result);
     }
 
-    public static void main(String[] args) throws Exception {
+    static void run(HttpServlet servlet, String path, String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
         int maxConnections = Integer.parseInt(args[1]);
         int acceptCount = Integer.parseInt(args[2]);
@@ -50,8 +50,8 @@ public final class TomcatInfo extends HttpServlet {
         protocol.setKeepAliveTimeout(5000);
 
         var context = server.addContext("", empty.toString());
-        Tomcat.addServlet(context, "w1", new TomcatInfo());
-        context.addServletMapping("/info", "w1");
+        Tomcat.addServlet(context, "benchmark", servlet);
+        context.addServletMapping(path, "benchmark");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
                 server.stop();
@@ -63,5 +63,8 @@ public final class TomcatInfo extends HttpServlet {
         server.start();
         System.out.println("listening on http://127.0.0.1:" + connector.getLocalPort());
         server.getServer().await();
+    }
+    public static void main(String[] args) throws Exception {
+        run(new TomcatInfo(), "/info", args);
     }
 }

@@ -85,12 +85,14 @@ def main(compiler, runner):
             (("--tier=2",), b"requires an isolated tier-0"),
             (("--jit=auto",), b"requires an isolated tier-0"),
             (("--runtime=auto",), b"one direct run"),
+            (("--trace-events", str(base / "must-not-exist.json")), b"excludes task event tracing"),
             (("--record", str(base / "must-not-exist.trace")), b"not available while recording"),
             (("--replay", trace), b"not available while replaying"),
         ):
             refused = run(mode, before=options)
             check(refused.returncode and message in refused.stderr and not SUMMARY.search(refused.stderr), refused.stderr)
-        check(not (base / "must-not-exist.trace").exists(), "unsupported mode wrote a trace")
+        check(not any((base / ("must-not-exist." + suffix)).exists() for suffix in ("trace", "json")),
+              "unsupported mode wrote a trace")
         print(proof.group().decode())
         print(tasks_proof.group().decode())
 

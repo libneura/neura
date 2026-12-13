@@ -700,6 +700,8 @@ Options read_options(int argc, char** argv) {
             options.files.push_back(fs::canonical(platform::path_from_utf8(arg)));
         }
     }
+    if (options.limits.verify_concurrent_object_mark && options.trace_events)
+        throw std::runtime_error("concurrent object mark verification excludes task event tracing");
     if (options.limits.verify_concurrent_object_mark &&
         (options.command != Command::Run || options.each || options.runtime_report || options.detach ||
          (options.runtime && *options.runtime != RuntimeMode::Off))) {

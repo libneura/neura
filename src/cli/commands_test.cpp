@@ -353,6 +353,7 @@ int run_tests(const Options& options) {
     }
     Host host(options.capabilities);
 #endif
+    host.modules.set_trusted_archives(options.trusted_modules);
     provide_native_library(image, host.services);
     const auto bindings = neura::nvm::bind(image, host.registry);
     std::optional<std::size_t> saved_schedule_test;

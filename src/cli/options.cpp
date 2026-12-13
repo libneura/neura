@@ -135,6 +135,7 @@ bool parse_policy_option(Options& options, std::string_view arg, Next next) {
         options.allow_native_requested = false;
     } else if (arg == "--deny-all") {
         options.capabilities = {};
+        options.trusted_modules.clear();
         options.allow_native_requested = false;
     } else if (arg == "--sql-pool") {
         options.sql_pools.emplace_back(next());
@@ -293,6 +294,13 @@ Options read_options(int argc, char** argv) {
             }
             return argv[i];
         };
+        if (!positional_only && runs && arg == "--trust-module-sha256") {
+            const std::string_view digest = next();
+            if (digest.size() != 64 || digest.find_first_not_of("0123456789abcdef") != std::string_view::npos)
+                throw std::runtime_error("--trust-module-sha256 expects 64 lowercase hexadecimal digits");
+            options.trusted_modules.emplace(digest);
+            continue;
+        }
         if (!positional_only && (runs || builds) && parse_policy_option(options, arg, next)) {
             if (builds && !first_policy_flag) first_policy_flag = arg;
             continue;
@@ -749,6 +757,9 @@ Options read_options(int argc, char** argv) {
     }
     if (!options.detach && (options.detach_stdout || options.detach_stderr || options.detach_stdin)) {
         throw RuntimeError("--stdout, --stderr and --stdin apply only with --detach", 1);
+    }
+    if (!options.trusted_modules.empty() && options.runtime && *options.runtime != RuntimeMode::Off) {
+        throw RuntimeError("--trust-module-sha256 applies only to a direct run; run without --runtime", 1);
     }
     if (!options.sql_pools.empty() && options.runtime && *options.runtime != RuntimeMode::Off) {
         throw RuntimeError("--sql-pool applies only to a direct run; run without --runtime", 1);

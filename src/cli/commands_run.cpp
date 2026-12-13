@@ -262,6 +262,7 @@ int run_image(const Options& options, std::span<const std::uint8_t> bytes, const
     }
     Host host(options.capabilities);
 #endif
+    host.modules.set_trusted_archives(options.trusted_modules);
     provide_native_library(image, host.services);
     if (options.each) {
         return gpu.finish(run_each(options, image, host, lists, image_bytes, gpu.device(), started), options.stats);

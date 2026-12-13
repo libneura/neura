@@ -18,6 +18,13 @@ def run(*arguments, reject=False):
     return result.stderr if reject else result.stdout
 
 
+def run_pinned(*args):
+    # These test fixtures are local inputs, including negative cases that
+    # need to reach the archive and contract checks behind the trust gate.
+    digest = hashlib.sha256((root / args[-1]).read_bytes()).hexdigest()
+    return run("run", "--trust-module-sha256", digest, *args)
+
+
 def source(name, text):
     (root / name).write_text(text, encoding="utf-8")
 
@@ -178,12 +185,23 @@ last back = first.read(maybe ?? first.make());""")
     reject('import Std.Modules as sessions; last fake = new sessions.Session(1);', 'E0911')
     run("build", "host.nra", "-o", "host.nvr")
     expected = "4\n3\nfalse\n"
-    assert run("run", "--record", "trace", "host.nvr", "--", "counter.nmod") == expected
-    assert run("run", "--replay", "trace", "host.nvr", "--", "counter.nmod") == expected
+    pin = hashlib.sha256((root / "counter.nmod").read_bytes()).hexdigest()
+    denied = "Open failed with 14\n"
+    assert run("run", "host.nvr", "--", "counter.nmod") == denied
+    assert run("run", "--trust-module-sha256", "0" * 64, "host.nvr", "--", "counter.nmod") == denied
+    assert run("run", "--trust-module-sha256", pin, "--deny-all", "--allow-fs", "host.nvr",
+               "--", "counter.nmod") == denied
+    assert run("run", "--trust-module-sha256", "0" * 64, "--trust-module-sha256", pin, "host.nvr",
+               "--", "counter.nmod") == expected
+    for invalid in (pin[:-1], "z" * 64, pin + "0"):
+        assert "64 lowercase hexadecimal digits" in run("run", "--trust-module-sha256", invalid,
+                                                       "host.nvr", reject=True)
+    assert run_pinned("--record", "trace", "host.nvr", "--", "counter.nmod") == expected
+    assert run_pinned("--replay", "trace", "host.nvr", "--", "counter.nmod") == expected
     archive = (root / "counter.nmod").read_bytes()
     # Replay uses the bytes captured at the original file read.
     (root / "counter.nmod").rename(root / "offline.nmod")
-    assert run("run", "--replay", "trace", "host.nvr", "--", "counter.nmod") == expected
+    assert run("run", "--trust-module-sha256", pin, "--replay", "trace", "host.nvr", "--", "counter.nmod") == expected
     # Replaying the proof must also check the embedded contract itself.
     digest = manifest.split("contract ")[1].splitlines()[0].encode()
     altered = bytearray(archive)
@@ -199,7 +217,7 @@ last back = first.read(maybe ?? first.make());""")
         damaged[offset] ^= 1
         (root / "corrupt.nmod").write_bytes(damaged)
         assert "digest mismatch" in run("inspect", "corrupt.nmod", reject=True)
-        assert run("run", "host.nvr", "--", "corrupt.nmod") == "Open failed with 4\n"
+        assert run_pinned("host.nvr", "--", "corrupt.nmod") == "Open failed with 4\n"
     # A recomputed checksum is not proof of the evidence-to-image link.
     forged = bytearray(archive)
     forged[forged.index(b"neura.module.add", archive.index(b"NEUR")) + len("neura.module.")] = ord("b")
@@ -208,8 +226,8 @@ last back = first.read(maybe ?? first.make());""")
     assert "does not match conversion" in run("prove", "forged.nmod", reject=True)
     # Replace the image with one built from a same-shape contract whose law
     # the image violates, keeping manifest and evidence. The digest is
-    # recomputed, so only neura prove can tell; an isolated session runs the
-    # forged provider, confined, and inspect says that nothing was verified.
+    # recomputed. The original operator pin must no longer match, even
+    # though the archive still passes the inspection checksum.
     (root / "evil").mkdir()
     (root / "evil/counter.nra").write_text((root / "counter.nra").read_text().replace(
         "invert(invert(value)) == value", "invert(invert(value)) == invert(invert(value))"))
@@ -247,20 +265,20 @@ last back = first.read(maybe ?? first.make());""")
     assert "the host must not rely on its laws" in described, described
     source("negate.nra", (root / "host.nra").read_text().replace('"invert", new(["true"])', '"invert", new(["false"])'))
     run("build", "negate.nra", "-o", "negate.nvr")
-    assert run("run", "negate.nvr", "--", "offline.nmod") == "4\n3\ntrue\n"
-    assert run("run", "negate.nvr", "--", "swapped.nmod") == "4\n3\nfalse\n"
+    assert run_pinned("negate.nvr", "--", "offline.nmod") == "4\n3\ntrue\n"
+    assert run("run", "--trust-module-sha256", pin, "negate.nvr", "--", "swapped.nmod") == denied
     original = (root / "provider.nra").read_text()
     for body in ('trap_with_message("isolated");', "while (true) { total += 1; }"):
         source("provider.nra", original.replace("total += delta;", body))
         run("build", "provider.nra", "-o", "failure.nmod")
-        assert run("run", "host.nvr", "--", "failure.nmod") == "Call failed with 5\nCall failed with 1\nCall failed with 1\n"
+        assert run_pinned("host.nvr", "--", "failure.nmod") == "Call failed with 5\nCall failed with 1\nCall failed with 1\n"
     source("provider.nra", original)
     base = (root / "counter.nra").read_text()
     run("emit-ir", "counter.nra", "-o", "base.nir")
     source("linked.nra", original.replace("import Counter;", 'import "base.nir" as Counter;'))
     run("build", "--no-optimize", "--no-source-map", "--no-lift-hints", "linked.nra", "-o", "linked.nmod")
     assert "PROVEN   RunningTotal.Involution" in run("prove", "linked.nmod")
-    assert run("run", "host.nvr", "--", "linked.nmod") == expected
+    assert run_pinned("host.nvr", "--", "linked.nmod") == expected
     source("counter.nra", base.replace("export let Involution", ".Tested(cases: 4) export let Involution"))
     run("build", "provider.nra", "-o", "sampled.nmod")
     assert "0 certificates and 1 tested" in run("inspect", "sampled.nmod")
@@ -269,14 +287,14 @@ last back = first.read(maybe ?? first.make());""")
     # provider. Changing a law keeps the name but changes its contract.
     source("counter.nra", base.replace("export let add", "export let default_value = func() -> int => 0; export let add"))
     run("build", "host.nra", "-o", "compatible.nvr")
-    assert run("run", "compatible.nvr", "--", "offline.nmod") == expected
+    assert run_pinned("compatible.nvr", "--", "offline.nmod") == expected
     # The current default binds to the already running old counter. The
     # second call must see the mutation made inside the first default.
     source("counter.nra", base.replace("export let add",
            "export let bump = func(value: int32) -> int32 => add(value + 2); export let add"))
     source("fallback.nra", (root / "host.nra").read_text().replace('"add", new(["4"])', '"bump", new(["4"])'))
     run("build", "fallback.nra", "-o", "fallback.nvr")
-    assert run("run", "fallback.nvr", "--", "offline.nmod") == "6\n5\nfalse\n"
+    assert run_pinned("fallback.nvr", "--", "offline.nmod") == "6\n5\nfalse\n"
     # No narrowing through the host's integer representation. An overflow
     # in the current default ends the session like a trap in a callback.
     source("counter.nra", base.replace("export let add", """
@@ -288,32 +306,32 @@ last back = first.read(maybe ?? first.make());""")
            .replace('"add", new(["-1"])', '"adjust", new(["-127"])')
            .replace('"invert", new(["true"])', '"twice", new(["9223372036854775808"])'))
     run("build", "wide.nra", "-o", "wide.nvr")
-    assert run("run", "wide.nvr", "--", "offline.nmod") == "18446744073709551614\n-128\nCall failed with 5\n"
+    assert run_pinned("wide.nvr", "--", "offline.nmod") == "18446744073709551614\n-128\nCall failed with 5\n"
     # The default itself is optional, but its new capability changes the contract.
     source("counter.nra", base.replace("export let add", '.RequiresCapability("clock") '
            'export let default_value = func() -> int => 0; export let add'))
     run("build", "host.nra", "-o", "new-grant.nvr")
-    assert run("run", "new-grant.nvr", "--", "offline.nmod") == "Open failed with 4\n"
+    assert run_pinned("new-grant.nvr", "--", "offline.nmod") == "Open failed with 4\n"
     source("counter.nra", base.replace("invert(invert(value))", "value"))
     run("build", "provider.nra", "-o", "other-law.nmod")
-    assert run("run", "host.nvr", "--", "other-law.nmod") == "Open failed with 4\n"
+    assert run_pinned("host.nvr", "--", "other-law.nmod") == "Open failed with 4\n"
     source("counter.nra", base.replace("counter@1", "counter@2"))
     run("build", "provider.nra", "-o", "other.nmod")
-    assert run("run", "host.nvr", "--", "other.nmod") == "Open failed with 4\n"
+    assert run_pinned("host.nvr", "--", "other.nmod") == "Open failed with 4\n"
     source("counter.nra", '.RequiresCapability("clock")\n' + base)
     run("build", "provider.nra", "-o", "clock.nmod")
     run("build", "host.nra", "-o", "clock.nvr")
-    assert run("run", "clock.nvr", "--", "clock.nmod") == "Open failed with 14\n"
+    assert run_pinned("clock.nvr", "--", "clock.nmod") == "Open failed with 14\n"
     host = (root / "host.nra").read_text()
     source("granted.nra", host.replace("ContractDigest, new,", 'ContractDigest, new(["clock"]),'))
     run("build", "granted.nra", "-o", "granted.nvr")
-    assert run("run", "granted.nvr", "--", "clock.nmod") == expected
+    assert run_pinned("granted.nvr", "--", "clock.nmod") == expected
     source("counter.nra", base)
     source("provider.nra", original.replace("total += delta;", 'last data: List<int> = new; while (true) { data.append(delta); }'))
     source("low.nra", host.replace("1000, 10000", "100000, 64"))
     run("build", "provider.nra", "-o", "memory.nmod")
     run("build", "low.nra", "-o", "low.nvr")
-    assert run("run", "low.nvr", "--", "memory.nmod") == "Call failed with 5\nCall failed with 1\nCall failed with 1\n"
+    assert run_pinned("low.nvr", "--", "memory.nmod") == "Call failed with 5\nCall failed with 1\nCall failed with 1\n"
     # The runner checks actual imports in addition to the manifest grants.
     source("provider.nra", "import Std.Io.Console as console;\n" +
            original.replace("total += delta;", 'total += delta; console.print_line("adding");'))
@@ -322,7 +340,7 @@ last back = first.read(maybe ?? first.make());""")
     source("out.nra", host.replace("ContractDigest, new,", 'ContractDigest, new(["console"]),'))
     run("build", "out.nra", "-o", "out.nvr")
     run("build", "--no-optimize", "provider.nra", "-o", "out.nmod")
-    assert run("run", "out.nvr", "--", "out.nmod") == "adding\n4\nadding\n3\nfalse\n"
+    assert run_pinned("out.nvr", "--", "out.nmod") == "adding\n4\nadding\n3\nfalse\n"
 
     # Compare host-supplied defaults with the same operations compiled into
     # the provider. The old archive predates all five methods.
@@ -346,7 +364,7 @@ last back = first.read(maybe ?? first.make());""")
         source("compare.nra", program)
         run("build", "--no-optimize", "compare.nra", "-o", "compare.nvr")
         for provider in ("out.nmod", "updated.nmod"):
-            output = run("run", "compare.nvr", "--", provider)
+            output = run_pinned("compare.nvr", "--", provider)
             assert output == expected_output, (provider, output, expected_output)
 
     # Compare numbers by value. Only the subject and the selected arm may
@@ -396,4 +414,4 @@ const English = module:Lamp (
            .replace('"invert", new(["true"])', '"label", new(["2"])'))
     run("build", "english.nra", "-o", "lamp.nmod")
     run("build", "lights.nra", "-o", "lights.nvr")
-    assert run("run", "lights.nvr", "--", "lamp.nmod") == "stop\nwait\ngo\n"
+    assert run_pinned("lights.nvr", "--", "lamp.nmod") == "stop\nwait\ngo\n"

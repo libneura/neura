@@ -158,10 +158,21 @@ std::string call_default(Session& session, const std::string& name, const proof:
 } // namespace
 
 struct ModuleServices::State {
+    std::set<std::string> trusted;
+    bool admits(std::string_view bytes) const {
+        // Hash the same complete bytes that decode will consume, including
+        // the archive's own checksum. Never trust a digest from the file.
+        return !trusted.empty() && bytes.size() <= modules::max_bytes && trusted.contains(util::sha256_hex(bytes));
+    }
+
     std::map<std::int64_t, std::unique_ptr<Session>> sessions;
     std::int64_t next = 1;
     std::map<std::uint64_t, modules::Certified> providers;
 };
+
+void ModuleServices::set_trusted_archives(std::set<std::string> sha256) {
+    state_->trusted = std::move(sha256);
+}
 
 ModuleServices::~ModuleServices() = default;
 
@@ -186,6 +197,7 @@ ModuleServices::ModuleServices(nvm::ConsoleSink& output, nvm::ConsoleSink& err, 
         limits.max_frames = std::min<std::uint64_t>(limits.max_frames, limits.max_heap_cells);
         try {
             const auto& bytes = args[0].bytes;
+            if (!state_->admits(bytes)) return denied();
             auto archive = modules::decode({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
             if (archive.contract != args[1].bytes) return fail(error::invalid_input);
             const auto granted = [&](std::string_view cap) {
@@ -235,6 +247,7 @@ ModuleServices::ModuleServices(nvm::ConsoleSink& output, nvm::ConsoleSink& err, 
             if (state_->providers.size() >= 16) return fail(error::too_large);
             try {
                 const auto& bytes = args[0].bytes;
+                if (!state_->admits(bytes)) return denied();
                 const auto archive = modules::decode({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
                 auto provider = modules::certify(archive, args[2].bytes, args[3].bytes, limit);
                 const auto id = (std::uint64_t{1} << 48) + state_->providers.size();

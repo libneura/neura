@@ -3,6 +3,8 @@
 #include "nvm/providers.hpp"
 
 #include <memory>
+#include <set>
+#include <string>
 
 namespace neura::runner {
 
@@ -13,6 +15,9 @@ public:
     ModuleServices(nvm::ConsoleSink& output, nvm::ConsoleSink& error, nvm::ConsoleSource& input,
                    const nvm::Capabilities& capabilities);
     ~ModuleServices();
+    // Operator policy, configured before execution. Empty by default. No
+    // guest service can grant trust or supply an expected digest.
+    void set_trusted_archives(std::set<std::string> sha256);
     void register_all(nvm::HostRegistry& registry);
     void end_run();
 

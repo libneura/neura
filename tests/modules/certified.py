@@ -18,6 +18,13 @@ def run(*args, reject=False):
     return result.stderr if reject else result.stdout
 
 
+def run_pinned(*args):
+    # These test fixtures are local inputs, including negative cases that
+    # need to reach the archive and contract checks behind the trust gate.
+    digest = hashlib.sha256((root / args[-1]).read_bytes()).hexdigest()
+    return run("run", "--trust-module-sha256", digest, *args)
+
+
 def rewrite(name, original, old, new):
     # Deliberately give a changed archive a valid checksum. Verification
     # must reach the actual claim and circuit, not a stale digest.
@@ -43,8 +50,9 @@ with tempfile.TemporaryDirectory() as tmp:
     digest = info.split("contract ")[1].splitlines()[0].encode()
     run("emit-ir", "host.nra", "-o", "host.nir")
     run("build", "host.nir", "-o", "host.nvr")
+    assert run("run", "host.nvr", "--", "good.nmod") == "Rejected 14\n"
     for mode in ("--record", "--replay"):
-        assert run("run", mode, "trace", "host.nvr", "--", "good.nmod") == "false true\n"
+        assert run_pinned(mode, "trace", "host.nvr", "--", "good.nmod") == "false true\n"
 
     # Recover the original NMOD 1 layout without the optional tables.
     prefix = bytearray(good[:good.index(b'{"evidence":') - 4])
@@ -55,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
     prefix[offset + 4] &= ~16
     (root / "legacy.nmod").write_bytes(prefix + hashlib.sha256(prefix).digest())
     assert "PROVEN" in run("prove", "legacy.nmod")
-    assert run("run", "host.nvr", "--", "legacy.nmod") == "Rejected 4\n"
+    assert run_pinned("host.nvr", "--", "legacy.nmod") == "Rejected 4\n"
 
     rewrite("table.nmod", good, b'"invert":[1,0]', b'"invert":[0,1]')
     rewrite("missing.nmod", good, b'neura.module.invert', b'neura.module.absent')
@@ -63,9 +71,9 @@ with tempfile.TemporaryDirectory() as tmp:
     marker = good.index(b"NEIR") + 8
     evidence = good[:marker] + bytes([good[marker] ^ 1]) + good[marker + 1:-32]
     (root / "evidence.nmod").write_bytes(evidence + hashlib.sha256(evidence).digest())
-    assert run("run", "host.nvr", "--", "evidence.nmod") == "Rejected 4\n"
+    assert run_pinned("host.nvr", "--", "evidence.nmod") == "Rejected 4\n"
     for name in ("table.nmod", "missing.nmod", "identity.nmod"):
-        assert run("run", "host.nvr", "--", name) == "Rejected 4\n"
+        assert run_pinned("host.nvr", "--", name) == "Rejected 4\n"
         assert "does not match conversion" in run("prove", name, reject=True)
 
     # This *matching* image and table satisfy the provider's weaker law.
@@ -77,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     weak_digest = run("inspect", "weak.nmod").split("contract ")[1].splitlines()[0].encode()
     assert weak_digest != digest and b'"invert":[1,1]' in weak
     rewrite("forged.nmod", weak, weak_digest, digest)
-    assert run("run", "host.nvr", "--", "forged.nmod") == "Rejected 4\n"
+    assert run_pinned("host.nvr", "--", "forged.nmod") == "Rejected 4\n"
 
     # Acyclic calls pay for the callee and the continuation regardless
     # of whether a runtime .MaxSteps budget was declared.
@@ -87,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ).replace("!input", "flip(input)"))
     run("build", "--no-optimize", "provider.nra", "-o", "calls.nmod")
     assert "invert at most 3 steps" in run("inspect", "calls.nmod")
-    assert run("run", "host.nvr", "--", "calls.nmod") == "false true\n"
+    assert run_pinned("host.nvr", "--", "calls.nmod") == "false true\n"
 
     # A law over a function under .MaxSteps is not proved: the checker
     # establishes no bound on its steps, so each call may trap (Laws.md).
@@ -108,7 +116,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "cannot establish declared .MaxSteps" in run("inspect", "budget.nmod")
     assert "E1419" in run("prove", "--verdict", "budget.nmod", reject=True)
     run("build", "host.nra", "-o", "budget.nvr")
-    assert run("run", "budget.nvr", "--", "budget.nmod") == "Rejected 4\n"
+    assert run_pinned("budget.nvr", "--", "budget.nmod") == "Rejected 4\n"
     (root / "toggle.nra").write_text(base)
 
     # A checker must establish a bound before it runs even the entry.
@@ -117,7 +125,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run("build", "--no-optimize", "provider.nra", "-o", "cycle.nmod")
     assert "No static step bound: cyclic" in run("inspect", "cycle.nmod")
     assert "E1419" in run("prove", "--verdict", "cycle.nmod", reject=True)
-    assert run("run", "host.nvr", "--", "cycle.nmod") == "Rejected 4\n"
+    assert run_pinned("host.nvr", "--", "cycle.nmod") == "Rejected 4\n"
 
     # The new host uses an inherited operation absent from the old image.
     (root / "toggle.nra").write_text(base.replace(
@@ -127,8 +135,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (root / "host.nra").write_text(host.replace("bytes, 100", "bytes, 1").replace(
         "handle.invert(false)", "handle.again(false)"))
     run("build", "--no-optimize", "host.nra", "-o", "new.nvr")
-    assert run("run", "new.nvr", "--", "calls.nmod") == "Rejected 4\n"
-    assert run("run", "new.nvr", "--", "good.nmod") == "false false\n"
+    assert run_pinned("new.nvr", "--", "calls.nmod") == "Rejected 4\n"
+    assert run_pinned("new.nvr", "--", "good.nmod") == "false false\n"
 
     # A portable default and a freshly compiled callback must agree. Use the
     # same host for both, including the two sides of the exact step boundary.
@@ -141,7 +149,7 @@ with tempfile.TemporaryDirectory() as tmp:
         run("build", "--no-optimize", "host.nra", "-o", "current.nvr")
         run("build", "--no-optimize", "provider.nra", "-o", "rebuilt.nmod")
         for archive in ("good.nmod", "rebuilt.nmod"):
-            actual = run("run", "current.nvr", "--", archive)
+            actual = run_pinned("current.nvr", "--", archive)
             assert actual == expected, (declarations, archive, actual)
         if expected == "Rejected 4\n":
             assert "E1419" in run("prove", "--verdict", "rebuilt.nmod", reject=True)
@@ -204,4 +212,4 @@ const Inverter = module:Toggle (
         "handle.flip(Light.Color.Yellow, false) == Light.Color.Yellow"))
     run("build", "--verdict", "provider.nra", "-o", "colors.nmod")
     run("build", "host.nra", "-o", "colors.nvr")
-    assert run("run", "colors.nvr", "--", "colors.nmod") == "true true\n"
+    assert run_pinned("colors.nvr", "--", "colors.nmod") == "true true\n"

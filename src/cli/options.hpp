@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -158,6 +159,7 @@ struct Options {
     // The command-line tools start with every group granted; the C++
     // default of nvm::Capabilities denies every group.
     neura::nvm::Capabilities capabilities = granted_capabilities();
+    std::set<std::string> trusted_modules;
     // An explicit --allow-native that is still in effect; the static
     // launcher cannot honor it.
     bool allow_native_requested = false;

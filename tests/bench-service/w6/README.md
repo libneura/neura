@@ -119,3 +119,86 @@ sequential keep-alive lanes, and no public destination option. It
 exercises the response oracle and per-phase outcomes only. It does
 not attempt real overload, measure recovery capacity or qualify
 production behavior.
+
+## Authorized continuous driver
+
+`run.py` runs only the known W1 response contract at an explicitly
+confirmed, owned numeric loopback port. Reuse a qualified W1 domain
+and generate a fresh W6 plan with the planner above. The plan freezes
+the precise sequence, connection count and W6 driver checksum.
+This is separate from W10's 24-hour driver; the two share the
+single-owner bounded raw journal and read-only inspection,
+not interchangeable request streams.
+
+A short diagnostic runs exactly 24 arrivals across the same phase
+transitions (10/20/10 offers/s) on at most four sockets:
+
+```sh
+python3 tests/bench-service/w6/run.py smoke --engine neura --port PORT \
+  --confirm-owned-loopback --output new-smoke-journal
+```
+
+The short diagnostic retains the 100 ms per-arrival deadline so
+timeouts and generator backlog remain visible. A slow shared host can
+miss that deadline even at low offer rates. Neither a clean result
+nor captured misses in this smoke qualify a real overload run.
+
+For a **controlled** 180-second warm run, put the generator process in
+its own finite CPU/memory cgroup with physically separate cores, and
+provide the Neura/Tomcat root PID and resource domain. Launch the
+reference with an explicit IPv4 listener (for Java use
+`-Djava.net.preferIPv4Stack=true`). Start the driver with a new output
+directory and an absent start file:
+
+```sh
+python3 tests/bench-service/w6/run.py run --engine neura --port PORT \
+  --confirm-owned-loopback --authorize-controlled-overload \
+  --plan w6-plan.json --service-pid "$SERVER_PID" \
+  --service-cgroup "$SERVICE" --generator-cgroup "$GENERATOR" \
+  --start-file new-start.json --output new-w6-journal
+```
+
+It checks exact live CPU/memory budgets, boot topology, PID ownership,
+and the specific 127.0.0.1 listener. No traffic is sent until the
+controller reads `armed.json` and explicitly authorizes this nonce,
+port and plan SHA using an atomically created JSON start file with
+`measurement_start_ns` on the same host monotonic clock, 0.25–30 seconds
+ahead. Only do this once the load generator has been calibrated,
+application warmed and resource/generation monitoring is ready. The
+driver verifies root process generation at phase starts and at drain.
+Sustained maximums are 32,000 offers/s, 6,000,000 arrivals, the pinned
+W1 connection count (up to 64), a 100 ms arrival deadline, 1 KiB
+decoded response body, bounded wire data, and a 4 GiB raw disk cap.
+The three phases share the same keep-alive lanes; a lost lane can
+reconnect only for a **new** scheduled arrival. An occupied lane or
+expired dispatch creates an explicit incomplete record, not a retry
+or delayed offer. A writer stall or cancellation yields partial
+evidence; the same epoch cannot restart.
+
+Keep external cgroup and queue measurements. Reuse a phase-boundary
+capture as the prior phase's after and next phase's before, no drain
+or pause between offered phases. The normalizer verifies captures
+within 20 ms of the boundaries, and the unchanged W6 evaluator
+requires full measured intervals. The controls JSON contains
+`service_generation` (from an independently observed root PID start
+tick) and `phases` keyed by stable, overload and recovery. Include
+`before`, `after`, `actual_warmup_seconds`,
+`generator_calibrated_rate`, `queue_growth` and `server_restarts` in
+each phase. Verify queue growth and process generation for the full
+epoch, not by copying the driver's endpoint observations. Keep raw
+controller evidence; the driver does not invent queue measurements.
+
+```sh
+python3 tests/bench-service/w6/run.py inspect --directory new-w6-journal
+python3 tests/bench-service/w6/run.py normalize --engine neura --plan w6-plan.json \
+  --directory new-w6-journal --controls measured-controls.json --output observations.json
+python3 tests/bench-service/w6/overload.py evaluate --engine neura --plan w6-plan.json \
+  --samples observations.json --output w6-report.json
+```
+
+Normalization checks the raw checksum, exact per-phase arrivals,
+same-generation evidence, confirmed server 429/503, unique valid JSON
+identities, arrival-based timing and per-second recovery bins. The
+original overload and recovery gates remain in force. Inspection is
+read-only and cannot launch or resume a run. No controlled large
+or cgroup-qualified overload comparison has been run here.

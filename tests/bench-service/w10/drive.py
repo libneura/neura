@@ -582,10 +582,10 @@ async def driver(args):
             loop.remove_signal_handler(sig)
 
 
-def inspect(directory):
+def inspect(directory, limit=MAX_DISK):
     started = small_json(directory / "started.json")
     artifact = directory / "arrivals.ndjson"
-    if artifact.stat().st_size > MAX_DISK:
+    if artifact.stat().st_size > limit:
         raise RunLimit("raw journal exceeds the file cap")
     outcome = {}
     checksum = hashlib.sha256()

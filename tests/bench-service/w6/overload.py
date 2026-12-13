@@ -39,6 +39,7 @@ def freeze(profile, baseline, baseline_samples):
             raise ValueError("planned attempts exceed the cap; freeze a new profile")
         elements[engine] = dict(w1_capacity=capacity, slots=slots)
     return dict(profile=profile, artifacts=baseline["artifacts"], baseline_domain=snapshot,
+                connections=baseline["profile"].get("connections", 64),
                 engines=elements, warmup_seconds=baseline["profile"]["warmup_seconds"],
                 max_generator_dispatch_p99_ms=baseline["profile"]["max_generator_dispatch_p99_ms"],
                 min_headroom_ratio=baseline["profile"]["min_headroom_ratio"])
@@ -170,7 +171,8 @@ def main():
     try:
         if args.command == "plan":
             plan = freeze(read(PROFILE), read(args.w1_manifest), read(args.w1_samples))
-            plan.update(w1_manifest_sha256=digest(args.w1_manifest), w1_samples_sha256=digest(args.w1_samples))
+            plan.update(w1_manifest_sha256=digest(args.w1_manifest), w1_samples_sha256=digest(args.w1_samples),
+                        w6_driver_sha256=digest(Path(__file__).with_name("run.py")))
             write(args.output, plan)
         elif args.command == "evaluate":
             report = evaluate(read(args.plan), args.engine, read(args.samples))

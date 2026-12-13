@@ -59,6 +59,11 @@ bool ParallelWorkers::owned(std::size_t worker, Task task) const {
     return worker < workers_.size() && valid(task) && workers_[worker].current == task.slot;
 }
 
+bool ParallelWorkers::owned(std::size_t worker, Claim claim) const {
+    return owned(worker, claim.task) && ticket(claim.task.slot) == claim.task &&
+           slots_[claim.task.slot].tenure == claim.tenure;
+}
+
 void ParallelWorkers::release(std::size_t slot) {
     slots_[slot] = Slot{};
     free_.push_back(slot);
@@ -90,6 +95,12 @@ std::optional<ParallelWorkers::Task> ParallelWorkers::submit_local(std::size_t w
 }
 
 std::optional<ParallelWorkers::Task> ParallelWorkers::take(std::size_t index) {
+    const auto claim = take_claim(index);
+    if (claim) return claim->task;
+    return std::nullopt;
+}
+
+std::optional<ParallelWorkers::Claim> ParallelWorkers::take_claim(std::size_t index) {
     std::unique_lock lock(mutex_);
     if (index >= workers_.size()) throw std::out_of_range("parallel worker index");
     auto& worker = workers_[index];
@@ -121,12 +132,21 @@ std::optional<ParallelWorkers::Task> ParallelWorkers::take(std::size_t index) {
     worker.current = slot;
     slots_[slot].state = State::Running;
     slots_[slot].worker = index;
-    return ticket(slot);
+    if (slots_[slot].tenure == std::numeric_limits<std::uint64_t>::max()) std::terminate();
+    return Claim{ticket(slot), ++slots_[slot].tenure};
 }
 
 bool ParallelWorkers::complete(std::size_t worker, Task task) {
     std::lock_guard lock(mutex_);
-    if (!owned(worker, task)) return false;
+    return owned(worker, task) && complete_owned(worker, task);
+}
+
+bool ParallelWorkers::complete_claim(std::size_t worker, Claim claim) {
+    std::lock_guard lock(mutex_);
+    return owned(worker, claim) && complete_owned(worker, claim.task);
+}
+
+bool ParallelWorkers::complete_owned(std::size_t worker, Task task) {
     const auto state = slots_[task.slot].state;
     if (state != State::Running && state != State::Parking) return false;
     workers_[worker].current = empty;
@@ -134,10 +154,25 @@ bool ParallelWorkers::complete(std::size_t worker, Task task) {
     return true;
 }
 
+bool ParallelWorkers::yield_local(std::size_t worker, Claim claim) {
+    std::lock_guard lock(mutex_);
+    if (stopped_ || !owned(worker, claim)) return false;
+    auto& slot = slots_[claim.task.slot];
+    if (slot.state != State::Running || slot.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
+    workers_[worker].current = empty;
+    slot.worker = empty;
+    slot.operation = 0;
+    slot.notified = false;
+    push(workers_[worker].local, claim.task.slot);
+    ready_.notify_one();
+    return true;
+}
+
 std::optional<ParallelWorkers::Wait> ParallelWorkers::arm_wait(std::size_t worker, Task task) {
     std::lock_guard lock(mutex_);
     if (stopped_ || !owned(worker, task) || slots_[task.slot].state != State::Running ||
-        serial_ == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+        serial_ == std::numeric_limits<std::uint64_t>::max() ||
+        slots_[task.slot].tenure == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
     auto& slot = slots_[task.slot];
     slot.state = State::Parking;
     slot.operation = ++serial_;

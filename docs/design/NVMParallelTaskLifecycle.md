@@ -501,3 +501,29 @@ polls, cancellation, exceptions, safepoints, scheduler-object operations and
 external effects are still serialized by the reference authority. At its actual
 reference dispatch a chosen task can wait for its detached ticket; no later task
 can bypass it simply because another worker finished earlier.
+
+### Native locality of a detached prefix
+
+In the optional locality profile, a native worker may finish one verified
+NVR graph and yield the remaining pure cursor to its local queue. It does
+not allocate a new task or obtain new step credits. The coordinator keeps
+the exact task/incarnation/generation/payload identity while issuing a new
+execution tenure on each acquisition. A stale tenure cannot publish or
+complete the job, even when the same native thread later reacquires it.
+
+The mutex order is pool packet publication, then the native coordinator;
+the worker queue releases its own lock before acquiring the packet lock.
+Once the local requeue succeeds, the relinquishing worker never reads or
+writes the detached job again. The next worker reconstructs its visited
+blocks from the exact executed prefix, does not re-evaluate earlier graphs,
+and publishes one terminal result. The same reference authority still holds
+all managed roots and settles the original logical task at its unchanged
+dispatch and budget boundary.
+
+The verification option makes the first yielding owner wait for a peer to
+take that exact local-queue ticket. It counts a verified steal only when
+the peer actually runs a subsequent NVR graph. This wait is an opt-in test
+witness and is released on shutdown; it is not the scheduling policy or a
+performance claim. No interpreter poll, provider operation, or language
+scheduler event is introduced by a native yield. The production reference
+scheduler's default and the user-visible CLI remain unchanged.

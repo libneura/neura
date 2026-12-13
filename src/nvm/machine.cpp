@@ -436,17 +436,24 @@ struct ScalarSliceJob {
     void evaluate() { evaluate([] {}); }
 
     template<class FirstGraph>
-    void evaluate(FirstGraph&& first_graph) {
+    void evaluate(FirstGraph&& first_graph) { advance(max_blocks, first_graph); }
+
+    // Execute only the detached portion allowed by this worker's tenure.
+    // The copied slots and NVR cursor already encode the continuation; the
+    // ordered results preserve the exact visited set across native migration.
+    template<class FirstGraph>
+    bool advance(std::size_t slice, FirstGraph&& first_graph) {
         std::array<bool, max_blocks> visited{};
+        for (auto previous : std::span(execution_order).first(evaluated)) visited[previous] = true;
         while (evaluated < prepared) {
             std::size_t index = 0;
             while (index < prepared && blocks[index].block != cursor) ++index;
-            if (index == prepared || visited[index]) return;
+            if (index == prepared || visited[index]) return false;
             auto& block = blocks[index];
             std::size_t lane = 0;
             for (const auto& input : block.inputs) {
                 const auto bits = read(input, block);
-                if (!bits) return;  // The authoritative read may trap.
+                if (!bits) return false;  // The authoritative read may trap.
                 for (unsigned bit = 0; bit < input.width; ++bit)
                     block.wires[lane++] = static_cast<std::int64_t>((*bits >> bit) & 1U);
             }
@@ -464,41 +471,48 @@ struct ScalarSliceJob {
                 // No trap is synthesized by speculative work. The
                 // authoritative VM handles every declined/bounds read.
                 execution_order[evaluated++] = index;
-                return;
+                return false;
             }
             block.failed = evaluate_nodes(*block.graph, block.wires);
             execution_order[evaluated++] = index;
             if (evaluated == 1) first_graph();
             visited[index] = true;
-            if (block.failed) return;
+            if (block.failed) return false;
 
             std::uint32_t selected = 0;
             for (unsigned bit = 0; bit < block.selector_width; ++bit) {
                 const auto lane = block.wires[block.graph->outputs[block.selector + bit]];
-                if (lane != 0 && lane != 1) return;
+                if (lane != 0 && lane != 1) return false;
                 selected |= static_cast<std::uint32_t>(lane) << bit;
             }
-            if (selected >= block.exit_count) return;
+            if (selected >= block.exit_count) return false;
             const auto& exit = block.exits[selected];
-            if (exit.resume == nvr::absent) return;
+            if (exit.resume == nvr::absent) return false;
             for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
                 const auto& operand = exit.assignments[i].second;
                 const auto value = read(operand, block);
-                if (!value) return;
+                if (!value) return false;
                 // A slot used only by the exit may not have been one of
                 // the graph inputs. Retain that pre-state in the proposal.
                 block.writes[i] = {*value, operand.kind == nvr::ValueKind::Slot ? slots[operand.index] : 0};
             }
             block.proposed_exit = selected;
             block.proposed_resume = exit.resume;
-            if (!included(exit.resume)) return;
+            if (!included(exit.resume)) return false;
             for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
                 const auto slot = exit.assignments[i].first;
                 slots[slot] = block.writes[i].value;
                 initialized[slot] = true;
             }
             cursor = exit.resume;
+            if (--slice == 0) {
+                if (evaluated == prepared) return false;
+                for (std::size_t next = 0; next < prepared; ++next)
+                    if (blocks[next].block == cursor) return !visited[next];
+                return false;
+            }
         }
+        return false;
     }
 };
 
@@ -605,7 +619,8 @@ public:
         : workers_domain_(options.queued_workers, options.queued_workers),
           count_(options.queued_workers), hold_(options.verify_initial_worker_barrier),
           late_(options.verify_late_result), wait_(options.verify_wait_for_result),
-          overlap_probe_(overlap_probe) {}
+          overlap_probe_(overlap_probe), native_yield_(options.yield_overlapping_scalar_prefixes),
+          force_steal_(options.verify_scalar_steal) {}
     ~QueuedScalarPool() { stop(); }
 
     bool start(unsigned fail_after) {
@@ -699,6 +714,10 @@ public:
     unsigned late() const { return dropped_; }
     unsigned peak() const { return peak_; }
     unsigned evaluated() const { return evaluated_; }
+    // Read only after stop() joined every worker.
+    unsigned native_yields() const { return native_yields_; }
+    unsigned native_steals() const { return native_steals_; }
+    unsigned verified_steals() const { return verified_steals_; }
 
 private:
     struct Slot {
@@ -708,46 +727,83 @@ private:
         bool ready = false;
         bool revoked = false;
         bool force_late = false;
+        std::optional<std::size_t> yielded_from;
     };
 
     void work(std::size_t worker) {
-        while (const auto ticket = workers_domain_.take(worker)) {
-            auto& slot = slots_[ticket->payload];
+        while (const auto claim = workers_domain_.take_claim(worker)) {
+            const auto& ticket = claim->task;
+            auto& slot = slots_[ticket.payload];
             ScalarSliceJob* job = nullptr;
+            bool request_yield = false, migrated = false, proves_steal = false;
             {
                 std::unique_lock lock(mutex_);
-                if (slot.ticket != *ticket || !slot.job) std::terminate();
+                if (slot.ticket != ticket || !slot.job) std::terminate();
                 slot.running = true;
                 peak_ = std::max(peak_, ++active_);
+                if (slot.yielded_from) {
+                    migrated = *slot.yielded_from != worker;
+                    proves_steal = migrated && proof_ticket_ == ticket;
+                    if (proves_steal) proof_claimed_ = true;
+                }
+                request_yield = native_yield_ && !slot.yielded_from;
                 ready_.notify_all();
                 ready_.wait(lock, [&] {
                     return stopping_ || ((!hold_ || overlap_probe_) && (!slot.force_late || slot.revoked));
                 });
                 if (!stopping_ && (!slot.revoked || slot.force_late)) job = slot.job.get();
             }
+            const auto already_evaluated = job ? job->evaluated : 0;
             if (job) {
-                if (overlap_probe_) {
-                    bool probed = false;
-                    const auto checkpoint = [&](bool graph_ran) {
-                        probed = true;
-                        std::unique_lock lock(mutex_);
-                        if (!hold_) return;
-                        ++checkpoints_;
-                        if (graph_ran) ++actual_graphs_;
-                        ready_.notify_all();
-                        ready_.wait(lock, [&] { return !hold_ || stopping_; });
-                    };
-                    job->evaluate([&] { checkpoint(true); });
-                    if (!probed) checkpoint(false);  // Malformed candidate cannot stall a proof.
-                } else {
-                    job->evaluate();
+                bool reached_checkpoint = false;
+                const auto checkpoint = [&](bool graph_ran) {
+                    reached_checkpoint = true;
+                    std::unique_lock lock(mutex_);
+                    if (!hold_) return;
+                    ++checkpoints_;
+                    if (graph_ran) ++actual_graphs_;
+                    ready_.notify_all();
+                    ready_.wait(lock, [&] { return !hold_ || stopping_; });
+                };
+                const auto on_first_graph = [&] {
+                    if (overlap_probe_) checkpoint(true);
+                };
+                const bool more = job->advance(request_yield ? 1 : ScalarSliceJob::max_blocks, on_first_graph);
+                if (overlap_probe_ && !reached_checkpoint && already_evaluated == 0)
+                    checkpoint(false);  // A declined candidate cannot stall the initial proof.
+                if (more) {
+                    std::unique_lock lock(mutex_);
+                    // Same lock order as submit(): pool publication mutex,
+                    // then coordinator. Once yielded, no touches to job/slot.
+                    if (!stopping_ && !slot.revoked && workers_domain_.yield_local(worker, *claim)) {
+                        slot.yielded_from = worker;
+                        slot.running = false;
+                        --active_;
+                        ++native_yields_;
+                        if (force_steal_ && !proof_ticket_) {
+                            proof_ticket_ = ticket;
+                            // A peer must take this exact queued ticket.
+                            // Stop releases the proof even if admission ends.
+                            ready_.wait(lock, [&] { return proof_claimed_ || stopping_; });
+                        }
+                        continue;
+                    }
+                    const auto finish_here = !stopping_ && !slot.revoked;
+                    lock.unlock();
+                    if (finish_here) job->evaluate();
                 }
             }
-            workers_domain_.complete(worker, *ticket);
+            if (!workers_domain_.complete_claim(worker, *claim)) std::terminate();
             {
                 std::lock_guard lock(mutex_);
                 --active_;
-                if (job) evaluated_ += static_cast<unsigned>(job->evaluated);
+                if (job) {
+                    evaluated_ += static_cast<unsigned>(job->evaluated);
+                    if (migrated && job->evaluated > already_evaluated) {
+                        ++native_steals_;
+                        if (proves_steal) ++verified_steals_;
+                    }
+                }
                 if (slot.revoked) {
                     if (job) ++dropped_;
                     slot = {};
@@ -769,6 +825,13 @@ private:
     const bool late_;
     const bool wait_;
     const bool overlap_probe_;
+    const bool native_yield_;
+    const bool force_steal_;
+    std::optional<Ticket> proof_ticket_;
+    bool proof_claimed_ = false;
+    unsigned native_yields_ = 0;
+    unsigned native_steals_ = 0;
+    unsigned verified_steals_ = 0;
     unsigned checkpoints_ = 0;
     unsigned actual_graphs_ = 0;
     bool stopping_ = false;
@@ -1038,6 +1101,9 @@ public:
                 ((evidence.dual_scalar_escrow || evidence.overlapping_scalar_escrows) && !evidence.exclusive_scalar_lease) ||
                 (evidence.dual_scalar_escrow && evidence.overlapping_scalar_escrows) ||
                 (evidence.verify_escrow_overlap && !evidence.overlapping_scalar_escrows) ||
+                (evidence.yield_overlapping_scalar_prefixes && !evidence.overlapping_scalar_escrows) ||
+                (evidence.verify_scalar_steal &&
+                 (!evidence.yield_overlapping_scalar_prefixes || !evidence.verify_escrow_overlap)) ||
                 (!evidence.overlapping_scalar_escrows && evidence.overlap_worker_count != 2) ||
                 (evidence.overlap_worker_count != 2 && evidence.overlap_worker_count != 4 &&
                  evidence.overlap_worker_count != 8) ||
@@ -6983,6 +7049,9 @@ private:
         if (state.pool) {
             state.pool->stop();
             observed.workers_stopped += state.pool->stops();
+            observed.overlap_native_yields += state.pool->native_yields();
+            observed.overlap_native_steals += state.pool->native_steals();
+            observed.overlap_verified_steals += state.pool->verified_steals();
         }
         for (auto& slot : state.slots) {
             if (slot.owner == OverlappingEscrowSlot::Owner::Vacant) continue;
@@ -7099,6 +7168,8 @@ private:
                 options.queued_workers = width;
                 options.verify_wait_for_result = true;
                 options.verify_initial_worker_barrier = observed.verify_escrow_overlap;
+                options.yield_overlapping_scalar_prefixes = observed.yield_overlapping_scalar_prefixes;
+                options.verify_scalar_steal = observed.verify_scalar_steal;
                 state.pool_held = options.verify_initial_worker_barrier;
                 state.pool = std::make_unique<QueuedScalarPool>(options, state.pool_held);
                 const auto ok = state.pool->start(observed.simulate_startup_failure_after);

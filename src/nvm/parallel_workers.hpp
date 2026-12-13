@@ -28,6 +28,14 @@ public:
         std::uint64_t operation;
     };
 
+    // Stable task identity plus this one execution tenure. Previous owners
+    // cannot publish or complete a continuation after it was handed back,
+    // even if the same native worker later reacquires the same Task.
+    struct Claim {
+        Task task;
+        std::uint64_t tenure;
+    };
+
     // Capacity bounds all live slots, including parked and running work.
     ParallelWorkers(std::size_t workers, std::size_t capacity);
 
@@ -42,7 +50,14 @@ public:
     // is rejected even when the first caller has not yet claimed a task.
     // All worker indices are zero-based.
     std::optional<Task> take(std::size_t worker);
+    std::optional<Claim> take_claim(std::size_t worker);
     bool complete(std::size_t worker, Task task);
+    bool complete_claim(std::size_t worker, Claim claim);
+
+    // Put the *same* task at the tail of its former owner's local queue.
+    // This neither allocates a new logical job nor consumes extra capacity.
+    // On success the old owner must not access the continuation again.
+    bool yield_local(std::size_t worker, Claim claim);
 
     // First arm a wait while still running. A notification can be retained but
     // cannot enqueue the task until its worker commits the park. Do not touch
@@ -66,6 +81,7 @@ private:
         std::uint64_t generation = 0;
         std::uint64_t payload = 0;
         std::uint64_t operation = 0;
+        std::uint64_t tenure = 0;
         std::size_t next = empty;
         std::size_t worker = empty;
         bool notified = false;
@@ -102,6 +118,8 @@ private:
     Task ticket(std::size_t slot) const;
     bool valid(Task task) const;
     bool owned(std::size_t worker, Task task) const;
+    bool owned(std::size_t worker, Claim claim) const;
+    bool complete_owned(std::size_t worker, Task task);
 };
 
 } // namespace neura::nvm

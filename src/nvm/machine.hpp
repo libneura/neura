@@ -221,6 +221,11 @@ struct ScalarPairEvidence {
     unsigned peak_overlapping_escrows = 0;
     unsigned peak_overlap_graphs = 0;
     unsigned refilled_escrow_slots = 0;
+    bool yield_overlapping_scalar_prefixes = false;
+    bool verify_scalar_steal = false;
+    unsigned overlap_native_yields = 0;
+    unsigned overlap_native_steals = 0;
+    unsigned overlap_verified_steals = 0;
 };
 
 struct RunLimits {

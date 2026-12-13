@@ -74,8 +74,10 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.exclusive_scalar_lease = probe >= 4;
     out.evidence.dual_scalar_escrow = probe == 5;
     out.evidence.overlapping_scalar_escrows = probe >= 6;
-    out.evidence.verify_escrow_overlap = probe == 6;
+    out.evidence.verify_escrow_overlap = probe == 6 || probe == 9;
     out.evidence.overlap_worker_count = overlap_workers;
+    out.evidence.yield_overlapping_scalar_prefixes = probe >= 8;
+    out.evidence.verify_scalar_steal = probe == 9;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -170,6 +172,9 @@ void same(const Observation& reference, const Observation& candidate) {
     if (evidence.exclusive_scalar_lease) {
         check(evidence.pairs == 0 && evidence.queued_jobs == 0 &&
               evidence.peak_overlapping_escrows <= wanted && evidence.peak_overlap_graphs <= wanted &&
+              evidence.overlap_native_yields <= evidence.leases_issued &&
+              evidence.overlap_native_steals <= evidence.overlap_native_yields &&
+              evidence.overlap_verified_steals <= evidence.overlap_native_steals &&
               evidence.escrow_packets_registered == evidence.escrow_packets_unpinned &&
               evidence.leases_issued == evidence.leases_settled && evidence.leases_issued <= 16 &&
               evidence.steps_reserved <= 4 * evidence.leases_issued &&
@@ -498,6 +503,65 @@ void verify_refilled_escrow_widths(const nvr::Image& image) {
     }
 }
 
+
+void verify_native_scalar_steals(const nvr::Image& image) {
+    for (unsigned width : {2U, 4U, 8U}) {
+        unsigned yields = 0, steals = 0, witnessed = 0;
+        for (auto quantum : {1, 3, 7, 1024}) {
+            for (bool deadline : {false, true}) {
+                for (auto budget : {150, 1'000'000}) {
+                    const auto serial = execute(image, quantum, budget, false, deadline, false, ~0U, 0, 0,
+                                                true, false, true);
+                    for (auto profile : {8U, 9U}) {
+                        const auto result = execute(image, quantum, budget, true, deadline, false, ~0U, 0, profile,
+                                                    true, false, true, width);
+                        same(serial, result);
+                        yields += result.evidence.overlap_native_yields;
+                        steals += result.evidence.overlap_native_steals;
+                        witnessed += result.evidence.overlap_verified_steals;
+                    }
+                }
+            }
+        }
+        check(yields && steals && witnessed, "native local queue did not move an actual NVR prefix onto a peer");
+        const std::array<std::string, 3> args{"a", "b", "c"};
+        nvm::RunLimits normal, mode;
+        normal.tier = mode.tier = 0;
+        normal.task_quantum = mode.task_quantum = 1;
+        nvm::ScalarPairEvidence evidence;
+        evidence.exclusive_scalar_lease = evidence.overlapping_scalar_escrows = evidence.verify_escrow_overlap = true;
+        evidence.yield_overlapping_scalar_prefixes = evidence.verify_scalar_steal = true;
+        evidence.overlap_worker_count = width;
+        mode.scalar_pair_evidence = &evidence;
+        const auto original = recorded(image, normal, args);
+        const auto stayed = recorded(image, mode, args);
+        const auto recorded_steals = evidence.overlap_verified_steals;
+        check(recorded_steals && nvm::write_trace(original) == nvm::write_trace(stayed) &&
+              nvm::replay(image, original, args, mode).matches && nvm::replay(image, stayed, args, normal).matches &&
+              evidence.overlap_verified_steals > recorded_steals,
+              "actual native steal changed legacy recording or cross replay");
+        nvm::ScalarPairEvidence abandoned;
+        abandoned.exclusive_scalar_lease = abandoned.overlapping_scalar_escrows = abandoned.verify_escrow_overlap = true;
+        abandoned.yield_overlapping_scalar_prefixes = abandoned.verify_scalar_steal = true;
+        abandoned.overlap_worker_count = width;
+        mode.scalar_pair_evidence = &abandoned;
+        {
+            nvm::Execution exec(image, args, mode);
+            for (unsigned i = 0; i < 800 && !abandoned.overlap_verified; ++i)
+                check(!exec.advance_slice(1), "native stop case left before admission");
+            check(abandoned.overlap_verified && abandoned.leases_issued == width && !abandoned.leases_settled,
+                  "native stop case did not hold all detached continuations");
+        }
+        check(abandoned.workers_started == width && abandoned.workers_stopped == width &&
+              abandoned.leases_issued == abandoned.leases_settled &&
+              abandoned.steps_reserved == abandoned.steps_returned &&
+              abandoned.escrow_packets_registered == abandoned.escrow_packets_unpinned,
+              "stop leaked a local-queue continuation, root ticket, or reservation");
+        std::cout << "native local queue width " << width << ": " << yields << " continuations yielded after a graph, "
+                  << steals << " peer-resumed continuations, " << witnessed << " forced peer witnesses\n";
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -513,6 +577,7 @@ int main(int argc, char** argv) {
         verify_dual_escrow(image);
         verify_overlapping_escrows(image);
         verify_refilled_escrow_widths(image);
+        verify_native_scalar_steals(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {

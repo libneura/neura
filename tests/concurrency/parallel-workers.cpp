@@ -178,11 +178,35 @@ void duplicate_waiting_consumers_are_rejected() {
     CHECK(successes == 1);
 }
 
+void yielded_claims_never_authorize_an_old_owner() {
+    ParallelWorkers pool(2, 1);
+    const auto identity = pool.submit(314).value();
+    const auto first = pool.take_claim(0).value();
+    CHECK(first.task == identity);
+    CHECK(!pool.yield_local(1, first));
+    CHECK(pool.yield_local(0, first));
+    CHECK(!pool.submit(315));  // The same continuation still owns capacity.
+    CHECK(!pool.complete_claim(0, first));
+    const auto second = pool.take_claim(0).value();
+    CHECK(second.task == identity && second.tenure != first.tenure);
+    CHECK(!pool.complete_claim(0, first) && !pool.yield_local(0, first));
+    CHECK(pool.yield_local(0, second));
+    const auto stolen = pool.take_claim(1).value();
+    CHECK(stolen.task == identity && stolen.tenure != first.tenure && stolen.tenure != second.tenure);
+    CHECK(!pool.complete_claim(1, second) && !pool.yield_local(1, second));
+    CHECK(!pool.complete_claim(0, stolen));
+    pool.stop();
+    CHECK(!pool.yield_local(1, stolen));
+    CHECK(pool.complete_claim(1, stolen));  // In-flight owner can release after stop.
+    CHECK(!pool.take_claim(0) && !pool.take_claim(1));
+}
+
 int main() {
     reconstructed_coordinator_rejects_retired_tickets();
     duplicate_waiting_consumers_are_rejected();
     bounded_fifo_and_locality();
     wait_ownership_and_stale_tickets();
     early_wake_does_not_publish_owned_work();
+    yielded_claims_never_authorize_an_old_owner();
     for (unsigned i = 0; i != 100; ++i) concurrent_wake_and_shutdown();
 }

@@ -1017,8 +1017,20 @@ public:
     }
 
 private:
+    // Minimum wire sizes, excluding variable-length payloads. Validate counts
+    // before allocating storage, even for lists nested inside a certificate.
+    static constexpr std::size_t min_type_bytes = 1 + 4 + 4 + 4; // kind, name length, symbol, argument count
+    static constexpr std::size_t min_node_bytes = 1 + 36 + 12; // kind, span, symbol/receiver/index
+    static constexpr std::size_t min_term_bytes = min_node_bytes + min_type_bytes + 4;
+    static constexpr std::size_t min_proof_bytes = min_node_bytes + 3 * 4; // bindings, terms, proofs
+
+    // Nested counts can all refer to the same remaining bytes. Grow large
+    // lists as children are actually consumed instead of reserving at every level.
+    static constexpr std::uint32_t eager_children = 256;
+
     std::vector<IrLawRecord> laws() {
-        const auto entries = count(18);
+        // Two references, status, introductions, two counts, certificate flag and statement.
+        const auto entries = count(8 + 1 + 4 + 8 + 1 + min_term_bytes);
         if (entries == 0) fail("empty law table");
         std::vector<IrLawRecord> result;
         result.reserve(entries);
@@ -1033,7 +1045,7 @@ private:
             const auto unfolded = count(4);
             law.footprint.reserve(unfolded);
             for (std::uint32_t j = 0; j < unfolded; ++j) law.footprint.push_back(required_reference());
-            const auto abbreviations = count(9);
+            const auto abbreviations = count(8 + min_term_bytes); // name length, binders and value
             law.abbreviations.reserve(abbreviations);
             for (std::uint32_t j = 0; j < abbreviations; ++j) {
                 auto name = text();
@@ -1063,9 +1075,9 @@ private:
     }
 
     std::vector<LawTerm> terms(std::size_t depth) {
-        const auto size = count(1);
+        const auto size = count(min_term_bytes);
         std::vector<LawTerm> result;
-        result.reserve(size);
+        result.reserve(std::min(size, eager_children));
         for (std::uint32_t i = 0; i < size; ++i) result.push_back(term(depth));
         return result;
     }
@@ -1083,8 +1095,8 @@ private:
         value.bindings.reserve(bindings);
         for (std::uint32_t i = 0; i < bindings; ++i) value.bindings.push_back(u32());
         value.terms = terms(depth + 1);
-        const auto proofs = count(1);
-        value.proofs.reserve(proofs);
+        const auto proofs = count(min_proof_bytes);
+        value.proofs.reserve(std::min(proofs, eager_children));
         for (std::uint32_t i = 0; i < proofs; ++i) value.proofs.push_back(proof(depth + 1));
         return value;
     }
@@ -1219,9 +1231,9 @@ private:
     }
 
     std::vector<IrType> types(std::size_t depth) {
-        const auto n = count(9);
+        const auto n = count(min_type_bytes);
         std::vector<IrType> values;
-        values.reserve(n);
+        values.reserve(std::min(n, eager_children));
         for (std::uint32_t i = 0; i < n; ++i) {
             values.push_back(type(depth));
         }

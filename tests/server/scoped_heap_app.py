@@ -6,11 +6,14 @@ import shutil
 import subprocess
 import tempfile
 
+import dynamic_scoped_app
+
 
 def main():
     parser = argparse.ArgumentParser()
     for argument in ("neura", "neurac", "stdlib", "fixtures", "fixture", "work"):
         parser.add_argument(f"--{argument}", type=Path, required=True)
+    parser.add_argument("--dynamic", action="store_true")
     args = parser.parse_args()
 
     args.work.mkdir(parents=True, exist_ok=True)
@@ -30,9 +33,13 @@ def main():
         assert not preview.exists(), "test binding must not shadow a shipped SDK module"
         shutil.copy2(args.fixtures / "scoped-heap-app-binding.nra", preview)
         image = root / "app.nvr"
-        subprocess.run([bin_dir / "neura", "build", args.fixtures / "scoped-heap-app.nra", "-o", image],
+        source = "dynamic-scoped-app.nra" if args.dynamic else "scoped-heap-app.nra"
+        subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", image],
                        check=True, timeout=30)
-        subprocess.run([args.fixture, image], check=True, timeout=10)
+        if args.dynamic:
+            dynamic_scoped_app.run(args.fixture, image)
+        else:
+            subprocess.run([args.fixture, image], check=True, timeout=10)
 
 
 if __name__ == "__main__":

@@ -82,3 +82,46 @@ cross-scope and obsolete receipts, slot reuse, cancellation and
 expiration while another scope is permitted, closed admission during
 drain, and fail-closed behavior after a real application trap. This is
 not Java parity or production M7 qualification.
+
+## Dynamic loopback fixture
+
+A separate Linux test executable uses the real HTTP/1 listener, TCP
+connection owner and bounded HTTP writer mailbox to drive a single
+validated SDK App heap. The App's two lanes await host assignment
+without predeclaring a request count. Each lane spawns and joins a fresh
+structured task per request. The guest stays parked when no ingress is
+available; accepting new HTTP input wakes the sole owner through the
+mailbox, rather than creating an OS thread to represent a VM task.
+
+The fixture uses two physical scoped routes and a total mailbox capacity
+of three, which bounds the combined active and queued requests. The
+owner pairs each mailbox generation to an exact per-scope registry key.
+It never receives a client socket or an HTTP writer. Per-request status
+and buffered text are delivered back to the owning responder only
+after scoped completion. Credit for a detached responder remains tied
+to its physical scope until cleanup. Socket resets and deadlines revoke
+the scope, not the persistent heap or another request. A trapped VM is
+destroyed before its outstanding physical mailbox assignments are
+completed as failed. On drain the mailbox closes admission, existing
+physical work may finish up to the cutoff, and idle receive calls return
+an error that ends their service lanes.
+
+The loopback test waits for actual VM lane readiness before binding. It
+verifies successive requests over the same HTTP keep-alive connection,
+independent requests sharing the selected guarded state, TCP half-close,
+one queued request plus explicit 503 overload, TCP reset cancellation,
+a 504 under the original deadline, reuse without a predefined count,
+and cancellation of an active request during drain. A separate fault
+case stages a guest reply, traps the shared VM, and checks both still
+owned HTTP requests fail with 502 rather than leaking that success.
+
+This executable is a fixture, not an installed host or a security
+sandbox. The socket-owning front end and the VM owner are different
+threads in its dedicated test process; they are not separate OS
+workers. It handles only the exact locally built SDK binding profile,
+with no credentials, native providers, TLS, replay or other external
+effects. A real deployment must put application execution behind a
+validated OS boundary, define all requested provider and ingress
+policies, and replace the fixture's aggregate execution/lifetime bounds
+with a production lifecycle. The installed serial-bodyless preview is
+unchanged.

@@ -24,9 +24,14 @@ def main():
         bin_dir.mkdir()
         shutil.copy2(args.neura, bin_dir / "neura")
         shutil.copy2(args.neurac, bin_dir / "neurac")
-        libs = args.neura.resolve().parent / "lib"
-        if libs.is_dir():
-            (bin_dir / "lib").symlink_to(libs, target_is_directory=True)
+        # A relocated installed compiler loads $ORIGIN/../lib/neura;
+        # uninstalled SDK builds instead keep libraries beside the binary.
+        installed = args.neura.resolve().parent.parent / "lib"
+        adjacent = args.neura.resolve().parent / "lib"
+        if (installed / "neura").is_dir():
+            (root / "lib").symlink_to(installed, target_is_directory=True)
+        if adjacent.is_dir():
+            (bin_dir / "lib").symlink_to(adjacent, target_is_directory=True)
         stdlib = root / "stdlib"
         shutil.copytree(args.stdlib, stdlib)
         bindings = []

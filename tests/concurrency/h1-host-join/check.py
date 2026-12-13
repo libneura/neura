@@ -40,9 +40,14 @@ def main(neura, neurac, stdlib, fixture):
         bin_dir.mkdir()
         shutil.copy2(neura, bin_dir / "neura")
         shutil.copy2(neurac, bin_dir / "neurac")
-        libs = neura.resolve().parent / "lib"
-        if libs.is_dir():
-            (bin_dir / "lib").symlink_to(libs, target_is_directory=True)
+        # A relocated installed compiler loads $ORIGIN/../lib/neura;
+        # uninstalled SDK builds instead keep libraries beside the binary.
+        installed = neura.resolve().parent.parent / "lib"
+        adjacent = neura.resolve().parent / "lib"
+        if (installed / "neura").is_dir():
+            (base / "lib").symlink_to(installed, target_is_directory=True)
+        if adjacent.is_dir():
+            (bin_dir / "lib").symlink_to(adjacent, target_is_directory=True)
         lib = base / "stdlib"
         shutil.copytree(stdlib, lib)
         overlay = lib / "std" / "service" / "root-witness.nra"

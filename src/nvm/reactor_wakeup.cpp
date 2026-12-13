@@ -85,6 +85,13 @@ bool ReactorWakeup::Key::operator==(const Key& other) const noexcept {
            !run_.owner_before(other.run_) && !other.run_.owner_before(run_);
 }
 
+bool ReactorWakeup::Key::operator<(const Key& other) const noexcept {
+    if (run_.owner_before(other.run_)) return true;
+    if (other.run_.owner_before(run_)) return false;
+    if (slot_ != other.slot_) return slot_ < other.slot_;
+    return generation_ < other.generation_;
+}
+
 int ReactorWakeup::Watch::descriptor() const noexcept { return run_->fd; }
 
 std::optional<ReactorWakeup::Publisher> ReactorWakeup::subscribe() {

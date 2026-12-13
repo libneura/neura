@@ -23,6 +23,7 @@ public:
     public:
         Key() = default;
         bool operator==(const Key& other) const noexcept;
+        bool operator<(const Key& other) const noexcept;
 
     private:
         friend class ReactorWakeup;

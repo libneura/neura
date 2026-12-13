@@ -85,6 +85,10 @@ public:
     // An embedding loop can keep this queue and poll it when a provider
     // publishes external readiness or a timer passes.
     std::vector<Done> poll();
+    // Optional stepped-reactor seam: inspect one exact external wait and
+    // consume only its answer. A stale route neither probes native readiness
+    // nor touches a replacement source on the same logical request.
+    std::optional<Done> poll_external(std::uint64_t sequence, const std::shared_ptr<ExternalSignal>& signal);
     // Blocks until an operation can finish or the clock reads `clock_deadline`
     // (the earliest timer of the scheduler, when it has one), then returns
     // what poll() would. May return nothing; the caller then checks the clock
@@ -119,6 +123,7 @@ private:
     // wait timeout is in milliseconds. Zero never blocks and -1 waits
     // without a clock limit.
     void check(int timeout_ms, std::optional<std::uint64_t> only = std::nullopt);
+    void advance_ready(Entry& entry, bool ready, std::optional<std::int64_t>& now, bool cancellation_probe);
     std::vector<Done> collect();
 
     TaskClock& clock_;

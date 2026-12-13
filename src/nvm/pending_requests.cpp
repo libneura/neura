@@ -894,27 +894,47 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
     }
 
     std::optional<std::int64_t> now;
-    for (const auto& check : checks) {
-        auto& entry = *check.entry;
-        auto& operation = entry.operation;
-        if (!now && (operation.deadline != none || operation.wake_at)) now = clock_.now();
-        const bool due = operation.deadline != none && operation.deadline <= *now;
-        // A provider timer that has come due: attempt again, but never expire.
-        const bool woken = operation.wake_at && std::chrono::steady_clock::now() >= entry.wake_floor &&
-                           operation.wake_at(*now) <= *now;
-        if (!check.ready && !due && !woken) continue;
-        auto answer = due && operation.expire_without_attempt ? std::optional(operation.expire())
-                                                               : attempt_pending(operation, false, due || only.has_value());
-        if (!answer && due) answer = operation.expire();
-        if (answer) {
-            entry.answer = std::move(*answer);
-        } else if (woken && !check.ready) {
-            entry.fruitless_wakes = std::min(entry.fruitless_wakes + 1, wake_backoff_steps);
-            entry.wake_floor = std::chrono::steady_clock::now() + first_wake_backoff * (1 << (entry.fruitless_wakes - 1));
-        } else if (check.ready) {
-            entry.fruitless_wakes = 0;
-        }
+    for (const auto& check : checks) advance_ready(*check.entry, check.ready, now, only.has_value());
+}
+
+void PendingRequests::advance_ready(Entry& entry, bool ready, std::optional<std::int64_t>& now,
+                                    bool cancellation_probe) {
+    auto& operation = entry.operation;
+    if (!now && (operation.deadline != none || operation.wake_at)) now = clock_.now();
+    const bool due = operation.deadline != none && operation.deadline <= *now;
+    // A provider timer that has come due: attempt again, but never expire.
+    const bool woken = operation.wake_at && std::chrono::steady_clock::now() >= entry.wake_floor &&
+                       operation.wake_at(*now) <= *now;
+    if (!ready && !due && !woken) return;
+    auto answer = due && operation.expire_without_attempt ? std::optional(operation.expire())
+                                                           : attempt_pending(operation, false, due || cancellation_probe);
+    if (!answer && due) answer = operation.expire();
+    if (answer) {
+        entry.answer = std::move(*answer);
+    } else if (woken && !ready) {
+        entry.fruitless_wakes = std::min(entry.fruitless_wakes + 1, wake_backoff_steps);
+        entry.wake_floor = std::chrono::steady_clock::now() + first_wake_backoff * (1 << (entry.fruitless_wakes - 1));
+    } else if (ready) {
+        entry.fruitless_wakes = 0;
     }
+}
+
+std::optional<PendingRequests::Done> PendingRequests::poll_external(
+    std::uint64_t sequence, const std::shared_ptr<ExternalSignal>& signal) {
+    if (!signal) return std::nullopt;
+    const auto found = entries_.find(sequence);
+    if (found == entries_.end()) return std::nullopt;
+    auto& entry = found->second;
+    const auto* external = std::get_if<ExternalWait>(&entry.operation.wait_source);
+    if (!external || external->signal != signal) return std::nullopt;
+    if (!entry.answer) {
+        std::optional<std::int64_t> now;
+        advance_ready(entry, signal->take(), now, false);
+        if (!entry.answer) return std::nullopt;
+    }
+    Done done{sequence, std::move(*entry.answer), entry.cancelled};
+    entries_.erase(found);
+    return done;
 }
 
 std::vector<PendingRequests::Done> PendingRequests::collect() {

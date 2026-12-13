@@ -1509,6 +1509,15 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     neura_target_defaults(neura_reactor_wakeup_tests)
     add_test(NAME nvm-reactor-wakeup COMMAND neura_reactor_wakeup_tests)
     set_tests_properties(nvm-reactor-wakeup PROPERTIES TIMEOUT 15)
+
+    add_executable(neura_host_completion_bridge_tests
+        src/nvm/reactor_wakeup.cpp src/nvm/host_completion_bridge.cpp
+        src/nvm/pending_requests.cpp tests/backend/host_completion_bridge_tests.cpp)
+    target_include_directories(neura_host_completion_bridge_tests PRIVATE src)
+    target_link_libraries(neura_host_completion_bridge_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_host_completion_bridge_tests)
+    add_test(NAME nvm-host-completion-bridge COMMAND neura_host_completion_bridge_tests)
+    set_tests_properties(nvm-host-completion-bridge PROPERTIES TIMEOUT 15)
 endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")

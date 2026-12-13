@@ -3,6 +3,7 @@
 #include "addressable.hpp"
 #include "graph_device.hpp"
 #include "heap.hpp"
+#include "mark_probe.hpp"
 #include "run_support.hpp"
 #include "scalar_text.hpp"
 #include "tier1.hpp"
@@ -420,6 +421,7 @@ public:
     ~State() {
 #ifndef NEURA_WASM_RUNTIME
         stop_parallel_workers();
+        if (mark_probe_) finish_mark_probe(true);
 #ifdef NEURA_TEST_FRAME_HOOKS
         if (frame_replay_) {
             std::fprintf(stderr, "frame-recovery-summary {\"captured\":%u,\"forced\":%llu,\"omitted\":%llu}\n",
@@ -1947,17 +1949,22 @@ private:
     const std::vector<std::size_t>& trace_plan(TracePlans& plans, std::uint32_t id, std::size_t ids,
                                                const std::vector<std::uint32_t>& types) {
         if (plans.built.empty()) {
-            plans.plans.resize(ids);
-            plans.built.assign(ids, 0);
+            TracePlans fresh;
+            fresh.plans.resize(ids);
+            fresh.built.assign(ids, 0);
+            plans = std::move(fresh);
         }
-        auto& plan = plans.plans[id];
         if (plans.built[id] == 0) {
-            plans.built[id] = 1;
+            // Publish only a complete plan: an optional snapshot can run
+            // out of memory and leave serial collection to try again.
+            std::vector<std::size_t> plan;
             for (std::size_t i = 0; i < types.size(); ++i) {
                 if (nvr::is_reference(type(types[i]).kind)) plan.push_back(i);
             }
+            plans.plans[id] = std::move(plan);
+            plans.built[id] = 1;
         }
-        return plan;
+        return plans.plans[id];
     }
 
     void mark(std::uint64_t handle) {
@@ -1979,95 +1986,95 @@ private:
         }
     }
 
-    void mark_channel(std::uint64_t handle) {
+    template <class Visit>
+    void visit_scheduler_edges(std::uint64_t handle, const Visit& visit) const {
+        if (!scheduler_) return;
         if (const auto found = scheduler_->guards.find(handle); found != scheduler_->guards.end()) {
-            if (nvr::is_reference(type(found->second.type).kind)) mark(found->second.value);
+            if (nvr::is_reference(type(found->second.type).kind)) visit(found->second.value);
             return;
         }
-        const auto& marked = scheduler_->channels.at(handle);
-        if (!nvr::is_reference(type(marked.type).kind)) return;
-        for (const auto value : marked.buffer) mark(value);
+        const auto found = scheduler_->channels.find(handle);
+        if (found == scheduler_->channels.end() || !nvr::is_reference(type(found->second.type).kind)) return;
+        for (const auto value : found->second.buffer) visit(value);
     }
 
-    // Marks what a live entry references. The children are pushed last to
-    // first, so the work list pops the first field or element first and the
-    // walk follows allocation order. The marked set is the set reachable from
-    // the roots whatever order the list is drained in, and marking changes
-    // nothing else (no cells, no scheduler state, no output); the sweep runs
-    // in handle order, so live and peak cells and every release are the same.
-    void mark_children(Heap::Ref item) {
-        const auto mark_one = [&](std::uint64_t handle) { mark(handle); };
+    // Children are visited last to first so the serial worklist pops the
+    // first child first. All visitors see the same typed edges: no scalar
+    // slot keeps a coincidentally equal handle alive.
+    template <class Visit>
+    void visit_heap_edges(Heap::Ref item, const Visit& visit) {
         const auto kind = heap_.kind(item);
         if (kind == EntryKind::Object) {
             const auto layout = heap_.type(item);
             const auto& fields = image_.layouts[layout].fields;
-            heap_.visit_fields_reverse(item, trace_plan(layout_traces_, layout, image_.layouts.size(), fields), mark_one);
+            heap_.visit_fields_reverse(item, trace_plan(layout_traces_, layout, image_.layouts.size(), fields), visit);
         } else if (kind == EntryKind::Array || kind == EntryKind::List) {
             if (const auto* fields = components_of(heap_.type(item))) {
                 // An aggregate collection traces the reference components of
                 // every element, by the aggregate layout's plan.
-                heap_.visit_components_reverse(item, fields->size(), component_plan(heap_.type(item), *fields), mark_one);
+                heap_.visit_components_reverse(item, fields->size(), component_plan(heap_.type(item), *fields), visit);
             } else if (nvr::is_reference(type(type(heap_.type(item)).reference).kind)) {
-                heap_.visit_elements_reverse(item, mark_one);
+                heap_.visit_elements_reverse(item, visit);
             }
         }
     }
 
-    // Marks what the allocation in flight references, as mark_children does
-    // for a live entry.
-    void mark_children(const Heap::Builder& item) {
-        const auto mark_one = [&](std::uint64_t handle) { mark(handle); };
+    // Edges of an allocation in flight, before it has a heap handle.
+    template <class Visit>
+    void visit_heap_edges(const Heap::Builder& item, const Visit& visit) {
         const auto kind = item.kind();
         if (kind == EntryKind::Object) {
             const auto& fields = image_.layouts[item.type()].fields;
-            item.visit_fields_reverse(trace_plan(layout_traces_, item.type(), image_.layouts.size(), fields), mark_one);
+            item.visit_fields_reverse(trace_plan(layout_traces_, item.type(), image_.layouts.size(), fields), visit);
         } else if (kind == EntryKind::Array || kind == EntryKind::List) {
             if (const auto* fields = components_of(item.type())) {
-                item.visit_components_reverse(fields->size(), component_plan(item.type(), *fields), mark_one);
+                item.visit_components_reverse(fields->size(), component_plan(item.type(), *fields), visit);
             } else if (nvr::is_reference(type(type(item.type()).reference).kind)) {
-                item.visit_elements_reverse(mark_one);
+                item.visit_elements_reverse(visit);
             }
         }
     }
 
-    void mark_frames(const FrameStack& frames) {
+    template <class Visit>
+    void visit_frame_roots(const FrameStack& frames, const Visit& visit) {
         for (std::size_t index = 0; index < frames.size(); ++index) {
             const auto function = frames.header(index).function;
             const auto* values = frames.slots(index);
             const auto* initialized = frames.initialized(index);
             const auto& slots = image_.functions[function].frame_types;
             for (const auto slot : trace_plan(frame_traces_, function, image_.functions.size(), slots)) {
-                if (initialized[slot]) mark(values[slot]);
+                if (initialized[slot]) visit(values[slot]);
             }
         }
     }
 
-    void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+    template <class Visit>
+    void visit_roots(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation, const Visit& visit) {
         for (std::size_t i = 0; i < const_values_.size(); ++i) {
             if (nvr::is_reference(type(image_.constants[i].type).kind)) {
-                mark(const_values_[i]);
+                visit(const_values_[i]);
             }
         }
         for (std::size_t i = 0; i < globals_.size(); ++i) {
             if (global_initialized_[i] && nvr::is_reference(type(image_.globals[i].type).kind)) {
-                mark(globals_[i]);
+                visit(globals_[i]);
             }
         }
-        mark_frames(frames_);
+        visit_frame_roots(frames_, visit);
         // Regions are roots: the entries they own are never swept, and the
         // references they hold keep their referents alive.
         for (const auto& region : frames_.regions) {
-            for (const auto handle : region.handles) mark(handle);
+            for (const auto handle : region.handles) visit(handle);
         }
-        for (const auto handle : static_handles_) mark(handle);
+        for (const auto handle : static_handles_) visit(handle);
         if (scheduler_) {
             const auto mark_typed = [&](std::uint64_t value, std::uint32_t value_type) {
-                if (value_type != nvr::absent && nvr::is_reference(type(value_type).kind)) mark(value);
+                if (value_type != nvr::absent && nvr::is_reference(type(value_type).kind)) visit(value);
             };
             for (const auto& [id, task] : scheduler_->tasks) {
-                mark_frames(task.frames);
+                visit_frame_roots(task.frames, visit);
                 for (const auto& region : task.frames.regions) {
-                    for (const auto handle : region.handles) mark(handle);
+                    for (const auto handle : region.handles) visit(handle);
                 }
                 if (task.state == TaskState::Finished) mark_typed(task.result, task.result_type);
                 // Values in flight: a parked send's, a select's, and one
@@ -2076,7 +2083,7 @@ private:
                 for (const auto& arm : task.select) {
                     // A join's task and a request's handle are numbers, not heap handles.
                     if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type);
-                    else if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request) mark(arm.handle);
+                    else if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request) visit(arm.handle);
                 }
                 if (task.stashed) mark_typed(task.stash, task.stash_type);
             }
@@ -2085,15 +2092,20 @@ private:
             // change the schedule, and the timer's cells count against the
             // heap limit while it is armed.
             for (const auto& [deadline, entry] : scheduler_->deadlines) {
-                if (!entry.scope) mark(entry.id);
+                if (!entry.scope) visit(entry.id);
             }
         }
         for (const auto handle : temporary_roots) {
-            mark(handle);
+            visit(handle);
         }
         if (allocation != nullptr) {
-            mark_children(*allocation);
+            visit_heap_edges(*allocation, visit);
         }
+    }
+
+    void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        const auto mark_root = [&](std::uint64_t handle) { mark(handle); };
+        visit_roots(temporary_roots, allocation, mark_root);
         // Entries are drained so that the first child of an entry is
         // processed first. The marked set is what the roots reach, in any
         // order, and marking has no other effect, so only memory locality
@@ -2102,26 +2114,108 @@ private:
             if (!channel_work_.empty()) {
                 const auto handle = channel_work_.back();
                 channel_work_.pop_back();
-                mark_channel(handle);
+                visit_scheduler_edges(handle, mark_root);
                 continue;
             }
             const auto item = mark_work_.back();
             mark_work_.pop_back();
-            mark_children(item);
+            visit_heap_edges(item, mark_root);
         }
     }
+
+#ifndef NEURA_WASM_RUNTIME
+    // Copy a bounded epoch, never lend mutable heap storage to the helper.
+    // Limits bound copied data and visitor calls, not the time spent scanning
+    // tables of scalar slots that the typed visitor skips.
+    std::shared_ptr<const detail::MarkSnapshot> capture_mark_snapshot(
+        std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        using Snapshot = detail::MarkSnapshot;
+        struct BudgetExhausted {};
+        auto snapshot = std::make_shared<Snapshot>();
+        std::size_t root_visits = 0;
+        std::size_t edge_visits = 0;
+        try {
+            visit_roots(temporary_roots, allocation, [&](std::uint64_t handle) {
+                if (++root_visits > Snapshot::max_roots) throw BudgetExhausted{};
+                if (handle != 0) snapshot->roots.push_back(handle);
+            });
+            for (std::uint64_t h = heap_.next_live(0); h; h = heap_.next_live(h)) {
+                if (snapshot->nodes.size() == Snapshot::max_handles) return nullptr;
+                const auto ref = heap_.find(h);
+                const auto start = static_cast<std::uint32_t>(snapshot->edges.size());
+                const auto edge = [&](std::uint64_t child) {
+                    if (++edge_visits > Snapshot::max_edges) throw BudgetExhausted{};
+                    if (child != 0) snapshot->edges.push_back(child);
+                };
+                // Avoid copying a huge collection into a diagnostic snapshot.
+                if (!heap_.leaf(ref)) {
+                    if (heap_.cells(ref) > Snapshot::max_edges) return nullptr;
+                    visit_heap_edges(ref, edge);
+                }
+                visit_scheduler_edges(h, edge);
+                snapshot->nodes.push_back({h, start, static_cast<std::uint32_t>(snapshot->edges.size())});
+            }
+        } catch (const BudgetExhausted&) {
+            return nullptr;
+        }
+        return snapshot;
+    }
+
+    void finish_mark_probe(bool wait) {
+        using Result = detail::MarkProbe::Result;
+        const auto result = mark_probe_->finish(wait);
+        if (result == Result::Mismatch) {
+            std::fputs("neura: background mark verifier disagreed with the serial collector\n", stderr);
+            std::abort();
+        }
+        if (times_ && result == Result::Match) times_->verified_gc_epoch();
+    }
+
+    std::shared_ptr<const detail::MarkSnapshot> prepare_mark_probe(
+        std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        if (!limits_.verify_background_mark || item_ || fleet_heap_ || shadow_role_) return nullptr;
+        try {
+            if (!mark_probe_) mark_probe_ = std::make_unique<detail::MarkProbe>();
+            if (mark_probe_->pending()) finish_mark_probe(false);
+            if (mark_probe_->pending() || !mark_probe_->available()) return nullptr;
+            // Check several early epochs, then sample at increasing
+            // intervals. This is a verifier, not an allocation hot path.
+            if (collections_ > 8 && !std::has_single_bit(collections_)) return nullptr;
+            return capture_mark_snapshot(temporary_roots, allocation);
+        } catch (const std::bad_alloc&) {
+            return nullptr; // Verification must not consume the program's heap budget.
+        }
+    }
+#endif
 
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
         ++collections_;
+#ifndef NEURA_WASM_RUNTIME
+        auto snapshot = prepare_mark_probe(temporary_roots, allocation);
+#endif
         mark_reachable(temporary_roots, allocation);
+#ifndef NEURA_WASM_RUNTIME
+        if (snapshot) {
+            try {
+                std::vector<std::uint64_t> expected;
+                expected.reserve(snapshot->nodes.size());
+                for (const auto& node : snapshot->nodes) {
+                    if (heap_.marked(node.handle, heap_.find(node.handle))) expected.push_back(node.handle);
+                }
+                static_cast<void>(mark_probe_->start(std::move(snapshot), std::move(expected)));
+            } catch (const std::bad_alloc&) {
+                // The diagnostic job is optional, not part of language collection.
+            }
+        }
+#endif
         const bool resources = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->timers.empty() ||
                                              !scheduler_->guards.empty());
         // The sweep runs in handle order. Nothing it does depends on the
         // order: releasing scheduler records and subtracting cells commute.
         bool background_release = false;
 #ifndef NEURA_WASM_RUNTIME
-        background_release = limits_.background_heap_release && !item_ && !fleet_heap_ && !shadow_role_;
+        background_release = limits_.background_heap_release && !limits_.verify_background_mark && !item_ && !fleet_heap_ && !shadow_role_;
 #endif
         const auto retired = heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
             if (resources) release_scheduler_object(handle);
@@ -2187,7 +2281,7 @@ private:
     }
 
     // Allocates the entry `entry` holds. If the allocation collects, the
-    // references the entry holds are marked (mark_children).
+    // references the entry holds are marked (visit_heap_edges).
     std::uint64_t allocate(Heap::Builder&& entry, std::span<const std::uint64_t> temporary_roots = {}) {
         if (entry.kind() == EntryKind::Text && entry.size() > max_text_bytes) {
             fault(TrapKind::InvalidText, "text exceeds the int32 byte length limit");
@@ -5297,7 +5391,7 @@ private:
                     heap_.create_filled(kind, exit.immediate, width, static_cast<std::size_t>(count), args[1]), cells);
             }
             // The elements are marked through the allocation in flight, and
-            // only when they are references (mark_children).
+            // only when they are references (visit_heap_edges).
             auto item = Heap::Builder::collection(kind, exit.immediate, width);
             item.reserve(args.size());
             for (const auto element : args) item.push(element);
@@ -5765,6 +5859,9 @@ private:
     // Handles are monotonically assigned even as storage for dead entries
     // is reclaimed. The table only holds entries that have not been freed.
     Heap heap_;
+#ifndef NEURA_WASM_RUNTIME
+    std::unique_ptr<detail::MarkProbe> mark_probe_;
+#endif
     std::uint64_t initial_handles_ = 0;
     // Build scanning plans only when a layout or frame participates in GC.
     TracePlans layout_traces_;

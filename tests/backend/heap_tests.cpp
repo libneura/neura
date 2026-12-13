@@ -5,6 +5,7 @@
 #include "ir-optimization/support.hpp"
 #include "nvm/addressable.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/mark_probe.hpp"
 
 #include <algorithm>
 #include <array>
@@ -95,6 +96,23 @@ NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {
 }
 
 #ifndef NEURA_WASM_RUNTIME
+NEURA_TEST(heap, background_mark_checks_exact_snapshot_reachability) {
+    using nvm::detail::MarkProbe;
+    using nvm::detail::MarkSnapshot;
+    auto snapshot = std::make_shared<MarkSnapshot>();
+    // Two reachable nodes in a cycle; stale and nil edges; two dead nodes
+    // form a disconnected cycle. Duplicates and sparse handles add no roots.
+    snapshot->nodes = {{3, 0, 3}, {9, 3, 4}, {100, 4, 5}, {105, 5, 6}};
+    snapshot->edges = {9, 0, 77, 3, 105, 100};
+    snapshot->roots = {0, 3, 3, 7};
+    MarkProbe probe;
+    check(probe.start(snapshot, {3, 9}), "the immutable snapshot starts an off-thread check");
+    check(!probe.start(snapshot, {3, 9}), "one epoch at a time, even if the helper finished");
+    check(probe.finish(true) == MarkProbe::Result::Match, "live cycle survives and dead cycle is ignored");
+    check(probe.start(snapshot, {3, 9, 100}), "the same verifier can start a second epoch");
+    check(probe.finish(true) == MarkProbe::Result::Mismatch, "an incorrect oracle set is rejected");
+}
+
 NEURA_TEST(heap, background_release_owns_and_drains_detached_batches) {
     using nvm::detail::RetiredBlocks;
     nvm::detail::SweepReclaimer helper;

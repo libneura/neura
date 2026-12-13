@@ -709,6 +709,9 @@ public:
     }
 
     bool marked(Ref ref) const { return (ref.entry_->flags & marked_flag) != 0; }
+    bool marked(std::uint64_t handle, Ref ref) const {
+        return shared_handle(handle) ? storage_aliases_.at(handle).marked : marked(ref);
+    }
 
     // Region entries (NVR 1.7): an entry a storage region owns carries the
     // flag, which native code reads (flags_offset) to send its appends to the

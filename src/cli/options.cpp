@@ -562,9 +562,10 @@ Options read_options(int argc, char** argv) {
         } else if (arg.starts_with("--gc=")) {
             if (!runs) throw std::runtime_error("--gc applies only to run and test");
             const auto mode = arg.substr(5);
-            if (mode != "serial" && mode != "background-release")
-                throw std::runtime_error("--gc expects serial or background-release");
+            if (mode != "serial" && mode != "background-release" && mode != "verify-background-mark")
+                throw std::runtime_error("--gc expects serial, background-release, or verify-background-mark");
             options.limits.background_heap_release = mode == "background-release";
+            options.limits.verify_background_mark = mode == "verify-background-mark";
         } else if (arg == "--tier-stats") {
             if (!runs) throw std::runtime_error("--tier-stats applies only to run and test");
             options.tier_stats = true;

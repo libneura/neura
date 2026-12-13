@@ -206,6 +206,9 @@ struct RunLimits {
     // accounting remain deterministic. No helper for parallel items,
     // fleet members, shadow runs or WebAssembly.
     bool background_heap_release = false;
+    // Compare immutable snapshots against the serial collector on a native
+    // helper. Never lets the helper decide which entries to reclaim.
+    bool verify_background_mark = false;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

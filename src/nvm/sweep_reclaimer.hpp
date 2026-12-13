@@ -98,6 +98,9 @@ public:
             } catch (const std::system_error&) {
                 unavailable_ = true;
                 return false;
+            } catch (const std::bad_alloc&) {
+                unavailable_ = true;
+                return false;
             }
         }
         std::unique_lock lock(mutex_, std::try_to_lock);

@@ -258,6 +258,8 @@ std::string TierTimes::describe(Clock::time_point end) const {
                   std::to_string(max_collection_us_) + " us, background release " +
                   std::to_string(retired_bytes_) + " bytes\n";
     }
+    if (verified_gc_epochs_ != 0)
+        report += "tier: background mark verified " + std::to_string(verified_gc_epochs_) + " epochs\n";
     return report;
 }
 

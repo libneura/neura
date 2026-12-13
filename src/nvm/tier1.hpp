@@ -645,6 +645,7 @@ public:
         Category previous_;
     };
 
+    void verified_gc_epoch() { ++verified_gc_epochs_; }
     void retired_bytes(std::uint64_t bytes) { retired_bytes_ += bytes; }
 
     // The lines, with the timeline ending at `end`: the total from the start
@@ -663,6 +664,7 @@ private:
     std::uint64_t collection_intervals_ = 0;
     std::uint64_t max_collection_us_ = 0;
     std::uint64_t retired_bytes_ = 0;
+    std::uint64_t verified_gc_epochs_ = 0;
 };
 
 // The highest tier the process allows: NEURA_TIER=0, 1, or 2 lowers it for

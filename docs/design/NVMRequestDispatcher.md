@@ -446,3 +446,25 @@ controller, general streaming implementation, or a real-time OS guarantee.
 Loopback evidence delays a bodyless request's transport end marker, not
 an in-guest callback: its previously parsed Keep-Alive assignment
 completes under the active drain and sees the original App state.
+
+### Reviewed supervisor embedding boundary
+
+An internal embedding can prepare one multiplexer incarnation with
+`PreparedScopedSupervisor`: it must hold an explicitly pinned sealed
+image and implement the dedicated reviewed self-exec child entry. The
+worker's existing structural App verifier, executable/peer and image
+authentication, ready lanes, deadline bank, and kernel restrictions still
+gate readiness. The regular installed server does not implement this
+entry. This API does not bind a listener or install the private App ABI.
+
+Responder owners can submit supported loopback HTTP/1 requests through
+`serve_loopback` with the original bounded deadline. The embedder must
+validate its listener, Host and actual peer; the supervisor owns only
+the sealed child channel and never shares the physical mailbox methods
+with a responder. The bounded protocol, admission and staged responses
+use the same implementation as the diagnostic harness. The concrete
+instance has no test transport or reap hooks. Numeric telemetry and
+drain/reap outcome remain internal; no exporter or restart appears
+implicitly. Callers keep the supervisor alive through responder shutdown
+and explicitly decide whether to prepare a fresh, separately authenticated
+App incarnation.

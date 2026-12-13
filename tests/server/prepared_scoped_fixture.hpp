@@ -6,13 +6,14 @@
 #include "server/prepared_mux_worker.hpp"
 #include "server/scoped_app_profile.hpp"
 #include "server/scoped_app_registry.hpp"
-#include "prepared_scoped_wire.hpp"
+#include "server/prepared_scoped_wire.hpp"
 #include "prepared_scoped_permits.hpp"
 
 #include <poll.h>
 #include <sys/random.h>
 
 namespace neura::testing {
+namespace scoped_wire = server::scoped_wire;
 namespace w = neura::server::worker;
 using namespace std::chrono_literals;
 using server::ScopedAppRegistry;

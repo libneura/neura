@@ -1,16 +1,21 @@
 #pragma once
 
-#include "prepared_scoped_wire.hpp"
+#include "server/prepared_scoped_wire.hpp"
 #include "server/http_writer_mailbox.hpp"
 #include <atomic>
 #include <mutex>
 #include <poll.h>
 
-namespace neura::testing {
+namespace neura::server {
 
-// Parent of the authenticated private scoped fixture. The only transport
+struct ScopedBodyEndReady {
+    bool ready() const noexcept { return true; }
+};
+
+// Parent of the authenticated private scoped service. The only transport
 // resources here are the child channel, the mailbox notifier, fixed scope
 // slots and one reserved control transaction. No HTTP writer enters it.
+template<class BodyEnd = ScopedBodyEndReady>
 class PreparedScopedRelay {
 public:
     using Clock = server::worker::Clock;
@@ -39,10 +44,7 @@ public:
         return drain_end_;
     }
 
-    // Test transport barrier: only withhold the end marker of an already
-    // assigned, zero-byte HTTP request. This is never an App/provider
-    // effect or a stop/resume signal against the confined process.
-    void hold_fixture_body_end(bool hold) { hold_fixture_end_.store(hold); }
+    BodyEnd& body_end_policy() noexcept { return body_end_; }
 
     void run(Clock::time_point end) {
         using namespace server::worker;
@@ -232,7 +234,7 @@ private:
             } else if (slot.cancel && !slot.cancel_sent) {
                 result = stream_.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::Cancel, {}});
                 if (result == MuxResult::Accepted) slot.cancel_sent = true;
-            } else if (!slot.body_end && !hold_fixture_end_.load()) {
+            } else if (!slot.body_end && body_end_.ready()) {
                 result = stream_.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::BodyEnd, {}});
                 if (result == MuxResult::Accepted) slot.body_end = true;
             }
@@ -331,7 +333,7 @@ private:
     std::size_t next_anchor_ = 0, output_cursor_ = 0;
     mutable std::mutex shutdown_;
     std::optional<Clock::time_point> drain_end_;
-    std::atomic<bool> hold_fixture_end_{false};
+    [[no_unique_address]] BodyEnd body_end_;
     bool transmit_closed_ = false;
 };
-} // namespace neura::testing
+} // namespace neura::server

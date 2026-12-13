@@ -222,27 +222,21 @@ inline Fd listen(sockaddr_in& address) {
     return listener;
 }
 
-inline Fd connect(const sockaddr_in& address, int listener, std::string_view target,
-                  const std::shared_ptr<HttpWriterMailbox>& box, std::vector<std::jthread>& responders,
-                  std::chrono::milliseconds request_timeout = 1200ms) {
+template<class Serve>
+Fd connect_using(const sockaddr_in& address, int listener, std::string_view target,
+                 Serve serve, std::vector<std::jthread>& responders,
+                 std::chrono::milliseconds request_timeout = 1200ms) {
     Fd client(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
     if (::connect(client.value, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0)
         throw std::system_error(errno, std::generic_category(), "HTTP fixture client");
     Fd server(::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC));
-    responders.emplace_back([socket = std::move(server), box, request_timeout]() mutable {
+    responders.emplace_back([socket = std::move(server), serve = std::move(serve), request_timeout]() mutable {
         http::ConnectionLimits limits;
         limits.request_timeout = request_timeout;
         const auto fd = socket.take();
-        (void)http::serve_tcp_connection(fd, [box, fd](const http::RequestHead& head, http::RequestBody&,
+        (void)http::serve_tcp_connection(fd, [&](const http::RequestHead& head, http::RequestBody&,
              http::ResponseWriter& writer, http::ConnectionClock::time_point deadline) {
-            nvm::ServerRequest request;
-            request.request_id = head.target;
-            request.method = head.method;
-            request.target = head.target;
-            request.scheme = "http";
-            request.peer = "127.0.0.1";
-            for (const auto& field : head.headers) request.headers.emplace_back(field.name, field.value);
-            serve_bodyless_mailbox(box, std::move(request), head, writer, deadline, [fd] {
+            serve(head, writer, deadline, [fd] {
                 // A full socket failure (tested with TCP RST) is distinct
                 // from a client simply half-closing its send direction.
                 pollfd entry{fd, 0, 0};
@@ -254,6 +248,23 @@ inline Fd connect(const sockaddr_in& address, int listener, std::string_view tar
     if (::send(client.value, request.data(), request.size(), MSG_NOSIGNAL) != static_cast<ssize_t>(request.size()))
         throw std::runtime_error("HTTP fixture request write failed");
     return client;
+}
+
+inline Fd connect(const sockaddr_in& address, int listener, std::string_view target,
+                  const std::shared_ptr<HttpWriterMailbox>& box, std::vector<std::jthread>& responders,
+                  std::chrono::milliseconds request_timeout = 1200ms) {
+    return connect_using(address, listener, target, [box](const http::RequestHead& head,
+                          http::ResponseWriter& writer, http::ConnectionClock::time_point deadline,
+                          const std::function<bool()>& disconnected) {
+        nvm::ServerRequest request;
+        request.request_id = head.target;
+        request.method = head.method;
+        request.target = head.target;
+        request.scheme = "http";
+        request.peer = "127.0.0.1";
+        for (const auto& field : head.headers) request.headers.emplace_back(field.name, field.value);
+        serve_bodyless_mailbox(box, std::move(request), head, writer, deadline, disconnected);
+    }, responders, request_timeout);
 }
 
 inline std::pair<int, std::string> reply(int fd) {

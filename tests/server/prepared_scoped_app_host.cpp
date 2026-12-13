@@ -1,5 +1,5 @@
 #include "prepared_scoped_fixture.hpp"
-#include "prepared_scoped_relay.hpp"
+#include "server/prepared_scoped_supervisor_core.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "prepared_scoped_permits_matrix.hpp"
 #include "util/sha256.hpp"
@@ -32,10 +32,18 @@ ImageDigest pin(const char* image) {
     return digest.finish();
 }
 
-class Child {
-public:
-    enum class Phase { Ready, Draining, Reaping, Graceful, Forced, Lost };
+struct DiagnosticBodyEnd {
+    std::atomic<bool> hold{false};
+    bool ready() const noexcept { return !hold.load(); }
+};
+struct DiagnosticBeforeReap {
+    std::function<void()> callback;
+    void operator()() const { if (callback) callback(); }
+};
 
+class Child final : public server::detail::ScopedSupervisorCore<DiagnosticBodyEnd, DiagnosticBeforeReap> {
+    using Core = server::detail::ScopedSupervisorCore<DiagnosticBodyEnd, DiagnosticBeforeReap>;
+public:
     explicit Child(const PreparedMuxImage& image, std::uint32_t ingress_slots = testing::scoped_wire::app_slots,
                    std::function<void()> before_reap = {})
         : Child(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s),
@@ -43,94 +51,18 @@ public:
 
     explicit Child(PreparedMuxProcess launched, std::uint32_t ingress_slots = testing::scoped_wire::app_slots,
                    std::function<void()> before_reap = {})
-        : process(std::move(launched)), original_pid(process.pid()),
-          mailbox(std::make_shared<HttpWriterMailbox>(ingress_slots, 1024, 1024, credits(ingress_slots))),
-          anchors(process.receive_anchors(Clock::now() + 2s)), anchor_received(MuxClock::now().value()),
-          relay(process.release_socket(), mailbox, anchors, anchor_received),
-          reactor([&, before_reap = std::move(before_reap)] { supervise(before_reap); }) {}
+        : Core(std::move(launched), ingress_slots, Clock::now() + 2s, Clock::now() + 24s,
+               {std::move(before_reap)}) {}
 
-    ~Child() {
-        if (!reactor.joinable()) return;
-        begin_drain(Clock::now());
-        reactor.join();
-    }
-
-    void begin_drain(Clock::time_point hard_deadline) { relay.begin_drain(hard_deadline); }
-
-    Phase state() const {
-        const auto phase = phase_.load();
-        return phase == Phase::Ready && relay.drain_deadline() ? Phase::Draining : phase;
-    }
-
+    void hold_fixture_body_end(bool hold) { relay.body_end_policy().hold.store(hold); }
     void exited(bool graceful) {
         if (graceful) relay.begin_drain(); // Never extends an existing cutoff.
-        reactor.join();
+        (void)join();
         if (graceful && failure) std::rethrow_exception(failure);
         if (graceful) check(state() == Phase::Graceful && process.pid() < 0,
                             "bounded scoped worker did not drain and exit cleanly");
         else check(failure != nullptr && process.pid() < 0, "scoped worker loss was not confirmed before HTTP recovery");
     }
-
-    PreparedMuxProcess process;
-    const pid_t original_pid;
-    std::shared_ptr<HttpWriterMailbox> mailbox;
-    MuxClock::Anchors anchors;
-    const std::uint64_t anchor_received;
-    testing::PreparedScopedRelay relay;
-    std::exception_ptr failure{};
-
-private:
-    void supervise(const std::function<void()>& before_reap) {
-        using HardDrain = testing::PreparedScopedRelay::HardDrain;
-        Phase outcome = Phase::Lost;
-        try {
-            relay.run(Clock::now() + 24s);
-            phase_.store(Phase::Reaping);
-            // Control ACK and EOF are necessary, not equivalent to a
-            // clean process exit. The same hard deadline covers reaping
-            // and can still be shortened after the socket handshake.
-            const auto reap_watchdog = Clock::now() + 2s;
-            while (process.pid() > 0) {
-                const auto now = Clock::now();
-                const auto cutoff = relay.drain_deadline().value_or(Clock::time_point::max());
-                if (now >= cutoff) throw HardDrain();
-                if (now >= reap_watchdog) throw std::runtime_error("scoped worker did not exit after drain");
-                if (process.reap_until(std::min({cutoff, reap_watchdog, now + 1ms}))) {
-                    phase_.store(Phase::Graceful);
-                    return;
-                }
-            }
-            throw std::runtime_error("scoped worker exited with an abnormal status after drain");
-        } catch (const HardDrain&) {
-            failure = std::current_exception();
-            outcome = Phase::Forced;
-        } catch (...) {
-            failure = std::current_exception();
-        }
-
-        mailbox->begin_drain();
-        phase_.store(Phase::Reaping);
-        if (outcome == Phase::Lost) {
-            if (before_reap) before_reap();
-            try {
-                const auto default_reap = Clock::now() + 100ms;
-                (void)process.reap_until(std::min(default_reap, relay.drain_deadline().value_or(default_reap)));
-            } catch (...) {}
-        }
-        process.terminate(); // Reap is the physical credit release barrier.
-        relay.fail_physical();
-        phase_.store(outcome);
-    }
-
-    static nvm::ResourceBudget credits(std::uint32_t slots) {
-        nvm::ResourceAmounts cap{};
-        cap[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = slots;
-        cap[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = slots * 2048;
-        return nvm::ResourceBudget(cap);
-    }
-
-    std::atomic<Phase> phase_{Phase::Ready};
-    std::jthread reactor;
 };
 
 void succeeds(const PreparedMuxImage& image) {
@@ -458,6 +390,63 @@ void crashes(const PreparedMuxImage& image) {
     replacement.exited(true);
 }
 
+void reviewed_concrete_embedding(const PreparedMuxImage& app) {
+    using Supervisor = PreparedScopedSupervisor;
+    using Phase = Supervisor::Phase;
+    const auto refuses = []<class Call>(Call&& call) {
+        try { call(); } catch (const std::logic_error&) { return true; }
+        return false;
+    };
+    check(refuses([&] { (void)Supervisor::prepare(app, {.ingress_slots = 5}); }) &&
+          refuses([&] { (void)Supervisor::prepare(app, {.startup_timeout = 4s}); }),
+          "concrete reviewed supervisor admitted unsupported startup or ingress limits");
+
+    auto supervisor = Supervisor::prepare(app, {.ingress_slots = 2});
+    check(supervisor->ready() && refuses([&] { (void)supervisor->join(); }) &&
+          refuses([&] { supervisor->begin_drain(Clock::time_point::max()); }),
+          "concrete reviewed supervisor exposed unbounded wait or drain");
+    sockaddr_in at{};
+    const auto listener = tcp::listen(at);
+    std::vector<std::jthread> responders;
+    const auto connect = [&](std::string_view path) {
+        return tcp::connect_using(at, listener.value, path, [&](const auto& head, auto& writer, auto deadline,
+            const std::function<bool()>& disconnected) {
+            // The actual test listener is bound to IPv4 loopback. All
+            // responder callbacks and writers stay on this owner thread.
+            supervisor->serve_loopback(head, writer, "127.0.0.1",
+                head.target == "/?expired" ? Clock::time_point::min() : deadline, disconnected);
+        }, responders, 2s);
+    };
+    auto first = connect("/?first-live");
+    auto peer = connect("/?peer-live");
+    const auto first_reply = tcp::reply(first.value), peer_reply = tcp::reply(peer.value);
+    check(first_reply.first == 200 && peer_reply.first == 200 &&
+          ((first_reply.second == "reviewed:88:/?first-live" && peer_reply.second == "reviewed:86:/?peer-live") ||
+           (first_reply.second == "reviewed:86:/?first-live" && peer_reply.second == "reviewed:88:/?peer-live")),
+          "concrete embedding did not accept two exact independent responses from one persistent heap");
+
+    auto expired = connect("/?expired");
+    check(tcp::reply(expired.value) == std::pair<int, std::string>{504, ""},
+          "expired responder reached the reviewed App or received a renewed deadline");
+    supervisor->begin_drain(Clock::now() + 1s);
+    check(!supervisor->ready(), "concrete embedding stayed ready after ingress drain");
+    auto refused = connect("/?after-closure");
+    check(tcp::reply(refused.value) == std::pair<int, std::string>{503, ""},
+          "concrete embedding admitted work after drain");
+    check(supervisor->join() == Phase::Graceful && supervisor->join() == Phase::Graceful,
+          "concrete embedding did not observe clean App exit and process reap");
+
+    for (auto* client : {&first, &peer, &expired, &refused}) platform::close_socket(client->take());
+    for (auto& writer : responders) writer.join();
+    const auto captured = supervisor->telemetry();
+    using Refusal = PreparedAppCounters::Refusal;
+    check(captured.enabled && captured.draining && captured.accepted == 2 && captured.released == 2 &&
+          !captured.prepared && !captured.queued && !captured.active && !captured.awaiting_writer &&
+          captured.refused[static_cast<std::size_t>(Refusal::Expired)] == 1 &&
+          captured.refused[static_cast<std::size_t>(Refusal::Draining)] == 1,
+          "concrete embedding did not conserve accepted and refused credits");
+}
+
 void reviewed_shutdown(const PreparedMuxImage& app) {
     using Phase = Child::Phase;
     sockaddr_in at{};
@@ -505,7 +494,7 @@ void reviewed_shutdown(const PreparedMuxImage& app) {
         auto keep = tcp::connect(at, listener.value, "/?before-drain", graceful.mailbox, responders, 3s);
         check(tcp::reply(keep.value) == std::pair<int, std::string>{200, "reviewed:88:/?before-drain"},
               "reviewed App did not establish its initial service state");
-        graceful.relay.hold_fixture_body_end(true);
+        graceful.hold_fixture_body_end(true);
         send_next(keep, "bounded-work");
         wait_assignments(graceful, 2);
         graceful.begin_drain(Clock::now() + 2s);
@@ -518,7 +507,7 @@ void reviewed_shutdown(const PreparedMuxImage& app) {
         while (!graceful.relay.drain_acked && Clock::now() < ack_by) std::this_thread::sleep_for(1ms);
         check(graceful.relay.drain_acked && graceful.relay.retired == 1 && graceful.mailbox->active() == 1,
               "Drain acknowledgement lost an already parsed in-flight assignment");
-        graceful.relay.hold_fixture_body_end(false);
+        graceful.hold_fixture_body_end(false);
         const auto live_reply = tcp::reply(keep.value);
         if (live_reply != std::pair<int, std::string>{200, "reviewed:86:/?bounded-work:640"}) {
             std::string fault = "reviewed keep-alive drain received " + std::to_string(live_reply.first) + "/" +
@@ -606,8 +595,8 @@ void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
         }
         const auto image = PreparedMuxImage::pin(candidate, pin(candidate));
         try {
-            (void)PreparedMuxProcess::start_reviewed_scoped_app(image, Clock::now() + 3s);
-            throw std::logic_error("reviewed role admitted an incompatible image or startup contract");
+            (void)PreparedScopedSupervisor::prepare(image, {.startup_timeout = 3s});
+            throw std::logic_error("reviewed embedding admitted an incompatible image or startup contract");
         } catch (const std::runtime_error& e) {
             check(std::string_view(e.what()).find("authenticate") != std::string_view::npos,
                   "reviewed role failed after becoming ready instead of refusing at startup");
@@ -666,6 +655,7 @@ void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
     fails_and_reaps("/?over-budget");
     fails_and_reaps("/?soft-ignore");
     reviewed_shutdown(app);
+    reviewed_concrete_embedding(app);
 }
 
 int main(int argc, char** argv) {

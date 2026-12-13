@@ -3,13 +3,13 @@
 #include "server/worker_mux_clock.hpp"
 #include "server/worker_mux_socket.hpp"
 
-namespace neura::testing::scoped_wire {
+namespace neura::server::scoped_wire {
 
 namespace w = neura::server::worker;
 using namespace std::chrono_literals;
 
 // This additional stream is understood only by the distinct authenticated
-// prepared fixture profile. It never enters an App scope or an HTTP
+// prepared scoped profile. It never enters an App scope or an HTTP
 // mailbox. Its own generations retire through ordinary NWM2 framing.
 constexpr std::uint32_t app_slots = 3;
 constexpr std::uint32_t control_slot = app_slots;
@@ -33,4 +33,4 @@ inline std::optional<Control> decode(const w::Frame& frame, const std::optional<
     return {};
 }
 
-} // namespace neura::testing::scoped_wire
+} // namespace neura::server::scoped_wire

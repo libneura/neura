@@ -1770,6 +1770,16 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-schedules-tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/schedules.cmake"
     )
+    add_test(NAME nvm-parallel-task-lifecycle-model COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/model/test_parallel_task_lifecycle.py")
+    set_tests_properties(nvm-parallel-task-lifecycle-model PROPERTIES TIMEOUT 15)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # The native v2 compatibility fixture uses Linux library names.
+        add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/legacy.py"
+            --neura "$<TARGET_FILE:neura>" --runner "$<TARGET_FILE:neura-run>")
+        set_tests_properties(concurrency-legacy-traces PROPERTIES TIMEOUT 600)
+    endif()
 
     # Compare execution tiers at each quantum, including recorded scheduler
     # inputs and choices. Keep the fixture groups independently bounded.

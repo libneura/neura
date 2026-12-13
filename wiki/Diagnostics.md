@@ -151,7 +151,7 @@ Errors about types, values, calls, and statements.
 | [E0401](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0401.md) | assignment to a constant binding |
 | [E0402](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0402.md) | invalid assignment target |
 | [E0403](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0403.md) | mismatched types |
-| [E0404](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0404.md) | binding without an initializer |
+| [E0404](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0404.md) | binding without a value it can have |
 | [E0405](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0405.md) | missing return |
 | [E0406](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0406.md) | return does not match the function's result type |
 | [E0407](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0407.md) | wrong number of arguments |
@@ -181,7 +181,7 @@ Errors about types, values, calls, and statements.
 | [E0431](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0431.md) | statement outside its context |
 | [E0432](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0432.md) | invalid for loop header |
 | [E0433](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0433.md) | invalid overload group |
-| [E0434](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0434.md) | function without a body |
+| [E0434](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0434.md) | missing implementation |
 | [E0435](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0435.md) | parenthesized type after new |
 | [E0436](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0436.md) | destructuring count mismatch |
 | [E0437](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0437.md) | destructuring annotation is not a tuple type |

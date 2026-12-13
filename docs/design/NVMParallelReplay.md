@@ -676,3 +676,24 @@ collection positions and root validation counters are evidence, not
 replayed effects. The supported fixture exposes no weak references,
 finalizers, wall clock, direct host output or other collector-observable
 behavior; the typed virtual host and scheduler events must be identical.
+
+### Native local yield and physical peer resume
+
+A separate, explicit overlapped diagnostic enables native local-queue
+yielding and verifies a physical peer worker resumes the next detached
+scalar graph. Each of 2/4/8 workers is exercised against two logically
+different workloads: direct parked-channel delivery at quantum 1 and
+virtual scope cancellation at quantum 3. Each case is captured once.
+Capture and same-width replay require actual native yields, steals and
+verified successor-graph execution on a peer, not an interchangeable
+thread count or an injected scheduler event.
+
+The six same-image archives must match the workerless oracle byte for
+byte and replay without workers, with the separate one-worker exclusive
+lease, and at their original native width with verified peer resume.
+The initiating worker and resumed worker are deliberately absent from
+observable records. The test's forced timing bounds witness the local
+handoff; they do not measure performance or cover arbitrary hostile
+thread delays. Evidence is installed-SDK Linux on this host. Unvalidated
+architectures, arbitrary shared managed state, migrated live provider
+operations, and general multicore M6 qualification remain out of scope.

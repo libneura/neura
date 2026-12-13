@@ -598,6 +598,41 @@ void check_escrow_gc_archive(const char* path) {
     } catch (const trace::InvalidCapture&) {}
 }
 
+void check_peer_steal_archive(const char* path) {
+    const auto image = read_image(path);
+    unsigned cases = 0, record_resumes = 0, replay_resumes = 0;
+    for (const auto width : {2U, 4U, 8U}) {
+        for (const auto variant : {2U, 7U}) {
+            // Distinct actual delivery vs scope cancellation and quantum.
+            const auto quantum = variant == 2 ? 3U : 1U;
+            const ref::Profile profile{100'000, 4096, quantum, variant, true, true, true, true, true};
+            const auto oracle = ref::record_overlap(image, profile);
+            const auto capture = ref::record_overlap_escrow(image, profile, ref::EscrowMode::OverlappedLocalYield, width);
+            check(capture.capture.bytes == oracle.bytes && capture.capture.report == oracle.report &&
+                  capture.evidence.peak_escrows == width && capture.evidence.native_yields > 0 &&
+                  capture.evidence.peer_steals > 0 && capture.evidence.verified_peer_resumes > 0,
+                  "native local yield or peer resume was vacuous or altered the typed archive");
+            const auto same = ref::replay_overlap_escrow(image, profile, capture.capture.bytes,
+                                                         ref::EscrowMode::OverlappedLocalYield, width);
+            const auto single = ref::replay_overlap_escrow(image, profile, capture.capture.bytes, ref::EscrowMode::Single);
+            check(ref::replay_overlap(image, profile, capture.capture.bytes) == oracle.report &&
+                  single.report == oracle.report && single.evidence.workers == 1 &&
+                  same.report == oracle.report && same.evidence.verified_peer_resumes > 0,
+                  "peer-resumed archive did not replay in original, single-lease and workerless modes");
+            ++cases;
+            record_resumes += capture.evidence.verified_peer_resumes;
+            replay_resumes += same.evidence.verified_peer_resumes;
+            std::cout << "typed native peer-resume width=" << width << " quantum=" << quantum
+                      << " outcome=" << (variant == 2 ? "virtual scope cancellation" : "direct parked-select handoff")
+                      << ": capture/replay yields " << capture.evidence.native_yields << '/' << same.evidence.native_yields
+                      << ", steals " << capture.evidence.peer_steals << '/' << same.evidence.peer_steals
+                      << ", witnessed successor graphs " << capture.evidence.verified_peer_resumes << '/'
+                      << same.evidence.verified_peer_resumes << '\n';
+        }
+    }
+    check(cases == 6 && record_resumes >= cases && replay_resumes >= cases, "peer-resume matrix coverage absent");
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -780,5 +815,6 @@ int main(int argc, char** argv) {
         check_escrow_archive(argv[2]);
         check_overlapped_escrow_archive(argv[2]);
         check_escrow_gc_archive(argv[2]);
+        check_peer_steal_archive(argv[2]);
     }
 }

@@ -612,14 +612,17 @@ namespace {
 
 ScalarPairEvidence escrow_probe(Profile profile, EscrowMode mode, unsigned width) {
     if (!profile.archive_parked_selects ||
-        (mode != EscrowMode::Single && mode != EscrowMode::Dual && mode != EscrowMode::Overlapped)) {
+        (mode != EscrowMode::Single && mode != EscrowMode::Dual && mode != EscrowMode::Overlapped &&
+         mode != EscrowMode::OverlappedLocalYield)) {
         throw Error(Failure::unsupported, "escrow proof needs the exact typed park/wake overlap profile");
     }
     ScalarPairEvidence evidence;
     evidence.exclusive_scalar_lease = true;
     evidence.dual_scalar_escrow = mode == EscrowMode::Dual;
-    evidence.overlapping_scalar_escrows = mode == EscrowMode::Overlapped;
+    evidence.overlapping_scalar_escrows = mode == EscrowMode::Overlapped || mode == EscrowMode::OverlappedLocalYield;
     evidence.verify_escrow_overlap = evidence.overlapping_scalar_escrows;
+    evidence.yield_overlapping_scalar_prefixes = mode == EscrowMode::OverlappedLocalYield;
+    evidence.verify_scalar_steal = evidence.yield_overlapping_scalar_prefixes;
     if (width != 0 && (!evidence.overlapping_scalar_escrows || (width != 2 && width != 4 && width != 8))) {
         throw Error(Failure::unsupported, "overlapped escrow accepts only real widths 2, 4 or 8");
     }
@@ -643,6 +646,8 @@ EscrowEvidence verify_escrow(const ScalarPairEvidence& evidence) {
                      !evidence.overlap_verified || !evidence.overlap_frames_dispatched ||
                      !evidence.secondary_steps_retired ||
                      evidence.escrow_packets_registered != evidence.escrow_packets_unpinned)) ||
+        (evidence.verify_scalar_steal &&
+         (!evidence.overlap_native_yields || !evidence.overlap_native_steals || !evidence.overlap_verified_steals)) ||
         (!dual && !overlap && (evidence.dual_waves || evidence.secondary_steps_retired))) {
         throw Error(Failure::unsupported, "escrow replay did not retire and settle all real worker leases: " +
             std::to_string(evidence.leases_issued) + " issued, " + std::to_string(evidence.leases_settled) +
@@ -654,14 +659,18 @@ EscrowEvidence verify_escrow(const ScalarPairEvidence& evidence) {
             std::to_string(evidence.overlap_verified) + " verified initial overlap waves, " +
             std::to_string(evidence.peak_overlapping_escrows) + " peak leases, " +
             std::to_string(evidence.peak_overlap_graphs) + " peak observed graphs, " +
-            std::to_string(evidence.refilled_escrow_slots) + " independent refills");
+            std::to_string(evidence.refilled_escrow_slots) + " independent refills, " +
+            std::to_string(evidence.overlap_native_yields) + " native yields, " +
+            std::to_string(evidence.overlap_native_steals) + " native steals, " +
+            std::to_string(evidence.overlap_verified_steals) + " verified peer resumes");
     }
     return {workers, evidence.leases_issued, evidence.dual_waves, evidence.steps_retired,
             evidence.secondary_steps_retired, evidence.steps_returned, evidence.worker_writes,
             evidence.independent_turns, evidence.overlap_verified, evidence.overlap_frames_dispatched,
             evidence.peak_overlapping_escrows, evidence.peak_overlap_graphs, evidence.refilled_escrow_slots,
             evidence.escrow_ordinary_collections, evidence.escrow_ordinary_surviving_roots,
-            evidence.escrow_ordinary_max_rooted_packets};
+            evidence.escrow_ordinary_max_rooted_packets, evidence.overlap_native_yields,
+            evidence.overlap_native_steals, evidence.overlap_verified_steals};
 }
 
 } // namespace

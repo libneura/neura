@@ -361,6 +361,11 @@ struct ReferencePairReservationEvidence {
     unsigned scalar_interior_polls = 0;
     unsigned wide_store_poll_steps = 0;
     unsigned wide_store_interior_polls = 0;
+    bool verify_native_writer_handoff = false;
+    bool reject_first_native_writer_handoff = false;
+    unsigned native_writer_migrations = 0;
+    unsigned native_writer_prearm_aborts = 0;
+    unsigned native_writer_stale_refusals = 0;
 };
 
 struct RunLimits {

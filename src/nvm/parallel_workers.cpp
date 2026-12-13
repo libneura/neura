@@ -115,6 +115,18 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::try_take_claim(std::size_
     return take_owned(index, false);
 }
 
+std::optional<ParallelWorkers::Claim> ParallelWorkers::try_steal_claim(std::size_t index, std::size_t peer) {
+    if (ownership_ != Ownership::StrictClaims)
+        throw std::logic_error("strict steal on legacy parallel coordinator");
+    std::lock_guard lock(mutex_);
+    if (index >= workers_.size() || peer >= workers_.size()) throw std::out_of_range("parallel worker index");
+    const auto& worker = workers_[index];
+    if (worker.taking || worker.current != empty)
+        throw std::logic_error("parallel worker already has a consumer");
+    if (stopped_ || index == peer || workers_[peer].local.head == empty) return std::nullopt;
+    return claim_popped(index, pop(workers_[peer].local));
+}
+
 std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t index, bool block) {
     std::unique_lock lock(mutex_);
     if (index >= workers_.size()) throw std::out_of_range("parallel worker index");
@@ -144,7 +156,11 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t in
         } while (workers_[worker.victim].local.head == empty);
         slot = pop(workers_[worker.victim].local);
     }
-    worker.current = slot;
+    return claim_popped(index, slot);
+}
+
+ParallelWorkers::Claim ParallelWorkers::claim_popped(std::size_t index, std::size_t slot) {
+    workers_[index].current = slot;
     slots_[slot].state = State::Running;
     slots_[slot].worker = index;
     if (slots_[slot].tenure == std::numeric_limits<std::uint64_t>::max()) std::terminate();

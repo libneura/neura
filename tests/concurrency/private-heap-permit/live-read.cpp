@@ -545,11 +545,13 @@ SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t all
                                       bool rollback = false, bool custom = false, unsigned quantum = 1,
                                       bool refuse_capacity = false, bool native = false, bool withdraw = false,
                                       unsigned worker_start_limit = 8, bool scalar = false, unsigned scalar_width = 2,
-                                      bool steal = false) {
+                                      bool steal = false, bool writer_handoff = false, bool reject_writer = false) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
     result.evidence.reject_capacity_first = refuse_capacity;
     result.evidence.verify_native_stores = native;
+    result.evidence.verify_native_writer_handoff = writer_handoff;
+    result.evidence.reject_first_native_writer_handoff = reject_writer;
     result.evidence.verify_native_scalar_fragments = scalar;
     result.evidence.native_scalar_width = scalar_width;
     result.evidence.verify_native_scalar_steal = steal;
@@ -1077,17 +1079,23 @@ void verify_native_store_quantum(const nvr::Image& compiled) {
         const auto image = poll_bounded_store_image(compiled, q);
         const auto budget = 2 * (q + 1);
         const auto reference = run_reserved_slices(image, 127, false, false, false, q);
-        const auto run = [&](unsigned allowance, bool lose_owner = false) {
-            return run_reserved_slices(image, allowance, true, false, false, q, false, true, lose_owner);
+        const auto run = [&](unsigned allowance, bool lose_owner = false, bool handoff = true,
+                             bool reject_handoff = false) {
+            return run_reserved_slices(image, allowance, true, false, false, q, false, true, lose_owner,
+                                       8, false, 2, false, handoff, reject_handoff);
         };
+        const auto no_handoff = run(127, false, false);
         const auto granted = run(127);
         const auto refused = run(budget - 1);
         const auto lost = run(127, true);
+        const auto denied = run(127, false, true, true);
         const auto& proof = granted.evidence;
         if (!proof.native_grants || !refused.evidence.budget_refusals)
             std::cerr << "W8 quantum " << q << ": native grants=" << proof.native_grants
                       << " short budget refusals=" << refused.evidence.budget_refusals << '\n';
         check(parity(reference, granted) && parity(reference, refused) && parity(reference, lost) &&
+              parity(reference, no_handoff) && parity(reference, denied) &&
+              proof.native_grants == no_handoff.evidence.native_grants &&
               proof.native_grants > 1 && proof.native_grants == proof.completed &&
               proof.native_writes == 2 * proof.native_grants &&
               proof.both_live_borrows == proof.native_grants && proof.high_words && proof.zero_words &&
@@ -1097,12 +1105,19 @@ void verify_native_store_quantum(const nvr::Image& compiled) {
               proof.retired_steps == budget * proof.native_grants &&
               !refused.evidence.reserved_steps && refused.evidence.budget_refusals &&
               lost.evidence.lost_owner_aborts == 1 && lost.evidence.returned_steps == budget &&
-              lost.evidence.native_grants > 0,
+              lost.evidence.native_grants > 0 &&
+              proof.native_writer_migrations == 2 * proof.native_grants &&
+              proof.native_writer_stale_refusals == proof.native_writer_migrations &&
+              !no_handoff.evidence.native_writer_migrations &&
+              denied.evidence.native_writer_prearm_aborts == 1 && denied.evidence.returned_steps == budget &&
+              denied.evidence.native_writer_migrations == 2 * denied.evidence.native_grants &&
+              denied.evidence.native_writer_migrations > 0,
               "W8 store did not retire the complete canonical quantum or safely refuse");
         auto baseline = settings(q, 100'000);
         auto enabled = baseline;
         nvm::ReferencePairReservationEvidence trace;
         trace.verify_native_stores = true;
+        trace.verify_native_writer_handoff = true;
         trace.allocation_fence = &native_allocation_fence;
         enabled.reference_pair_reservation = &trace;
         const std::array<std::string, 1> bad_index{"bounds"};
@@ -1115,11 +1130,16 @@ void verify_native_store_quantum(const nvr::Image& compiled) {
                   (args.empty() ? b.outcome.completed : b.trap.kind == nvm::TrapKind::IndexOutOfBounds),
                   "multi-poll native store changed the authoritative bounds trap or replay");
         }
-        check(trace.native_grants && trace.wide_store_interior_polls && trace.native_worker_starts == trace.native_worker_joins,
+        check(trace.native_grants && trace.wide_store_interior_polls &&
+              trace.native_writer_migrations == 2 * trace.native_grants &&
+              trace.native_worker_starts == trace.native_worker_joins,
               "multi-poll native store was not exercised during reference trace and cross replay");
         std::cout << "native_store_quantum=" << q << " live_store_pairs=" << proof.native_grants
                   << " exact_interior_polls=" << proof.wide_store_interior_polls
-                  << " rollback_credits=" << lost.evidence.returned_steps << '\n';
+                  << " rollback_credits=" << lost.evidence.returned_steps
+                  << " prearm_writer_steals=" << proof.native_writer_migrations
+                  << " stale_writer_refusals=" << proof.native_writer_stale_refusals
+                  << " denied_prearm_credits=" << denied.evidence.returned_steps << '\n';
     }
     const auto unsupported = poll_bounded_store_image(compiled, 5);
     const auto ordinary = run_reserved_slices(unsupported, 127, false, false, false, 5);

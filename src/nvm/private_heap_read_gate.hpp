@@ -33,6 +33,15 @@ public:
     enum class ReaderMode { Exclusive, Shared };
     enum class Store { Prepared, Written, Bounds, Refused };
 
+    // An authority-created gate may bind exactly one fresh peer tenure.
+    // Construct it only after transfer, before any lender can arm.
+    struct PreArmHandoff {
+        Claim retired;
+        Claim selected;
+        std::size_t from;
+        std::size_t to;
+    };
+
     // A single already charged store, authorized by the VM after proving
     // exact private-region ownership and rejecting aliases.
     struct WideStorePermit {
@@ -40,6 +49,7 @@ public:
         ManagedRoot receiver;
         std::uint64_t index;
         std::uint64_t bits;
+        std::optional<PreArmHandoff> handoff{};
     };
 
     struct Word {
@@ -147,7 +157,7 @@ public:
                         std::optional<WideStorePermit> write = {})
         : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(workers),
           roots_(workers, root_capacity, tasks), mode_(mode), write_(write) {
-        if (write_ && (mode_ != ReaderMode::Exclusive || workers != 1 || tasks != 1))
+        if (write_ && (write_->handoff || mode_ != ReaderMode::Exclusive || workers != 1 || tasks != 1))
             throw std::invalid_argument("a native wide store requires one exclusive owner and no collector");
     }
 
@@ -159,7 +169,8 @@ public:
                         std::array<WideStorePermit, 2> disjoint)
         : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(2),
           roots_(2, root_capacity, 2), mode_(ReaderMode::Shared), write_(), disjoint_(disjoint) {
-        if (!validate_disjoint()) throw std::invalid_argument("wide stores require disjoint exact region arrays");
+        if (!validate_disjoint() || !validate_prearm_handoffs())
+            throw std::invalid_argument("wide stores require disjoint exact region arrays and live sealed claims");
     }
 
     // Authority-only, single decision. No grant before both validated,
@@ -187,6 +198,8 @@ public:
             const auto lane = writer_lane(claim);
             if (!lane) return false;
             if (disjoint_) {
+                const auto& permit = (*disjoint_)[*lane];
+                if (permit.handoff && permit.handoff->to != worker) return false;
                 const auto& own = (*disjoint_)[*lane].receiver;
                 const auto& peer = (*disjoint_)[1 - *lane].receiver;
                 if (!std::ranges::any_of(complete, [&](const auto& root) {
@@ -290,7 +303,7 @@ public:
 
     std::optional<Epoch> request() {
         std::lock_guard lock(phase_mutex_);
-        if (stopped_ || pending_ || write_) return std::nullopt;
+        if (stopped_ || pending_ || write_ || (disjoint_ && (*disjoint_)[0].handoff)) return std::nullopt;
         pending_ = roots_.request();
         if (pending_ && disjoint_) disjoint_closed_ = true;
         return pending_;
@@ -411,13 +424,35 @@ private:
     }
 
     std::optional<std::size_t> writer_lane(const Claim& claim) const {
-        if (!claim.initial_tenure()) return std::nullopt;
-        if (write_ && claim.task() == write_->ticket) return 0;
+        if (write_ && claim.initial_tenure() && claim.task() == write_->ticket) return 0;
         if (disjoint_) {
-            for (std::size_t i = 0; i < disjoint_->size(); ++i)
-                if (claim.task() == (*disjoint_)[i].ticket) return i;
+            for (std::size_t i = 0; i < disjoint_->size(); ++i) {
+                const auto& permit = (*disjoint_)[i];
+                if (claim.task() == permit.ticket &&
+                    (permit.handoff ? claim == permit.handoff->selected : claim.initial_tenure())) return i;
+            }
         }
         return std::nullopt;
+    }
+
+    // Checked once at construction, while both exact next owners await
+    // admission and no mutable loan exists. Later tenure mismatches are
+    // denied by writer_lane/current, not by a mutable grant table.
+    bool validate_prearm_handoffs() {
+        if (!disjoint_) return false;
+        const auto& a = (*disjoint_)[0].handoff;
+        const auto& b = (*disjoint_)[1].handoff;
+        if (!a && !b) return true;
+        if (!a || !b || a->from != b->to || b->from != a->to) return false;
+        for (const auto& permit : *disjoint_) {
+            const auto& move = *permit.handoff;
+            if (move.from >= 2 || move.to >= 2 || move.from == move.to ||
+                !move.retired.initial_tenure() || move.retired.task() != permit.ticket ||
+                !move.selected.immediately_after(move.retired) ||
+                scheduler_.owns_claim(move.from, move.retired) || scheduler_.owns_claim(move.to, move.retired) ||
+                !scheduler_.owns_claim(move.to, move.selected)) return false;
+        }
+        return true;
     }
 
     struct Range {
@@ -453,7 +488,7 @@ private:
     Store prepare_wide_store(const Worker& worker, std::uint64_t handle, std::uint32_t type,
                              std::uint64_t index, std::uint64_t bits, std::optional<ArmedStore>& arm) {
         // Physical buffers were sealed before either claim was admitted.
-        // Each matching first-tenure ticket is the sole writer of its own
+        // Each immutable selected claim is the sole writer of its own
         // spent flag and disjoint buffer; no aggregate counter is mutated.
         if (!worker.claim) return Store::Refused;
         const auto i = writer_lane(*worker.claim);

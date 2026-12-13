@@ -992,3 +992,31 @@ write charge and the intervening poll charges, rotating only at the
 terminal poll. No worker count above two, alias-bearing buffer,
 arbitrary shared mutation, or production default is enabled by this
 profile.
+
+### Pre-arm writer migration
+
+An independent option exercises a single peer handoff for each of
+the two verified W8 continuations. Both complete typed frame packets
+remain pinned under their logical tasks. The original strict owners
+verify the actual detached frame and exact handle, index and word, then
+publish their continuations to their own worker-local queues. Their
+peers can take only those queued continuations. No writable gate,
+borrow, or armed store exists during the transfer.
+
+The authority opens the gate only after both new owners report the
+immediately following strict tenures for the same tasks. Its immutable
+seals record the old and selected claims and the two physical owners.
+The old claim and any subsequent tenure cannot use this gate. The
+new owner must still present its exact rooted array and checked
+operands. This option disables collection in the migrated gate and
+does not migrate an armed loan.
+
+The fault-injection case actually returns one migrated claim while its
+peer remains current. Gate construction must refuse that incomplete
+pair before arming; both old cells and neighbors remain unchanged, and
+the reservation is returned to ordinary FIFO execution. The existing
+post-arm owner-loss check remains separate. A successful pair performs
+both real stores on the new owners, while the authority retains exact
+write/poll charges, FIFO order, and replay semantics at the bounded
+quanta. This is not general cross-worker managed mutation or a
+production scheduler mode.

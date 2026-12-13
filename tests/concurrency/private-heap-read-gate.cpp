@@ -286,6 +286,57 @@ void verify_disjoint_live_writes() {
                  " aborted_pair_stores=0 lost_ready_pair_stores=0\n";
 }
 
+void verify_sealed_prearm_writer_claims() {
+    using Gate = PrivateHeapReadGate;
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
+    Heap heap;
+    const std::array<std::uint64_t, 3> data{2, 0x8877665544332211ULL, 5};
+    const auto create = [&] {
+        const auto id = heap.create_collection(EntryKind::Array, 1, ElementWidth::W8, data);
+        heap.set_region(heap.find(id));
+        return id;
+    };
+    const std::array handles{create(), create()};
+    const std::array<ManagedRoot, 2> roots{{{handles[0], 1, EntryKind::Array}, {handles[1], 1, EntryKind::Array}}};
+    ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = native.submit(73).value(), b = native.submit(101).value();
+    const auto first_a = native.take_claim(0).value(), first_b = native.take_claim(1).value();
+    check(native.yield_local(0, first_a) && native.yield_local(1, first_b), "could not queue both unarmed writers");
+    check(!native.try_steal_claim(0, 0), "peer-only steal consumed its own queue");
+    const auto second_b = native.try_steal_claim(0, 1).value(), second_a = native.try_steal_claim(1, 0).value();
+    check(second_b.immediately_after(first_b) && second_a.immediately_after(first_a),
+          "the two lenders did not acquire each other's exact parked continuations");
+    const std::array<Gate::WideStorePermit, 2> sealed{{
+        {a, roots[0], 1, 77, Gate::PreArmHandoff{first_a, second_a, 0, 1}},
+        {b, roots[1], 1, 88, Gate::PreArmHandoff{first_b, second_b, 1, 0}}}};
+    auto unsealed = sealed;
+    unsealed[1].handoff.reset();
+    auto wrong = sealed;
+    wrong[1].handoff = sealed[0].handoff;
+    for (const auto& invalid : {unsealed, wrong}) {
+        bool refused = false;
+        try { Gate malformed(heap, native, image, invalid); }
+        catch (const std::invalid_argument&) { refused = true; }
+        check(refused, "wrong or partial pre-arm authority seal constructed a gate");
+    }
+    Gate gate(heap, native, image, sealed);
+    check(!gate.request(), "migrated writer admitted a concurrent collector");
+    check(!gate.begin(0, first_a, std::span(roots).first(1)) &&
+          !gate.begin(1, first_a, std::span(roots).first(1)) &&
+          !gate.begin(0, second_b, std::span(roots).first(1)),
+          "stale writer or peer-only root managed to enter the sealed gate");
+    check(native.yield_local(1, second_a), "could not relinquish the sealed claim before borrowing");
+    const auto third_a = native.take_claim(1).value();
+    check(third_a.immediately_after(second_a) && !gate.begin(1, second_a, std::span(roots).first(1)) &&
+          !gate.begin(1, third_a, std::span(roots).first(1)) && !gate.grant_prepared_pair(),
+          "the pre-arm seal admitted a later tenure or revived an old one");
+    check(native.complete_claim(1, third_a) && native.complete_claim(0, second_b) &&
+          heap.element(heap.find(handles[0]), 1) == data[1] && heap.element(heap.find(handles[1]), 1) == data[1],
+          "failed handoff changed old backing words");
+    std::cout << "prearm_partial_and_wrong_seals_refused=2 retired_and_third_tenures_refused=1 gc_refused=1\n";
+}
+
 void verify_shared_readers() {
     nvr::Image image;
     image.types = {{nvr::TypeKind::Signed, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
@@ -388,6 +439,7 @@ void verify_shared_readers() {
 int main() {
     verify_exclusive_wide_store();
     verify_disjoint_live_writes();
+    verify_sealed_prearm_writer_claims();
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
     const std::array<std::uint64_t, 2> first{7, 91}, second{11, 62}, global{8, 4}, trash{9, 3};

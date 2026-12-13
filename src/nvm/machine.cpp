@@ -1236,6 +1236,7 @@ public:
             const auto width = pair.native_scalar_width;
             if ((pair.verify_native_stores && pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_scalar_steal && !pair.verify_native_scalar_fragments) ||
+                (pair.verify_native_writer_handoff && !pair.verify_native_stores) ||
                 (pair.verify_native_scalar_fragments && width != 1 && width != 2 && width != 4 && width != 8) ||
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
@@ -8279,16 +8280,29 @@ private:
         const auto ticket_b = native.submit(second.task);
         if (!ticket_a || !ticket_b) return false;
         const std::array tickets{*ticket_a, *ticket_b};
-        const std::array permits{
+        std::array permits{
             PrivateHeapReadGate::WideStorePermit{tickets[0], {first.handle, first.input.type, EntryKind::Array},
                                                  first.index, first.replacement},
             PrivateHeapReadGate::WideStorePermit{tickets[1], {second.handle, second.input.type, EntryKind::Array},
                                                  second.index, second.replacement}};
-        PrivateHeapReadGate gate(heap_, native, image_, permits);
+        const bool migrate = evidence.verify_native_writer_handoff;
+        std::optional<PrivateHeapReadGate> gate;
+        if (!migrate) gate.emplace(heap_, native, image_, permits);
+        struct Transfer {
+            std::optional<ParallelWorkers::Claim> old;
+            std::optional<ParallelWorkers::Claim> fresh;
+            std::size_t from = 0;
+            std::size_t to = 0;
+            const FrameStack* frame = nullptr;
+            std::thread::id previous_thread;
+        };
+        std::array<Transfer, 2> handoffs{};
 
         enum Command : unsigned { Await, Withdraw, Abort, Commit };
-        std::atomic<unsigned> command{Await};
+        enum ArmPermission : unsigned { Unsealed, WithdrawPreArm, PermitArm, DeclineArm };
+        std::atomic<unsigned> command{Await}, permission{Unsealed};
         std::atomic<unsigned> arrivals{0}, armed{0}, stored{0}, finished{0}, settled{0}, stale_claims{0};
+        std::atomic<unsigned> yielded{0}, migrated{0}, stale_migration{0}, returned_prearm{0};
         const auto signal = [](std::atomic<unsigned>& value, unsigned bit) noexcept {
             value.fetch_or(bit, std::memory_order_acq_rel);
             value.notify_all();
@@ -8305,40 +8319,98 @@ private:
             command.notify_all();
         };
         const bool withdraw = evidence.withdraw_first_native_owner && !evidence.lost_owner_aborts;
+        const bool decline_prearm = migrate && evidence.reject_first_native_writer_handoff &&
+                                    !evidence.native_writer_prearm_aborts;
         bool granted = false;
         bool injected = false;
+        bool injected_prearm = false;
         {
             ScalarFrameEscrow hold_a(one), hold_b(two);
             const std::array<const FrameStack*, 2> detached{&hold_a.held, &hold_b.held};
+            const auto logical = [&](const ParallelWorkers::Claim& claim) noexcept {
+                const unsigned i = claim.task() == tickets[0] ? 0 : 1;
+                if (claim.task() != tickets[i]) std::terminate();
+                return i;
+            };
+            const auto exact = [&](unsigned i) noexcept {
+                const auto& held = *detached[i];
+                const auto* packet = packets[i];
+                const auto& turn = *turns[i];
+                return !held.empty() && held.size() == packet->frame_depth && packet->key.task == turn.task &&
+                    packet->registered_collection == epoch && held.header(held.size() - 1).function == turn.function &&
+                    held.header(held.size() - 1).block == turn.store && held.charged == lanes[i].charged &&
+                    held.remaining_steps() == turn.call_steps && held.hooks.empty();
+            };
             const auto work = [&](std::size_t worker, NativeFifoWorkers::OldClaim& previous) noexcept {
                 unsigned bit = 0;
                 try {
-                    const auto claim = native.take_claim(worker);
-                    if (!claim) std::terminate(); // Both tickets predate thread startup.
-                    const unsigned i = claim->task() == tickets[0] ? 0 : 1;
-                    if (claim->task() != tickets[i]) std::terminate();
+                    auto claim = native.take_claim(worker);
+                    if (!claim || !claim->initial_tenure()) std::terminate();
+                    auto i = logical(*claim);
                     bit = 1U << i;
-                    auto& lane = lanes[i];
-                    lane.thread = std::this_thread::get_id();
-                    if (previous) {
-                        if (native.owns_claim(worker, *previous) || native.complete_claim(worker, *previous) ||
-                            gate.begin(worker, *previous, lane.roots)) std::terminate();
-                        stale_claims.fetch_or(bit, std::memory_order_release);
+                    const auto previous_wave = previous;
+                    if (previous_wave) {
+                        if (native.owns_claim(worker, *previous_wave) || native.complete_claim(worker, *previous_wave))
+                            std::terminate();
+                        stale_claims.fetch_or(1U << worker, std::memory_order_release);
+                    }
+                    if (migrate) {
+                        if (!exact(i)) std::terminate();
+                        auto& out = handoffs[i];
+                        const auto& turn = *turns[i];
+                        const auto source = resolve_frame_read(*detached[i], turn.input);
+                        const auto bits = resolve_scalar_slot(*detached[i], turn.value);
+                        if (source != std::optional{std::array{turn.handle, turn.index}} ||
+                            bits != turn.replacement) std::terminate();
+                        out.old = *claim;
+                        out.from = worker;
+                        out.frame = detached[i];
+                        out.previous_thread = std::this_thread::get_id();
+                        // No gate exists yet, so not even a borrow to drop:
+                        // this transfers only the rooted frame and strict ownership.
+                        if (!native.yield_local(worker, *claim)) std::terminate();
+                        signal(yielded, 1U << worker);
+                        await(yielded, 3);
+                        claim = native.try_steal_claim(worker, 1 - worker);
+                        if (!claim) std::terminate();
+                        i = logical(*claim);
+                        bit = 1U << i;
+                        auto& in = handoffs[i];
+                        if (!in.old || !claim->immediately_after(*in.old) || in.from == worker ||
+                            in.previous_thread == std::this_thread::get_id() || in.frame != detached[i] ||
+                            native.owns_claim(worker, *in.old) || native.complete_claim(in.from, *in.old) ||
+                            !exact(i)) std::terminate();
+                        in.fresh = *claim;
+                        in.to = worker;
+                        previous = *claim;
+                        signal(migrated, bit);
+                        permission.wait(Unsealed, std::memory_order_acquire);
+                        if (permission.load(std::memory_order_acquire) == WithdrawPreArm) {
+                            if (i == 0) {
+                                if (!native.complete_claim(worker, *claim)) std::terminate();
+                                signal(returned_prearm, bit);
+                                return;
+                            }
+                            permission.wait(WithdrawPreArm, std::memory_order_acquire);
+                        }
+                        if (permission.load(std::memory_order_acquire) != PermitArm) {
+                            if (!native.complete_claim(worker, *claim)) std::terminate();
+                            return;
+                        }
+                        if (!gate || gate->begin(worker, *in.old, lanes[i].roots)) std::terminate();
+                        stale_migration.fetch_or(bit, std::memory_order_release);
                     }
                     previous = *claim;
+                    auto& lane = lanes[i];
+                    lane.thread = std::this_thread::get_id();
+                    if (previous_wave && gate->begin(worker, *previous_wave, lane.roots)) std::terminate();
                     const auto& turn = *turns[i];
-                    if (gate.begin(worker, *claim, lane.roots)) {
+                    if (gate->begin(worker, *claim, lane.roots)) {
                         const auto& held = *detached[i];
-                        const auto* packet = packets[i];
-                        const bool exact = !held.empty() && held.size() == packet->frame_depth &&
-                            held.header(held.size() - 1).function == turn.function &&
-                            held.header(held.size() - 1).block == turn.store &&
-                            held.charged == lane.charged && held.remaining_steps() == turn.call_steps &&
-                            held.hooks.empty();
-                        const auto operands = exact ? resolve_frame_read(held, turn.input) : std::nullopt;
-                        const auto replacement = exact ? resolve_scalar_slot(held, turn.value) : std::nullopt;
+                        const auto operands = exact(i) ? resolve_frame_read(held, turn.input) : std::nullopt;
+                        const auto replacement = operands ? resolve_scalar_slot(held, turn.value) : std::nullopt;
                         if (operands && replacement) {
-                            if (auto loan = gate.borrow(worker, *claim)) {
+                            if (auto loan = gate->borrow(worker, *claim)) {
                                 if (loan->prepare_wide_store((*operands)[0], turn.input.type,
                                                               (*operands)[1], *replacement) ==
                                     PrivateHeapReadGate::Store::Prepared) {
@@ -8353,19 +8425,19 @@ private:
                                         if (loan->commit_wide_store() != PrivateHeapReadGate::Store::Written)
                                             std::terminate();
                                         signal(stored, bit);
-                                        // Positive proof: both physical writes happened
-                                        // before either independent mutable loan ended.
+                                        // Both physical writes happen before either loan ends.
                                         await(stored, 3);
                                     }
                                 }
                             }
                         }
-                        if (!gate.finish(worker, *claim) && command.load(std::memory_order_acquire) == Commit)
+                        if (!gate->finish(worker, *claim) && command.load(std::memory_order_acquire) == Commit)
                             std::terminate();
                     }
                     if (native.complete_claim(worker, *claim)) settled.fetch_or(bit, std::memory_order_release);
                 } catch (...) {
-                    if (!bit || command.load(std::memory_order_acquire) == Commit) std::terminate();
+                    if (!bit || (migrate && permission.load(std::memory_order_acquire) == Unsealed) ||
+                        command.load(std::memory_order_acquire) == Commit) std::terminate();
                 }
                 signal(arrivals, bit);
                 signal(finished, bit);
@@ -8376,22 +8448,51 @@ private:
                 if (!pool->refuse_stale_completion({wave->generation - 1})) std::terminate();
                 ++evidence.stale_wave_refusals;
             }
-            {
+            if (migrate) {
+                await(migrated, 3);
+                if (!one.empty() || !two.empty()) std::terminate();
+                for (unsigned i = 0; i < 2; ++i) {
+                    const auto& transit = handoffs[i];
+                    if (!transit.old || !transit.fresh || transit.frame != detached[i] || !exact(i))
+                        std::terminate();
+                    permits[i].handoff = PrivateHeapReadGate::PreArmHandoff{
+                        *transit.old, *transit.fresh, transit.from, transit.to};
+                }
+                if (decline_prearm) {
+                    permission.store(WithdrawPreArm, std::memory_order_release);
+                    permission.notify_all();
+                    await(returned_prearm, 1);
+                    if (native.owns_claim(handoffs[0].to, *handoffs[0].fresh) ||
+                        !native.owns_claim(handoffs[1].to, *handoffs[1].fresh)) std::terminate();
+                    injected_prearm = true;
+                }
+                try {
+                    gate.emplace(heap_, native, image_, permits);
+                    if (injected_prearm) std::terminate(); // The lost exact owner cannot be sealed.
+                } catch (const std::bad_alloc&) {
+                    // No gate was published; drain all surviving claims.
+                } catch (const std::invalid_argument&) {
+                    // The fresh owner/physical region seal refused before arming.
+                }
+                permission.store(gate ? PermitArm : DeclineArm, std::memory_order_release);
+                permission.notify_all();
+            }
+            if (gate) {
                 await(arrivals, 3);
                 if (armed.load(std::memory_order_acquire) != 3) {
-                    gate.abort_prepared_pair();
+                    gate->abort_prepared_pair();
                     send(Abort);
                 } else if (withdraw) {
                     send(Withdraw);
                     await(finished, 1);
-                    // The first owner's actual loan was abandoned, while
-                    // the peer still holds its own already-armed loan.
-                    if (gate.grant_prepared_pair()) std::terminate();
+                    // The first owner's loan was abandoned while the
+                    // peer still holds its own already-armed loan.
+                    if (gate->grant_prepared_pair()) std::terminate();
                     injected = true;
                     send(Abort);
                 } else {
                     if (!one.empty() || !two.empty() || lanes[0].thread == lanes[1].thread) std::terminate();
-                    granted = gate.grant_prepared_pair();
+                    granted = gate->grant_prepared_pair();
                     if (granted) {
                         // Both full turns' reserved logical credits are
                         // irrevocable. The authority retires them in
@@ -8433,7 +8534,13 @@ private:
             }
         }
         if (injected) ++evidence.lost_owner_aborts;
+        if (injected_prearm) ++evidence.native_writer_prearm_aborts;
         if (granted) {
+            if (migrate) {
+                if (stale_migration.load(std::memory_order_acquire) != 3) std::terminate();
+                evidence.native_writer_migrations += 2;
+                evidence.native_writer_stale_refusals += 2;
+            }
             ++evidence.both_live_borrows;
             ++evidence.native_grants;
             evidence.native_writes += 2;

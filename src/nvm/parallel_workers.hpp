@@ -73,6 +73,9 @@ public:
     // Strict, nonblocking acquisition with the same bounded locality and
     // stealing policy. An empty queue leaves the worker with no ownership.
     std::optional<Claim> try_take_claim(std::size_t worker);
+    // Take only the specified peer's local head; does not wait for work
+    // and never consumes injection or the caller's own local queue.
+    std::optional<Claim> try_steal_claim(std::size_t worker, std::size_t peer);
     bool complete(std::size_t worker, Task task);
     bool complete_claim(std::size_t worker, Claim claim);
     bool owns_claim(std::size_t worker, const Claim& claim);
@@ -142,6 +145,7 @@ private:
     void release(std::size_t slot);
     Task ticket(std::size_t slot) const;
     std::optional<Claim> take_owned(std::size_t worker, bool block = true);
+    Claim claim_popped(std::size_t worker, std::size_t slot);
     bool valid(Task task) const;
     bool owned(std::size_t worker, Task task) const;
     bool owned(std::size_t worker, Claim claim) const;

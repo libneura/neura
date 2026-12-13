@@ -3,7 +3,8 @@ ImageDigest digest(const char* file);
 // Compiled into prepared_scoped_stream.cpp, separate V3 SDK qualification.
 class DuplexClient {
 public:
-    DuplexClient(Supervisor& service, const sockaddr_in& location, int listener, std::string target,
+    template <class Service>
+    DuplexClient(Service& service, const sockaddr_in& location, int listener, std::string target,
                  std::size_t length, Gate* gate = nullptr)
         : socket_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
         check(::connect(socket_.value, reinterpret_cast<const sockaddr*>(&location), sizeof(location)) == 0,
@@ -23,6 +24,7 @@ public:
                     Writer owned(writer, gate, deadline, disconnected);
                     result_ = service.serve_duplex_loopback(head, body, owned, "127.0.0.1", deadline, disconnected);
                 } catch (...) { fault_ = std::current_exception(); }
+                ++completed_;
             }, limits);
         });
         send("POST " + target + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + std::to_string(length) + "\r\n\r\n");
@@ -57,6 +59,8 @@ public:
         }
         throw std::runtime_error("missing scoped duplex HTTP boundary " + std::string(marker) + ": " + result);
     }
+    std::size_t completed_responses() const { return completed_.load(); }
+    Supervisor::Result last_result() const { return result_.load(); }
     Supervisor::Result join() {
         close();
         owner_.join();
@@ -66,7 +70,8 @@ public:
 
 private:
     tcp::Fd socket_;
-    Supervisor::Result result_ = Supervisor::Result::Unavailable;
+    std::atomic<Supervisor::Result> result_{Supervisor::Result::Unavailable};
+    std::atomic_size_t completed_{0};
     std::exception_ptr fault_;
     std::jthread owner_;
 };
@@ -154,6 +159,149 @@ void duplex_end_to_end(const PreparedScopedStreamImage& approved) {
     check(contains(denied.read_to("503 Service Unavailable"), "503 Service Unavailable"),
           "a lost scoped duplex child silently restarted");
     (void)denied.join();
+}
+
+void duplex_worker_recovery(const char* image, const char* denied) {
+    using Recovery = RecoverableScopedDuplex;
+    auto service = Recovery(PreparedScopedStreamImage::pin(image, digest(image)));
+    const auto original = service.snapshot();
+    check(original.generation == 1 && original.phase == Recovery::Phase::Ready &&
+          !service.replace_lost(original.generation), "a healthy staged worker was replaced");
+    confinement(original.pid);
+    const auto credit = [&](std::uint64_t generation) {
+        std::optional<nvm::Execution::ScopedAppCredit> result;
+        await_duplex([&] {
+            result = service.grant_execution_credit(generation, 16'384);
+            return result.has_value();
+        }, "quiescent recovery generation did not have its own VM step budget");
+        return *result;
+    };
+    const auto fresh_old = credit(original.generation);
+    sockaddr_in address{};
+    const auto listener = tcp::listen(address);
+    const auto complete = [&](std::string target, std::string_view bytes, unsigned counter, unsigned checksum) {
+        DuplexClient request(service, address, listener.value, target, bytes.size());
+        request.send(bytes);
+        const auto response = request.read_to("0\r\n\r\n");
+        check(contains(response, target + ':' + std::to_string(counter) + ':' + std::to_string(bytes.size()) +
+                                 ':' + std::to_string(checksum)) &&
+              contains(response, "|done") && request.join() == Supervisor::Result::Complete,
+              "scoped worker did not complete exact generation-local HTTP work");
+    };
+    complete("/?old-finished", "a", 11, 97);
+    const auto charged_old = credit(original.generation);
+    check(charged_old.charged > fresh_old.charged && charged_old.generation > fresh_old.generation,
+          "previous generation had no charged work/control history to discard");
+
+    Gate output;
+    DuplexClient published(service, address, listener.value, "/?old-fault", 1, &output);
+    published.send("b");
+    check(contains(published.read_to("/?old-fault:12:1:98"), "200 OK"), "old generation had no real HTTP prefix");
+    await_duplex([&] { return output.owned.load(); }, "old response writer was not held after publication");
+    DuplexClient uploading(service, address, listener.value, "/?old-upload", 6);
+    uploading.send("old");
+    await_duplex([&] {
+        const auto state = service.snapshot();
+        return state.connection_owners == 2 && state.worker.uploading == 1 &&
+               state.worker.confirmed_active == 1 && state.worker.staged_bytes == 3;
+    }, "old child fault did not own both HTTP routes");
+    check(::kill(original.pid, SIGKILL) == 0, "could not fault owned recoverable staged child");
+    await_duplex([&] { return service.snapshot().phase == Recovery::Phase::Lost; },
+                 "recoverable staged worker loss was not observed");
+    reaped(original.pid);
+    check(contains(uploading.read_to("\r\n\r\n"), "502 Bad Gateway"),
+          "old staged upload did not fail after exact reap");
+    await_duplex([&] { return uploading.completed_responses() == 1; },
+                 "old staged upload retained a VM ticket after its HTTP error");
+    check(uploading.last_result() == Supervisor::Result::Unavailable, "old staged upload completed in the VM");
+    const auto lost = service.snapshot();
+    check(lost.generation == original.generation && lost.connection_owners == 1 && !lost.worker.owned &&
+          lost.worker.lost == 2 && lost.worker.confirmed_total == 2 && lost.worker.retired_before_vm == 1 &&
+          !service.replace_lost(original.generation),
+          "old physical writer did not bar replacement after the child was reaped");
+    DuplexClient unavailable(service, address, listener.value, "/?before-explicit-replacement", 1);
+    check(contains(unavailable.read_to("503 Service Unavailable"), "503 Service Unavailable") &&
+          unavailable.join() == Supervisor::Result::Unavailable, "lost worker retried work or accepted new input");
+
+    output.release = true;
+    const auto remainder = published.read_to("", true);
+    check(!contains(remainder, "|done") && !contains(remainder, "0\r\n\r\n") &&
+          published.join() == Supervisor::Result::Truncated, "faulted writer reported a successful terminal response");
+    check(service.replace_lost(original.generation), "explicit exact-generation recovery failed");
+    const auto replacement = service.snapshot();
+    check(replacement.generation == original.generation + 1 && replacement.phase == Recovery::Phase::Ready &&
+          replacement.pid > 0 && replacement.pid != original.pid && !replacement.connection_owners &&
+          !replacement.worker.owned && !replacement.worker.lost && !replacement.worker.confirmed_total &&
+          !replacement.worker.retired_before_vm && !replacement.worker.staged_input_peak && !replacement.worker.chunk_peak,
+          "replacement carried old physical/application accounting or was not authenticated and ready");
+    confinement(replacement.pid);
+    check(!service.replace_lost(original.generation) &&
+          !service.renew_lifecycle(original.generation, Clock::now() + 2s) &&
+          !service.grant_execution_credit(original.generation, 16'384),
+          "a delayed generation-specific control retained replacement authority");
+    const auto fresh_new = credit(replacement.generation);
+    check(fresh_new.generation == fresh_old.generation && fresh_new.charged == fresh_old.charged &&
+          fresh_new.ceiling == fresh_old.ceiling && fresh_new.charged < charged_old.charged,
+          "fresh VM reused an earlier worker's charged steps or control receipt");
+    // Send the delayed suffix on the original TCP connection *after*
+    // replacement. HTTP must discard it as the old body, then dispatch a
+    // genuinely new request. None of the old transport data reaches V3.
+    auto wire = std::string("xyzPOST /?new-first HTTP/1.1\r\nHost: localhost\r\n"
+                            "Content-Length: 3\r\n\r\n");
+    const char bytes[] = {'d', 0, 'e'};
+    wire.append(bytes, sizeof(bytes));
+    uploading.send(wire);
+    check(contains(uploading.read_to("0\r\n\r\n"), "/?new-first:11:3:201") &&
+          uploading.join() == Supervisor::Result::Complete && uploading.completed_responses() == 2,
+          "old input reached the replacement instead of being discarded at the HTTP boundary");
+    complete("/?new-second", "f", 12, 102);
+
+    service.begin_drain(Clock::now() + 1s);
+    await_duplex([&] { return service.snapshot().phase == Recovery::Phase::Graceful; },
+                 "replacement did not drain after independent new work");
+    reaped(replacement.pid);
+    check(!service.replace_lost(replacement.generation) &&
+          !service.renew_lifecycle(replacement.generation, Clock::now() + 2s),
+          "owner termination admitted a replacement or new lease");
+
+    bool refused = false;
+    try { (void)Recovery(PreparedScopedStreamImage::pin(denied, digest(denied))); }
+    catch (const std::runtime_error& e) { refused = contains(e.what(), "authenticate"); }
+    check(refused, "replacement-capable owner admitted a non-V3 image");
+}
+
+void duplex_replacement_refused(const char* image) {
+    using Recovery = RecoverableScopedDuplex;
+    auto service = Recovery(PreparedScopedStreamImage::pin(image, digest(image)));
+    const auto initial = service.snapshot();
+    check(::kill(initial.pid, SIGKILL) == 0, "could not fault idle staged worker");
+    await_duplex([&] { return service.snapshot().phase == Recovery::Phase::Lost; }, "idle worker did not report loss");
+    reaped(initial.pid);
+
+    // This isolated test process has no other live child. Exercise the real
+    // launcher refusing an external child reaper without perturbing its reap.
+    struct sigaction owner{}, before{};
+    owner.sa_handler = +[](int) {};
+    check(::sigemptyset(&owner.sa_mask) == 0 && ::sigaction(SIGCHLD, &owner, &before) == 0,
+          "cannot arrange a controlled incompatible spawn owner");
+    bool refused = false;
+    try { (void)service.replace_lost(initial.generation); }
+    catch (const std::invalid_argument& err) { refused = contains(err.what(), "child-reaping"); }
+    catch (...) {
+        (void)::sigaction(SIGCHLD, &before, nullptr);
+        throw;
+    }
+    check(::sigaction(SIGCHLD, &before, nullptr) == 0, "cannot restore the controlled spawn owner");
+    const auto closed = service.snapshot();
+    check(refused && closed.pid == -1 && closed.generation == initial.generation &&
+          closed.phase == Recovery::Phase::Lost && !service.replace_lost(initial.generation),
+          "a refused startup retained old authority or activated an unverified fallback");
+
+    sockaddr_in address{};
+    const auto listener = tcp::listen(address);
+    DuplexClient denied(service, address, listener.value, "/?spawn-refused", 1);
+    check(contains(denied.read_to("503 Service Unavailable"), "503 Service Unavailable") &&
+          denied.join() == Supervisor::Result::Unavailable, "refused replacement accepted an HTTP request");
 }
 
 void duplex_graceful(const PreparedScopedStreamImage& approved) {

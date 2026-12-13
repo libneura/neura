@@ -9,6 +9,7 @@
 #include <array>
 #include <fstream>
 #include <iostream>
+#include <signal.h>
 #include <sys/wait.h>
 
 namespace {
@@ -673,8 +674,10 @@ int main(int argc, char** argv) {
             check(old_refused, "leased V2 accepted the new typed scoped body ABI");
             duplex_end_to_end(approved);
             duplex_graceful(approved);
+            duplex_worker_recovery(argv[2], argv[4]);
+            duplex_replacement_refused(argv[2]);
             duplex_stale_frame(argv[2]);
-            std::cout << "private staged V3: same retained heap beyond 10s, slow/reset input, typed output, exact abrupt/drained reap\n";
+            std::cout << "private staged V3: same retained heap beyond 10s, slow/reset input, typed output, exact reap/drain, explicit fresh-generation recovery\n";
             return 0;
         }
         check(argc == 4, "expected actual v2 stream, v1 buffered, and unsupported-provider SDK images");

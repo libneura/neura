@@ -6,6 +6,7 @@
 #include "server/prepared_mux_worker.hpp"
 
 #include <array>
+#include <mutex>
 
 namespace neura::server {
 
@@ -76,6 +77,59 @@ private:
                                    bool leased, bool duplex = false);
     struct State;
     std::unique_ptr<State> state_;
+};
+
+// One private staged V3 slot, bound to one immutable approved image.
+// An embedding supplies the HTTP owner and recovery policy. This type never
+// retries requests, carries state across a crash, or starts an unapproved role.
+// The embedding must join its connection owners before destroying this object.
+class RecoverableScopedDuplex {
+public:
+    using Worker = PreparedScopedStreamSupervisor;
+    using Clock = Worker::Clock;
+    using Result = Worker::Result;
+    enum class Phase { Ready, Draining, Graceful, Forced, Lost, Replacing };
+    struct Snapshot {
+        std::uint64_t generation; // Controller-local; not a PID/wire/request ID.
+        Phase phase;
+        pid_t pid; // Diagnostic only.
+        std::size_t connection_owners;
+        Worker::DuplexSnapshot worker{};
+    };
+
+    explicit RecoverableScopedDuplex(PreparedScopedStreamImage);
+    RecoverableScopedDuplex(const RecoverableScopedDuplex&) = delete;
+    RecoverableScopedDuplex& operator=(const RecoverableScopedDuplex&) = delete;
+
+    Result serve_duplex_loopback(const http::RequestHead&, http::RequestBody&, http::ResponseWriter&,
+                                 std::string_view peer, Clock::time_point deadline,
+                                 const std::function<bool()>& disconnected = {});
+    Snapshot snapshot() const;
+    bool renew_lifecycle(std::uint64_t generation, Clock::time_point deadline);
+    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t steps);
+    // Terminal owner stop is distinct from a worker loss. It cannot be reversed.
+    void begin_drain(Clock::time_point cutoff);
+    // One explicit replacement attempt. An authenticated startup exception
+    // is propagated with the controller left closed, never falling back.
+    bool replace_lost(std::uint64_t generation);
+
+private:
+    struct ConnectionOwner {
+        RecoverableScopedDuplex& controller;
+        ~ConnectionOwner();
+    };
+    static Phase status(Worker::Phase);
+    Worker* ready(std::uint64_t generation) const;
+
+    const PreparedScopedStreamImage image_;
+    // Control serializes generation-specific management and replacement only;
+    // connection owners and diagnostics take only the short state lock.
+    std::mutex control_;
+    mutable std::mutex state_lock_;
+    std::unique_ptr<Worker> worker_;
+    std::uint64_t generation_ = 1;
+    std::size_t connection_owners_ = 0;
+    bool replacing_ = false, stopping_ = false;
 };
 
 int run_prepared_scoped_stream_child(int argc, char** argv);

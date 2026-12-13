@@ -833,3 +833,29 @@ Explicit graceful drain admits no new work while an already owned
 upload and response remain eligible to finish. This is staged known-
 length input with scoped output, not full-duplex HTTP, installed
 service support, a scheduler benchmark, or production qualification.
+
+#### Explicit fresh-generation recovery
+
+The private V3 embedding can use `RecoverableScopedDuplex`, which
+retains exactly one sealed approved image and owns at most one running
+worker. A connection owner acquires a generation once and never retries
+its HTTP request. A lost worker takes no new work. The owner can ask to
+replace a specific lost generation only after exact child reaping and
+after all old reader/writer calls have dropped their local authority.
+The old channel, request receipts, and control state are destroyed
+before another spawn. Admission stays closed until the new child passes
+the same authenticated role/image/lease startup, and a failed startup
+leaves the owner closed. Owner drain closes admission immediately and
+cannot reopen it. No automatic restart loop or backoff policy is
+installed.
+
+The replacement has a fresh heap, physical route table, budget and
+counters. Old owner generation numbers cannot issue lifecycle or
+execution grants to it. Requests previously owned by the failed child
+may already have produced effects or emitted bytes. A published response
+is truncated rather than finished or retried. The proof checks this
+while a second connection holds partial input. Its old buffered suffix is
+discarded by HTTP after replacement; a genuinely new request on that
+same connection and a separate new connection both see the fresh App
+state. This is process replacement, not state
+recovery, transactional rollback, or production deployment support.

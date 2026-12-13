@@ -965,5 +965,121 @@ PreparedScopedStreamSupervisor::Phase PreparedScopedStreamSupervisor::join() {
 }
 pid_t PreparedScopedStreamSupervisor::process_identity() const noexcept { return state_->pid; }
 
+RecoverableScopedDuplex::RecoverableScopedDuplex(PreparedScopedStreamImage image)
+    : image_(std::move(image)), worker_(Worker::prepare_duplex(image_)) {}
+
+RecoverableScopedDuplex::Phase RecoverableScopedDuplex::status(Worker::Phase phase) {
+    switch (phase) {
+        case Worker::Phase::Ready: return Phase::Ready;
+        case Worker::Phase::Draining: return Phase::Draining;
+        case Worker::Phase::Graceful: return Phase::Graceful;
+        case Worker::Phase::Forced: return Phase::Forced;
+        case Worker::Phase::Lost: return Phase::Lost;
+    }
+    return Phase::Lost;
+}
+
+RecoverableScopedDuplex::Snapshot RecoverableScopedDuplex::snapshot() const {
+    const std::lock_guard lock(state_lock_);
+    if (!worker_) return {generation_, replacing_ ? Phase::Replacing : Phase::Lost, -1, connection_owners_};
+    const auto worker_phase = status(worker_->phase());
+    return {generation_, stopping_ && worker_phase == Phase::Ready ? Phase::Draining : worker_phase,
+            worker_->process_identity(), connection_owners_, worker_->duplex_snapshot()};
+}
+
+RecoverableScopedDuplex::ConnectionOwner::~ConnectionOwner() {
+    const std::lock_guard lock(controller.state_lock_);
+    --controller.connection_owners_;
+}
+
+RecoverableScopedDuplex::Result RecoverableScopedDuplex::serve_duplex_loopback(
+        const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer, std::string_view peer,
+        Clock::time_point deadline, const std::function<bool()>& disconnected) {
+    if (peer != "127.0.0.1" || deadline > Clock::now() + 4s)
+        throw std::invalid_argument("recoverable scoped duplex needs a bounded IPv4 loopback request");
+    Worker* owned = nullptr;
+    {
+        const std::lock_guard lock(state_lock_);
+        if (connection_owners_ < transport::lanes && (owned = ready(generation_))) ++connection_owners_;
+    }
+    if (!owned) {
+        if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+        return Result::Unavailable;
+    }
+    // This ticket outlives all reader/writer callbacks installed by serve().
+    // Exactly one immutable physical generation is selected for this request.
+    const ConnectionOwner ticket{*this};
+    return owned->serve_duplex_loopback(head, body, writer, peer, deadline, disconnected);
+}
+
+RecoverableScopedDuplex::Worker* RecoverableScopedDuplex::ready(std::uint64_t generation) const {
+    return !stopping_ && generation == generation_ && worker_ && worker_->phase() == Worker::Phase::Ready
+        ? worker_.get() : nullptr;
+}
+
+bool RecoverableScopedDuplex::renew_lifecycle(std::uint64_t generation, Clock::time_point deadline) {
+    const std::lock_guard serial(control_);
+    Worker* owned;
+    {
+        const std::lock_guard lock(state_lock_);
+        owned = ready(generation);
+    }
+    return owned && owned->renew_lifecycle(deadline);
+}
+
+std::optional<nvm::Execution::ScopedAppCredit> RecoverableScopedDuplex::grant_execution_credit(
+        std::uint64_t generation, std::uint64_t steps) {
+    const std::lock_guard serial(control_);
+    Worker* owned;
+    {
+        const std::lock_guard lock(state_lock_);
+        owned = ready(generation);
+    }
+    return owned ? owned->grant_execution_credit(steps) : std::nullopt;
+}
+
+void RecoverableScopedDuplex::begin_drain(Clock::time_point cutoff) {
+    if (cutoff > Clock::now() + 5s) throw std::invalid_argument("recoverable scoped duplex needs a bounded hard drain");
+    // Close admission and tighten the current worker's hard deadline
+    // without waiting for any lease transaction or replacement startup.
+    const std::lock_guard lock(state_lock_);
+    stopping_ = true;
+    if (worker_) worker_->begin_drain(cutoff);
+}
+
+bool RecoverableScopedDuplex::replace_lost(std::uint64_t generation) {
+    const std::lock_guard serial(control_);
+    std::unique_ptr<Worker> retired;
+    {
+        const std::lock_guard lock(state_lock_);
+        if (stopping_ || !worker_ || generation != generation_ || generation_ == UINT64_MAX ||
+            worker_->phase() != Worker::Phase::Lost || connection_owners_)
+            return false;
+        // Lost is published only after the exact child was reaped. A
+        // retained HTTP owner is separate and still bars any replacement.
+        replacing_ = true;
+        retired = std::move(worker_);
+    }
+    // Close the old process/channel and drop every route and control receipt
+    // before starting a new authenticated child, even if startup fails.
+    (void)retired->join();
+    retired.reset();
+    try {
+        auto replacement = Worker::prepare_duplex(image_);
+        const std::lock_guard lock(state_lock_);
+        replacing_ = false;
+        // If owner stop raced the bounded startup, let the unpublished
+        // candidate's destructor drain and reap outside the state lock.
+        if (stopping_) return false;
+        worker_ = std::move(replacement);
+        ++generation_;
+        return true;
+    } catch (...) {
+        const std::lock_guard lock(state_lock_);
+        replacing_ = false;
+        throw;
+    }
+}
+
 } // namespace neura::server
 #endif // __linux__

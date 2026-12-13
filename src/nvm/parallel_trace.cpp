@@ -39,11 +39,25 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_kind(std::uint8_t kind) {
-    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::scheduler);
+    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::channel_commit);
 }
 
 void validate_shape(const Operation& op) {
     if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
+    if (op.kind == Kind::channel_commit) {
+        if (op.phase != 0 || op.result > UINT32_MAX || op.site < static_cast<unsigned>(ChannelEvent::buffered_send) ||
+            op.site > static_cast<unsigned>(ChannelEvent::cancelled_receive)) {
+            throw InvalidCapture("invalid scalar channel event");
+        }
+        const auto subtype = static_cast<ChannelEvent>(op.site);
+        const auto peer = static_cast<std::uint32_t>(op.input);
+        const bool handoff = subtype == ChannelEvent::handoff_send || subtype == ChannelEvent::handoff_receive;
+        const bool cancellation = subtype == ChannelEvent::cancelled_send || subtype == ChannelEvent::cancelled_receive;
+        if ((peer != UINT32_MAX) != handoff || (handoff && op.task == peer) || (cancellation && op.result != 0)) {
+            throw InvalidCapture("invalid channel transfer peer or result");
+        }
+        return;
+    }
     if (op.kind != Kind::scheduler) return;
     if (op.phase != 0 || op.result != 0 || op.site < static_cast<unsigned>(SchedulerEvent::spawn) ||
         op.site > static_cast<unsigned>(SchedulerEvent::deadline)) {

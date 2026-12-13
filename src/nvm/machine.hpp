@@ -102,6 +102,21 @@ struct TierShadowHooks {
     std::uint64_t syncs = 0;
 };
 
+// Test-only value-copy observer of committed ordinary scalar transfers.
+// The callback runs on the reference authority and must not re-enter it.
+struct ChannelCommit {
+    enum class Kind : std::uint8_t { BufferedSend = 1, BufferedReceive, HandOffSend, HandOffReceive,
+                                     CancelledSend, CancelledReceive, Unsupported };
+    Kind kind;
+    std::uint64_t tick, task, channel, peer;
+    std::uint64_t value;
+};
+class ChannelCommitObserver {
+public:
+    virtual ~ChannelCommitObserver() = default;
+    virtual void committed(const ChannelCommit& event) = 0;
+};
+
 // Bounds a run enforces. Exhaustion traps at the operation that would exceed
 // the bound, before the allocation, frame, or block it would start.
 // Internal evidence for the native Tier 0 scalar-pair experiment. Only the
@@ -252,6 +267,8 @@ struct RunLimits {
     // Non-null explicitly enables scalar-pair lookahead on the reference
     // scheduler. The counter storage is exclusive to and outlives the run.
     ScalarPairEvidence* scalar_pair_evidence = nullptr;
+    // Null for ordinary execution, v1–v4 and host-only archived profiles.
+    ChannelCommitObserver* channel_commit_observer = nullptr;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

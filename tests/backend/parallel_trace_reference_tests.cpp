@@ -260,6 +260,80 @@ void check_queued_archive(const char* path) {
     }
 }
 
+void check_channel_archive(const char* path) {
+    const auto image = read_image(path);
+    const ref::Profile profile{100'000, 4096, 1, 7, true, true, true};
+    const auto oracle = ref::record_overlap(image, profile);
+    check(oracle.report.archived_channel_commits == 8 && oracle.report.outcome == 11,
+          "reference run did not observe eight successful outcomes and three correct task results");
+    for (const auto width : {2U, 4U, 8U}) {
+        const auto captured = ref::record_overlap_queued(image, profile, width);
+        check(captured.capture.bytes == oracle.bytes && captured.capture.report == oracle.report &&
+              captured.evidence.applied_transitions > 0, "queued scalar delta changed channel truth");
+        check(ref::replay_overlap(image, profile, captured.capture.bytes) == oracle.report &&
+              ref::replay_overlap_queued(image, profile, captured.capture.bytes, 1).report == oracle.report &&
+              ref::replay_overlap_queued(image, profile, captured.capture.bytes, width).report == oracle.report,
+              "cross-width replay did not reproduce actual channel outcomes");
+    }
+
+    trace::Manifest manifest;
+    std::copy_n(oracle.bytes.begin() + 8, manifest.size(), manifest.begin());
+    const auto captured = trace::decode(oracle.bytes, manifest, profile.max_events);
+    std::array<unsigned, 7> coverage{};
+    std::vector<trace::Operation> records;
+    std::vector<std::size_t> channel_indices;
+    for (const auto& event : captured.events) {
+        if (event.operation.kind == trace::Kind::channel_commit) {
+            const auto& op = event.operation;
+            check(op.occurrence == channel_indices.size(), "channel occurrence ordering");
+            ++coverage.at(op.site);
+            channel_indices.push_back(records.size());
+        }
+        records.push_back(event.operation);
+    }
+    auto count = [&](trace::ChannelEvent type) { return coverage[static_cast<unsigned>(type)]; };
+    check(count(trace::ChannelEvent::buffered_send) == 3 && count(trace::ChannelEvent::buffered_receive) == 3 &&
+          count(trace::ChannelEvent::handoff_send) + count(trace::ChannelEvent::handoff_receive) == 1 &&
+          count(trace::ChannelEvent::cancelled_receive) == 1, "required typed channel outcome families absent");
+
+    auto edit = [&](unsigned action) {
+        auto mutated = records;
+        if (action == 0) {
+            auto& transfer = mutated[channel_indices.front()];
+            check(transfer.result == 37, "direct handoff retained the copied scalar");
+            ++transfer.result;
+        } else if (action == 1) {
+            mutated.erase(mutated.begin() + channel_indices.back());
+        } else {
+            std::swap(mutated[channel_indices.front()], mutated[channel_indices.back()]);
+        }
+        trace::Journal journal(manifest, mutated.size());
+        for (const auto& op : mutated) {
+            auto ticket = journal.reserve();
+            check(ticket && ticket->commit([&]() noexcept { return op; }), "form semantically invalid channel archive");
+        }
+        check(journal.finish(captured.outcome), "seal invalid ordering fixture");
+        return journal.encode();
+    };
+    for (unsigned action = 0; action < 3; ++action) {
+        expect(ref::Failure::diverged, [&] { ref::replay_overlap_queued(image, profile, edit(action), 1); });
+    }
+    auto too_short = profile;
+    too_short.max_events = captured.events.size() - 1;
+    expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, too_short); });
+    auto no_channel_records = profile;
+    no_channel_records.archive_channel_commits = false;
+    try {
+        (void)ref::replay_overlap(image, no_channel_records, oracle.bytes);
+        check(false, "older profile accepted an archive with required channel commitments");
+    } catch (const trace::InvalidCapture&) {}
+    auto unsupported = profile;
+    unsupported.overlap_variant = 6; // Fixture attempts a Close not covered by this profile.
+    expect(ref::Failure::unsupported, [&] { ref::record_overlap(image, unsupported); });
+    std::cout << "typed channel proof: 3 buffered sends, 3 buffered receives, 1 direct handoff, "
+                 "1 cancelled receiver; widths 2/4/8 record and workerless/1/original replay passed\n";
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -436,5 +510,6 @@ int main(int argc, char** argv) {
         check_overlap(argv[2]);
         check_authoritative_events(argv[2]);
         check_queued_archive(argv[2]);
+        check_channel_archive(argv[2]);
     }
 }

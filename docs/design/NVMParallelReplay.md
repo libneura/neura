@@ -489,3 +489,38 @@ effect authority, not simultaneous arbitrary Neura continuation or
 effect execution. Old host-only, typed-overlap and v1–4 compatibility
 remain unchanged when the wide option is off. None of these checks
 qualifies general parallel M6 replay.
+
+### Ordinary scalar channel commits
+
+The explicitly selected channel profile records committed signed 32-bit
+channel transfers, not attempts, polls, or diagnostic Send/Receive
+notifications. A dedicated VM observer runs on the reference authority
+after a buffer mutation or rendezvous publication, or after removal and
+completion of an ordinary cancelled waiter. It copies scalar bits only,
+never managed references. Each record carries the committed subtype,
+logical channel, acting task, optional direct-transfer peer, tick,
+copied payload (zero on cancellation), and a separate channel occurrence.
+A direct handoff and the message it transfers have one commitment, even
+when their existing diagnostic notifications name both tasks.
+
+The profile fails closed on unsupported transitions such as a buffered
+receive with immediate sender refill, select, close and unsuccessful
+nonblocking operations. It does not model multi-object atomicity, channel
+handle lifetime, or reference payload publication. It is a same-image
+profile, not a mechanism for forcing a particular channel order in
+general parallel executions. The observer is null on default execution,
+v1–v4, and all earlier internal profiles, which retain their existing
+manifest domains. The channel profile has a distinct domain.
+
+The installed-SDK fixture first creates runnable scalar work, then runs
+an actual scoped rendezvous with value 37 and a bounded channel used by
+two virtual sleeps and a third parked receiver. It archives three
+buffered sends, three buffered receives, one handoff and one cancelled
+receive. Capture at queued widths 2, 4, and 8 must match the workerless
+archive and actually apply verified scalar transitions. The same archive
+is verified workerless, with one queued worker, and at its original
+width. Altered scalar outcomes, omitted and reordered channel commits,
+insufficient recording capacity and incompatible profiles are rejected.
+A separate fixture branch exercises a rejected channel close. The
+observer verifies what the actual authority committed; it never applies
+an archived result to the VM or invokes a provider.

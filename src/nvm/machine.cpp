@@ -3853,6 +3853,26 @@ private:
         return waiter.arm == nvr::absent ? task.wait_value : task.select[waiter.arm].value;
     }
 
+    using ChannelCommitKind = ChannelCommit::Kind;
+    static constexpr auto no_channel_peer = std::numeric_limits<std::uint64_t>::max();
+
+    void channel_commit(ChannelCommitKind kind, const Channel& channel, std::uint64_t task,
+                        std::uint64_t value = 0, std::uint64_t peer = no_channel_peer) const {
+        if (!limits_.channel_commit_observer) return;
+        const auto& element = type(channel.type);
+        // Expose copied scalar slot bits only; never hand out managed handles.
+        if (element.kind != nvr::TypeKind::Signed || element.width != 32 ||
+            value > std::numeric_limits<std::uint32_t>::max()) {
+            kind = ChannelCommitKind::Unsupported;
+            value = 0;
+        }
+        limits_.channel_commit_observer->committed({kind, scheduler_->ticks, task, channel.number, peer, value});
+    }
+
+    void require_no_channel_observer(const char* message) const {
+        if (limits_.channel_commit_observer) throw std::invalid_argument(message);
+    }
+
     enum class Attempt { Done, Closed, Blocked };
 
     // Sends without parking. A parked receiver takes the value directly;
@@ -3867,6 +3887,7 @@ private:
             emit(TaskEvent::Kind::Send, scheduler_->current, target.number);
             emit(TaskEvent::Kind::Receive, waiter.task, target.number);
             complete_waiter(waiter, nvr::SchedulerOutcome::Done);
+            channel_commit(ChannelCommitKind::HandOffSend, target, scheduler_->current, value, waiter.task);
             return Attempt::Done;
         }
         if (target.buffer.size() < target.capacity) {
@@ -3880,6 +3901,7 @@ private:
             add_live_cells(1);
             scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
             emit(TaskEvent::Kind::Send, scheduler_->current, target.number);
+            channel_commit(ChannelCommitKind::BufferedSend, target, scheduler_->current, value);
             return Attempt::Done;
         }
         return Attempt::Blocked;
@@ -3891,6 +3913,7 @@ private:
     Attempt try_receive(Channel& source, Task& receiver) {
         discard_stale_selections(source.senders);
         if (!source.buffer.empty()) {
+            if (!source.senders.empty()) require_no_channel_observer("unrepresented receive/refill transaction");
             const auto value = source.buffer.front();
             source.buffer.pop_front();
             if (!source.senders.empty()) {
@@ -3905,6 +3928,7 @@ private:
             }
             stash(receiver, value, source.type);
             emit(TaskEvent::Kind::Receive, scheduler_->current, source.number);
+            channel_commit(ChannelCommitKind::BufferedReceive, source, scheduler_->current, value);
             return Attempt::Done;
         }
         if (!source.senders.empty()) {
@@ -3916,6 +3940,7 @@ private:
             complete_waiter(waiter, nvr::SchedulerOutcome::Done);
             stash(receiver, value, source.type);
             emit(TaskEvent::Kind::Receive, scheduler_->current, source.number);
+            channel_commit(ChannelCommitKind::HandOffReceive, source, scheduler_->current, value, waiter.task);
             return Attempt::Done;
         }
         return source.closed ? Attempt::Closed : Attempt::Blocked;
@@ -3949,14 +3974,20 @@ private:
     // operation can be cancelled. A join and a scope exit never are.
     void cancel_wait(std::uint64_t id, Task& task) {
         switch (task.state) {
-        case TaskState::Sending:
-            unregister(channel(task.waiting_for).senders, id);
+        case TaskState::Sending: {
+            auto& target = channel(task.waiting_for);
+            unregister(target.senders, id);
             complete_parked(id, task, nvr::SchedulerOutcome::Cancelled);
+            channel_commit(ChannelCommitKind::CancelledSend, target, id);
             break;
-        case TaskState::Receiving:
-            unregister(channel(task.waiting_for).receivers, id);
+        }
+        case TaskState::Receiving: {
+            auto& source = channel(task.waiting_for);
+            unregister(source.receivers, id);
             complete_parked(id, task, nvr::SchedulerOutcome::Cancelled);
+            channel_commit(ChannelCommitKind::CancelledReceive, source, id);
             break;
+        }
         case TaskState::TimerWait:
             unregister(timer(task.waiting_for).waiters, id);
             complete_parked(id, task, nvr::SchedulerOutcome::Cancelled);
@@ -4574,6 +4605,8 @@ private:
         // already cancelled: then the operation reports that instead.
         const auto wait_on = [&](TaskState state, std::deque<Waiter>& queue) {
             if (cancelled(task.context)) {
+                if (state == TaskState::Sending || state == TaskState::Receiving)
+                    require_no_channel_observer("unrepresented immediate channel cancellation");
                 outcome(Outcome::Cancelled);
                 return;
             }
@@ -4700,6 +4733,7 @@ private:
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
                 if (exit.scheduler == Op::ChannelTrySend) {
+                    require_no_channel_observer("unrepresented full try_send outcome");
                     outcome(Outcome::Full);
                 } else {
                     task.wait_value = arguments[1];
@@ -4717,13 +4751,16 @@ private:
             case Attempt::Done: outcome(Outcome::Done); break;
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
-                if (exit.scheduler == Op::ChannelTryReceive) outcome(Outcome::Empty);
-                else wait_on(TaskState::Receiving, source.receivers);
+                if (exit.scheduler == Op::ChannelTryReceive) {
+                    require_no_channel_observer("unrepresented empty try_receive outcome");
+                    outcome(Outcome::Empty);
+                } else wait_on(TaskState::Receiving, source.receivers);
                 break;
             }
             break;
         }
         case Op::ChannelClose:
+            require_no_channel_observer("unrepresented channel close transaction");
             close_channel(channel(arguments[0]));
             break;
         case Op::TimerOpen: {
@@ -4806,6 +4843,7 @@ private:
             break;
         }
         case Op::Select: {
+            require_no_channel_observer("unrepresented select transaction");
             if (task.selects == std::numeric_limits<std::uint64_t>::max())
                 fault(TrapKind::StepLimit, "select registration generations exhausted");
             auto arms = select_arms(exit, arguments);

@@ -21,6 +21,7 @@ struct Profile {
     // Test fixture adds eligible scalar tasks before opening the two-sleep
     // scope. The wider logical workload is bound to the archive manifest.
     bool wide_scalar_fixture = false;
+    bool archive_channel_commits = false;
 };
 
 struct Report {
@@ -33,6 +34,7 @@ struct Report {
     std::uint64_t scheduler_events = 0;
     Manifest scheduler_digest{};
     std::uint64_t archived_scheduler_events = 0;
+    std::uint64_t archived_channel_commits = 0;
     bool operator==(const Report&) const = default;
 };
 

@@ -21,7 +21,8 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
     }
     if (profile.overlap_quantum == 0 || profile.overlap_quantum > 16 || profile.overlap_variant > 7 ||
         (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0 || profile.archive_task_events)) ||
-        (profile.wide_scalar_fixture && !profile.archive_task_events)) {
+        (profile.wide_scalar_fixture && !profile.archive_task_events) ||
+        (profile.archive_channel_commits && (!overlap || !profile.wide_scalar_fixture))) {
         throw Error(Failure::unsupported, "unsupported overlap fixture variation");
     }
     nvr::LoadLimits load_limits;
@@ -71,6 +72,7 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
     }
     if (profile.archive_task_events) hash.update("typed-authoritative-task-events-v1\n");
     if (profile.wide_scalar_fixture) hash.update("wide-scalar-fixture-v1\n");
+    if (profile.archive_channel_commits) hash.update("scalar-channel-commits-v1\n");
     hash.update(bytes);
     return hash.finish();
 }
@@ -270,26 +272,61 @@ private:
     }
 };
 
+template<typename Sink>
+class ScalarChannelObserver final : public ChannelCommitObserver {
+public:
+    explicit ScalarChannelObserver(Sink& sink) : sink_(sink) {}
+    void committed(const ChannelCommit& event) override {
+        using Local = ChannelCommit::Kind;
+        ChannelEvent type;
+        switch (event.kind) {
+        case Local::BufferedSend: type = ChannelEvent::buffered_send; break;
+        case Local::BufferedReceive: type = ChannelEvent::buffered_receive; break;
+        case Local::HandOffSend: type = ChannelEvent::handoff_send; break;
+        case Local::HandOffReceive: type = ChannelEvent::handoff_receive; break;
+        case Local::CancelledSend: type = ChannelEvent::cancelled_send; break;
+        case Local::CancelledReceive: type = ChannelEvent::cancelled_receive; break;
+        case Local::Unsupported:
+            throw Error(Failure::unsupported, "unrepresented channel transfer type");
+        default: throw Error(Failure::unsupported, "unknown channel transfer");
+        }
+        const auto peer = event.peer == UINT64_MAX ? UINT32_MAX : event.peer;
+        if (event.tick > UINT32_MAX || event.task >= UINT32_MAX || peer > UINT32_MAX ||
+            (peer == UINT32_MAX && event.peer != UINT64_MAX))
+            throw Error(Failure::unsupported, "channel observation exceeds bounded IDs");
+        sink_(Operation{event.task, static_cast<std::uint64_t>(type), count, event.channel,
+                        (event.tick << 32) | peer, event.value, Kind::channel_commit, 0});
+        ++count;
+    }
+    std::uint64_t count = 0;
+private:
+    Sink& sink_;
+};
+
 template<typename Observe>
 Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
                    ScalarPairEvidence* pairs = nullptr) {
     SchedulerObserver observer(profile.archive_task_events, observe);
+    ScalarChannelObserver channels(observe);
     auto run_limits = limits(profile);
     run_limits.max_pending_requests = 2;
     run_limits.task_quantum = profile.overlap_quantum;
     run_limits.jit = jit::Mode::Off;
     run_limits.observer = &observer;
+    if (profile.archive_channel_commits) run_limits.channel_commit_observer = &channels;
     run_limits.scalar_pair_evidence = pairs;
     std::vector<std::uint8_t> modes;
     for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
     run_limits.host_modes = &modes;
-    const std::array<std::string, 4> arguments{
+    const std::array<std::string, 5> arguments{
         profile.overlap_variant & 1U ? "1" : "0",
         profile.overlap_variant & 2U ? "1" : "0",
         profile.overlap_variant & 4U ? "1" : "0",
         "wide",
+        "channels",
     };
-    const auto args = std::span(arguments).first(profile.wide_scalar_fixture ? 4 : profile.overlap_variant ? 3 : 0);
+    const auto args = std::span(arguments).first(profile.archive_channel_commits ? 5 :
+        profile.wide_scalar_fixture ? 4 : profile.overlap_variant ? 3 : 0);
     Execution run(image, args, run_limits);
     std::array<Sleep, 2> sleeps{};
     unsigned submitted = 0, delivered = 0;
@@ -379,7 +416,7 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
             }
             if (const auto outcome = outcome_of(event)) {
                 return {*outcome, run.steps(), sequence, run.peak_tasks(), run.peak_pending_requests(),
-                        observer.count, observer.digest.finish(), observer.archived};
+                        observer.count, observer.digest.finish(), observer.archived, channels.count};
             }
             throw Error(Failure::unsupported, "unsupported overlap terminal outcome");
         }
@@ -411,12 +448,17 @@ Recorded record_overlap_impl(std::span<const std::uint8_t> bytes, Profile profil
         credits.push_back(std::move(*ticket));
     }
     unsigned count = 0;
-    const auto report = overlap_run(image, profile, [&](const Operation& op) {
-        if (count == credits.size() || !credits[count++].commit([&]() noexcept { return op; })) {
-            throw Error(Failure::incomplete, "overlap event budget exhausted");
-        }
-        return op.result;
-    }, pairs);
+    Report report{};
+    try {
+        report = overlap_run(image, profile, [&](const Operation& op) {
+            if (count == credits.size() || !credits[count++].commit([&]() noexcept { return op; })) {
+                throw Error(Failure::incomplete, "overlap event budget exhausted");
+            }
+            return op.result;
+        }, pairs);
+    } catch (const std::invalid_argument& error) {
+        throw Error(Failure::unsupported, error.what());
+    }
     credits.clear(); // Return unused pre-reserved records before sealing.
     if (!journal.finish(report.outcome)) throw Error(Failure::incomplete, "overlap events left incomplete");
     return {report, journal.encode()};
@@ -453,15 +495,20 @@ Report replay_overlap_impl(std::span<const std::uint8_t> bytes, Profile profile,
                            ScalarPairEvidence* workers) {
     const auto image = load(bytes, profile, true);
     Gate gate(encoded, manifest(bytes, profile, true), profile.max_events);
-    const auto report = overlap_run(image, profile, [&](const Operation& op) {
-        if (op.kind == Kind::answer) {
-            const auto answer = gate.observe(op, equals_observation, &op.result);
-            require(answer, GateStatus::committed);
-            return *answer.observation;
-        }
-        require(gate.commit(op), GateStatus::committed);
-        return op.result;
-    }, workers);
+    Report report{};
+    try {
+        report = overlap_run(image, profile, [&](const Operation& op) {
+            if (op.kind == Kind::answer) {
+                const auto answer = gate.observe(op, equals_observation, &op.result);
+                require(answer, GateStatus::committed);
+                return *answer.observation;
+            }
+            require(gate.commit(op), GateStatus::committed);
+            return op.result;
+        }, workers);
+    } catch (const std::invalid_argument& error) {
+        throw Error(Failure::unsupported, error.what());
+    }
     require(gate.finish(report.outcome), GateStatus::complete);
     return report;
 }

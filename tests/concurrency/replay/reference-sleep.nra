@@ -36,9 +36,25 @@ const sleeper = func(out: channels.Sender<int>, seed: int, expected: int, second
     }
 };
 
+const send_checked = func(out: channels.Sender<int>, value: int) -> void {
+    out.send(value);
+};
+
+const expect_cancelled = func(input: channels.Receiver<int>, out: channels.Sender<int>) -> void {
+    match (input.receive()) {
+        channels.Received.Cancelled => { out.send(7); },
+        _ => { out.send(8); },
+    }
+};
+
+const read_code = func(response: channels.TryReceived<int>) -> int => match (response) {
+    channels.TryReceived.Value(value) => value,
+    _ => 99,
+};
+
 export let ReferenceSleep = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
-        if (args.length == 4 && args[3] == "wide") {
+        if (args.length >= 4 && args[3] == "wide") {
             scope {
                 let first = spawn calculate(7);
                 let second = spawn calculate(31);
@@ -50,7 +66,25 @@ export let ReferenceSleep = module:program.Entry (
                 }
             }
         }
-        let statuses = channels.open<int>(2);
+        let traced_channels = args.length == 5 && args[4] == "channels";
+        if (traced_channels) {
+            let direct = channels.open<int>(0);
+            if (args[0] == "0" && args[1] == "1" && args[2] == "1") {
+                direct[2].close();
+            }
+            scope {
+                spawn send_checked(direct[0], 37);
+                let direct_value = direct[1].receive();
+                match (direct_value) {
+                    channels.Received.Value(value) => {
+                        if (value != 37) { return program.ExitCode.Status(94); }
+                    },
+                    _ => { return program.ExitCode.Status(94); },
+                }
+            }
+        }
+        let pending_receive = channels.open<int>(0);
+        let statuses = channels.open<int>(if (traced_channels) 3 else 2);
         let first_alternate = args.length >= 3 && args[0] == "1";
         let second_alternate = args.length >= 3 && args[1] == "1";
         let late = args.length >= 3 && args[2] == "1";
@@ -65,12 +99,20 @@ export let ReferenceSleep = module:program.Entry (
                 result.Result.Ok(_) => {
                     spawn sleeper(statuses[0], first_seed, first_expected, first_duration);
                     spawn sleeper(statuses[0], second_seed, second_expected, second_duration);
+                    if (traced_channels) {
+                        spawn expect_cancelled(pending_receive[1], statuses[0]);
+                    }
                 },
                 result.Result.Err(_) => {},
             }
         }
         let first = statuses[1].try_receive();
         let second = statuses[1].try_receive();
+        if (traced_channels) {
+            let third = statuses[1].try_receive();
+            let total = read_code(first) + read_code(second) + read_code(third);
+            return program.ExitCode.Status(if (total == 9) 11 else 96);
+        }
         let code = match (first) {
             channels.TryReceived.Value(a) => match (second) {
                 channels.TryReceived.Value(b) => 10 * a + b,

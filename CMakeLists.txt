@@ -2244,6 +2244,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_digest_contract.py)
     set_tests_properties(nvm-w4-response-contract PROPERTIES TIMEOUT 15)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME nvm-reference-stage-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+            -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_reference_stage.py)
+        set_tests_properties(nvm-reference-stage-contract PROPERTIES TIMEOUT 15)
         add_test(NAME nvm-w5-idle-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
             -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_idle_epoch.py)
         add_test(NAME nvm-w6-overload-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
@@ -4272,7 +4275,7 @@ if(BUILD_TESTING)
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-reference-pair-reservation-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-bounded-replay-qualification nvm-reference-root-audit
-        nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract
+        nvm-reference-stage-contract nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract
         nvm-w3-response-contract nvm-w2-w3-dependency-preflight nvm-w4-response-contract nvm-w5-idle-contract nvm-w6-overload-contract nvm-w6-overload-driver
         nvm-w7-write-contract nvm-w8-auth-contract nvm-w9-stream-contract nvm-w10-soak-contract nvm-w10-soak-driver)
     foreach(test IN LISTS neura_scheduler_diagnostics)

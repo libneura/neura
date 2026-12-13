@@ -23,6 +23,7 @@ struct Profile {
     bool wide_scalar_fixture = false;
     bool archive_channel_commits = false;
     bool archive_select_commits = false;
+    bool archive_parked_selects = false;
 };
 
 struct Report {
@@ -37,6 +38,7 @@ struct Report {
     std::uint64_t archived_scheduler_events = 0;
     std::uint64_t archived_channel_commits = 0;
     std::uint64_t archived_select_commits = 0;
+    std::uint64_t archived_select_registrations = 0;
     bool operator==(const Report&) const = default;
 };
 

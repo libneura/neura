@@ -550,3 +550,41 @@ choice, missing or reordered commit, and duplicate-channel select are
 rejected. This is not general select replay: parked selects, multiple
 send arms, cancellation races, join and request arms, and timer
 competition remain outside the typed profile.
+
+### One parked two-channel select
+
+A separate manifest profile permits one ordinary parked select with two
+distinct open, initially empty signed-32 receive channels. Neither
+channel may already have a sender or receiver at registration. No default
+arm, join, timer arm, request arm or already-cancelled context is
+supported. Selection can resolve by a later ordinary sender, or by the
+VM cancelling the selecting task's scope. Time enters only through the
+existing virtual scope-deadline profile; there is still no real host
+clock or provider scheduling.
+
+The VM emits a typed registration only after both wait-queue entries
+were installed and the continuation parked. Its copied fields are
+the task identity, selection generation, logical channel IDs in arm
+order, and the decision tick. The terminal event is either a delivery
+or a cancellation with the actual selected arm. Before writing it,
+the reference dispatcher checks the expected registration counts:
+the sending path has taken the winner's entry, while cancellation has
+taken neither. The dispatcher removes all remaining entries for that
+generation, verifies neither is left, publishes the selected result
+and makes the task runnable. Only then does the terminal event enter
+the trace. A sender's separate channel handoff records the scalar value.
+Replay checks those real transitions in order; it never inserts a wake
+or a cancellation merely because an archive asks for one.
+
+The installed SDK fixture exercises a right-arm handoff of 71 and,
+separately, a virtual deadline cancelling the left arm without consuming
+a value. Both paths send and receive 83 and 97 on the same channels
+after resolution to detect stale waiters, lost messages or duplicated
+delivery. The oracle and 2/4/8 queued captures must match byte-for-byte;
+all are checked on workerless, one-worker and original-width replay.
+Bad generation, missing or reordered registration, a swapped terminal
+outcome, exhausted capacity and duplicate channels are negative cases.
+The profile does not model multiple simultaneous selects, arbitrary
+multi-object choice, provider I/O, or general parallel replay. Its
+additional manifest domain keeps older immediate and channel profiles
+separate; default execution and v1–v4 have no observer.

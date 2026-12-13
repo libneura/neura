@@ -52,6 +52,20 @@ const read_code = func(response: channels.TryReceived<int>) -> int => match (res
     _ => 99,
 };
 
+const parked_code = func(response: channels.Received<int>) -> int => match (response) {
+    channels.Received.Value(value) => value,
+    channels.Received.Cancelled => 7,
+    _ => 99,
+};
+
+const parked_receive = func(left: channels.Receiver<int>, right: channels.Receiver<int>,
+                            report: channels.Sender<int>) -> void {
+    select {
+        let left_choice = left.receive() => { report.send(parked_code(left_choice)); },
+        let right_choice = right.receive() => { report.send(parked_code(right_choice)); },
+    }
+};
+
 export let ReferenceSleep = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         if (args.length >= 4 && args[3] == "wide") {
@@ -108,6 +122,25 @@ export let ReferenceSleep = module:program.Entry (
                 return program.ExitCode.Status(93);
             }
         }
+        let traced_park = args.length == 7 && args[6] == "parked";
+        let parked_delivery = traced_park && args[0] == "1";
+        let parked_cancel = traced_park && !parked_delivery;
+        let parked_a = channels.open<int>(1);
+        let parked_b = channels.open<int>(1);
+        if (parked_delivery) {
+            let result = channels.open<int>(1);
+            scope {
+                spawn parked_receive(parked_a[1], parked_b[1], result[0]);
+                if (calculate(7) != 2472) { return program.ExitCode.Status(92); }
+                parked_b[0].send(71);
+                parked_a[0].send(83);
+            }
+            if (read_code(result[1].try_receive()) != 71 || read_code(parked_a[1].try_receive()) != 83) {
+                return program.ExitCode.Status(92);
+            }
+            parked_b[0].send(97);
+            if (read_code(parked_b[1].try_receive()) != 97) { return program.ExitCode.Status(92); }
+        }
         let pending_receive = channels.open<int>(0);
         let statuses = channels.open<int>(if (traced_channels) 3 else 2);
         let first_alternate = args.length >= 3 && args[0] == "1";
@@ -124,11 +157,21 @@ export let ReferenceSleep = module:program.Entry (
                 result.Result.Ok(_) => {
                     spawn sleeper(statuses[0], first_seed, first_expected, first_duration);
                     spawn sleeper(statuses[0], second_seed, second_expected, second_duration);
-                    if (traced_channels) {
+                    if (parked_cancel) {
+                        let second = if (args[1] == "0") parked_a[1] else parked_b[1];
+                        spawn parked_receive(parked_a[1], second, statuses[0]);
+                    } else if (traced_channels) {
                         spawn expect_cancelled(pending_receive[1], statuses[0]);
                     }
                 },
                 result.Result.Err(_) => {},
+            }
+        }
+        if (parked_cancel) {
+            parked_a[0].send(83);
+            parked_b[0].send(97);
+            if (read_code(parked_a[1].try_receive()) != 83 || read_code(parked_b[1].try_receive()) != 97) {
+                return program.ExitCode.Status(91);
             }
         }
         let first = statuses[1].try_receive();

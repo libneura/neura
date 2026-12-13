@@ -391,6 +391,86 @@ void check_select_archive(const char* path) {
                  "widths 2/4/8 plus workerless/1/original replay passed\n";
 }
 
+void check_parked_select_archive(const char* path) {
+    const auto image = read_image(path);
+    for (const bool delivered : {true, false}) {
+        const ref::Profile profile{100'000, 4096, 1, delivered ? 7U : 2U, true, true, true, true, true};
+        const auto oracle = ref::record_overlap(image, profile);
+        check(oracle.report.outcome == 11 && oracle.report.archived_select_registrations == 1 &&
+              oracle.report.archived_select_commits == 1, "parked select must commit exactly one outcome");
+        for (const auto width : {2U, 4U, 8U}) {
+            const auto capture = ref::record_overlap_queued(image, profile, width);
+            check(capture.capture.bytes == oracle.bytes && capture.capture.report == oracle.report &&
+                  capture.evidence.applied_transitions > 0 &&
+                  ref::replay_overlap(image, profile, capture.capture.bytes) == oracle.report &&
+                  ref::replay_overlap_queued(image, profile, capture.capture.bytes, 1).report == oracle.report &&
+                  ref::replay_overlap_queued(image, profile, capture.capture.bytes, width).report == oracle.report,
+                  "queued replay changed a parked select registration or commitment");
+        }
+        trace::Manifest manifest;
+        std::copy_n(oracle.bytes.begin() + 8, manifest.size(), manifest.begin());
+        const auto archive = trace::decode(oracle.bytes, manifest, profile.max_events);
+        std::vector<trace::Operation> ops;
+        std::size_t wait = 0, resolved = 0;
+        for (const auto& event : archive.events) {
+            const auto& op = event.operation;
+            if (op.kind == trace::Kind::select_commit) {
+                if (op.phase == 1) wait = ops.size();
+                else resolved = ops.size();
+            }
+            ops.push_back(op);
+        }
+        check(wait > 0 && resolved > wait, "exact parked registration precedes resolution");
+        const auto& registration = ops[wait];
+        const auto& completion = ops[resolved];
+        const auto right = static_cast<std::uint32_t>(completion.input);
+        check(registration.task == completion.task && registration.occurrence == completion.occurrence &&
+              registration.object == completion.object && static_cast<std::uint32_t>(registration.input) == right &&
+              (completion.input >> 32) >= (registration.input >> 32) &&
+              completion.phase == (delivered ? 2 : 3) && completion.site == (delivered ? 1U : 0U) &&
+              completion.result == (delivered ? 1U : 2U), "parked select resolved a wrong task/arm/generation");
+        const auto after = std::span(ops).subspan(resolved + 1);
+        auto transfers = [&](std::uint64_t channel, std::uint64_t value, trace::ChannelEvent kind) {
+            return std::ranges::count_if(after, [&](const auto& op) {
+                return op.kind == trace::Kind::channel_commit && op.object == channel && op.result == value &&
+                       op.site == static_cast<unsigned>(kind);
+            });
+        };
+        check(transfers(completion.object, 83, trace::ChannelEvent::buffered_receive) == 1 &&
+              transfers(right, 97, trace::ChannelEvent::buffered_receive) == 1 &&
+              transfers(right, 71, trace::ChannelEvent::handoff_send) == (delivered ? 1 : 0),
+              "loser or cancelled registration lost or duplicated a value");
+        for (unsigned fault = 0; fault < 4; ++fault) {
+            auto edited = ops;
+            if (fault == 0) ++edited[wait].occurrence;
+            if (fault == 1) edited.erase(edited.begin() + wait);
+            if (fault == 2) std::swap(edited[wait], edited[resolved]);
+            if (fault == 3) {
+                edited[resolved].phase = delivered ? 3 : 2;
+                edited[resolved].result = delivered ? 2 : 1;
+            }
+            trace::Journal journal(manifest, edited.size());
+            for (const auto& op : edited) {
+                auto ticket = journal.reserve();
+                check(ticket && ticket->commit([&]() noexcept { return op; }), "construct invalid parked select archive");
+            }
+            check(journal.finish(archive.outcome), "seal edited parked select trace");
+            expect(ref::Failure::diverged, [&] { ref::replay_overlap_queued(image, profile, journal.encode(), 1); });
+        }
+        auto too_short = profile;
+        too_short.max_events = ops.size() - 1;
+        expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, too_short); });
+        if (!delivered) {
+            auto duplicate = profile;
+            duplicate.overlap_variant = 0;
+            expect(ref::Failure::unsupported, [&] { ref::record_overlap(image, duplicate); });
+        }
+        std::cout << "typed parked select: "
+                  << (delivered ? "right-arm handoff delivered 71 once" : "scope cancelled without consuming either arm")
+                  << "; both registrations retired; no stale receive of 83 or 97; widths 2/4/8 verified\n";
+    }
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -569,5 +649,6 @@ int main(int argc, char** argv) {
         check_queued_archive(argv[2]);
         check_channel_archive(argv[2]);
         check_select_archive(argv[2]);
+        check_parked_select_archive(argv[2]);
     }
 }

@@ -45,8 +45,10 @@ bool valid_kind(std::uint8_t kind) {
 void validate_shape(const Operation& op) {
     if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
     if (op.kind == Kind::select_commit) {
-        if (op.site > 1 || op.phase != 0 || op.result != 1 || op.object == static_cast<std::uint32_t>(op.input))
-            throw InvalidCapture("invalid committed select shape");
+        constexpr std::array<std::uint64_t, 4> outcomes{1, 0, 1, 2};
+        if (op.site > 1 || op.phase >= outcomes.size() || op.result != outcomes[op.phase] ||
+            (op.phase == 1 && op.site != 0) || op.object == static_cast<std::uint32_t>(op.input))
+            throw InvalidCapture("invalid select registration or outcome shape");
         return;
     }
     if (op.kind == Kind::channel_commit) {

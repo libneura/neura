@@ -3834,6 +3834,31 @@ private:
     // is given up first.
     void commit_select(std::uint64_t id, Task& task, std::uint32_t arm, nvr::SchedulerOutcome outcome) {
         const bool parked = task.state == TaskState::Selecting;
+        auto* const observer = limits_.channel_commit_observer;
+        std::optional<ParkedSelectCommit> archived;
+        if (parked && observer) {
+            using Stage = ParkedSelectCommit::Stage;
+            const bool cancelled = outcome == nvr::SchedulerOutcome::Cancelled;
+            if (!observer->allows_parked_select() || task.select.size() != 2 || arm > 1 ||
+                (!cancelled && outcome != nvr::SchedulerOutcome::Done) ||
+                task.select[0].kind != nvr::SelectArm::Receive || task.select[1].kind != nvr::SelectArm::Receive ||
+                task.select[0].handle == task.select[1].handle) {
+                require_no_channel_observer("unrepresented parked select outcome");
+            }
+            for (std::size_t index = 0; index < 2; ++index) {
+                const auto& source = channel(task.select[index].handle);
+                const auto registered = std::ranges::count_if(source.receivers, [&](const Waiter& waiter) {
+                    return waiter.task == id && waiter.generation == task.selects && waiter.arm == index;
+                });
+                // A direct sender has already taken the winning queue
+                // entry. A pure cancellation takes neither before this point.
+                if (registered != (cancelled || index != arm ? 1 : 0)) {
+                    require_no_channel_observer("incomplete parked select registration");
+                }
+            }
+            archived = ParkedSelectCommit{cancelled ? Stage::Cancelled : Stage::Delivered, scheduler_->ticks,
+                id, task.selects, channel(task.select[0].handle).number, channel(task.select[1].handle).number, arm};
+        }
         if (parked) {
             for (const auto& entry : task.select) {
                 if (entry.kind == nvr::SelectArm::Receive) {
@@ -3857,11 +3882,20 @@ private:
                 }
             }
         }
+        if (archived) {
+            for (const auto& entry : task.select) {
+                const auto& receivers = channel(entry.handle).receivers;
+                if (std::ranges::any_of(receivers, [&](const Waiter& waiter) {
+                    return waiter.select_arm() && waiter.task == id && waiter.generation == archived->generation;
+                })) throw std::logic_error("parked select loser remained registered");
+            }
+        }
         write_result(frames_of(id, task).back(), task.join_slot,
                      std::uint64_t{arm} | (static_cast<std::uint64_t>(outcome) << 32));
         ++task.selects;
         task.select.clear();
         if (parked) make_runnable(id, task);
+        if (archived) observer->parked_select(*archived);
     }
 
     // Ends a parked operation with its uint32 outcome.
@@ -4876,7 +4910,8 @@ private:
         }
         case Op::Select: {
             auto* const select_observer = limits_.channel_commit_observer;
-            if (select_observer && !select_observer->allows_immediate_select()) {
+            if (select_observer && !select_observer->allows_immediate_select() &&
+                !select_observer->allows_parked_select()) {
                 require_no_channel_observer("unrepresented select transaction");
             }
             if (task.selects == std::numeric_limits<std::uint64_t>::max())
@@ -4916,10 +4951,16 @@ private:
                     arms[0].handle == arms[1].handle || cancelled(task.context)) {
                     require_no_channel_observer("unrepresented select arm combination");
                 }
+                const bool will_park = channel(arms[0].handle).buffer.empty();
+                if ((will_park && !select_observer->allows_parked_select()) ||
+                    (!will_park && !select_observer->allows_immediate_select())) {
+                    require_no_channel_observer("unrepresented select readiness class");
+                }
                 for (const auto& arm : arms) {
                     const auto& source = channel(arm.handle);
                     const auto& element = type(source.type);
-                    if (source.closed || source.buffer.empty() || !source.senders.empty() ||
+                    if (source.closed || source.buffer.empty() != will_park || !source.senders.empty() ||
+                        (will_park && !source.receivers.empty()) ||
                         element.kind != nvr::TypeKind::Signed || element.width != 32) {
                         require_no_channel_observer("unrepresented select readiness or payload");
                     }
@@ -5046,6 +5087,11 @@ private:
             task.select = std::move(arms);
             task.fault_block = block;
             park(TaskState::Selecting);
+            if (select_observer) {
+                select_observer->parked_select({ParkedSelectCommit::Stage::Registered, scheduler_->ticks,
+                    self, task.selects, channel(task.select[0].handle).number,
+                    channel(task.select[1].handle).number, 0});
+            }
             break;
         }
         case Op::RequestStart:

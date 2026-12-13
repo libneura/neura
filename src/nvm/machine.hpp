@@ -111,11 +111,19 @@ struct ChannelCommit {
     std::uint64_t tick, task, channel, peer;
     std::uint64_t value;
 };
+struct ParkedSelectCommit {
+    enum class Stage : std::uint8_t { Registered = 1, Delivered = 2, Cancelled = 3 };
+    Stage stage;
+    std::uint64_t tick, task, generation, left_channel, right_channel;
+    std::uint32_t arm;
+};
 class ChannelCommitObserver {
 public:
     virtual ~ChannelCommitObserver() = default;
     virtual void committed(const ChannelCommit& event) = 0;
     virtual bool allows_immediate_select() const { return false; }
+    virtual bool allows_parked_select() const { return false; }
+    virtual void parked_select(const ParkedSelectCommit&) {}
     // Exactly two distinct ready buffered receive arms, one committed.
     virtual void selected(std::uint64_t, std::uint64_t, std::uint32_t, std::uint64_t, std::uint64_t) {}
 };

@@ -23,7 +23,8 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
         (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0 || profile.archive_task_events)) ||
         (profile.wide_scalar_fixture && !profile.archive_task_events) ||
         (profile.archive_channel_commits && (!overlap || !profile.wide_scalar_fixture)) ||
-        (profile.archive_select_commits && !profile.archive_channel_commits)) {
+        (profile.archive_select_commits && !profile.archive_channel_commits) ||
+        (profile.archive_parked_selects && !profile.archive_select_commits)) {
         throw Error(Failure::unsupported, "unsupported overlap fixture variation");
     }
     nvr::LoadLimits load_limits;
@@ -75,6 +76,7 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
     if (profile.wide_scalar_fixture) hash.update("wide-scalar-fixture-v1\n");
     if (profile.archive_channel_commits) hash.update("scalar-channel-commits-v1\n");
     if (profile.archive_select_commits) hash.update("immediate-buffered-select-v1\n");
+    if (profile.archive_parked_selects) hash.update("ordinary-parked-select-v1\n");
     hash.update(bytes);
     return hash.finish();
 }
@@ -277,8 +279,27 @@ private:
 template<typename Sink>
 class ScalarChannelObserver final : public ChannelCommitObserver {
 public:
-    ScalarChannelObserver(Sink& sink, bool allow_select) : sink_(sink), allow_select_(allow_select) {}
-    bool allows_immediate_select() const override { return allow_select_; }
+    ScalarChannelObserver(Sink& sink, bool allow_select, bool allow_park)
+        : sink_(sink), allow_select_(allow_select), allow_park_(allow_park) {}
+    bool allows_parked_select() const override { return allow_park_; }
+    void parked_select(const ParkedSelectCommit& event) override {
+        using Stage = ParkedSelectCommit::Stage;
+        if (!allow_park_ || event.tick > UINT32_MAX || event.right_channel > UINT32_MAX ||
+            event.left_channel == event.right_channel || event.arm > 1) {
+            throw Error(Failure::unsupported, "unrepresented parked select commitment");
+        }
+        if ((event.stage == Stage::Registered && registrations != 0) ||
+            (event.stage != Stage::Registered && (registrations != 1 || selections != 0))) {
+            throw Error(Failure::unsupported, "parked select profile supports only one registered selection");
+        }
+        const auto phase = static_cast<std::uint8_t>(event.stage);
+        const auto outcome = event.stage == Stage::Registered ? 0U : event.stage == Stage::Delivered ? 1U : 2U;
+        sink_(Operation{event.task, event.arm, event.generation, event.left_channel,
+                        (event.tick << 32) | event.right_channel, outcome, Kind::select_commit, phase});
+        if (event.stage == Stage::Registered) ++registrations;
+        else ++selections;
+    }
+    bool allows_immediate_select() const override { return allow_select_ && !allow_park_; }
     void selected(std::uint64_t tick, std::uint64_t task, std::uint32_t arm,
                   std::uint64_t winner, std::uint64_t loser) override {
         if (!allow_select_ || tick > UINT32_MAX || loser > UINT32_MAX || arm > 1 || winner == loser)
@@ -307,17 +328,18 @@ public:
                         (event.tick << 32) | peer, event.value, Kind::channel_commit, 0});
         ++count;
     }
-    std::uint64_t count = 0, selections = 0;
+    std::uint64_t count = 0, selections = 0, registrations = 0;
 private:
     Sink& sink_;
     const bool allow_select_;
+    const bool allow_park_;
 };
 
 template<typename Observe>
 Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
                    ScalarPairEvidence* pairs = nullptr) {
     SchedulerObserver observer(profile.archive_task_events, observe);
-    ScalarChannelObserver channels(observe, profile.archive_select_commits);
+    ScalarChannelObserver channels(observe, profile.archive_select_commits, profile.archive_parked_selects);
     auto run_limits = limits(profile);
     run_limits.max_pending_requests = 2;
     run_limits.task_quantum = profile.overlap_quantum;
@@ -328,15 +350,16 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
     std::vector<std::uint8_t> modes;
     for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
     run_limits.host_modes = &modes;
-    const std::array<std::string, 6> arguments{
+    const std::array<std::string, 7> arguments{
         profile.overlap_variant & 1U ? "1" : "0",
         profile.overlap_variant & 2U ? "1" : "0",
         profile.overlap_variant & 4U ? "1" : "0",
         "wide",
         "channels",
         "select",
+        "parked",
     };
-    const auto args = std::span(arguments).first(profile.archive_select_commits ? 6 : profile.archive_channel_commits ? 5 :
+    const auto args = std::span(arguments).first(profile.archive_parked_selects ? 7 : profile.archive_select_commits ? 6 : profile.archive_channel_commits ? 5 :
         profile.wide_scalar_fixture ? 4 : profile.overlap_variant ? 3 : 0);
     Execution run(image, args, run_limits);
     std::array<Sleep, 2> sleeps{};
@@ -425,9 +448,12 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
             if (!expired || submitted != sleeps.size() || delivered != submitted) {
                 throw Error(Failure::incomplete, "execution ended before both virtual outcomes were delivered");
             }
+            if (profile.archive_parked_selects && (channels.registrations != 1 || channels.selections != 1)) {
+                throw Error(Failure::incomplete, "run ended without a completed parked select");
+            }
             if (const auto outcome = outcome_of(event)) {
                 return {*outcome, run.steps(), sequence, run.peak_tasks(), run.peak_pending_requests(),
-                        observer.count, observer.digest.finish(), observer.archived, channels.count, channels.selections};
+                        observer.count, observer.digest.finish(), observer.archived, channels.count, channels.selections, channels.registrations};
             }
             throw Error(Failure::unsupported, "unsupported overlap terminal outcome");
         }

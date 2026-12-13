@@ -4422,6 +4422,7 @@ if(BUILD_TESTING)
         nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-observable-stream nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-resident-escrow-safepoint nvm-wide-ordinary-escrow-gc
+        nvm-resident-escrow-safepoint-4 nvm-resident-escrow-safepoint-8
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge
         nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring nvm-stepped-host-reactor
         server-request-dispatcher server-runner-diagnostics server-request-execution

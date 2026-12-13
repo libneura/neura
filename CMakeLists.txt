@@ -1505,6 +1505,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_resource_budget_tests)
     add_test(NAME nvm-resource-budget COMMAND neura_resource_budget_tests)
     set_tests_properties(nvm-resource-budget PROPERTIES TIMEOUT 10)
+
+    add_executable(neura_parallel_trace_tests src/nvm/parallel_trace.cpp tests/backend/parallel_trace_tests.cpp)
+    target_include_directories(neura_parallel_trace_tests PRIVATE src)
+    target_link_libraries(neura_parallel_trace_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_parallel_trace_tests)
+    add_test(NAME nvm-internal-parallel-trace COMMAND neura_parallel_trace_tests)
+    set_tests_properties(nvm-internal-parallel-trace PROPERTIES TIMEOUT 30)
 endif()
 
 if(BUILD_TESTING AND NEURA_SDK)
@@ -1779,6 +1786,14 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nvm-parallel-task-lifecycle-model COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/model/test_parallel_task_lifecycle.py")
     set_tests_properties(nvm-parallel-task-lifecycle-model PROPERTIES TIMEOUT 15)
+    add_test(NAME nvm-parallel-replay-model COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/model/parallel_replay.py")
+    set_tests_properties(nvm-parallel-replay-model PROPERTIES TIMEOUT 30)
+    add_test(NAME nvm-w1-benchmark-accounting COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service/test_w1.py")
+    add_test(NAME nvm-w1-benchmark-eligibility COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service/test_matrix.py")
+    set_tests_properties(nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility PROPERTIES TIMEOUT 15)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # The native v2 compatibility fixture uses Linux library names.
         add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B

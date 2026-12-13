@@ -874,3 +874,43 @@ workload. The qualification is bounded to this SDK fixture, tested host
 and reference authority. It does not satisfy the 1,000 general-parallel
 capture target, qualify arbitrary managed sharing or providers, or
 demonstrate product-ready multicore M6 replay.
+
+### Resident continuation results into an authoritative handoff
+
+The private Linux `nvm-resident-channel-replay` diagnostic composes
+rooted resident FIFO execution with the ordinary scalar channel gate.
+The tested SDK image uses the resident FIFO test's existing verified
+NVR transformation: two dependent true graph operations precede a
+real scalar consumer, with the remaining reference polls unchanged.
+Twelve scoped tasks own managed arrays while resident workers evaluate
+the eligible scalar continuations. At widths greater than one, the
+test requires a successor fragment to resume on a physical peer.
+Subsequently the authority uses the combined task results as the
+payload of one genuine send to a parked receiver. The trace verifies
+the exact channel claim before its waiter or payload is mutated,
+checks the published outcome, and verifies the full reference
+dispatch digest. The fixture has no host imports. A bad claim is
+rejected in workerless and full-width execution while the receiver
+remains parked and the publication callback has not run.
+
+The manifest includes the exact transformed image and logical input,
+not a physical worker count. The test distinguishes two payloads and
+their independent outcomes from the cross-product of actual 1/2/4/8
+native recordings and 0/1/2/4/8 re-executions. Unsupported topology and
+a trace belonging to a different logical input are rejected. The
+opt-in compiler-independent runtime gate permits only the
+specialized channel observer alongside pure native frames. Arbitrary
+task observers, experimental store execution with a channel observer,
+and other admission restrictions remain unchanged.
+
+This closes one integration gap, not M6. The resident path still
+publishes verified fragments in canonical reference order; its
+workers cannot independently linearize arbitrary shared operations.
+The tested archive is an internal same-build profile, not a supported
+general v5 policy or compatibility promise. M6 still requires a
+complete observable-operation and dependency model for the eventual
+parallel authority, reference and cross-width validation of that
+model, coverage of all supported providers and shared runtime
+operations, and the independent 1,000-varied-execution corpus on
+that actual system. Preserving legacy command behavior and passing
+the bounded CTest corpus do not fill those gates.

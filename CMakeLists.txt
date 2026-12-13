@@ -1716,8 +1716,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-copied-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
-        add_executable(neura_live_private_read_test tests/concurrency/private-heap-permit/live-read.cpp)
-        target_link_libraries(neura_live_private_read_test PRIVATE neura_nvm)
+        add_executable(neura_live_private_read_test tests/concurrency/private-heap-permit/live-read.cpp src/nvm/parallel_trace.cpp)
+        target_link_libraries(neura_live_private_read_test PRIVATE neura_nvm neura_hash)
         neura_target_defaults(neura_live_private_read_test)
         add_test(NAME nvm-live-private-read COMMAND ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
@@ -1730,6 +1730,14 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/live-private-read"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-live-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
+        add_test(NAME nvm-resident-channel-replay COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_live_private_read_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-scalar-replay.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-channel-replay"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/resident-replay.cmake")
+        set_tests_properties(nvm-resident-channel-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
 
         add_executable(neura_copied_private_write_test tests/concurrency/private-heap-permit/copied-write.cpp)
         target_link_libraries(neura_copied_private_write_test PRIVATE neura_nvm)
@@ -4232,7 +4240,7 @@ if(BUILD_TESTING)
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-worker-join-completion nvm-internal-channel-replay
-        nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-copied-private-write nvm-worker-region-arena
+        nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-wide-ordinary-escrow-gc
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge

@@ -1,4 +1,6 @@
 #include "nvm/machine.hpp"
+#include "nvm/parallel_trace.hpp"
+#include "util/sha256.hpp"
 #include "nvm/providers.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/format.hpp"
@@ -648,6 +650,8 @@ nvr::Image fifo_scalar_image(nvr::Image image, bool nonbinary = false, bool mana
     throw std::runtime_error("missing scoped compiled scalar consumer");
 }
 
+#include "resident-replay.inc"
+
 void verify_resident_scalar_fragments(const nvr::Image& compiled) {
     const auto image = fifo_scalar_image(compiled);
     const auto baseline = run_reserved_slices(image, 6, false);
@@ -988,6 +992,13 @@ void reject_configuration(const nvr::Image& image) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--resident-channel-replay") {
+            std::ifstream replay(argv[2], std::ios::binary);
+            check(static_cast<bool>(replay), "cannot open installed-SDK resident replay fixture");
+            const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(replay)), {});
+            resident_replay::verify(nvr::load(bytes));
+            return 0;
+        }
         check(argc >= 2 && argc <= 6, "expected compiled live read and optional GC/store/cancellation/wide fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");

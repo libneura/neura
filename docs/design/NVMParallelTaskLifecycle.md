@@ -829,22 +829,31 @@ two remaining frame-call credits and both the cumulative budget and
 caller's slice must offer all four steps. A per-run limit bounds the
 admission attempts.
 
-The reservation contains four logical credits and is local to the
-authority: no worker, partial chooser or early store is invoked. The
-diagnostic retires the credits through four ordinary, serial reference
-steps and checks each actual store, poll, task/tick transition, and the
-exact resulting FIFO rotation. Its forced-rollback test returns all four
-credits without retaining a queue change or applying a store through the
-reservation path. A short caller slice, custom chooser, non-eligible
-current block or insufficient limit falls back to the unmodified reference
-path. The reference still owns normal tracing, cancellation, budgets,
-failure and event rules.
+The four logical credits remain with the authority. Before publication,
+the diagnostic reserves space for both schedule entries and initializes
+profile counters as needed. The admitted store's graph only transports
+the three checked operands; the empty poll has no operands. Neither
+requires planner caches or dynamic scratch. Dispatch and park reuse the
+reference state/tick/frame operations. Between the two, the current
+turn holds its original deque head slot privately. Parking rotates that
+slot to the tail instead of growing the deque. No collector, provider,
+observer, chooser, or other task may intervene at that boundary.
 
-This validates real readiness and precharge decisions but is not the
-irrevocable grant. In particular, reference `park` / `decide` can allocate
-deque/vector space, and reference block-plan and graph/statistics storage
-may still initialize. The grant cannot precede a nonallocating publication
-contract for those transitions. The next step is to reserve or replace
-those exact publication operations before arming the disjoint pair and
-prove that retirement from both granted frames can no longer fail or
-invoke application-visible callbacks.
+The authority still performs each actual W8 write serially, after that
+instruction's own charge. Every turn then charges and retires its
+unconditional poll. The two turns preserve exact task order, ticks,
+call budgets, profiles, and both resumed frame PCs. Allocation
+interposition checks that the committed window performs no C++
+allocation. Capacity failure or forced rollback leaves scheduling,
+frame ownership, and logical credits unchanged. Ineligible code, an
+alternate chooser, and a short slice still go through the ordinary
+reference interpreter. The general deque and ordinary scheduling path
+are unchanged.
+
+This is a necessary no-allocation publication boundary, not the VM
+grant. The standalone worker gate and this authority contract remain
+independent. Native admission still needs to make both exact rooted
+frames available, distinguish before-grant cleanup from irreversible
+worker completion, prevent an authority duplicate write, and validate
+retirement and failure behavior end to end before both may write
+concurrently.

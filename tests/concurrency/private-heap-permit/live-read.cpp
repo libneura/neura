@@ -5,11 +5,30 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <new>
 #include <stdexcept>
 #include <tuple>
+
+// The reservation arms only after capacity has been preflighted. Fail
+// immediately if real FIFO publication asks the C++ allocator for storage.
+namespace {
+thread_local const neura::nvm::ReferencePairReservationEvidence* allocation_fence = nullptr;
+}
+
+void* operator new(std::size_t size) {
+    if (allocation_fence && allocation_fence->publication_in_progress) std::abort();
+    if (auto* value = std::malloc(size ? size : 1)) return value;
+    throw std::bad_alloc{};
+}
+[[gnu::noinline]] void operator delete(void* value) noexcept { std::free(value); }
+void operator delete(void* value, std::size_t) noexcept { ::operator delete(value); }
+void* operator new[](std::size_t size) { return ::operator new(size); }
+void operator delete[](void* value) noexcept { ::operator delete(value); }
+void operator delete[](void* value, std::size_t) noexcept { ::operator delete(value); }
 
 namespace {
 using namespace neura;
@@ -502,7 +521,11 @@ struct SlicedReservation {
     nvm::ReferencePairReservationEvidence evidence;
     std::vector<std::uint64_t> schedule;
     std::vector<std::uint64_t> function_steps;
+    using Site = std::tuple<std::uint32_t, std::uint32_t, std::uint64_t, std::uint64_t,
+                            std::uint64_t, std::uint64_t, std::uint64_t>;
+    std::vector<Site> task_sites;
     std::uint64_t steps = 0;
+    std::uint64_t tick = 0;
     std::uint64_t peak_heap = 0;
     std::uint64_t peak_stack = 0;
     std::string output;
@@ -510,9 +533,17 @@ struct SlicedReservation {
 };
 
 SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
-                                      bool rollback = false, bool custom = false, unsigned quantum = 1) {
+                                      bool rollback = false, bool custom = false, unsigned quantum = 1,
+                                      bool refuse_capacity = false) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
+    result.evidence.reject_capacity_first = refuse_capacity;
+    struct AllocationFence {
+        explicit AllocationFence(const nvm::ReferencePairReservationEvidence* evidence) {
+            allocation_fence = evidence;
+        }
+        ~AllocationFence() { allocation_fence = nullptr; }
+    } fence(reserve ? &result.evidence : nullptr);
     Alternate chooser;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
@@ -535,6 +566,10 @@ SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t all
         if (event->kind == nvm::Event::Kind::Completed) {
             result.steps = exec.steps();
             result.function_steps = exec.function_steps();
+            result.tick = exec.tick();
+            for (const auto& site : exec.task_profile())
+                result.task_sites.emplace_back(site.function, site.block, site.tasks, site.steps,
+                                               site.runnable_ticks, site.channel_ticks, site.host_ticks);
             result.peak_heap = exec.peak_heap_cells();
             result.peak_stack = exec.peak_stack_cells();
             result.output = sink.contents();
@@ -552,18 +587,19 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
     const auto baseline = run_reserved_slices(image, 4, false);
     const auto enough = run_reserved_slices(image, 4, true);
     const auto rolled = run_reserved_slices(image, 4, true, true);
+    const auto no_capacity = run_reserved_slices(image, 4, true, false, false, 1, true);
     const auto narrow = run_reserved_slices(image, 3, true);
     const auto chooser = run_reserved_slices(image, 4, true, false, true);
     const auto chooser_reference = run_reserved_slices(image, 4, false, false, true);
     const auto other_quantum = run_reserved_slices(image, 4, true, false, false, 2);
     const auto quantum_reference = run_reserved_slices(image, 4, false, false, false, 2);
     const auto parity = [](const auto& want, const auto& got) {
-        return want.steps == got.steps && want.schedule == got.schedule &&
-               want.function_steps == got.function_steps && want.peak_heap == got.peak_heap &&
+        return want.steps == got.steps && want.schedule == got.schedule && want.tick == got.tick &&
+               want.task_sites == got.task_sites && want.function_steps == got.function_steps && want.peak_heap == got.peak_heap &&
                want.peak_stack == got.peak_stack && want.output == got.output && got.status == want.status;
     };
     check(parity(baseline, enough) && parity(baseline, rolled) && parity(baseline, narrow) &&
-          parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
+          parity(baseline, no_capacity) && parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
           "reserved FIFO turns changed authoritative slice accounting or output");
     const auto& good = enough.evidence;
     const auto& returned = rolled.evidence;
@@ -573,6 +609,10 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
     check(returned.forced_rollbacks == 1 && returned.returned_steps == 4 && returned.completed &&
           returned.retired_steps + returned.returned_steps == returned.reserved_steps,
           "one forced rollback did not return every reservation credit");
+    check(no_capacity.evidence.capacity_refusals == 1 && no_capacity.evidence.completed &&
+          !no_capacity.evidence.returned_steps &&
+          no_capacity.evidence.retired_steps == no_capacity.evidence.reserved_steps,
+          "capacity rejection changed queue, reserved credits or accounting");
     check(narrow.evidence.budget_refusals && !narrow.evidence.reserved_steps &&
           !chooser.evidence.reserved_steps && !other_quantum.evidence.reserved_steps,
           "short caller allowance, custom chooser or unsupported quantum admitted a pair");
@@ -601,6 +641,8 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
           nvm::write_trace(a) == nvm::write_trace(b), "pair reservation changed cumulative StepLimit trap");
     std::cout << "fifo_pair_turns_reserved=" << good.completed << " exact_steps_retired=" << good.retired_steps
               << " rolled_back_credits=" << returned.returned_steps
+              << " allocation_free_publications=" << good.completed
+              << " capacity_refusals=" << no_capacity.evidence.capacity_refusals
               << " small_slice_refusals=" << narrow.evidence.budget_refusals << '\n';
 }
 

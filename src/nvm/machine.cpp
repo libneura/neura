@@ -1967,12 +1967,12 @@ private:
     // A future worker handoff must synchronize these two transfer points.
     class TaskContinuation {
     public:
-        void publish_from(FrameStack& active) {
+        void publish_from(FrameStack& active) noexcept {
             suspended_ = std::move(active);
             active.clear();
         }
 
-        void restore_to(FrameStack& active) {
+        void restore_to(FrameStack& active) noexcept {
             active = std::move(suspended_);
         }
 
@@ -3907,7 +3907,7 @@ private:
 
     // Every change of a task's state goes through here, so the decisions
     // that passed in the state it leaves are counted once.
-    void set_state(Task& task, TaskState state) {
+    void set_state(Task& task, TaskState state) noexcept {
         const auto elapsed = scheduler_->ticks - task.since_tick;
         switch (task.state) {
         case TaskState::Runnable: task.runnable_ticks += elapsed; break;
@@ -3987,13 +3987,24 @@ private:
         task.scopes.pop_back();
     }
 
+    void publish_suspended_turn(const ReferenceTurn& turn, TaskState state) noexcept {
+        set_state(turn.task, state);
+        turn.task.continuation.publish_from(turn.frames);
+    }
+
+    void record_selected_turn(Task& task) {
+        scheduler_->polls = 0;
+        set_state(task, TaskState::Running);
+        ++scheduler_->ticks;
+        if (limits_.schedule) limits_.schedule->push_back(scheduler_->current);
+    }
+
     // The running task stops here. The next step begins with a scheduling
     // decision, which the driver can precede with deliveries and time.
     void park(TaskState state) { park(reference_turn(), state); }
 
     void park(const ReferenceTurn& turn, TaskState state) {
-        set_state(turn.task, state);
-        turn.task.continuation.publish_from(turn.frames);
+        publish_suspended_turn(turn, state);
         if (state == TaskState::Runnable) scheduler_->runnable.push_back(turn.id);
         scheduler_->deciding = true;
         emit(TaskEvent::Kind::Park, turn.id, 0, [&] {
@@ -4110,11 +4121,8 @@ private:
         if (overlapping_escrows_) restore_dispatched_escrow(scheduler.current, scheduler.ticks + 1);
 #endif
         scheduler.runnable.erase(scheduler.runnable.begin() + static_cast<std::ptrdiff_t>(position));
-        scheduler.polls = 0;
         auto& task = current_task();
-        set_state(task, TaskState::Running);
-        ++scheduler.ticks;
-        if (limits_.schedule) limits_.schedule->push_back(scheduler.current);
+        record_selected_turn(task);
         if (!task.started) {
             task.started = true;
             emit(TaskEvent::Kind::Start, scheduler.current);
@@ -7928,6 +7936,7 @@ private:
         std::uint32_t store;
         std::uint32_t poll;
         std::uint32_t resume;
+        Task* owner;
         std::uint64_t call_steps;
         std::uint64_t handle;
         std::uint64_t index;
@@ -7937,7 +7946,7 @@ private:
     };
 
     std::optional<ReservedReferenceTurn> admit_reference_store_turn(std::uint64_t id) {
-        const auto& task = scheduler_->tasks.at(id);
+        auto& task = scheduler_->tasks.at(id);
         const auto& frames = task.continuation.suspended();
         if (id == 0 || !task.started || task.state != TaskState::Runnable ||
             task.deferred_fault || task.close_on_wake || cancelled(task.context) ||
@@ -7962,49 +7971,97 @@ private:
         const auto resolved = resolve_frame_read(frames, plan);
         const auto replacement = inputs.replacement ? resolve_scalar_slot(frames, *inputs.replacement) : std::nullopt;
         if (!resolved || !replacement) return std::nullopt;
+        // Graph lane transport truncates a typed input to its declared
+        // width; a slot read does not. Refuse if that distinction matters.
+        if ((store->arguments[1].kind == nvr::ValueKind::Lanes &&
+             ((*resolved)[1] & mask(inputs.index.width)) != (*resolved)[1]) ||
+            (store->arguments[2].kind == nvr::ValueKind::Lanes &&
+             (*replacement & mask(inputs.replacement->width)) != *replacement)) return std::nullopt;
         const auto owner = task_heap_permit(id, frames, false);
         if (!owner || !permits_heap_read(*owner, plan, (*resolved)[0])) return std::nullopt;
         const auto entry = heap_.find((*resolved)[0]);
-        if (!entry || !heap_.in_region(entry) || heap_.declared_width(entry) != ElementWidth::W8)
-            return std::nullopt;
+        if (!entry || !compatible(entry, type_index) || !heap_.in_region(entry) ||
+            heap_.declared_width(entry) != ElementWidth::W8) return std::nullopt;
         const auto backing = heap_.elements(entry);
         const auto start = reinterpret_cast<std::uintptr_t>(backing.data);
         if (backing.width != ElementWidth::W8 || (*resolved)[1] >= backing.length ||
             backing.length > (std::numeric_limits<std::uintptr_t>::max() - start) / 8) return std::nullopt;
-        return ReservedReferenceTurn{id, frame.function, frame.block, store->resume, poll.resume,
+        return ReservedReferenceTurn{id, frame.function, frame.block, store->resume, poll.resume, &task,
             frames.remaining_steps(), (*resolved)[0], (*resolved)[1], *replacement,
             start, start + backing.length * 8};
     }
 
-    std::optional<Event> run_reference_pair_reservation(std::vector<std::int64_t>& scratch,
-                                                         std::uint64_t allowance, bool& progressed) {
+    // Only the verified store and immediately following empty poll may
+    // retire here. No graph calculation/scratch: the store is a checked
+    // identity graph (fixed scalar operands) and the poll has no graph
+    // lanes, assignments or effects. A regular turn still uses decide()
+    // and park() unchanged. No history observers, drivers, collector or
+    // user code can run while the physical deque head slot is leased.
+    void retire_reserved_fifo_turn(const ReservedReferenceTurn& admitted) noexcept {
+        auto& schedule = *scheduler_;
+        auto& ready = schedule.runnable;
+        auto& task = *admitted.owner;
+        if (ready.size() < 2 || ready.front() != admitted.task || !schedule.deciding || !frames_.empty() ||
+            task.state != TaskState::Runnable) std::terminate();
+        schedule.polled = false;
+        schedule.current = admitted.task;
+        record_selected_turn(task);
+        task.continuation.restore_to(frames_);
+        schedule.deciding = false;
+        auto frame = frames_.back();
+        if (frame.function != admitted.function || frame.block != admitted.store ||
+            frames_.remaining_steps() != admitted.call_steps) std::terminate();
+        const auto charge = [&]() noexcept {
+            charge_call_steps(1); // Was preflighted for both parts.
+            ++steps_;
+            if (limits_.profile) {
+                ++task.steps;
+                ++function_steps_[admitted.function];
+            }
+        };
+        charge(); // Store must not happen until its own logical charge.
+        if (!heap_.store_existing_wide_region_word(heap_.find(admitted.handle), admitted.index, admitted.replacement))
+            std::terminate();
+        frame.block = admitted.poll;
+        charge();
+        frame.block = admitted.resume;
+        ++schedule.polls; // q=1, with at least one other runnable task.
+        publish_suspended_turn({admitted.task, task, frames_}, TaskState::Runnable);
+        // Move the consumed head slot behind the other ready tasks. This
+        // realizes pop-front + push-back without allocating deque storage.
+        // The front slot is private to this turn until it has been rotated.
+        std::rotate(ready.begin(), std::next(ready.begin()), ready.end());
+        schedule.deciding = true;
+    }
+
+    bool run_reference_pair_reservation(std::uint64_t allowance) {
         static constexpr unsigned credits = 4; // Two ordinary Tier-0 steps per turn.
         if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum != 1 ||
             reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
-            limits_.channel_commit_observer || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
+            times_ || scoped_step_budgets_ || limits_.channel_commit_observer || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
             pending_ || scheduler_->runnable.size() < 2 || scheduler_->runnable.size() > 32 ||
             !scheduler_->deadlines.empty() || !scheduler_->requests.empty() ||
             !scheduler_->started.empty() || !scheduler_->cancellations.empty() || !scheduler_->budgets.empty() ||
-            scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - 2) return std::nullopt;
+            scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - 2) return false;
         ++reference_pair_attempts_;
         auto& evidence = *limits_.reference_pair_reservation;
         auto& ready = scheduler_->runnable;
         std::optional<ReservedReferenceTurn> one, two;
         try {
             one = admit_reference_store_turn(ready[0]);
-            if (!one) return std::nullopt;
+            if (!one) return false;
             two = admit_reference_store_turn(ready[1]);
         } catch (const std::bad_alloc&) {
             // Do not consume or change authority uses on a failed preflight.
-            return std::nullopt;
+            return false;
         }
         if (!two || one->task == two->task || one->handle == two->handle ||
             (one->backing_end > two->backing_begin && two->backing_end > one->backing_begin))
-            return std::nullopt;
+            return false;
         if (allowance < credits || steps_ > limits_.max_steps || limits_.max_steps - steps_ < credits ||
             one->call_steps < credits / 2 || two->call_steps < credits / 2) {
             ++evidence.budget_refusals;
-            return std::nullopt;
+            return false;
         }
 
         const auto before = steps_;
@@ -8013,53 +8070,57 @@ private:
         const auto count = ready.size();
         std::array<std::uint64_t, 32> original{};
         std::ranges::copy(ready, original.begin());
-        // Reservation is local to the authority until the four real
-        // canonical charges retire. No mutation is precomputed or delegated;
-        // normal deque/plan/log allocations have not been made irrevocable.
-        struct Credits {
-            ReferencePairReservationEvidence& evidence;
-            const std::uint64_t& current;
-            std::uint64_t before;
-            unsigned reserved;
-            ~Credits() {
-                const auto used = static_cast<unsigned>(current - before);
-                evidence.retired_steps += used;
-                evidence.returned_steps += reserved - used;
+        const auto schedule_size = limits_.schedule ? limits_.schedule->size() : 0;
+        const auto unchanged = [&]() {
+            return steps_ == before && scheduler_->ticks == tick && collections_ == epoch &&
+                ready.size() == count && std::equal(ready.begin(), ready.end(), original.begin()) &&
+                scheduler_->deciding && frames_.empty() &&
+                (!limits_.schedule || limits_.schedule->size() == schedule_size) &&
+                one->owner->continuation.suspended().remaining_steps() == one->call_steps &&
+                two->owner->continuation.suspended().remaining_steps() == two->call_steps;
+        };
+        try {
+            if (evidence.reject_capacity_first && !evidence.capacity_refusals) throw std::bad_alloc{};
+            if (auto* history = limits_.schedule) {
+                if (history->max_size() - schedule_size < 2) throw std::bad_alloc{};
+                const auto needed = schedule_size + 2;
+                if (history->capacity() < needed) {
+                    const auto grow = std::min(history->capacity() / 2, history->max_size() - needed);
+                    history->reserve(needed + grow);
+                }
             }
-        } reserved{evidence, steps_, before, credits};
+            if (limits_.profile && function_steps_.size() != image_.functions.size())
+                function_steps_.resize(image_.functions.size());
+        } catch (const std::bad_alloc&) {
+            if (!unchanged()) std::terminate();
+            ++evidence.capacity_refusals;
+            return false;
+        }
+
         ++evidence.reservations;
         evidence.reserved_steps += credits;
         if (evidence.rollback_first && !evidence.forced_rollbacks) {
             ++evidence.forced_rollbacks;
-            return std::nullopt;
+            evidence.returned_steps += credits;
+            if (!unchanged()) std::terminate();
+            return false;
         }
 
-        progressed = true;
-        unsigned turn = 0;
-        for (const auto& task : {*one, *two}) {
-            const auto start = steps_;
-            if (auto event = reference_step(scratch)) return event;
-            const auto destination = heap_.find(task.handle);
-            if (steps_ != start + 1 || scheduler_->current != task.task ||
-                scheduler_->ticks != tick + turn + 1 || scheduler_->deciding || frames_.empty() ||
-                frames_.back().function != task.function || frames_.back().block != task.poll ||
-                !destination || task.index >= heap_.length(destination) ||
-                heap_.element(destination, static_cast<std::size_t>(task.index)) != task.replacement)
-                throw std::logic_error("reserved FIFO turn did not retire its canonical store");
-            if (auto event = reference_step(scratch)) return event;
-            const auto& suspended = scheduler_->tasks.at(task.task).continuation.suspended();
-            if (steps_ != start + 2 || !scheduler_->deciding || !frames_.empty() ||
-                ready.empty() || ready.back() != task.task || suspended.empty() || suspended.header(suspended.size() - 1).block != task.resume)
-                throw std::logic_error("reserved FIFO turn did not retire its ordinary poll");
-            ++turn;
-        }
-        if (collections_ != epoch || ready.size() != count || steps_ != before + credits)
-            throw std::logic_error("reserved FIFO pair changed resource or queue ownership");
+        // Preflight is complete. From here the exact two verified turns
+        // are not revocable; declaration-level no-throw is intentional.
+        // This serial path still makes both writes on the authority thread.
+        evidence.publication_in_progress = true;
+        retire_reserved_fifo_turn(*one);
+        retire_reserved_fifo_turn(*two);
+        evidence.publication_in_progress = false;
+        if (collections_ != epoch || ready.size() != count || steps_ != before + credits ||
+            scheduler_->ticks != tick + 2 ||
+            (limits_.schedule && limits_.schedule->size() != schedule_size + 2)) std::terminate();
         for (std::size_t i = 0; i < count; ++i)
-            if (ready[i] != original[(i + 2) % count])
-                throw std::logic_error("reserved FIFO pair did not preserve exact ready order");
+            if (ready[i] != original[(i + 2) % count]) std::terminate();
+        evidence.retired_steps += credits;
         ++evidence.completed;
-        return std::nullopt;
+        return true;
     }
 
     std::optional<std::uint64_t> try_worker_heap_access(const nvr::Exit& exit,
@@ -8821,9 +8882,7 @@ private:
         if (tier_) return tier_step(scratch);
 #ifndef NEURA_WASM_RUNTIME
         if (limits_.reference_pair_reservation) [[unlikely]] {
-            bool progressed = false;
-            auto event = run_reference_pair_reservation(scratch, allowance, progressed);
-            if (progressed || event) return event;
+            if (run_reference_pair_reservation(allowance)) return std::nullopt;
         }
         if (limits_.scalar_pair_evidence && limits_.scalar_pair_evidence->exclusive_scalar_lease) {
             try {

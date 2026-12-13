@@ -320,6 +320,10 @@ struct ReferencePairReservationEvidence {
     unsigned reserved_steps = 0;
     unsigned retired_steps = 0;
     unsigned returned_steps = 0;
+    bool reject_capacity_first = false;
+    // Read only by local allocation instrumentation in the test runner.
+    bool publication_in_progress = false;
+    unsigned capacity_refusals = 0;
 };
 
 struct RunLimits {

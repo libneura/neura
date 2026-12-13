@@ -6585,6 +6585,7 @@ private:
     // Immutable authority-owned IDs, not frames or Heap::Ref. Kept in
     // stable slots until the exact sender's authority frame is restored.
     // A ticket is run-local and nonreused even when a slot is reused.
+    static constexpr std::size_t max_escrow_root_packets = 8;
     struct EscrowRootKey {
         std::uint64_t task;
         std::uint64_t generation;
@@ -6709,7 +6710,7 @@ private:
             std::array<bool, EscrowRootPacket::max_roots> live{};
             std::size_t count = 0;
         };
-        std::array<std::optional<Slot>, 2> packets;
+        std::array<std::optional<Slot>, max_escrow_root_packets> packets;
         std::uint64_t before = 0;
     };
 
@@ -6772,8 +6773,9 @@ private:
         }
         if (auto* evidence = limits_.scalar_pair_evidence) {
             ++evidence->escrow_ordinary_collections;
-            if (rooted == 2) ++evidence->escrow_ordinary_both_rooted;
+            if (rooted >= 2) ++evidence->escrow_ordinary_both_rooted;
             evidence->escrow_ordinary_surviving_roots += surviving;
+            evidence->escrow_ordinary_max_rooted_packets = std::max(evidence->escrow_ordinary_max_rooted_packets, rooted);
         }
     }
 
@@ -8624,7 +8626,7 @@ private:
         std::unique_ptr<DualEscrowReturn> awaiting;
         std::uint64_t generation = 0;
     };
-    using EscrowRootTable = std::array<std::optional<EscrowRootPacket>, 2>;
+    using EscrowRootTable = std::array<std::optional<EscrowRootPacket>, max_escrow_root_packets>;
     std::unique_ptr<EscrowRootTable> escrow_root_table_;
     std::uint64_t escrow_root_serial_ = 0;
     std::unique_ptr<DualEscrowState> dual_escrow_;

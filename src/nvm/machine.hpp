@@ -214,6 +214,7 @@ struct ScalarPairEvidence {
     unsigned escrow_ordinary_collections = 0;
     unsigned escrow_ordinary_both_rooted = 0;
     unsigned escrow_ordinary_surviving_roots = 0;
+    unsigned escrow_ordinary_max_rooted_packets = 0;
 };
 
 struct RunLimits {

@@ -1883,6 +1883,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_prepared_scoped_app_host PRIVATE neura_server_worker neura_server_http
                 neura_nvm Threads::Threads)
             neura_target_defaults(neura_prepared_scoped_app_host)
+
+            add_executable(neura_prepared_scoped_replay tests/server/prepared_scoped_replay.cpp
+                src/nvm/parallel_trace.cpp)
+            target_include_directories(neura_prepared_scoped_replay PRIVATE src)
+            target_link_libraries(neura_prepared_scoped_replay PRIVATE neura_server_worker neura_nvm neura_hash Threads::Threads)
+            neura_target_defaults(neura_prepared_scoped_replay)
         endif()
 
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
@@ -2409,6 +2415,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_prepared_scoped_app_host>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-app-test")
             set_tests_properties(server-prepared-scoped-app PROPERTIES TIMEOUT 60)
+        endif()
+        if(TARGET neura_prepared_scoped_replay AND TARGET neurac)
+            add_test(NAME server-prepared-scoped-replay COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --prepared-replay
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_prepared_scoped_replay>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-replay-test")
+            set_tests_properties(server-prepared-scoped-replay PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
         if(TARGET neura_sql)
             # Std.Data.Sql under the server host (docs/runtime/Sql.md): the
@@ -4082,7 +4098,7 @@ if(BUILD_TESTING)
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         server-native-app-response-fixture server-versioned-app-root server-scoped-heap-app
-        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app
+        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-replay
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit

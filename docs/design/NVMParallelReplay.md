@@ -733,3 +733,43 @@ a deadline outcome, truncate the envelope, exceed capture capacity or
 change the bound image. Unsupported provider/transport behavior,
 concurrent authority ownership, real timed sockets and crash recovery
 are excluded.
+
+### Authenticated prepared dynamic App capture
+
+The Linux `server-prepared-scoped-replay` diagnostic starts a dedicated
+authenticated child using the same sealed SDK image and kernel confinement
+as the prepared scoped service test. Its synthetic transport is separate
+from the HTTP relay: only exact enumerated bodyless NWM2 Assign and
+BodyEnd frames, one optional Cancel, and bounded synthetic deadline grants
+are accepted. The child validates each frame through the real NWM2
+sequencer, then exercises the SDK-compiled dynamic App, ordinary spawned
+scopes and the real scoped request registry. There is no capture option in
+the installed worker and no capture of private request fields by default.
+The allowlist rejects arbitrary targets, headers, IDs, bodies or reply
+contents. A diagnostic guest trap is an observed outcome, not successful
+request work or a complete record of abrupt child death.
+
+The trace binds the exact approved image, diagnostic profile, and
+explicit synthetic NWM2 input. It records accepted permit and response
+outcomes at the owner, with task, scope, provider sequence and logical
+request ordinal; actual scope terminal dispositions; value-checked
+buffered intents; scheduling events; and a committed dispatch digest.
+Physical process IDs, queue timing, and real deadline epochs are not part
+of the logical record. The archive is exported only after bounded
+completion, over the dedicated authenticated test channel. The offline
+replay driver has no socket interface or callable provider. It
+reconstructs the same App state with a pure virtual clock, checks all
+typed records and fails if a pending receipt, ownership change, order,
+reply disposition or terminal result does not match.
+
+The corpus varies arrival order, which scope owns the held receipt,
+timed versus explicit cancellation before or after the peer response,
+and a guest trap after response acknowledgement with another scope
+outstanding. A normal request updates the shared state observed by a
+later request; a trap cannot release the staged response or complete its
+held peer. Repeated capture proves byte identity independent of child
+identity. This is distinct from the earlier fixed in-memory shared-heap
+archive; neither profile is public, interchangeable, or a general
+parallel or rolling-service replay guarantee. Real client socket timing,
+deployment effects, authentication contents, arbitrary scope capture,
+and recovery after an OS-level process fault remain outside this profile.

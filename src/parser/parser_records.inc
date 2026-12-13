@@ -696,6 +696,7 @@ void check_record_type(const Declaration& result) {
 // exports every component. The body holds methods, `mut` methods, static
 // members and nested helpers; lowering refuses an instance field there.
 void record_declaration(Declaration& result) {
+    progress::report(progress::Stage::Parse, "Record", result.name, &current().span, progress::Kind::Declaration);
     const auto& word = advance();
     auto syntax = std::make_shared<RecordSyntax>();
     syntax->keyword = word.span;

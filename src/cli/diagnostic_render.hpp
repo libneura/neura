@@ -27,6 +27,10 @@ struct RenderOptions {
 // output does not depend on the locale.
 std::size_t display_width(char32_t c);
 
+// A single safe terminal line, clipped at a display cell boundary.
+std::string terminal_text(std::string_view text, std::size_t columns = std::string::npos,
+                          std::size_t* used = nullptr);
+
 // The rustc-style layout: header, location arrow, numbered source lines with
 // ^ under the primary span and - under secondary spans, notes, and help
 // blocks that show suggested edits. Ends with a newline.

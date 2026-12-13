@@ -1,4 +1,5 @@
 #include "lexer.hpp"
+#include "util/build_progress.hpp"
 #include "island.hpp"
 
 #include <algorithm>
@@ -1152,6 +1153,7 @@ bool is_identifier(std::string_view spelling) {
 }
 
 std::vector<Token> lex(std::string_view source, const std::string& file) {
+    progress::report(progress::Stage::Lex, "Tokenize", file, nullptr, progress::Kind::File);
     return Lexer(source, file).run();
 }
 

@@ -39,6 +39,8 @@ inline constexpr const char* commands = neura::tool::command_list;
 // default, or through the resident service.
 enum class RuntimeMode { Off, Auto, Required };
 
+enum class BuildProgressMode { Auto, Plain, Never };
+
 // An error of the service options or of a service launch: printed after
 // `neura: runtime: `, with its own exit status (1 for a usage error, 5 when
 // the service ran nothing, 6 when the outcome is unknown).
@@ -116,6 +118,8 @@ struct Options {
     std::optional<fs::path> test_workspace;
     std::optional<fs::path> test_coverage;
     neura::cli::DiagnosticConfig diagnostics;
+    BuildProgressMode progress = BuildProgressMode::Auto;
+    bool verbose = false;
     std::optional<fs::path> trace_events;
     bool trace_wall_time = false;
     // Testing concurrent code (Concurrency.md section 14.4).

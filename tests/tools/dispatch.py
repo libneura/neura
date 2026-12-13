@@ -28,6 +28,7 @@ Exit status 0 when every check passes.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -282,6 +283,102 @@ def describe(a, b) -> str:
     return ""
 
 
+def check_build_progress(neura: Path, work: Path, bad: str) -> None:
+    source = REPOSITORY / "examples/types/overloads.nra"
+    image = work / "progress.nvr"
+    build = [str(neura), "build", str(source), "-o", str(image)]
+    check(run(build, work, None) == (0, b"", b""), "redirected build is quiet")
+    original = image.read_bytes()
+    status, out, log = run(build + ["--progress=plain"], work, None)
+    check(status == 0 and not out and b"\r" not in log and b"\x1b" not in log, "plain progress goes to stderr")
+    rows = log.splitlines()
+    check(len(rows) == 7 and all(f"{i}/6".encode() in rows[i-1] for i in range(1, 7)),
+          "compact progress keeps one line per stage, even when the frontend restarts")
+    check(b"class MultiInt" in log and b"initial: int16" in log and b"App.main" in log,
+          "compact progress summarizes user declarations and variables")
+    check(b"console.nra" not in log and b"stdlib/" not in log and b"Run fold-constants" not in log,
+          "compact progress hides library work and individual optimizer passes")
+    status, out, log = run(build + ["--verbose"], work, None)
+    check(status == 0 and not out and b"\r" not in log and b"console.nra" in log,
+          "verbose includes library events when redirected, without animation")
+    check(b"class MultiInt" in log and b"Check variable initial: int16" in log and b"overloads.nra:27" in log,
+          "progress names the source class and local variable with its location")
+    check(b"Run fold-constants" in log and b"Build App.main" in log and b"Built " in log, "build reaches output")
+    check(image.read_bytes() == original, "progress preserves the image")
+    check(run(build + ["-v", "--progress=never"], work, None) == (0, b"", b""),
+          "--progress=never overrides verbosity")
+    status, _, log = run(build + ["--progress=plain", "--no-optimize"], work, None)
+    check(status == 0 and b"4/6" not in log and b"5/6" in log, "no optimizer events for --no-optimize")
+    invalid = [str(neura), "build", bad, "-o", str(image), "--progress=plain"]
+    status, _, log = run(invalid, work, None)
+    check(status != 0 and b"2/6" in log and b"Built " not in log, "failure stops progress without success")
+    status, _, log = run(invalid + ["--verbose", "--error-format=json"], work, None)
+    check(status != 0 and log and all(json.loads(line) for line in log.splitlines()), "JSON diagnostics stay JSON")
+    previous = image.read_bytes()
+    check(run(build + ["--progress=bogus"], work, None) ==
+          (1, b"", b"neura: error: --progress expects auto, plain, or never\n"), "--progress refuses an unknown mode")
+    check(image.read_bytes() == previous, "a refused option leaves the image")
+    for option, message in (("--verbose", b"--verbose"), ("-v", b"--verbose"), ("--progress=plain", b"--progress")):
+        check(run([str(neura), "check", str(source), option], work, None) ==
+              (1, b"", b"neura: error: " + message + b" applies only to build\n"), f"check refuses {option}")
+    if WINDOWS:
+        return
+
+    import fcntl
+    import struct
+    import termios
+
+    def terminal_build(command: list[str], term: str, columns: int | None = None) -> tuple[int, str]:
+        """Runs `command` with stderr on a real terminal and returns its status
+        and what it wrote there, with the terminal's line ends as \\n. Reads
+        while the compiler runs so the terminal buffer cannot fill up and
+        block a verbose build."""
+        master, slave = os.openpty()
+        if columns is not None:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
+        with os.fdopen(master, "rb", buffering=0) as terminal, os.fdopen(slave, "wb") as writer:
+            with subprocess.Popen(command, cwd=work, stderr=writer, env=dict(os.environ, TERM=term)) as child:
+                writer.close()
+                data = bytearray()
+                try:
+                    while chunk := terminal.read(8192):
+                        data.extend(chunk)
+                except OSError as error:
+                    if error.errno != errno.EIO:  # Linux reports EIO when the slave closes.
+                        raise
+                status = child.wait()
+        return status, data.decode().replace("\r\n", "\n")
+
+    check(terminal_build(build, "dumb") == (0, ""), "a dumb terminal gets no progress by default")
+
+    status, text = terminal_build(invalid[:-1], "xterm")
+    start = re.search(r"(\x1b\[[0-9;]*m)*error\[", text)
+    check(status != 0 and start is not None and "Built " not in text, "terminal build fails without success")
+    if start:
+        before, after = text[:start.start()], text[start.start():]
+        last = before.rstrip("\n").rsplit("\n", 1)[-1].rsplit("\r", 1)[-1]
+        check(before.endswith("\n") and "\r" not in after and "2/6" in last and
+              not any(c in last for c in "▁▂▃▄▅▆▇█"),
+              "a failing build commits its last row before the diagnostic")
+
+    status, text = terminal_build(build, "xterm", columns=12)
+    rows = text.splitlines()
+    check(status == 0 and "\r" not in text and len(rows) == 7 and
+          all(rows[i-1].startswith(f"{i}/6") for i in range(1, 7)) and rows[-1].startswith("Built "),
+          "a terminal narrower than 16 columns gets no live rows, only the stage rows")
+
+    status, text = terminal_build(build, "xterm")
+    check(status == 0, "terminal build succeeds")
+    waves = re.findall(r"[▁▂▃▄▅▆▇█]{7}", text)
+    check(len(set(waves)) >= 6 and "\x1b" not in text, "pulse advances even on fast stage transitions")
+    check("console.nra" not in text and "stdlib/" not in text and "Check variable initial: int16" in text,
+          "only the user's source details appear in live progress")
+    history = [line.rsplit("\r", 1)[-1] for line in text.split("\n")]
+    check(len(history) == 8 and history[-2].startswith("Built ") and
+          not any(c in line for line in history for c in "▁▂▃▄▅▆▇█✓"),
+          "details update in place, leaving six summaries and a clean completion line")
+
+
 def parity(bin_dir: Path) -> None:
     commands, tools = registry()
     check_lists(tools)
@@ -295,6 +392,7 @@ def parity(bin_dir: Path) -> None:
         # The tools print canonical paths (/private/var/... on macOS).
         work = Path(temporary).resolve()
         paths = prepare(neura, work / "inputs")
+        check_build_progress(neura, work, paths["BAD"])
         compared = 0
         for index, (arguments, stdin, files) in enumerate(CASES):
             unified = expand(arguments, paths)

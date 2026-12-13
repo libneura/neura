@@ -13,6 +13,7 @@
 #include "neura-ir/verifier.hpp"
 #include "nvr/format.hpp"
 #include "parser/html_template.hpp"
+#include "util/build_progress.hpp"
 #include "util/line_endings.hpp"
 #include "util/sha256.hpp"
 #include "util/source_map.hpp"
@@ -780,6 +781,7 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
             }
             std::string source;
             const auto name = path_name(file);
+            progress::report(progress::Stage::Lex, "Read", name, nullptr, progress::Kind::Internal);
             const auto in_library = !library_path(file, trusted).empty();
             if (c_imports && c_imports->sources.contains(file)) {
                 source = c_imports->sources.at(file);
@@ -828,6 +830,8 @@ std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, co
                 pending.push_back(std::move(path));
             }
             for (const auto* import : dependencies.imports) {
+                progress::report(progress::Stage::Parse, "Resolve import", import->text, &import->span,
+                                 progress::Kind::Internal);
                 const auto requested_path = import->import_path.value_or("");
                 const bool first_import = seen_imports.emplace(import->text, requested_path).second;
 #ifdef _WIN32
@@ -1243,6 +1247,7 @@ IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::
     try {
         std::vector<ArtifactInput> artifacts;
         auto parsed = read_sources_impl(inputs, roots, trusted, &artifacts, &c_imports, proof_fuel);
+        progress::report(progress::Stage::NeuraIR, "Resolve declarations and imports");
         auto program = artifacts.empty()
             ? lower(parsed, {}, proof_fuel)
             : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted, proof_fuel);
@@ -1295,6 +1300,7 @@ IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs
         SpeculativeDiagnostics attempt(SpeculativeDiagnostics::Discard::All);
         try {
             auto program = lower_once(inputs, roots, trusted, proof_fuel);
+            progress::report(progress::Stage::NeuraIR, "Check lowered storage");
             check_storage(program, StorageStage::Lowered);
             attempt.commit();
             return program;
@@ -1312,6 +1318,8 @@ IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs
                 attempt.commit();
                 throw;
             }
+            progress::report(progress::Stage::NeuraIR, "Reload with primitive wrapper", missing.path, nullptr,
+                             progress::Kind::Internal);
         } catch (...) {
             // Warnings found before an error are reported with it.
             attempt.commit();

@@ -419,6 +419,8 @@ Compiled compile(const Project& project, const Target& target, const BuildOption
                  bool native, const std::string& output_name, const std::vector<std::string>* http_origins = nullptr) {
     const auto source = entry_file(project, target);
     std::vector<std::string> command{argument_path(options.neura), "build"};
+    if (options.verbose) command.emplace_back("--verbose");
+    if (options.progress) command.push_back(*options.progress);
     if (native) {
         // Desktop.md, "Writing the native child": the child lives as long as the application.
         for (const auto* arg : {"--native", "--deny-all", "--max-steps", "18446744073709551615", "--allow-clock"})

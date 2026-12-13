@@ -572,6 +572,23 @@ std::size_t display_width(char32_t c) {
     return 1;
 }
 
+std::string terminal_text(std::string_view text, std::size_t columns, std::size_t* used) {
+    if (std::ranges::all_of(text, [](unsigned char c) { return c >= 0x20 && c < 0x7f; })) {
+        const auto clipped = text.substr(0, columns);
+        if (used) *used = clipped.size();
+        return std::string(clipped);
+    }
+    const auto limit = columns;
+    std::string result;
+    for (const auto& cell : cells(text)) {
+        if (cell.width > columns) break;
+        result += cell.text;
+        columns -= cell.width;
+    }
+    if (used) *used = limit - columns;
+    return result;
+}
+
 std::string render_human(const Diagnostic& diagnostic, const SourceMap& sources, const RenderOptions& options) {
     const Paint paint(options.color);
     const auto* data = diagnostic.data();

@@ -1920,6 +1920,19 @@ if(BUILD_TESTING AND NEURA_SDK)
             --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             --runner "$<TARGET_FILE:neura-run>")
         set_tests_properties(concurrency-legacy-traces PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
+
+        add_executable(neura_parallel_trace_reference_tests src/nvm/parallel_trace.cpp
+            src/nvm/parallel_trace_reference.cpp tests/backend/parallel_trace_reference_tests.cpp)
+        target_link_libraries(neura_parallel_trace_reference_tests PRIVATE neura_nvm neura_hash)
+        target_include_directories(neura_parallel_trace_reference_tests PRIVATE src)
+        neura_target_defaults(neura_parallel_trace_reference_tests)
+        add_test(NAME nvm-internal-reference-replay COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DREPLAY_TEST=$<TARGET_FILE:neura_parallel_trace_reference_tests>"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reference-clock-replay"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/reference-profile.cmake")
+        set_tests_properties(nvm-internal-reference-replay PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
     endif()
 
     # Compare execution tiers at each quantum, including recorded scheduler

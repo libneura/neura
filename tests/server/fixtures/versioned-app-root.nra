@@ -1,0 +1,45 @@
+// Internal SDK fixture for an explicit selected-state root, not a shipped provider.
+import Std.App as app;
+import Std.Program as program;
+import Std.Service.PreviewRoot as Root;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
+
+let local: string = "";
+const bounded_work = func(seed: int64) -> int64 {
+    let accum = seed;
+    for (let i = 0; i < 64; i += 1) {
+        accum += 1 as int64;
+    }
+    return accum;
+};
+
+const handle = func(request: app.Request) -> result.Result<app.Response> {
+    last was = local;
+    local = request.query;
+    last state = match (Root.read()) {
+        Root.Read.Ok(found) => found,
+        Root.Read.Error(_) => -100 as int64,
+    };
+    if (request.query != "read") {
+        match (Root.stage(state + 1 as int64)) {
+            Root.Stage.Ok => {},
+            Root.Stage.Error(_) => { return result.Result<app.Response>.Ok(app.text(500, "stage failed")); },
+        }
+    }
+    let count = 0 as int64;
+    scope {
+        last child = spawn bounded_work(state);
+        count = child.join();
+    }
+    if (request.query == "failed") {
+        return result.Result<app.Response>.Ok(app.text(500, "request failed"));
+    }
+    return result.Result<app.Response>.Ok(app.text(200, was + ":" + state.to_string() + ":" + count.to_string()));
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> result.Result<Unit> =>
+            context.serve(app.handler_of(handle)));
+);

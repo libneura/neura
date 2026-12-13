@@ -1,0 +1,9 @@
+// This declaration is copied into an isolated test-only standard-library
+// overlay. Normal programs cannot declare host bindings (E0710), and normal
+// runners do not provide these capabilities.
+export let PreviewRoot = module (
+    export const Read = enum (Ok(int64), Error(uint32));
+    export const Stage = enum (Ok, Error(uint32));
+    export let read = func() -> Read host("neura.service.preview.read_i64", 1);
+    export let stage = func(value: int64) -> Stage host("neura.service.preview.stage_i64", 1);
+);

@@ -68,6 +68,8 @@ public:
         std::uint64_t max_steps;
         std::uint64_t max_heap_cells;
         std::uint64_t max_pending = 8;
+        std::uint64_t max_tasks = 65'536;
+        std::uint64_t max_queued_messages = 1'048'576;
     };
 
     RequestExecution(std::shared_ptr<const nvr::Image> image, std::span<const std::string> arguments,
@@ -192,7 +194,7 @@ private:
     const nvr::Image& checked_image() const {
         if (!image_ || image_->native_library || !image_->callbacks.empty())
             throw std::invalid_argument("async request needs a validated image without native bindings or callbacks");
-        if (!limits_.steps_per_turn || !limits_.max_steps || !limits_.max_heap_cells || !limits_.max_pending ||
+        if (!limits_.steps_per_turn || !limits_.max_steps || !limits_.max_heap_cells || !limits_.max_pending || !limits_.max_tasks ||
             !done_ || (dumps_ && dumps_->process_signal))
             throw std::invalid_argument("invalid asynchronous request limits or diagnostic owner");
         for (const auto& import : image_->imports) {
@@ -223,6 +225,8 @@ private:
         limits.max_pending_requests = limits_.max_pending;
         limits.task_dump = dumps_.get();
         limits.max_steps = limits_.max_steps;
+        limits.max_tasks = limits_.max_tasks;
+        limits.max_queued_messages = limits_.max_queued_messages;
         limits.max_heap_cells = limits_.max_heap_cells;
         return limits;
     }

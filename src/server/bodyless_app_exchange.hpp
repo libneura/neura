@@ -81,9 +81,21 @@ public:
                                                  std::shared_ptr<BodylessAppExchange> exchange) {
         if (image.transferable_layouts || image.native_library || !image.callbacks.empty())
             throw std::invalid_argument("bodyless App profile requires a verified serial image without native interoperability");
+        return bind_local(image, std::move(exchange), {});
+    }
+
+private:
+    friend class VersionedAppRoot;
+
+    // A different, explicit embedding profile may contribute separately
+    // validated typed local services. The request-isolated profile above
+    // keeps its existing serial/no-extra-provider preflight.
+    static RequestExecution::Services bind_local(const nvr::Image& image,
+                                                  std::shared_ptr<BodylessAppExchange> exchange,
+                                                  RequestExecution::Services services) {
         auto state = std::make_shared<AppState>(std::move(exchange));
-        RequestExecution::Services services;
         nvm::HostRegistry allowed;
+        for (const auto& service : services) allowed.add(*service);
         for (const auto& import : image.imports) {
             if (allowed.find(import.name, import.interface_version)) continue;
             std::unique_ptr<Local> service;
@@ -107,7 +119,6 @@ public:
         return services;
     }
 
-private:
     struct AppState {
         const std::shared_ptr<BodylessAppExchange> exchange;
         nvm::ApplicationServices services;

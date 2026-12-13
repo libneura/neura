@@ -1,0 +1,39 @@
+"""Build an SDK App against a private library overlay for internal host bindings."""
+
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for argument in ("neura", "neurac", "stdlib", "fixtures", "fixture", "work"):
+        parser.add_argument(f"--{argument}", type=Path, required=True)
+    args = parser.parse_args()
+
+    args.work.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.work) as temporary:
+        root = Path(temporary).resolve()
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        shutil.copy2(args.neura, bin_dir / "neura")
+        shutil.copy2(args.neurac, bin_dir / "neurac")
+        shared_libs = args.neura.resolve().parent / "lib"
+        if shared_libs.is_dir():
+            (bin_dir / "lib").symlink_to(shared_libs, target_is_directory=True)
+        library = root / "stdlib"
+        shutil.copytree(args.stdlib, library)
+        preview = library / "std" / "service" / "preview-root.nra"
+        preview.parent.mkdir(parents=True, exist_ok=True)
+        assert not preview.exists(), "test binding must not shadow a shipped SDK module"
+        shutil.copy2(args.fixtures / "versioned-app-root-binding.nra", preview)
+        image = root / "app.nvr"
+        subprocess.run([bin_dir / "neura", "build", args.fixtures / "versioned-app-root.nra", "-o", image],
+                       check=True, timeout=30)
+        subprocess.run([args.fixture, image], check=True, timeout=10)
+
+
+if __name__ == "__main__":
+    main()

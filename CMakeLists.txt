@@ -1826,6 +1826,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DNATIVE_JOIN_PARK_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-native-join-park.nra"
             "-DNATIVE_JOIN_COHORT_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-native-join-cohort.nra"
             "-DPREPARED_SPAWN_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/prepared-spawn.nra"
+            "-DPREPARED_SPAWN_COHORT_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/prepared-spawn-peer-cohort.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/live-private-read"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-live-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)

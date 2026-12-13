@@ -1,0 +1,55 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+
+const compute = func(seed: int) -> int {
+    let result = seed;
+    for (let i = 0; i < 100; i++) {
+        result += i % 5;
+    }
+    return result;
+};
+
+const leaf_a = func -> int => compute(11);
+const leaf_b = func -> int => compute(23);
+
+const parent = func(seed: int, ready: channels.Sender<int>, go: channels.Receiver<int>) -> int {
+    let result = 0;
+    scope {
+        if (seed % 4 == 3) {
+            let work = spawn leaf_a();
+            let _ = ready.send(1);
+            let _ = go.receive();
+            result = work.join();
+        } else {
+            let work = spawn leaf_b();
+            let _ = ready.send(1);
+            let _ = go.receive();
+            result = work.join();
+        }
+    }
+    return result + seed;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (ready, acknowledged, close_ready) = channels.open<int>(8);
+        let (start, go, release) = channels.open<int>(0);
+        scope {
+            let a = spawn parent(3, ready, go);
+            let b = spawn parent(5, ready, go);
+            let c = spawn parent(7, ready, go);
+            let d = spawn parent(9, ready, go);
+            let e = spawn parent(11, ready, go);
+            let f = spawn parent(13, ready, go);
+            let g = spawn parent(15, ready, go);
+            let h = spawn parent(17, ready, go);
+            for (let i = 0; i < 8; i++) { let _ = acknowledged.receive(); }
+            release.close();
+            let total = a.join() + b.join() + c.join() + d.join() +
+                e.join() + f.join() + g.join() + h.join();
+            console.print_line(total.to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

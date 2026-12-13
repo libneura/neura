@@ -1276,7 +1276,7 @@ void verify_prepared_spawn(const nvr::Image& compiled, const nvr::Image& managed
     std::cout << "prepared_spawn_managed_denied task_cap_precedes_preparation heap_cap=" << heap_trap_cap << '\n';
 }
 
-void verify_composed_spawn_join(const nvr::Image& compiled) {
+void verify_composed_spawn_join(const nvr::Image& compiled, unsigned width = 1) {
     struct Observer final : nvm::JoinCommitObserver {
         std::vector<std::tuple<nvm::JoinCommit::Kind, std::uint64_t, std::uint64_t, std::uint64_t,
                                std::uint64_t, std::uint32_t>> events;
@@ -1308,7 +1308,7 @@ void verify_composed_spawn_join(const nvr::Image& compiled) {
             fifo.verify_native_join_park = true;
             fifo.verify_native_join_reissue = true;
             fifo.reject_first_native_join_reissue = refusal == 2;
-            fifo.native_scalar_width = 1;
+            fifo.native_scalar_width = width;
             fifo.allocation_fence = &native_allocation_fence;
             composed.prepared_spawn_evidence = &preparation;
             composed.reference_pair_reservation = &fifo;
@@ -1319,7 +1319,7 @@ void verify_composed_spawn_join(const nvr::Image& compiled) {
                   a_events.events == b_events.events && a_schedule == b_schedule &&
                   nvm::write_trace(a) == nvm::write_trace(b),
                   "composed prepared Spawn and resident Join wake changed canonical results");
-            std::cout << "composed_spawn_join_quantum=" << q << " refusal=" << refusal
+            std::cout << "composed_spawn_join_quantum=" << q << " width=" << width << " refusal=" << refusal
                       << " prepared=" << preparation.committed
                       << " stamped=" << preparation.composed_child_receipts
                       << " parks=" << fifo.native_join_parks << " wakes=" << fifo.native_join_wakes
@@ -1328,13 +1328,45 @@ void verify_composed_spawn_join(const nvr::Image& compiled) {
                       << " fallback_child=" << preparation.injected_rejected_child
                       << " injected_child_join_refusals=" << preparation.injected_child_join_refusals
                       << " reissue_refusals=" << fifo.native_join_reissue_refusals
+                      << " reissue_peer_steals=" << fifo.native_join_reissue_stolen_tenures
                       << " refunded=" << fifo.returned_steps << '\n';
-            check(preparation.committed == 7U - static_cast<unsigned>(refusal == 1) &&
-                  preparation.composed_child_receipts == preparation.committed - 1 &&
-                  fifo.native_join_parks && fifo.native_join_wakes == fifo.native_join_parks &&
-                  fifo.native_join_wakes == fifo.native_join_resumes && fifo.native_join_reissues &&
+            const auto prepared = (width == 2 ? 8U : 7U) - static_cast<unsigned>(refusal == 1);
+            const auto parked = (width == 2 ? 8U : 2U) - (refusal == 1 ? width : 0U);
+            const auto reissued = parked - (refusal == 2 ? width : 0U);
+            check(preparation.committed == prepared &&
+                  preparation.composed_child_receipts == preparation.committed - static_cast<unsigned>(width == 1) &&
+                  fifo.native_join_parks == parked && fifo.native_join_wakes == parked &&
+                  fifo.native_join_resumes == parked && fifo.native_join_reissues == reissued &&
                   fifo.native_join_reissue_spent_refusals == fifo.native_join_resumes,
                   "actual prepared Spawn child did not progress through a composed one-shot Join wake reissue");
+            if (width == 2) {
+                check(preparation.scalar_refusals == 8 && fifo.scalar_peak_wave == 2 &&
+                      fifo.native_worker_starts == 2 && fifo.native_worker_joins == 2 &&
+                      fifo.native_join_reissue_stolen_tenures * 2 ==
+                          fifo.native_join_reissues + fifo.native_join_reissue_refusals &&
+                      fifo.scalar_stale_steal_claim_refusals == fifo.scalar_stolen_continuations &&
+                      fifo.scalar_stolen_continuations == (parked + reissued + fifo.native_join_reissue_refusals) / 2,
+                      "distinct real prepared children did not reach strict peer-stolen post-wake frames");
+                std::array<std::vector<std::uint64_t>, 3> distinct;
+                unsigned first = 0, second = 0;
+                for (const auto& [kind, tick, parent, child, scope, result] : b_events.events) {
+                    if (kind != nvm::JoinCommit::Kind::Parked || (result != 211 && result != 223)) continue;
+                    distinct[0].push_back(parent);
+                    distinct[1].push_back(child);
+                    distinct[2].push_back(scope);
+                    first += static_cast<unsigned>(result == 211);
+                    second += static_cast<unsigned>(result == 223);
+                }
+                for (auto& ids : distinct) {
+                    std::ranges::sort(ids);
+                    check(ids.size() == 8 && std::adjacent_find(ids.begin(), ids.end()) == ids.end(),
+                          "ordinary readiness cohort duplicated a parent, child, or scope wake");
+                }
+                check(first == 4 && second == 4 && std::ranges::any_of(b.entries, [](const auto& entry) {
+                          return entry.arguments.size() == 1 &&
+                              (entry.arguments[0].bytes == "1816" || entry.arguments[0].bytes == "1816\n");
+                      }), "two real child result groups or final cohort output was lost");
+            }
             if (refusal == 1) {
                 const auto rejected = preparation.injected_rejected_child;
                 const auto won_canonically = std::ranges::find_if(b_events.events, [&](const auto& event) {
@@ -1345,8 +1377,10 @@ void verify_composed_spawn_join(const nvr::Image& compiled) {
                       "ordinary fallback child borrowed the prepared Join authority path or never reached it");
             }
             if (refusal == 2) {
-                check(fifo.native_join_reissue_refusals == 1 && fifo.native_join_reissue_reference_dispatches == 1 &&
-                      fifo.returned_steps >= 2 + q, "composed resident rejected grant did not refund and restore");
+                check(fifo.native_join_reissue_refusals == width &&
+                      fifo.native_join_reissue_reference_dispatches == width &&
+                      fifo.returned_steps == width * (2 + q),
+                      "composed resident rejected grant did not refund and restore the exact full cohort");
             }
             a_events.events.clear();
             b_events.events.clear();
@@ -1354,6 +1388,7 @@ void verify_composed_spawn_join(const nvr::Image& compiled) {
                   a_events.events == b_events.events, "composed prepared Spawn or Join replay changed effects");
         }
     }
+    if (width != 1) return;
     const auto image = fifo_join_park_image(compiled, 1, true);
     nvm::PreparedSpawnEvidence preparation;
     preparation.compose_join_reissue = true;
@@ -1637,7 +1672,7 @@ int main(int argc, char** argv) {
                 resident_replay::verify(nvr::load(bytes), std::string_view(argv[1]) == "--resident-host-replay");
             return 0;
         }
-        check(argc >= 2 && argc <= 9, "expected compiled live read and optional GC/store/cancellation/wide/Join/Spawn fixtures");
+        check(argc >= 2 && argc <= 10, "expected compiled live read and optional GC/store/cancellation/wide/Join/Spawn fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -1701,6 +1736,12 @@ int main(int argc, char** argv) {
                 const auto spawning = nvr::load(fieldless);
                 verify_prepared_spawn(spawning, compiled);
                 verify_composed_spawn_join(spawning);
+            }
+            if (argc >= 10) {
+                std::ifstream peer(argv[9], std::ios::binary);
+                check(static_cast<bool>(peer), "cannot open compiled prepared Spawn peer cohort fixture");
+                const std::vector<std::uint8_t> cohort((std::istreambuf_iterator<char>(peer)), {});
+                verify_composed_spawn_join(nvr::load(cohort), 2);
             }
         }
         return 0;

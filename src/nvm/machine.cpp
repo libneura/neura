@@ -1529,7 +1529,9 @@ public:
                 prepared.compose_join_reissue != static_cast<bool>(fifo) ||
                 (fifo && (!fifo->verify_native_scalar_fragments || !fifo->verify_native_join_park ||
                           !fifo->verify_native_join_reissue || fifo->verify_native_stores ||
-                          fifo->verify_native_writer_handoff || fifo->native_scalar_width != 1 ||
+                          fifo->verify_native_writer_handoff ||
+                          (fifo->native_scalar_width != 1 &&
+                           (fifo->native_scalar_width != 2 || !fifo->verify_native_scalar_steal)) ||
                           limits_.task_quantum > 2 || limits_.observer || limits_.block_observer || limits_.task_dump ||
                           limits_.channel_commit_observer)))
                 throw std::invalid_argument("prepared spawn proof requires isolated tier-0 or exact native Join reissue");
@@ -10498,6 +10500,16 @@ private:
                 if (ready[i] != fragment.task) return false;
                 const auto* receipt = ready_native_join_wake(fragment.task, *fragment.owner);
                 if (!receipt || receipt->wake_key() != *fragment.reissue) return false;
+                if (limits_.prepared_spawn_evidence && limits_.prepared_spawn_evidence->compose_join_reissue) {
+                    const auto& key = *fragment.reissue;
+                    for (unsigned j = 0; j < i; ++j) {
+                        const auto& peer = *selected[j].reissue;
+                        if (key.parent == peer.parent || key.child == peer.child || key.scope == peer.scope ||
+                            key.parent == peer.child || key.child == peer.parent ||
+                            &fragment.owner->continuation.suspended() ==
+                                &selected[j].owner->continuation.suspended()) return false;
+                    }
+                }
             }
             return true;
         };
@@ -10512,9 +10524,15 @@ private:
                     !fifo_join_park_live(*p.join, *p.owner)) return false;
                 if (const auto* proof = limits_.prepared_spawn_evidence; proof && proof->compose_join_reissue &&
                     !prepared_child_committed(p.join->child, p.join->parent, p.join->scope)) return false;
-                for (unsigned j = 0; j < width; ++j)
-                    if (!selected[j].join || p.join->child == selected[j].task ||
-                        (i != j && p.join->child == selected[j].join->child)) return false;
+                for (unsigned j = 0; j < width; ++j) {
+                    const auto& peer = selected[j];
+                    if (!peer.join || p.join->child == peer.task ||
+                        (i != j && p.join->child == peer.join->child)) return false;
+                    if (i < j && limits_.prepared_spawn_evidence &&
+                        limits_.prepared_spawn_evidence->compose_join_reissue &&
+                        (p.join->scope == peer.join->scope ||
+                         &p.owner->continuation.suspended() == &peer.owner->continuation.suspended())) return false;
+                }
             }
             return true;
         };

@@ -1,0 +1,316 @@
+#include "server/prepared_mux_supervisor.hpp"
+
+#ifdef __linux__
+
+#include "server/worker_mux_socket.hpp"
+
+#include <atomic>
+#include <poll.h>
+#include <thread>
+
+namespace neura::server::worker {
+namespace {
+using namespace std::chrono_literals;
+constexpr MuxLimits wire_limits{3, 2048, 6144, 8, 24, 2, 1024};
+constexpr std::size_t request_credit = 1024, response_credit = 1024, response_body_bound = 512;
+constexpr auto cleanup_grace = 250ms;
+constexpr auto max_anchor_use = 4s; // 5s child allowance, minus transport/scheduling margin.
+
+nvm::ResourceBudget credits(std::uint32_t slots) {
+    nvm::ResourceAmounts hard{};
+    hard[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = slots;
+    hard[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = slots * (request_credit + response_credit);
+    return nvm::ResourceBudget(hard);
+}
+
+bool failed(MuxIo result) {
+    return result == MuxIo::Closed || result == MuxIo::Protocol || result == MuxIo::Error;
+}
+
+struct Assignment {
+    std::optional<MuxKey> route{};
+    std::optional<HttpWriterMailbox::Key> owner{};
+    Clock::time_point deadline{}, cleanup_at{};
+    std::optional<MuxDeadline> grant{};
+    std::vector<std::uint8_t> encoded{};
+    std::optional<http::BufferedResponse> reply{};
+    std::uint64_t generation = 0, sequence = 0;
+    bool cancel = false, cancel_sent = false, body_end = false, done = false;
+};
+
+struct Generation {
+    PreparedMuxProcess process;
+    MuxClock::Anchors anchors;
+    WorkerMuxSocket wire;
+    const Clock::time_point rotate_at;
+    std::array<Assignment, wire_limits.slots> slots{};
+    std::size_t anchor = 0, output_cursor = 0;
+
+    Generation(PreparedMuxProcess child, Clock::time_point started, Clock::time_point deadline)
+        : process(std::move(child)), anchors(process.receive_anchors(deadline)),
+          wire(process.release_socket(), PeerRole::Host, wire_limits, 1024, 256),
+          rotate_at(started + max_anchor_use) {
+        if (Clock::now() >= rotate_at) throw std::runtime_error("prepared worker anchor bank is stale at readiness");
+    }
+
+    bool physical() const {
+        return std::ranges::any_of(slots, [](const auto& assignment) { return assignment.owner.has_value(); });
+    }
+};
+} // namespace
+
+struct PreparedMuxSupervisor::State {
+    const std::filesystem::path executable;
+    const Options options;
+    const PreparedMuxImage image;
+    const std::shared_ptr<HttpWriterMailbox> box;
+    const nvm::ReactorWakeup::Watch wake;
+    std::optional<Generation> generation;
+    std::mutex control;
+    std::optional<Clock::time_point> stop;
+    std::atomic<std::uint64_t> generations{}, reaped{}, assigned{}, retired{}, lost{};
+    std::atomic<bool> accepting{false};
+    std::atomic<pid_t> pid{-1};
+    std::jthread reactor;
+
+    static Options checked(Options o) {
+        if (!PreparedMuxProcess::spawn_supported() || o.mailbox_slots == 0 || o.mailbox_slots > 64 ||
+            o.requests_per_process == 0 || o.requests_per_process > MuxClock::anchor_count ||
+            o.startup_timeout <= 0ms || o.startup_timeout > 2s)
+            throw std::invalid_argument("unsupported prepared App supervisor limits");
+        return o;
+    }
+
+    State(std::filesystem::path program, const std::filesystem::path& source, const ImageDigest& pin, Options conf)
+        : executable(std::move(program)), options(checked(conf)), image(PreparedMuxImage::pin(source, pin)),
+          box(std::make_shared<HttpWriterMailbox>(options.mailbox_slots, request_credit, response_credit,
+                                                  credits(options.mailbox_slots))), wake(box->watch()) {
+        launch(); // Synchronous authentication; no exposed mailbox yet.
+        accepting.store(true, std::memory_order_release);
+        reactor = std::jthread([this] { run(); });
+    }
+
+    ~State() {
+        drain(Clock::now());
+        if (reactor.joinable()) reactor.join();
+    }
+
+    void launch() {
+        const auto started = Clock::now();
+        const auto deadline = started + options.startup_timeout;
+        generation.emplace(PreparedMuxProcess::start(executable, image, options.requests_per_process, deadline),
+                           started, deadline);
+        pid.store(generation->process.pid());
+        ++generations;
+    }
+
+    void drain(Clock::time_point deadline) {
+        const std::lock_guard lock(control);
+        if (!stop || deadline < *stop) stop = deadline;
+        accepting.store(false, std::memory_order_release);
+        box->begin_drain();
+    }
+
+    std::optional<Clock::time_point> drain_at() {
+        const std::lock_guard lock(control);
+        return stop;
+    }
+
+    void retire_generation(bool worker_exited) {
+        if (!generation) return;
+        auto& child = *generation;
+        // Observe/ensure exit of only this owned PID before releasing any
+        // physical mailbox generation. Never retry a prior assignment.
+        if (worker_exited) (void)child.process.reap_until(Clock::now() + 10ms);
+        child.process.terminate();
+        pid.store(-1);
+        ++reaped;
+        for (auto& slot : child.slots) if (slot.owner) {
+            box->complete(*slot.owner, std::nullopt);
+            ++lost;
+        }
+        generation.reset();
+    }
+
+    bool attach(Generation& child) {
+        bool progress = false;
+        for (std::uint32_t i = 0; i < child.slots.size(); ++i) {
+            if (child.anchor >= options.requests_per_process || Clock::now() >= child.rotate_at) return progress;
+            auto& slot = child.slots[i];
+            if (slot.owner) continue;
+            const auto work = box->take();
+            if (!work) break;
+            progress = true;
+            // Keep ownership immediately, even if encoding throws. It is
+            // accounted until confirmed exit on fatal reactor failure.
+            slot.owner = work->key;
+            slot.deadline = work->deadline;
+            const auto sampled = MuxClock::now();
+            const auto remainder = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                work->deadline - Clock::now()).count();
+            auto grant = sampled && remainder > 0 && static_cast<std::uint64_t>(remainder) <= INT64_MAX - *sampled
+                       ? MuxClock::remaining(child.anchors[child.anchor], *sampled + static_cast<std::uint64_t>(remainder))
+                       : std::nullopt;
+            if (!grant) {
+                box->complete(work->key, std::nullopt); // No Assign committed.
+                slot.owner.reset();
+                continue;
+            }
+            ++child.anchor;
+            slot.route = MuxKey{i, ++slot.generation};
+            slot.grant = grant;
+            slot.encoded = encode_assign(work->request);
+        }
+        return progress;
+    }
+
+    bool output(Generation& child) {
+        bool progress = false;
+        const auto first = child.output_cursor;
+        for (std::size_t i = 0; i < child.slots.size(); ++i) {
+            const auto index = (first + i) % child.slots.size();
+            auto& slot = child.slots[index];
+            if (!slot.owner) continue;
+            if (box->take_cancellation(*slot.owner)) {
+                slot.cancel = true;
+                slot.cleanup_at = Clock::now() + cleanup_grace;
+            }
+            if (slot.cancel && !slot.sequence) {
+                box->complete(*slot.owner, std::nullopt); // Never visible to worker.
+                slot = Assignment{.generation = slot.generation - 1};
+                progress = true;
+                continue;
+            }
+            if (child.wire.writing() || slot.done) continue;
+            MuxResult queued = MuxResult::Backpressure;
+            if (!slot.sequence) {
+                queued = child.wire.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::Assign,
+                                           slot.encoded, slot.grant});
+                if (queued == MuxResult::Accepted) ++assigned;
+            } else if (slot.cancel && !slot.cancel_sent) {
+                queued = child.wire.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::Cancel, {}});
+                if (queued == MuxResult::Accepted) slot.cancel_sent = true;
+            } else if (!slot.body_end) {
+                queued = child.wire.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::BodyEnd, {}});
+                if (queued == MuxResult::Accepted) slot.body_end = true;
+            }
+            if (queued == MuxResult::Accepted) {
+                ++slot.sequence;
+                child.output_cursor = (index + 1) % child.slots.size();
+                return true;
+            }
+            if (queued != MuxResult::Backpressure && queued != MuxResult::Stale)
+                throw std::runtime_error("invalid prepared App worker output state");
+        }
+        return progress;
+    }
+
+    static void input(Generation& child, MuxKey key) {
+        auto& slot = child.slots.at(key.slot);
+        auto frame = child.wire.pop(key);
+        if (!frame || slot.route != key) throw std::runtime_error("invalid prepared App worker route");
+        switch (frame->kind) {
+        case FrameKind::Head: {
+            auto head = decode_head(frame->body);
+            if (!head || head->body_length < 0 || static_cast<std::uint64_t>(head->body_length) > response_body_bound)
+                throw std::runtime_error("prepared App worker response exceeds supported profile");
+            slot.reply.emplace();
+            slot.reply->status = static_cast<int>(head->status);
+            for (auto& [name, value] : head->headers)
+                slot.reply->headers.push_back({std::move(name), std::move(value)});
+            break;
+        }
+        case FrameKind::BodyChunk:
+            if (!slot.reply || frame->body.size() > response_body_bound - slot.reply->body.size())
+                throw std::runtime_error("prepared App worker body exceeds supported profile");
+            slot.reply->body.append(frame->body.begin(), frame->body.end());
+            break;
+        case FrameKind::BodyEnd: break; // Codec verified order and bytes.
+        case FrameKind::Done: slot.done = true; break;
+        default: throw std::runtime_error("unexpected prepared App provider or streaming request");
+        }
+    }
+
+    // Unexpected failure is isolated to the owned process. The supervisor
+    // does not retry affected requests. A fresh authenticated generation
+    // can accept queued/new requests; failed startup drains fail-closed.
+    void run() noexcept {
+        try {
+            for (;;) {
+                box->consume_wake();
+                const auto stopping = drain_at();
+                if (stopping && (!generation || !generation->physical() || Clock::now() >= *stopping)) break;
+                if (!generation) {
+                    if (box->has_queued()) launch();
+                    else {
+                        pollfd pending{wake.descriptor(), POLLIN, 0};
+                        if (::poll(&pending, 1, -1) < 0 && errno != EINTR)
+                            throw std::system_error(errno, std::generic_category(), "prepared App idle supervisor");
+                    }
+                    continue;
+                }
+                auto& child = *generation;
+                if (!child.physical() && (child.anchor >= options.requests_per_process || Clock::now() >= child.rotate_at)) {
+                    retire_generation(child.anchor >= options.requests_per_process);
+                    continue;
+                }
+                auto read = child.wire.read_once();
+                if (failed(read)) { retire_generation(read == MuxIo::Closed); continue; }
+                if (auto key = child.wire.received()) input(child, *key);
+                bool progress = !stopping && attach(child);
+                progress |= output(child);
+                auto write = child.wire.write_once();
+                if (failed(write)) { retire_generation(false); continue; }
+                for (auto& slot : child.slots) if (slot.route && slot.done && child.wire.retire(*slot.route)) {
+                    if (!box->complete(*slot.owner, std::move(slot.reply)))
+                        throw std::logic_error("prepared App mailbox released a physical assignment prematurely");
+                    slot = Assignment{.generation = slot.generation};
+                    ++retired;
+                    progress = true;
+                }
+                if (std::ranges::any_of(child.slots, [](const auto& slot) {
+                    return slot.owner && slot.cancel && Clock::now() >= slot.cleanup_at;
+                })) {
+                    retire_generation(false);
+                    continue;
+                }
+                if (progress || read == MuxIo::Progress || read == MuxIo::Retry ||
+                    write == MuxIo::Progress || write == MuxIo::Retry) continue;
+                auto until = stopping.value_or(Clock::time_point::max());
+                if (Clock::now() < child.rotate_at) until = std::min(until, child.rotate_at);
+                for (const auto& slot : child.slots)
+                    if (slot.owner) until = std::min(until, slot.cancel ? slot.cleanup_at : slot.deadline);
+                const auto timeout = until == Clock::time_point::max() ? -1 :
+                    static_cast<int>(std::clamp<std::int64_t>(std::chrono::ceil<std::chrono::milliseconds>(
+                        until - Clock::now()).count(), 0, INT32_MAX));
+                pollfd watch[2]{{child.wire.descriptor(), static_cast<short>(POLLIN | (child.wire.writing() ? POLLOUT : 0)), 0},
+                                {wake.descriptor(), POLLIN, 0}};
+                if (::poll(watch, 2, timeout) < 0 && errno != EINTR)
+                    throw std::system_error(errno, std::generic_category(), "prepared App host reactor");
+            }
+        } catch (...) {
+            // No writer calls and no v1 fallback from this thread.
+            drain(Clock::now());
+        }
+        retire_generation(false);
+    }
+};
+
+PreparedMuxSupervisor::PreparedMuxSupervisor(std::filesystem::path executable, const std::filesystem::path& image,
+                                             const ImageDigest& digest, Options options)
+    : state_(std::make_unique<State>(std::move(executable), image, digest, options)) {}
+
+PreparedMuxSupervisor::~PreparedMuxSupervisor() = default;
+
+const std::shared_ptr<HttpWriterMailbox>& PreparedMuxSupervisor::mailbox() const { return state_->box; }
+
+PreparedMuxSupervisor::Status PreparedMuxSupervisor::status() const noexcept {
+    return {state_->generations.load(), state_->reaped.load(), state_->assigned.load(),
+            state_->retired.load(), state_->lost.load(), state_->accepting.load(), state_->pid.load()};
+}
+
+void PreparedMuxSupervisor::begin_drain(Clock::time_point deadline) { state_->drain(deadline); }
+void PreparedMuxSupervisor::join() { if (state_->reactor.joinable()) state_->reactor.join(); }
+
+} // namespace neura::server::worker
+#endif

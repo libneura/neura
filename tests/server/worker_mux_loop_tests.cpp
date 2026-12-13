@@ -1,5 +1,6 @@
 #include "server/worker_mux_loop.hpp"
 #include "server/prepared_mux_worker.hpp"
+#include "server/prepared_mux_supervisor.hpp"
 #include "project/lock.hpp"
 #include "util/sha256.hpp"
 #include "worker_mux_fixture.hpp"
@@ -848,6 +849,123 @@ void prepared_worker_checks(const char* launcher, const char* host_binary, const
           "approved prepared worker did not drain and reap");
 }
 
+void prepared_supervisor_checks(const char* host_binary, const char* image) {
+    const auto previous = std::filesystem::path(std::string(image) + ".supervisor-pin.nvr");
+    std::filesystem::copy_file(image, previous, std::filesystem::copy_options::overwrite_existing);
+    const auto pin = image_pin(image);
+    // Validation happens before the caller can bind a listener, and the
+    // exposed mailbox is backed by configured finite credits.
+    try {
+        PreparedMuxSupervisor supervisor(host_binary, previous, pin, {.mailbox_slots = 65});
+        throw std::logic_error("oversize supervisor configuration was accepted");
+    } catch (const std::invalid_argument&) {}
+    PreparedMuxSupervisor supervisor(host_binary, previous, pin, {.mailbox_slots = 2, .requests_per_process = 2});
+    const auto initial = supervisor.status();
+    check(initial.process > 0 && initial.generations == 1 && initial.accepting,
+          "initial prepared process was not ready before listener setup");
+    std::filesystem::remove(previous); // Replacement must use the sealed copy.
+
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    std::vector<std::jthread> responders;
+    const auto box = supervisor.mailbox();
+
+    nvm::ServerRequest hold;
+    hold.method = "GET";
+    hold.target = "/local";
+    hold.scheme = "http";
+    const auto hold_a = box->prepare(hold, Clock::now() + 2s).key;
+    const auto hold_b = box->prepare(hold, Clock::now() + 2s).key;
+    check(hold_a && hold_b, "could not fill configured mailbox credits");
+    auto overloaded = HttpFixture::connect(address, listener.value, "/?overloaded", box, responders);
+    check(HttpFixture::reply(overloaded.value).first == 503 && supervisor.status().assigned == 0,
+          "HTTP overload must fail before process assignment");
+    check(box->detach(*hold_a) && box->detach(*hold_b), "admission reservations did not retire");
+
+    auto first = HttpFixture::connect(address, listener.value, "/?first", box, responders);
+    auto second = HttpFixture::connect(address, listener.value, "/?second", box, responders);
+    check(HttpFixture::reply(first.value) == std::pair<int, std::string>{200, "/first"} &&
+          HttpFixture::reply(second.value) == std::pair<int, std::string>{200, "/second"},
+          "two live HTTP responders did not receive isolated exact App responses");
+    platform::close_socket(first.take());
+    platform::close_socket(second.take());
+    platform::close_socket(overloaded.take());
+    for (auto& responder : responders) responder.join();
+    responders.clear();
+    auto third = HttpFixture::connect(address, listener.value, "/?rolled", box, responders);
+    check(HttpFixture::reply(third.value) == std::pair<int, std::string>{200, "/rolled"},
+          "replacement reopened original App pathname or failed lifecycle rollover");
+    const auto finished_by = Clock::now() + 1s;
+    while (supervisor.status().retired < 3 && Clock::now() < finished_by) std::this_thread::sleep_for(1ms);
+    const auto rotated = supervisor.status();
+    check(rotated.generations == 2 && rotated.reaped == 1 && rotated.process != initial.process &&
+          rotated.assigned == 3 && rotated.retired == 3 && rotated.lost == 0,
+          ("finite assignment rollover did not reap the correct incarnation: " +
+          std::to_string(rotated.generations) + "/" + std::to_string(rotated.reaped) +
+          "/" + std::to_string(rotated.assigned) + "/" + std::to_string(rotated.retired) +
+          "/" + std::to_string(rotated.lost)).c_str());
+    check(::waitpid(initial.process, nullptr, WNOHANG) == -1 && errno == ECHILD,
+          "superseded child not actually reaped by the supervisor");
+
+    // The second incarnation has one unused assignment and cannot rotate
+    // on capacity before this test kills it while idle.
+    check(::kill(rotated.process, SIGKILL) == 0, "could not exercise actual worker loss");
+    const auto restart_by = Clock::now() + 1s;
+    while (supervisor.status().reaped < 2 && Clock::now() < restart_by) std::this_thread::sleep_for(1ms);
+    check(supervisor.status().reaped == 2, "unexpected child exit was not reaped before replacement");
+    auto recovered = HttpFixture::connect(address, listener.value, "/?recovered", box, responders);
+    check(HttpFixture::reply(recovered.value) == std::pair<int, std::string>{200, "/recovered"},
+          "healthy request did not recover after actual prepared child loss");
+    while (supervisor.status().retired < 4 && Clock::now() < restart_by + 1s) std::this_thread::sleep_for(1ms);
+    const auto before_drain = supervisor.status();
+    check(before_drain.generations == 3 && before_drain.assigned == 4 && before_drain.retired == 4,
+          "worker supervision retried an earlier committed request");
+    supervisor.begin_drain(Clock::now() + 250ms);
+    auto denied = HttpFixture::connect(address, listener.value, "/?after-drain", box, responders);
+    check(HttpFixture::reply(denied.value).first == 503, "drain admitted an HTTP request");
+    supervisor.join();
+    for (auto* client : {&overloaded, &first, &second, &third, &recovered, &denied})
+        if (client->value >= 0) platform::close_socket(client->take());
+    for (auto& responder : responders) responder.join();
+    check(!supervisor.status().accepting && supervisor.status().reaped == 3 &&
+          supervisor.status().process == -1 && box->active() == 0,
+          "host drain did not reap every owned child and retire every responder");
+    check(::waitpid(before_drain.process, nullptr, WNOHANG) == -1 && errno == ECHILD,
+          "final prepared child was not reaped");
+}
+
+void prepared_supervisor_stalled_child(const char* host_binary, const char* image) {
+    PreparedMuxSupervisor supervisor(host_binary, image, image_pin(image), {.mailbox_slots = 2});
+    const auto worker = supervisor.status().process;
+    check(::kill(worker, SIGSTOP) == 0, "could not pause the test App worker");
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    std::vector<std::jthread> responders;
+    const auto box = supervisor.mailbox();
+    auto timed = HttpFixture::connect(address, listener.value, "/?timeout", box, responders);
+    check(HttpFixture::reply(timed.value).first == 504,
+          "stalled real App worker exceeded the original HTTP deadline");
+    check(box->active() == 1 && supervisor.status().reaped == 0,
+          "writer timeout released physical capacity before process cleanup");
+    platform::close_socket(timed.take());
+    for (auto& responder : responders) responder.join();
+    responders.clear();
+    const auto cleaned_by = Clock::now() + 1s;
+    while (supervisor.status().lost == 0 && Clock::now() < cleaned_by) std::this_thread::sleep_for(1ms);
+    check(supervisor.status().lost == 1 && supervisor.status().reaped == 1 && box->active() == 0,
+          "stalled App worker was not killed and reaped after bounded cleanup grace");
+    check(::waitpid(worker, nullptr, WNOHANG) == -1 && errno == ECHILD,
+          "stalled App child still had unreaped process state");
+    auto healthy = HttpFixture::connect(address, listener.value, "/?peer", box, responders);
+    check(HttpFixture::reply(healthy.value) == std::pair<int, std::string>{200, "/peer"} &&
+          supervisor.status().assigned == 2,
+          "healthy App peer did not run once in its replacement worker");
+    platform::close_socket(healthy.take());
+    for (auto& responder : responders) responder.join();
+    supervisor.begin_drain(Clock::now() + 250ms);
+    supervisor.join();
+}
+
 int fake_ready_child(std::string_view digest) {
     if (digest.size() != 64) return 1;
     std::vector<std::uint8_t> bytes{'N', 'M', '2', 'R'};
@@ -879,6 +997,10 @@ int main(int argc, char** argv) {
         if (argc == 3 && std::string_view(argv[1]) == "--helper-fake-ready") return fake_ready_child(argv[2]);
         if (argc == 4 && std::string_view(argv[1]) == "--verify-prepared-worker") {
             prepared_worker_checks(argv[0], argv[2], argv[3]);
+            if (PreparedMuxProcess::spawn_supported()) {
+                prepared_supervisor_checks(argv[2], argv[3]);
+                prepared_supervisor_stalled_child(argv[2], argv[3]);
+            }
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--http-mailbox-worker") return app_worker(argv[2], true, true);

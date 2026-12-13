@@ -228,3 +228,50 @@ The caller must never race its exact-PID wait with a global
 `waitpid(-1)` or transfer the child to a second reaper. A direct-entry
 fixture passes a deliberately inheritable extra fd without supervisor
 closefrom and verifies it is closed before Ready.
+
+## Prepared-process supervisor
+
+Linux's internal `PreparedMuxSupervisor` composes the bounded mailbox with
+the authenticated App bootstrap and the NWM2 stream controller. Construction
+validates configuration and synchronously authenticates both the ready
+marker and the first deadline-anchor bank before an embedding listener can
+use the mailbox. It pins a single reviewed image into a sealed descriptor
+for the supervisor lifetime. A replacement executes from that exact pin
+even if the original pathname disappears; changing the image requires
+building and qualifying a new supervisor.
+
+One owner thread exclusively pumps and reaps at most one prepared process
+at a time. It does not hold client sockets, an HTTP writer, or credentials.
+The process-local stream generation and the generation-tagged mailbox
+assignment are separate identities. The owner reserves a finite anchor
+per assignment, reduces the original elapsed deadline, and never retries
+after a locally committed Assign. When the anchor bank is retired, the
+owner stops assigning to that incarnation, completes its existing
+streams, then reaps it before replacing it. Idle retirements do not cause
+an endless warm-spawn cycle. A failed connection releases physical
+assignments only after the owned child has exited or been terminated and
+reaped. Unassigned queued work can be handled by a fresh authenticated
+worker; startup failure closes admission. This policy is not automatic
+request retry or exactly-once external execution.
+
+Drain atomically prevents new mailbox admission and rejects queued work.
+A committed cancellation has a bounded physical-cleanup grace; a worker
+that cannot acknowledge in time is terminated rather than retaining slots
+indefinitely. Such loss can also fail other admitted work in that process.
+Existing physical work can finish until the drain cutoff; anything left
+is terminated and reaped before its capacity is returned. Replacement
+activation is synchronous on the owner thread, separately bounded by up
+to two seconds, and an already-started activation is not interruptible
+by the drain signal. No application work from a replacement can be
+admitted once drain starts. This is an internal embedding lifecycle, not
+a production configuration or a full service readiness or health API.
+
+The runtime test uses a real Linux loopback HTTP responder and starts the
+actual host worker executable, checks finite admission, original approved
+bytes after the source pathname is removed, exact independent responses,
+finite-capacity rollover, worker loss, and drain/reaping. This does not
+install an HTTP route in `Host::handle`. The old v1 route and defaults remain
+unchanged. Host/client admission lease transfer, supported capability and
+provider preflight, connection cancellation ownership, process-level
+resource policy and the production readiness/shutdown contract still
+need integration before adding a route or making throughput claims.

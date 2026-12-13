@@ -237,6 +237,11 @@ public:
         signal_reactor();
     }
 
+    bool has_queued() const {
+        const std::lock_guard lock(mutex_);
+        return std::ranges::any_of(slots_, [](const Slot& slot) { return slot.state == State::Queued; });
+    }
+
     std::size_t active() const {
         const std::lock_guard lock(mutex_);
         return std::ranges::count_if(slots_, [](const Slot& slot) { return slot.state != State::Free; });

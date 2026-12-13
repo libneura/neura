@@ -210,14 +210,8 @@ bool PreparedMuxProcess::spawn_supported() noexcept {
 #endif
 }
 
-PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& executable,
-                                              const std::filesystem::path& image, const ImageDigest& approved,
-                                              std::size_t requests, Clock::time_point deadline) {
+PreparedMuxImage PreparedMuxImage::pin(const std::filesystem::path& image, const ImageDigest& approved) {
 #ifdef NEURA_PREPARED_MUX_SPAWN
-    if (!executable.is_absolute() || !requests || requests > max_requests || Clock::now() >= deadline ||
-        ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !default_child_reaping())
-        throw std::invalid_argument("unsupported prepared worker launch or child-reaping policy");
-
     Fd source{::open(image.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (source.value < 0) fail_errno("open approved App image");
     Fd sealed{::memfd_create("neura-prepared-image", MFD_CLOEXEC | MFD_ALLOW_SEALING)};
@@ -228,6 +222,32 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
         copy_image(sealed.value, bytes);
     }
     (void)::close(source.take());
+    return {sealed.take(), approved};
+#else
+    (void)image; (void)approved;
+    throw std::runtime_error("prepared images require Linux sealed file support");
+#endif
+}
+
+PreparedMuxImage::~PreparedMuxImage() { if (fd_ >= 0) (void)::close(fd_); }
+
+PreparedMuxImage::PreparedMuxImage(PreparedMuxImage&& old) noexcept
+    : fd_(std::exchange(old.fd_, -1)), digest_(old.digest_) {}
+
+PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& executable,
+                                              const std::filesystem::path& image, const ImageDigest& approved,
+                                              std::size_t requests, Clock::time_point deadline) {
+    if (Clock::now() >= deadline) throw std::invalid_argument("prepared worker startup deadline before pin");
+    return start(executable, PreparedMuxImage::pin(image, approved), requests, deadline);
+}
+
+PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& executable, const PreparedMuxImage& image,
+                                              std::size_t requests, Clock::time_point deadline) {
+#ifdef NEURA_PREPARED_MUX_SPAWN
+    if (!executable.is_absolute() || image.fd_ < 0 || !requests || requests > max_requests || Clock::now() >= deadline ||
+        ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !default_child_reaping())
+        throw std::invalid_argument("unsupported prepared worker launch or child-reaping policy");
+
     std::error_code error;
     const auto pair = platform::socket_pair(error);
     if (error) throw std::system_error(error, "create prepared worker channel");
@@ -240,7 +260,7 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     // Move source fds outside the destination range before configuring the
     // child. Otherwise a low-numbered dup2 can overwrite a later source.
     Fd socket_source{::fcntl(child.value, F_DUPFD_CLOEXEC, 16)};
-    Fd image_source{::fcntl(sealed.value, F_DUPFD_CLOEXEC, 16)};
+    Fd image_source{::fcntl(image.fd_, F_DUPFD_CLOEXEC, 16)};
     Fd null_source{::fcntl(null.value, F_DUPFD_CLOEXEC, 16)};
     if (socket_source.value < 0 || image_source.value < 0 || null_source.value < 0) fail_errno("pin worker descriptors");
 
@@ -259,7 +279,7 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     }
     if (!code) code = ::posix_spawn_file_actions_addclosefrom_np(&actions.list, 5);
     if (code) throw std::system_error(code, std::generic_category(), "restrict worker spawn descriptors");
-    auto digest = std::string(project::Sha256Digest::from_bytes(approved).hex());
+    auto digest = std::string(project::Sha256Digest::from_bytes(image.digest_).hex());
     auto request_count = std::to_string(requests);
     auto owner = std::to_string(::getpid());
     std::string option(command);
@@ -275,14 +295,13 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     (void)::close(child.take());
     (void)::close(socket_source.take());
     (void)::close(image_source.take());
-    (void)::close(sealed.take());
     (void)::close(null_source.take());
     (void)::close(null.take());
     PreparedMuxProcess worker(host.take(), pid);
-    receive_ready(worker.channel_, pid, approved, deadline);
+    receive_ready(worker.channel_, pid, image.digest_, deadline);
     return worker;
 #endif
-    (void)executable; (void)image; (void)approved; (void)requests; (void)deadline;
+    (void)executable; (void)image; (void)requests; (void)deadline;
     throw std::runtime_error("prepared worker requires controlled posix_spawn closefrom support");
 }
 
@@ -295,6 +314,20 @@ PreparedMuxProcess::~PreparedMuxProcess() {
 }
 
 int PreparedMuxProcess::release_socket() noexcept { return std::exchange(channel_, -1); }
+
+MuxClock::Anchors PreparedMuxProcess::receive_anchors(Clock::time_point deadline) {
+    std::array<std::uint8_t, MuxClock::anchor_size> bytes{};
+    std::size_t have = 0;
+    while (have < bytes.size() && wait_io(channel_, POLLIN, deadline)) {
+        const auto read = ::recv(channel_, bytes.data() + have, bytes.size() - have, MSG_DONTWAIT);
+        if (read < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (read <= 0) break;
+        have += static_cast<std::size_t>(read);
+    }
+    if (have == bytes.size() && Clock::now() < deadline)
+        if (auto anchors = MuxClock::decode_anchor(bytes)) return *anchors;
+    throw std::runtime_error("prepared worker did not return a valid deadline anchor bank");
+}
 
 bool PreparedMuxProcess::reap_until(Clock::time_point deadline) {
     while (pid_ > 0 && Clock::now() < deadline) {

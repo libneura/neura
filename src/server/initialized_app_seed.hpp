@@ -103,7 +103,8 @@ private:
                                                std::uint64_t seed) {
         RequestExecution::Services local;
         local.push_back(std::make_unique<SeedProvider>(seed));
-        return BodylessAppExchange::bind_local(image, std::move(exchange), std::move(local));
+        return BodylessAppExchange::bind_local(image, std::move(exchange), std::move(local),
+                                               BodylessAppExchange::Profile::PureSeed);
     }
 
     static void check_policy(Policy policy, const Identity& identity) {

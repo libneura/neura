@@ -327,6 +327,44 @@ void app_profile_boundaries(const char* path) {
     check(refused, "network capability was bound");
 }
 
+void app_provider_ownership(const char* image_path) {
+    const auto image = file_image(image_path);
+    auto left = std::make_shared<BodylessAppExchange>(get("provider-a", "/?left"), 512, 512);
+    auto right = std::make_shared<BodylessAppExchange>(get("provider-b", "/?right"), 512, 512);
+    const auto a = BodylessAppExchange::providers(*image, left);
+    const auto b = BodylessAppExchange::providers(*image, right);
+    const auto select = [](const auto& list) -> server::AsyncRequestService& {
+        for (const auto& provider : list)
+            if (provider->signature().name == "neura.http.server.next") return *provider;
+        throw std::logic_error("SDK App lacks its actual Next provider");
+    };
+    auto& first = select(a);
+    auto& second = select(b);
+    bool duplicate_refused = false;
+    try { (void)BodylessAppExchange::providers(*image, left); }
+    catch (const std::invalid_argument&) { duplicate_refused = true; }
+    check(duplicate_refused, "a second execution could install live providers for another App's exchange");
+
+    bool foreign_refused = false, foreign_exchange_refused = false;
+    std::jthread nonowner([&] {
+        try { (void)first.begin_async({}, std::make_shared<server::RequestReadiness>()); }
+        catch (const std::logic_error&) { foreign_refused = true; }
+        try { (void)right->next(); }
+        catch (const std::logic_error&) { foreign_exchange_refused = true; }
+    });
+    nonowner.join();
+    check(foreign_refused && foreign_exchange_refused,
+          "foreign provider invocation entered App exchange state");
+
+    const auto next = [](server::AsyncRequestService& provider) {
+        return std::get<nvm::HostCompletion>(provider.begin_async({}, std::make_shared<server::RequestReadiness>()));
+    };
+    const auto right_out = next(second), left_out = next(first);
+    check(right_out.success && left_out.success && right_out.value.elements.at(3).bytes == "/?right" &&
+          left_out.value.elements.at(3).bytes == "/?left" && !next(first).success && !next(second).success,
+          "refused or duplicate provider invocation consumed input or confused legacy App ownership");
+}
+
 void app_process(const char* program, const char* image, bool native = false) {
     app_profile_boundaries(image);
     Pair pair;
@@ -1444,6 +1482,7 @@ int main(int argc, char** argv) {
             timed_app_process(argv[0], argv[2]);
             confined_isolate_dispatch(argv[2]);
             confined_supervisor_lifecycle(argv[2]);
+            app_provider_ownership(argv[2]);
             return 0;
         }
         if (argc == 2) {

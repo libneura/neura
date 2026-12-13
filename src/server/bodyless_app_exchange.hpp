@@ -5,6 +5,8 @@
 #include "nvr/format.hpp"
 #include "server/request_execution.hpp"
 
+#include <atomic>
+
 namespace neura::server {
 
 // A bounded in-memory ServerExchange for the trusted local W1 profile.
@@ -42,10 +44,14 @@ public:
         return true;
     }
 
-    std::optional<nvm::ServerRequest> next() override { return std::exchange(request_, {}); }
+    std::optional<nvm::ServerRequest> next() override {
+        require_owner();
+        return std::exchange(request_, {});
+    }
     std::uint32_t read_body(std::size_t, std::string& out) override { out.clear(); return 0; }
 
     std::uint32_t respond(std::uint32_t status, const nvm::HeaderPairs& headers, std::string_view body, bool complete) override {
+        require_owner();
         if (!complete) return nvm::host_error::unsupported;
         if (status < 200 || status > 599 || response_) return nvm::host_error::invalid_input;
         if (body.size() > reply_bytes_ || body.size() > frame_payload_) return nvm::host_error::too_large;
@@ -75,28 +81,48 @@ public:
         return nvm::host_error::capability_denied;
     }
 
-    std::optional<Response> take_response() { return std::exchange(response_, {}); }
+    std::optional<Response> take_response() {
+        require_owner();
+        return std::exchange(response_, {});
+    }
 
     static RequestExecution::Services providers(const nvr::Image& image,
                                                  std::shared_ptr<BodylessAppExchange> exchange) {
         if (image.transferable_layouts || image.native_library || !image.callbacks.empty())
             throw std::invalid_argument("bodyless App profile requires a verified serial image without native interoperability");
-        return bind_local(image, std::move(exchange), {});
+        return bind_local(image, std::move(exchange), {}, Profile::Bodyless);
     }
 
 private:
     friend class VersionedAppRoot;
     friend class InitializedAppSeed;
 
-    // A different, explicit embedding profile may contribute separately
-    // validated typed local services. The request-isolated profile above
-    // keeps its existing serial/no-extra-provider preflight.
+    enum class Profile { Bodyless, VersionedPreview, PureSeed };
+
+    // Separately verified fixture profiles may authorize these exact
+    // private names only. None can override a stock App role, widen the
+    // installed bodyless profile, or opt in just by guest import naming.
+    static bool extension_allowed(Profile profile, const nvm::HostSignature& signature) {
+        if (signature.version != 1) return false;
+        if (profile == Profile::VersionedPreview)
+            return signature.name == "neura.service.preview.read_i64" ||
+                   signature.name == "neura.service.preview.stage_i64" ||
+                   signature.name == "neura.service.preview.await_i64";
+        if (profile == Profile::PureSeed) return signature.name == "neura.service.snapshot.seed_i64";
+        return false;
+    }
+
     static RequestExecution::Services bind_local(const nvr::Image& image,
                                                   std::shared_ptr<BodylessAppExchange> exchange,
-                                                  RequestExecution::Services services) {
+                                                  RequestExecution::Services services, Profile profile) {
+        if (!exchange) throw std::invalid_argument("missing bodyless App provider owner");
         auto state = std::make_shared<AppState>(std::move(exchange));
         nvm::HostRegistry allowed;
-        for (const auto& service : services) allowed.add(*service);
+        for (const auto& service : services) {
+            if (!service || !extension_allowed(profile, service->signature()) || service->background())
+                throw std::invalid_argument("ineligible private bodyless App provider");
+            allowed.add(*service);
+        }
         for (const auto& import : image.imports) {
             if (allowed.find(import.name, import.interface_version)) continue;
             std::unique_ptr<Local> service;
@@ -104,11 +130,13 @@ private:
                 // Std.App.run's diagnostic fallback is a recognized ABI
                 // stub only. It never writes inherited stdout/stderr.
                 service = std::make_unique<Local>(state, console_signature(), nullptr);
-            } else if (one_of(import.name, {"neura.http.server.next", "neura.http.server.body.read",
-                                             "neura.http.server.respond", "neura.http.server.body.close",
-                                             "neura.http.server.body.write", "neura.app.log"})) {
-                if (auto* existing = state->registry.find(import.name, import.interface_version))
-                    service = std::make_unique<Local>(state, existing->signature(), existing);
+            } else if (const auto role = provider_role(import.name); role != ProviderRole::Ineligible) {
+                if (auto* existing = state->registry.find(import.name, import.interface_version)) {
+                    // Retain the real ABI's compatibility, not the App
+                    // logger capability. No stdout, callback or exporter.
+                    service = std::make_unique<Local>(state, existing->signature(),
+                        role == ProviderRole::DeniedEffect ? nullptr : existing);
+                }
             }
             if (!service) throw nvm::BindError("unsupported bodyless App provider: " + import.name);
             allowed.add(*service);
@@ -120,14 +148,58 @@ private:
         return services;
     }
 
-    struct AppState {
+    enum class ProviderRole { OwnedExchange, RestrictedBody, DeniedEffect, Ineligible };
+
+    static ProviderRole provider_role(std::string_view name) {
+        if (name == "neura.http.server.next" || name == "neura.http.server.respond")
+            return ProviderRole::OwnedExchange;
+        // The real App API sees empty reads and no streaming; these are
+        // bounded compatibility adapters, not permission for transport I/O.
+        if (name == "neura.http.server.body.read" || name == "neura.http.server.body.close" ||
+            name == "neura.http.server.body.write")
+            return ProviderRole::RestrictedBody;
+        if (name == "neura.app.log") return ProviderRole::DeniedEffect;
+        // No fallback to the ordinary registry for config, sessions,
+        // metrics, blocking native providers or future provider families.
+        return ProviderRole::Ineligible;
+    }
+
+    struct OwnerToken {};
+    static const std::shared_ptr<const OwnerToken>& owner_thread() {
+        static thread_local const auto owner = std::make_shared<const OwnerToken>();
+        return owner;
+    }
+
+    void require_owner() const {
+        // A recycled OS/C++ thread id must not inherit a retired owner's
+        // authority. This identity remains distinct while an exchange lives.
+        if (owner_.get() != owner_thread().get())
+            throw std::logic_error("bodyless App provider must run on its owner thread");
+    }
+
+    class BindingLease {
+    public:
+        explicit BindingLease(std::shared_ptr<BodylessAppExchange> owner) : exchange(std::move(owner)) {
+            exchange->require_owner();
+            if (exchange->live_binding_.exchange(true))
+                throw std::invalid_argument("bodyless App exchange already has a live provider binding");
+        }
+        BindingLease(const BindingLease&) = delete;
+        BindingLease& operator=(const BindingLease&) = delete;
+        ~BindingLease() { exchange->live_binding_.store(false); }
         const std::shared_ptr<BodylessAppExchange> exchange;
+    };
+
+    struct AppState {
+        // Last to destruct, after virtual provider and registry state has
+        // been dropped. There is no external resource or completion debt.
+        const BindingLease lease;
         nvm::ApplicationServices services;
         nvm::HostRegistry registry;
 
         explicit AppState(std::shared_ptr<BodylessAppExchange> owned)
-            : exchange(std::move(owned)), services(exchange.get(), /*http_server=*/true, /*app=*/false,
-                                                   exchange->reply_bytes_) {
+            : lease(std::move(owned)), services(lease.exchange.get(), /*http_server=*/true, /*app=*/false,
+                                             lease.exchange->reply_bytes_) {
             services.register_all(registry);
         }
     };
@@ -140,6 +212,7 @@ private:
             : state_(std::move(state)), signature_(std::move(signature)), service_(service) {}
         const nvm::HostSignature& signature() const override { return signature_; }
         Started begin_async(const nvm::HostRequest& request, std::shared_ptr<RequestReadiness>) override {
+            state_->lease.exchange->require_owner();
             return service_ ? service_->invoke(request)
                             : nvm::HostCompletion::failed({nvm::host_error::capability_denied, {}, {}});
         }
@@ -163,6 +236,8 @@ private:
         return false;
     }
 
+    const std::shared_ptr<const OwnerToken> owner_ = owner_thread();
+    std::atomic<bool> live_binding_{false};
     std::optional<nvm::ServerRequest> request_;
     const std::size_t reply_bytes_, frame_payload_;
     std::optional<Response> response_;

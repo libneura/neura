@@ -274,7 +274,8 @@ private:
         providers.push_back(std::make_unique<StateProvider>(scope, false));
         providers.push_back(std::make_unique<StateProvider>(scope, true));
         if (external_) providers.push_back(external_->provider(scope->external));
-        return BodylessAppExchange::bind_local(*image_, std::move(exchange), std::move(providers));
+        return BodylessAppExchange::bind_local(*image_, std::move(exchange), std::move(providers),
+                                               BodylessAppExchange::Profile::VersionedPreview);
     }
 
     Slot* find(const Ticket& ticket) {

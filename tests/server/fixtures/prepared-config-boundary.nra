@@ -1,0 +1,15 @@
+// This genuine Std.App binding stays on the ordinary v1 worker only.
+import Std.App as app;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> result.Result<Unit> =>
+            context.serve(app.handler_of(new func(request: app.Request) -> result.Result<app.Response> {
+                last value = optional.value_or<string>(context.config("provider_probe"), "unset");
+                return result.Result<app.Response>.Ok(app.text(200, value + ":" + request.query));
+            })));
+);

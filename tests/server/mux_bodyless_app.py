@@ -20,9 +20,9 @@ import prepared_app_host
 import prepared_native_route_matrix
 
 
-def http_outputs(neura, image):
+def http_outputs(neura, image, extra=()):
     with subprocess.Popen(
-        [neura, "serve", str(image), "--listen", "127.0.0.1:0"],
+        [neura, "serve", str(image), "--listen", "127.0.0.1:0", *extra],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -78,6 +78,23 @@ def http_outputs(neura, image):
         return outputs
 
 
+def config_provider_boundary(host, sdk, compiler, source, work):
+    configured = (work / "prepared-config-boundary.nvr").resolve()
+    fixture = Path(source).with_name("prepared-config-boundary.nra")
+    subprocess.run([compiler, "build", fixture, "-o", configured], check=True, timeout=35)
+    # Exact same image has a real configuration binding on v1. It is not
+    # merely malformed/unsupported source, and no private fixture handles it.
+    v1 = http_outputs(sdk, configured, ("--config", "provider_probe=disposable-fixture-value"))
+    if v1 != ["disposable-fixture-value:alpha", "disposable-fixture-value:beta"]:
+        raise RuntimeError(f"ordinary HTTP App did not use its scoped configuration: {v1}")
+    rejected = subprocess.run(prepared_native_route_matrix.command(host, configured),
+                              capture_output=True, text=True, timeout=8)
+    if rejected.returncode == 0 or "listening" in rejected.stdout or "ready" in rejected.stdout or \
+            "authenticate" not in rejected.stderr:
+        raise RuntimeError(f"pinned App with config import did not fail at prepared activation: {rejected}")
+    print("owner-local prepared provider contract preserves v1 App configuration and refuses it before readiness")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--neura", required=True)
@@ -107,6 +124,8 @@ def main():
                                   check=True, capture_output=True, text=True, timeout=25)
         if "prepared worker activation unavailable" not in prepared.stdout:
             prepared_app_host.run(args.server_host, image)
+            config_provider_boundary(args.server_host, args.neura, args.compiler_neura or args.neura,
+                                     args.source, args.work)
             prepared_native_route_matrix.run(
                 args.server_host, args.compiler_neura or args.neura, image,
                 Path(args.source).with_name("prepared-network-denied.nra.in"),

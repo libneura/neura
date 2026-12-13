@@ -398,3 +398,28 @@ responses only after the terminal process is reaped, fresh sealed
 reauthentication, successful in-flight work across graceful drain, and
 bounded lease release. This does not qualify a general service runtime
 or change the trusted-pinned installed preview.
+
+### Prepared App provider ownership
+
+The request-isolated bodyless binder recognizes the real typed App Next
+and buffered Respond against an owner-thread, per-request exchange.
+Body read/write/close have bounded compatibility semantics (no transport
+or streaming access). The matching console and App log signatures are
+explicit denied stubs. No generic provider registry fallback is allowed:
+configuration, sessions, metric export, filesystem/network/database and
+arbitrary native or callback bindings must be refused, even with an
+otherwise approved image digest. The separately approved internal scalar
+preview and seed profiles may install only their own explicitly named
+versions and cannot override any of these roles. The ordinary v1 host
+retains its separate capability policy.
+
+An exchange can have at most one live App binding. A per-thread identity
+retained by the exchange prevents another or recycled thread from
+entering App mutable state. This detects misuse before consuming Next or
+changing response state; it does not make broader provider implementations
+thread-safe. These exact providers have no asynchronous external resources
+to clean up. Pending fixture work still uses the separately validated route
+generation and operation identity; producer readiness hints are not
+permission to execute App providers. A provider that owns an external
+thread-affine resource still requires an independently approved admission,
+reactor ownership, and physical completion protocol.

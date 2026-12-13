@@ -19,6 +19,7 @@ def main():
                           help="installed host that must reject the scoped fixture profile")
     profiles.add_argument("--prepared-replay", action="store_true")
     profiles.add_argument("--reviewed-embedding", action="store_true")
+    profiles.add_argument("--scoped-stream-v2", action="store_true")
     args = parser.parse_args()
 
     args.work.mkdir(parents=True, exist_ok=True)
@@ -33,12 +34,16 @@ def main():
             (bin_dir / "lib").symlink_to(shared_libs, target_is_directory=True)
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
-        preview = library / "std" / "service" / "scoped-app.nra"
+        overlay = "scoped-stream" if args.scoped_stream_v2 else "scoped-app"
+        preview = library / "std" / "service" / f"{overlay}.nra"
         preview.parent.mkdir(parents=True, exist_ok=True)
         assert not preview.exists(), "test binding must not shadow a shipped SDK module"
-        shutil.copy2(args.fixtures / "scoped-heap-app-binding.nra", preview)
+        binding_source = "scoped-stream-abi-v2.nra" if args.scoped_stream_v2 else "scoped-heap-app-binding.nra"
+        shutil.copy2(args.fixtures / binding_source, preview)
         image = root / "app.nvr"
-        if args.reviewed_embedding:
+        if args.scoped_stream_v2:
+            source = "scoped-stream-app-v2.nra"
+        elif args.reviewed_embedding:
             source = "reviewed-scoped-app.nra"
         elif args.dynamic or args.prepared_host or args.prepared_replay:
             source = "dynamic-scoped-app.nra"

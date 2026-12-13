@@ -61,6 +61,7 @@ public:
     std::size_t imports() const { return operations_.size(); }
 
 private:
+    friend class ScopedStreamProfileV2;
     class Signature final : public nvm::HostService {
     public:
         explicit Signature(nvm::HostSignature signature) : signature_(std::move(signature)) {}

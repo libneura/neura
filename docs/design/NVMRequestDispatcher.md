@@ -547,3 +547,47 @@ two streams in a single persistent App heap: that requires a separately
 specified and verified request-scoped publication, lifetime, resource
 and soft-cancellation contract. Neither reviewed private profile is an
 installed route or a production scheduler qualification.
+
+### Same-heap streaming lease, private v2
+
+`ScopedStreamingAppV2` owns one verified image, one reference VM and
+the bounded request registry. Its exact five structural imports
+(Receive, Permit, StreamOpen, Chunk and Close, all version 2) are
+distinct from the reviewed buffered v1 profile and are not installed.
+The v2 writer profile admits only status 200, bounded UTF-8 chunks
+(up to 128 bytes per chunk, 256 bytes total and four chunks), two
+structured request lanes, and a live same-process clock. It adds
+neither foreign I/O nor replay support. Readiness requires two distinct
+parked Receive events from this exact VM; callers cannot attach a
+separately verified profile to an unrelated VM.
+
+Each stream retains its own exact request domain, slot and generation,
+VM task and scope, sequence, and typed operation at publication. A
+writer claims the lease once, takes one bounded copied offer,
+authorizes it immediately before writing on its own connection thread,
+and returns exactly one physical ACK. No lease lock crosses a writer
+call. ACKs do not directly resume the VM: the VM owner checks the
+original live scope and receipt before delivering a host completion.
+The original deadline and canonical request allowance gate publication.
+A cancellation invalidates the logical route and future publication,
+but does not free a writer-owned physical offer until it settles.
+A later request receives a different authority even if it reuses the
+same slot.
+
+StreamClose records intent, not a successful final HTTP chunk. The
+owner publishes Finish only after the exact structured request scope
+has exited normally without a stop, trap or exceeded allowance. A
+reset, invalid chunk, or failure after publication truncates the
+stream rather than replacing its visible bytes or pretending the work
+was never done. Shared application mutations and already committed
+wire effects are not rolled back, and there is no retry. A failed VM
+is not reused.
+
+The loopback fixture uses an actual compiled v2 SDK App and two real
+HTTP writer owners. It verifies the second request completes in the
+same heap while the first writer owns an unacknowledged chunk,
+generation-checked cleanup after TCP reset, and correct outcomes for
+bounded output and cancellation. This is the same-process VM/writer
+lease prerequisite; it does not add a v2 authenticated worker wire
+role, alter the reviewed buffered role, or qualify a deployed
+multi-tenant service.

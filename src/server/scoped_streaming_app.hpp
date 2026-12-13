@@ -1,0 +1,134 @@
+#pragma once
+
+#include "server/scoped_app_streams.hpp"
+
+namespace neura::server {
+
+// A single owned reference VM for the exact verified streaming App image.
+// This is an internal embedding seam, not a listener, authenticated worker
+// role, replay capability, or proof of general multicore support.
+class ScopedStreamingAppV2 {
+public:
+    using Clock = ScopedAppStreams::Clock;
+    using Admission = ScopedAppStreams::Admission;
+    using Key = ScopedAppRegistry::Key;
+
+    explicit ScopedStreamingAppV2(std::shared_ptr<const nvr::Image> image)
+        : profile_(ScopedStreamProfileV2::verify(std::move(image))), modes_(profile_.imports(), 2),
+          vm_(profile_.image(), std::span<const std::string>{}, limits()),
+          routes_(vm_, ScopedStreamProfileV2::lanes), streams_(routes_, profile_) {
+        receiving_.reserve(ScopedStreamProfileV2::lanes);
+    }
+
+    ScopedStreamingAppV2(const ScopedStreamingAppV2&) = delete;
+    ScopedStreamingAppV2& operator=(const ScopedStreamingAppV2&) = delete;
+
+    bool ready() const { return ready_ && !draining_ && !failed_ && !completed_; }
+    bool completed() const { return completed_; }
+    bool failed() const { return failed_; }
+
+    std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline) {
+        if (!ready()) return {};
+        return streams_.enqueue(target, deadline);
+    }
+
+    std::optional<ScopedStreamLease::Terminal> take(Key key) { return streams_.take(key); }
+
+    void begin_drain(Clock::time_point cutoff) {
+        draining_ = true;
+        streams_.begin_drain(cutoff);
+    }
+
+    void step() {
+        streams_.service();
+        if (failed_ || completed_) return;
+        for (auto it = receiving_.begin(); it != receiving_.end();) {
+            if (auto assignment = routes_.assign(*it)) {
+                if (!routes_.settle(*assignment)) { fail(); return; }
+                it = receiving_.erase(it);
+            } else if (draining_) {
+                vm_.deliver(it->request.sequence, nvm::HostCompletion::failed({nvm::host_error::cancelled, {}, {}}));
+                it = receiving_.erase(it);
+            } else ++it;
+        }
+        const auto event = vm_.advance_slice(64);
+        if (!event) return;
+        switch (event->kind) {
+        case nvm::Event::Kind::HostRequest: {
+            using Op = ScopedStreamProfileV2::Operation;
+            const auto scope = vm_.scoped_host_request_scope(event->task, event->request.sequence);
+            if (!scope) { fail(); return; }
+            switch (profile_.operation(event->request.import)) {
+            case Op::Receive:
+                if (receiving_.size() >= ScopedStreamProfileV2::lanes ||
+                    std::ranges::any_of(receiving_, [&](const nvm::Event& other) {
+                        return vm_.scoped_host_request_scope(other.task, other.request.sequence) == scope;
+                    })) { fail(); return; }
+                receiving_.push_back(*event);
+                if (receiving_.size() == ScopedStreamProfileV2::lanes) ready_ = true;
+                break;
+            case Op::Permit: {
+                auto permit = routes_.permit(*event, event->request.arguments.at(0).bits);
+                if (!permit) {
+                    vm_.deliver(event->request.sequence, nvm::HostCompletion::failed({nvm::host_error::cancelled, {}, {}}));
+                } else if (!routes_.settle(*permit)) routes_.expire();
+                break;
+            }
+            default:
+                if (!streams_.handle(*event)) fail();
+                break;
+            }
+            break;
+        }
+        case nvm::Event::Kind::Cancel:
+            if (!streams_.cancellation_event(*event)) fail();
+            break;
+        case nvm::Event::Kind::Completed:
+            if (!draining_ || event->status) fail();
+            else completed_ = true;
+            break;
+        case nvm::Event::Kind::Waiting: case nvm::Event::Kind::Poll:
+            if (event->timer) fail();
+            break;
+        case nvm::Event::Kind::Trapped:
+            fail();
+            break;
+        }
+    }
+
+private:
+    nvm::RunLimits limits() const {
+        nvm::RunLimits limits;
+        limits.jit = jit::Mode::Off;
+        limits.tier = 0;
+        limits.tier_check_off = "internal private scoped stream v2";
+        limits.host_scope_tracking = true;
+        limits.host_modes = &modes_;
+        limits.max_steps = 2'000'000;
+        limits.max_heap_cells = 65'536;
+        limits.max_tasks = 8;
+        limits.max_pending_requests = ScopedStreamProfileV2::lanes;
+        limits.scoped_app_request_steps = 4'096;
+        limits.scoped_app_cleanup_steps = 512;
+        limits.scoped_app_checkpoint_margin = 2'816;
+        for (std::size_t i = 0; i < profile_.imports(); ++i)
+            if (profile_.operation(i) == ScopedStreamProfileV2::Operation::Receive) limits.scoped_app_receive_import = i;
+        return limits;
+    }
+
+    void fail() {
+        failed_ = true;
+        begin_drain(Clock::now());
+        streams_.service();
+    }
+
+    const ScopedStreamProfileV2 profile_;
+    const std::vector<std::uint8_t> modes_;
+    nvm::Execution vm_;
+    ScopedAppRegistry routes_;
+    ScopedAppStreams streams_;
+    std::vector<nvm::Event> receiving_;
+    bool ready_ = false, draining_ = false, completed_ = false, failed_ = false;
+};
+
+} // namespace neura::server

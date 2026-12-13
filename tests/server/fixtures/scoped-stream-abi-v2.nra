@@ -1,0 +1,10 @@
+// Private SDK test overlay only. No installed provider verifies this ABI.
+export let ScopedStream = module (
+    export const Assigned = enum (Ok((uint64, string)), Error(uint32));
+    export const Done = enum (Ok, Error(uint32));
+    export let receive = func() -> Assigned host("neura.service.scoped.stream.receive", 2);
+    export let permit = func(ticket: uint64) -> Done host("neura.service.scoped.stream.permit", 2);
+    export let open = func(ticket: uint64, status: uint32) -> Done host("neura.service.scoped.stream.open", 2);
+    export let chunk = func(ticket: uint64, body: string) -> Done host("neura.service.scoped.stream.chunk", 2);
+    export let close = func(ticket: uint64) -> Done host("neura.service.scoped.stream.close", 2);
+);

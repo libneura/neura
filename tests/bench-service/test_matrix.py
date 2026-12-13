@@ -58,6 +58,19 @@ class Matrix(unittest.TestCase):
         data[0]["database"]["max_client_connections"] = 9
         self.assertIsNone(reduce(manifest, data)["w2_ratio"])
 
+    def test_w3_requires_bounded_downstreams(self):
+        manifest, data = self.fixture()
+        manifest["profile"].update(workload="w3", max_active_per_origin=16, max_queued_per_origin=32)
+        manifest["settings"] = {"downstream": "fixture"}
+        self.assertIsNone(reduce(manifest, data)["w3_ratio"])
+        for sample in data:
+            sample["downstream"] = dict(eligible=True, settings="fixture", cpu_seconds=1.0,
+                                       peak_memory_bytes=1_000_000, max_active_per_origin=16,
+                                       max_queued_per_origin=32)
+        self.assertEqual(reduce(manifest, data)["w3_ratio"], 2)
+        data[0]["downstream"]["max_active_per_origin"] = 17
+        self.assertIsNone(reduce(manifest, data)["w3_ratio"])
+
     def test_invalid_input(self):
         manifest, data = self.fixture()
         with self.assertRaises(ValueError):

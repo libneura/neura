@@ -114,7 +114,7 @@ def digest(path):
 def plan(args):
     profile = read(args.profile)
     rates = profile["rates"]
-    if profile.get("workload", "w1") not in ("w1", "w2"):
+    if profile.get("workload", "w1") not in ("w1", "w2", "w3"):
         raise ValueError("unknown workload")
     if (profile["measurement_seconds"] < 900 or profile["repetitions"] < 3
             or len(rates) < 2 or sorted(set(rates)) != rates or rates[0] <= 0):
@@ -147,6 +147,11 @@ def plan(args):
             raise ValueError("W2 must pin the PostgreSQL build, seed and Neura image")
         if not isinstance(settings.get("postgres"), str) or not settings["postgres"].strip():
             raise ValueError("W2 must pin PostgreSQL settings, resource limits and connection policy")
+    if profile.get("workload") == "w3":
+        if not {"downstream", "image"} <= artifacts.keys():
+            raise ValueError("W3 must pin the downstream fixture and Neura image")
+        if not isinstance(settings.get("downstream"), str) or not settings["downstream"].strip():
+            raise ValueError("W3 must pin downstream resources, service delays and connection limits")
     slots = []
     for r in range(profile["repetitions"]):
         for i, rate in enumerate(rates):
@@ -178,7 +183,18 @@ def assess(manifest, slot, sample, expected_budget):
         raise ValueError("wrong matrix slot")
     if sample["artifacts"] != manifest["artifacts"]:
         raise ValueError("artifact identity mismatch")
+    deps = sample.get("downstream") if profile.get("workload") == "w3" else None
     failures = []
+    if profile.get("workload") == "w3":
+        if not isinstance(deps, dict) or deps.get("eligible") is not True or (
+                deps.get("settings") != manifest.get("settings", {}).get("downstream")):
+            failures.append("downstream resource or headroom unverified")
+        else:
+            value(deps, "cpu_seconds")
+            value(deps, "peak_memory_bytes", minimum=1)
+            if (value(deps, "max_active_per_origin", minimum=1) > profile["max_active_per_origin"]
+                    or value(deps, "max_queued_per_origin") > profile["max_queued_per_origin"]):
+                failures.append("downstream admission bounds exceeded")
     if profile.get("workload") == "w2":
         # Normalized evidence from the independent DB domain; raw host
         # counters and the resource configuration must still be reviewed.
@@ -230,7 +246,7 @@ def assess(manifest, slot, sample, expected_budget):
     return dict(id=slot["id"], failures=failures, goodput=counts["ok"] / duration,
                 service_cpu_seconds_per_success=used_cpu / counts["ok"] if counts["ok"] else None,
                 service_throttled_usec=b["service"]["cpu"]["throttled_usec"] - a["service"]["cpu"]["throttled_usec"],
-                service_peak_bytes=b["service"]["memory_peak"], **({"database": db} if db is not None else {}))
+                service_peak_bytes=b["service"]["memory_peak"], database=db, downstream=deps)
 
 
 def reduce(manifest, samples):
@@ -258,7 +274,7 @@ def reduce(manifest, samples):
             qualified[engine] = min(row["goodput"] for row in rows_by_rate[rate])
     ratio = qualified["neura"] / qualified["java"] if len(qualified) == 2 else None
     name = manifest["profile"].get("workload", "w1")
-    if name not in ("w1", "w2"):
+    if name not in ("w1", "w2", "w3"):
         raise ValueError("unknown workload")
     return dict(results=results, bracketed_min_goodput=qualified, **{f"{name}_ratio": ratio},
                 notice=f"Candidate {name.upper()} point only; inspect evidence before qualification. Not NPI or Java parity.")

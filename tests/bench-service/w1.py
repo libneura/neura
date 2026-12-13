@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded open-loop W1/W2 correctness diagnostic. Never produces a competitive score."""
+"""Bounded open-loop W1/W2/W3 correctness diagnostic. Never produces a competitive score."""
 
 import argparse
 from collections import Counter
@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import time
 
+from fanout_contract import fanout_request, validate_fanout
 from record_contract import record_request, validate_record
 
 SECOND = 1_000_000_000
@@ -55,7 +56,12 @@ def lane(args, origin, index):
                 time.sleep(remaining / SECOND)
             start = time.monotonic_ns() - origin
             query = f"n={n}"
-            target = record_request(n) if args.workload == "w2" else "/info?" + query
+            if args.workload == "w3":
+                target = fanout_request(n)
+            elif args.workload == "w2":
+                target = record_request(n)
+            else:
+                target = "/info?" + query
             outcome, identity, status = "backlog_expired", None, None
             if start - due < args.deadline_ms * 1_000_000:
                 try:
@@ -68,7 +74,9 @@ def lane(args, origin, index):
                         outcome = "incorrect"
                     else:
                         media = response.headers.get_content_type()
-                        if args.workload == "w2":
+                        if args.workload == "w3":
+                            outcome, identity = validate_fanout(n, status, media, body, unique_fields)
+                        elif args.workload == "w2":
                             outcome, identity = validate_record(n, status, media, body, unique_fields)
                         else:
                             outcome, identity = validate(status, media, body, query)
@@ -128,7 +136,7 @@ def summarize(rows, count, rate, deadline_ms):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workload", choices=("w1", "w2"), default="w1")
+    parser.add_argument("--workload", choices=("w1", "w2", "w3"), default="w1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--count", type=int, default=8)
     parser.add_argument("--rate", type=int, default=10, help="scheduled arrivals per second")

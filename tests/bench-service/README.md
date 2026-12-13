@@ -208,3 +208,7 @@ accounting. Startup is a separate result.
 The independently versioned [W2 PostgreSQL read fixture](w2/README.md)
 uses the same planner/reducer with a different profile. It must not be
 combined with W1 into a score without a separately defined aggregate.
+
+The separate [W3 fan-out fixture](w3/README.md) compares shared-deadline
+handling against three bounded loopback origins and requires independent
+downstream accounting before a ratio can be reported.

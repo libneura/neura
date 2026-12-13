@@ -1,0 +1,20 @@
+{
+  "workload": "w3",
+  "profile": "W3-http1-structured-fanout-v1",
+  "transport": "HTTP/1.1 keep-alive ingress; three separate loopback origins via HTTP/1.1 Connection: close",
+  "request": "GET /ok?<slot modulo 1000000>",
+  "application_deadline_ms": 80,
+  "downstream_nominal_delay_ms": [2, 4, 6],
+  "max_active_per_origin": 16,
+  "max_queued_per_origin": 32,
+  "warmup_seconds": 120,
+  "measurement_seconds": 900,
+  "request_deadline_ms": 100,
+  "p99_ms": 25,
+  "max_failure_fraction_exclusive": 0.001,
+  "max_generator_dispatch_p99_ms": 0.2,
+  "min_headroom_ratio": 1.5,
+  "rates": [50, 100, 200, 400, 800, 1200, 1600],
+  "repetitions": 3,
+  "connections": 64
+}

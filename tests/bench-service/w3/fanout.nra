@@ -1,0 +1,108 @@
+import Std.App as app;
+import Std.Core.Int32 as integers;
+import Std.Core.Optional as optional;
+import Std.Net.Http.Fetch as http;
+import Std.Program as program;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as clocks;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let Fanout = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let origin = func(context: app.Context, name: string) -> string {
+        last raw = optional.value_or<string>(context.config(name), "");
+        last port = match (integers.parse(raw)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => 0,
+        };
+        return if (port > 0 && port <= 65535 && raw == port.to_string()) "http://127.0.0.1:" + raw else "";
+    };
+
+    let serve = func(context: app.Context) -> Result<Unit> {
+        last a = origin(context, "w3.port0");
+        last b = origin(context, "w3.port1");
+        last c = origin(context, "w3.port2");
+        return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
+            route(a, b, c, request)));
+    };
+
+    let downstream = func(base: string, mode: string, key: int32, branch: int32, ends: int64) -> string {
+        last now = clock_nanos(new clocks.SystemClock());
+        if (now < 0 || now >= ends) {
+            return "";
+        }
+        last request = http.request("GET", base + mode + "?" + key.to_string())
+            .with_timeout(durations.of_nanos(ends - now));
+        match (request.send()) {
+            Result.Ok(response) => {
+                last body = match (response.text()) {
+                    Result.Ok(text) => text,
+                    Result.Err(_) => "",
+                };
+                if (response.status == 200 && body == (key * 3 + branch).to_string()) {
+                    return body;
+                }
+                return "";
+            },
+            Result.Err(_) => { return ""; },
+        }
+    };
+
+    let clock_nanos = func(clock: clocks.SystemClock) -> int64 => match (clock.monotonic()) {
+        Result.Ok(elapsed) => elapsed.to_nanos(),
+        Result.Err(_) => -1,
+    };
+
+    let route = func(a: string, b: string, c: string, request: app.Request) -> Result<app.Response> {
+        last mode = request.path;
+        last key = match (integers.parse(request.query)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => -1,
+        };
+        if (request.method != "GET" || key < 0 || key > 999999 || request.query != key.to_string()
+            || (mode != "/ok" && mode != "/fail" && mode != "/slow" && mode != "/mixed" && mode != "/corrupt")) {
+            return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+        }
+        last clock = new clocks.SystemClock();
+        last started = clock_nanos(clock);
+        if (started < 0 || a == "" || b == "" || c == "") {
+            return Result<app.Response>.Ok(app.json(500, "{\"error\":\"configuration\"}"));
+        }
+        last ends = started + 80000000;
+        scope (deadline) {
+            last now = clock_nanos(clock);
+            if (now < 0) {
+                return Result<app.Response>.Ok(app.json(500, "{\"error\":\"configuration\"}"));
+            }
+            if (now >= ends) {
+                return Result<app.Response>.Ok(app.json(504, "{\"error\":\"deadline\"}"));
+            }
+            match (deadline.cancel_after(durations.of_nanos(ends - now))) {
+                Result.Ok(_) => {},
+                Result.Err(_) => {
+                    return Result<app.Response>.Ok(app.json(500, "{\"error\":\"configuration\"}"));
+                },
+            }
+            last first = spawn downstream(a, mode, key, 0, ends);
+            last second = spawn downstream(b, mode, key, 1, ends);
+            last third = spawn downstream(c, mode, key, 2, ends);
+            last x = first.join();
+            last y = second.join();
+            last z = third.join();
+            last finished = clock_nanos(clock);
+            if (finished < 0) {
+                return Result<app.Response>.Ok(app.json(500, "{\"error\":\"configuration\"}"));
+            }
+            if (deadline.is_cancelled() || finished >= ends) {
+                return Result<app.Response>.Ok(app.json(504, "{\"error\":\"deadline\"}"));
+            }
+            if (x == "" || y == "" || z == "") {
+                return Result<app.Response>.Ok(app.json(502, "{\"error\":\"downstream\"}"));
+            }
+            return Result<app.Response>.Ok(app.json(200, "{\"key\":" + key.to_string()
+                + ",\"values\":[" + x + "," + y + "," + z + "]}"));
+        }
+    };
+);

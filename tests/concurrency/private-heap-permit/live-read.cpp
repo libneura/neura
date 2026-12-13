@@ -934,7 +934,7 @@ void verify_scalar_cancellation(const nvr::Image& compiled) {
     std::cout << "cancelled_fragment_refusals=" << evidence.scalar_cancel_refusals << '\n';
 }
 
-nvr::Image fifo_join_park_image(nvr::Image image, unsigned quantum) {
+nvr::Image fifo_join_park_image(nvr::Image image, unsigned quantum, bool reissue = false) {
     const auto empty = std::ranges::find_if(image.graphs, [](const auto& graph) {
         return !graph.input_lanes && graph.nodes.empty() && graph.outputs.empty();
     });
@@ -985,10 +985,35 @@ nvr::Image fifo_join_park_image(nvr::Image image, unsigned quantum) {
                 const auto input = bit == 0 ? nvr::Value{nvr::ValueKind::Constant, handle_type, constant} : slot;
                 fn.blocks.push_back({graph_index, {input}, 0, {next}});
             }
+            if (reissue) {
+                // Reach two worker-eligible, dependent scalar graph blocks
+                // immediately after the compiler-produced Join wake. Their
+                // scratch result is independently checked after a real poll.
+                for (unsigned bit : {2U, 3U}) {
+                    nvr::Graph graph;
+                    graph.input_lanes = 64;
+                    for (unsigned lane = 0; lane < 64; ++lane) graph.outputs.push_back(lane == bit ? 64 : lane);
+                    graph.nodes.push_back({nvr::Activation::Identity, 1, {{bit, -1}}});
+                    const auto graph_index = static_cast<std::uint32_t>(image.graphs.size());
+                    image.graphs.push_back(std::move(graph));
+                    nvr::Exit next;
+                    next.resume = static_cast<std::uint32_t>(fn.blocks.size()) + 1;
+                    next.assignments.push_back({slot.index, {nvr::ValueKind::Lanes, slot.type, 0}});
+                    fn.blocks.push_back({graph_index, {slot}, 0, {next}});
+                }
+                for (unsigned i = 0; i < quantum; ++i) {
+                    nvr::Exit poll;
+                    poll.poll = true;
+                    poll.resume = static_cast<std::uint32_t>(fn.blocks.size()) + 1;
+                    fn.blocks.push_back({poll_graph, {}, 0, {poll}});
+                }
+            }
             // After Join wakes, the real helper must see both pure receipt
             // writes before its normal return of the genuine child result.
             const auto guard = static_cast<std::uint32_t>(image.graphs.size());
-            image.graphs.push_back({64, {{nvr::Activation::Relu, -1, {{0, 1}, {1, 1}}}}, {64}});
+            image.graphs.push_back(reissue ?
+                nvr::Graph{64, {{nvr::Activation::Relu, -3, {{0, 1}, {1, 1}, {2, 1}, {3, 1}}}}, {64}} :
+                nvr::Graph{64, {{nvr::Activation::Relu, -1, {{0, 1}, {1, 1}}}}, {64}});
             nvr::Exit failure, success;
             failure.kind = nvr::ExitKind::Trap;
             failure.reason = static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure);
@@ -1074,6 +1099,63 @@ void verify_native_join_parking(const nvr::Image& compiled, unsigned width = 1) 
                       nvm::replay(image, b, args, baseline).matches && on_native.commits == on_reference.commits,
                       "native parked Join changed cross-replay wake ordering");
             }
+        }
+    }
+}
+
+void verify_native_join_reissue(const nvr::Image& compiled, unsigned width) {
+    struct JoinObserver final : nvm::JoinCommitObserver {
+        std::vector<std::tuple<nvm::JoinCommit::Kind, std::uint64_t, std::uint64_t, std::uint64_t,
+                               std::uint64_t, std::uint32_t>> commits;
+        void committed(const nvm::JoinCommit& event) override {
+            commits.emplace_back(event.kind, event.tick, event.parent, event.child, event.scope, event.value);
+        }
+    };
+    for (unsigned quantum : {1U, 2U}) {
+        const auto image = fifo_join_park_image(compiled, quantum, true);
+        for (bool reject : {false, true}) {
+            auto plain = settings(quantum, 100'000);
+            auto enabled = plain;
+            JoinObserver a_events, b_events;
+            plain.join_commit_observer = &a_events;
+            enabled.join_commit_observer = &b_events;
+            nvm::ReferencePairReservationEvidence evidence;
+            evidence.verify_native_scalar_fragments = true;
+            evidence.verify_native_scalar_steal = true;
+            evidence.verify_native_join_park = true;
+            evidence.verify_native_join_reissue = true;
+            evidence.reject_first_native_join_reissue = reject;
+            evidence.native_scalar_width = width;
+            evidence.allocation_fence = &native_allocation_fence;
+            enabled.reference_pair_reservation = &evidence;
+            const auto a = record(image, plain, {});
+            const auto b = record(image, enabled, {});
+            check(a.outcome.completed && b.outcome.completed && a.steps == b.steps &&
+                  a.peak_heap_cells == b.peak_heap_cells && a.peak_stack_cells == b.peak_stack_cells &&
+                  a_events.commits == b_events.commits && nvm::write_trace(a) == nvm::write_trace(b),
+                  "resident Join-wake reissue changed reference observables");
+            std::cout << "Join reissue q=" << quantum << " width=" << width
+                      << " parks=" << evidence.native_join_parks << " wakes=" << evidence.native_join_wakes
+                      << " reissued=" << evidence.native_join_reissues << " rejected=" << evidence.native_join_reissue_refusals
+                      << " reference_fallback=" << evidence.native_join_reissue_reference_dispatches
+                      << " spent=" << evidence.native_join_reissue_spent_refusals
+                      << " reissue_peer_steals=" << evidence.native_join_reissue_stolen_tenures
+                      << " refunded=" << evidence.returned_steps << '\n';
+            check(evidence.native_join_reissues && evidence.native_join_reissues <= evidence.native_join_wakes &&
+                  evidence.native_join_resumes == evidence.native_join_wakes &&
+                  evidence.native_join_reissue_spent_refusals == evidence.native_join_resumes &&
+                  evidence.native_join_reissue_refusals == width * static_cast<unsigned>(reject) &&
+                  evidence.native_join_reissue_reference_dispatches == evidence.native_join_reissue_refusals &&
+                  (!reject || evidence.returned_steps >= width * (2 + quantum)),
+                  "actual one-shot Join-wake receipt was not reissued or expired on ordinary fallback");
+            check(evidence.native_join_reissue_stolen_tenures * 2 ==
+                      (width > 1 ? evidence.native_join_reissues + evidence.native_join_reissue_refusals : 0U),
+                  "reissued live cohort did not obtain fresh resident worker tenures");
+            a_events.commits.clear();
+            b_events.commits.clear();
+            check(nvm::replay(image, a, {}, enabled).matches &&
+                  nvm::replay(image, b, {}, plain).matches && a_events.commits == b_events.commits,
+                  "resident Join-wake reissue changed byte-oriented cross replay");
         }
     }
 }
@@ -1365,13 +1447,17 @@ int main(int argc, char** argv) {
             std::ifstream joins(argv[6], std::ios::binary);
             check(static_cast<bool>(joins), "cannot open compiled native Join park fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(joins)), {});
-            verify_native_join_parking(nvr::load(varied));
+            const auto compiled = nvr::load(varied);
+            verify_native_join_parking(compiled);
+            verify_native_join_reissue(compiled, 1);
         }
         if (argc >= 8) {
             std::ifstream cohort(argv[7], std::ios::binary);
             check(static_cast<bool>(cohort), "cannot open compiled peer Join cohort fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(cohort)), {});
-            verify_native_join_parking(nvr::load(varied), 2);
+            const auto compiled = nvr::load(varied);
+            verify_native_join_parking(compiled, 2);
+            verify_native_join_reissue(compiled, 2);
         }
         return 0;
     } catch (const std::exception& error) {

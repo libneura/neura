@@ -1388,6 +1388,8 @@ public:
                 (pair.verify_native_scalar_steal && !pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_writer_handoff && !pair.verify_native_stores) ||
                 (pair.verify_native_join_park && !pair.verify_native_scalar_fragments) ||
+                (pair.verify_native_join_reissue && !pair.verify_native_join_park) ||
+                (pair.reject_first_native_join_reissue && !pair.verify_native_join_reissue) ||
                 (pair.verify_native_scalar_fragments && width != 1 && width != 2 && width != 4 && width != 8) ||
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
@@ -9154,8 +9156,14 @@ private:
         return granted;
     }
 
+    struct NativeJoinWakeKey {
+        std::uint64_t parent, child, scope, park_tick, wake_tick;
+        bool operator==(const NativeJoinWakeKey&) const = default;
+    };
+
     void enter_reserved_fifo_turn(std::uint64_t id, Task& task, std::uint32_t function,
-                                  std::uint32_t pc, std::uint64_t call_steps, bool remove_head = false) noexcept {
+                                  std::uint32_t pc, std::uint64_t call_steps, bool remove_head = false,
+                                  const NativeJoinWakeKey* reissue = nullptr) noexcept {
         auto& schedule = *scheduler_;
         auto& ready = schedule.runnable;
         if (ready.size() < 2 || ready.front() != id || !schedule.deciding || !frames_.empty() ||
@@ -9165,7 +9173,7 @@ private:
         if (remove_head) ready.pop_front(); // Actual blocking operation, not a rotating quantum poll.
         record_selected_turn(task);
         task.continuation.restore_to(frames_);
-        if (native_join_parks_) note_native_join_resume(id, task);
+        if (native_join_parks_) note_native_join_resume(id, task, reissue);
         schedule.deciding = false;
         if (frames_.back().function != function || frames_.back().block != pc ||
             frames_.remaining_steps() != call_steps) std::terminate();
@@ -9244,6 +9252,12 @@ private:
         FifoJoinPark permit;
         std::uint64_t registered_tick;
         std::optional<std::uint64_t> wake_value;
+        std::uint64_t wake_tick = 0;
+        bool native_admission_refused = false;
+
+        NativeJoinWakeKey wake_key() const noexcept {
+            return {permit.parent, permit.child, permit.scope, registered_tick, wake_tick};
+        }
     };
     using NativeJoinTable = std::array<std::optional<NativeJoinReceipt>, 32>;
 
@@ -9260,12 +9274,42 @@ private:
             if (frames.header(depth).function != permit.function || frames.header(depth).block != permit.resume ||
                 !frames.initialized(depth)[slot] || frames.slots(depth)[slot] != value) std::terminate();
             receipt->wake_value = value;
+            receipt->wake_tick = scheduler_->ticks;
             ++limits_.reference_pair_reservation->native_join_wakes;
             return;
         }
     }
 
-    void note_native_join_resume(std::uint64_t id, const Task& task) noexcept {
+    NativeJoinReceipt* lookup_native_join_wake(const NativeJoinWakeKey& key) noexcept {
+        if (!native_join_parks_ || !key.wake_tick || key.park_tick >= key.wake_tick) return nullptr;
+        for (auto& receipt : *native_join_parks_)
+            if (receipt && receipt->wake_value && receipt->wake_key() == key) return &*receipt;
+        return nullptr;
+    }
+
+    NativeJoinReceipt* ready_native_join_wake(std::uint64_t id, const Task& task) noexcept {
+        if (!native_join_parks_ || !limits_.reference_pair_reservation->verify_native_join_reissue ||
+            task.state != TaskState::Runnable) return nullptr;
+        for (auto& receipt : *native_join_parks_) {
+            if (!receipt || receipt->permit.parent != id || !receipt->wake_value ||
+                receipt->native_admission_refused) continue;
+            const auto& permit = receipt->permit;
+            const auto& frames = task.continuation.suspended();
+            if (task.since_tick != receipt->wake_tick || frames.empty() ||
+                permit.scope_index >= task.scopes.size() || task.scopes[permit.scope_index].id != permit.scope ||
+                cancelled(permit.scope)) return nullptr;
+            const auto depth = frames.size() - 1;
+            if (frames.header(depth).function != permit.function || frames.header(depth).block != permit.resume ||
+                !frames.initialized(depth)[permit.result_slot] ||
+                frames.slots(depth)[permit.result_slot] != *receipt->wake_value)
+                return nullptr;
+            return &*receipt;
+        }
+        return nullptr;
+    }
+
+    void note_native_join_resume(std::uint64_t id, const Task& task,
+                                 const NativeJoinWakeKey* reissue = nullptr) noexcept {
         for (auto& receipt : *native_join_parks_) {
             if (!receipt || receipt->permit.parent != id) continue;
             const auto& permit = receipt->permit;
@@ -9275,10 +9319,24 @@ private:
             if (frame.function != permit.function || frame.block != permit.resume ||
                 !frame.initialized[permit.result_slot] || frame.slots[permit.result_slot] != *receipt->wake_value)
                 std::terminate();
-            ++limits_.reference_pair_reservation->native_join_resumes;
+            const auto key = receipt->wake_key();
+            auto& evidence = *limits_.reference_pair_reservation;
+            if (reissue) {
+                if (*reissue != key || receipt->native_admission_refused ||
+                    lookup_native_join_wake(*reissue) != &*receipt) std::terminate();
+                ++evidence.native_join_reissues;
+            } else if (receipt->native_admission_refused) {
+                ++evidence.native_join_reissue_reference_dispatches;
+            }
+            ++evidence.native_join_resumes;
             receipt.reset();
+            if (evidence.verify_native_join_reissue) {
+                if (lookup_native_join_wake(key)) std::terminate();
+                ++evidence.native_join_reissue_spent_refusals;
+            }
             return;
         }
+        if (reissue) std::terminate();
     }
 
     bool fifo_join_park_live(const FifoJoinPark& permit, const Task& parent) const {
@@ -9305,6 +9363,7 @@ private:
         ScalarSliceJob work;
         std::array<Step, max_steps> trail{};
         std::optional<FifoJoinPark> join;
+        std::optional<NativeJoinWakeKey> reissue;
         std::array<bool, ScalarSliceJob::max_slots> scalar{};
         Task* owner = nullptr;
         std::uint64_t task = 0;
@@ -9332,6 +9391,11 @@ private:
         const auto& fn = image_.functions[top.function];
         if (fn.frame_types.size() > out.scalar.size()) return false;
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) out.scalar[i] = detached_scalar(fn.frame_types[i]);
+        if (const auto* receipt = ready_native_join_wake(id, task)) {
+            out.reissue = receipt->wake_key();
+            out.scalar[receipt->permit.handle_slot] = false;
+            out.scalar[receipt->permit.result_slot] = false;
+        }
         out.owner = &task;
         out.task = id;
         out.call_steps = frames.remaining_steps();
@@ -9354,7 +9418,7 @@ private:
             const auto& exit = block.exits.front();
             if (exit.resume >= fn.blocks.size()) return false;
             const auto& graph = image_.graphs[block.graph];
-            if (evidence.verify_native_join_park && exit.kind == nvr::ExitKind::Scheduler &&
+            if (evidence.verify_native_join_park && !out.reissue && exit.kind == nvr::ExitKind::Scheduler &&
                 exit.scheduler == nvr::SchedulerOp::Join) {
                 if (out.blocks < 2 || exit.poll || !exit.assignments.empty() || !block.inputs.empty() ||
                     graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty() ||
@@ -9401,11 +9465,21 @@ private:
                 if (++polls == limits_.task_quantum) {
                     // The Join-only profile must reach its real park
                     // before ordinary quantum exhaustion.
-                    return !evidence.verify_native_join_park && seal_shadow();
+                    return (!evidence.verify_native_join_park || out.reissue.has_value()) && seal_shadow();
                 }
             } else {
                 if (out.blocks == ScalarSliceJob::max_blocks - 1 || out.work.included(cursor) ||
                     !prepare_scalar_block(fn, cursor, out.work.blocks[out.blocks])) return false;
+                if (out.reissue) {
+                    const auto& scalar = out.work.blocks[out.blocks];
+                    const auto protected_operand = [&](const ScalarOperand& value) {
+                        return value.kind == nvr::ValueKind::Slot && !out.scalar[value.index];
+                    };
+                    if (std::ranges::any_of(scalar.inputs, protected_operand) ||
+                        std::ranges::any_of(scalar.exits[0].assignments, [&](const auto& assignment) {
+                            return !out.scalar[assignment.first] || protected_operand(assignment.second);
+                        })) return false;
+                }
                 if (out.blocks) out.work.blocks[out.blocks - 1].exits[0].resume = cursor;
                 else out.graph_start = out.work.cursor = cursor;
                 ++out.blocks;
@@ -9645,6 +9719,7 @@ private:
                 if (!handoff.migrated_steps) std::terminate();
                 ++evidence.scalar_stolen_continuations;
                 ++evidence.scalar_stale_steal_claim_refusals;
+                if (wave_fragments[i].reissue) ++evidence.native_join_reissue_stolen_tenures;
                 evidence.scalar_stolen_graph_steps += handoff.migrated_steps;
             } else if (handoff.local_finished) ++evidence.scalar_local_continuations;
         }
@@ -9654,8 +9729,13 @@ private:
 
     void retire_fifo_scalar(const FifoScalarFragment& fragment) noexcept {
         auto& task = *fragment.owner;
+        if (fragment.reissue) {
+            const auto* ready = ready_native_join_wake(fragment.task, task);
+            if (!ready || ready->wake_key() != *fragment.reissue) std::terminate();
+        }
         enter_reserved_fifo_turn(fragment.task, task, fragment.function, fragment.start,
-                                  fragment.call_steps, fragment.join.has_value());
+                                  fragment.call_steps, fragment.join.has_value(),
+                                  fragment.reissue ? &*fragment.reissue : nullptr);
         auto frame = frames_.back();
         const auto& job = fragment.work;
         unsigned graph = 0;
@@ -9730,7 +9810,22 @@ private:
             ++evidence.budget_refusals;
             return false;
         }
-        const bool park = evidence.verify_native_join_park;
+        const bool park = selected.front().join.has_value();
+        const bool reissue = selected.front().reissue.has_value();
+        if (std::ranges::any_of(selected, [&](const auto& fragment) {
+            return fragment.join.has_value() != park || fragment.reissue.has_value() != reissue;
+        })) return false;
+        const auto reissue_choices_valid = [&] {
+            if (width > ready.size()) return false;
+            for (unsigned i = 0; i < width; ++i) {
+                const auto& fragment = selected[i];
+                if (ready[i] != fragment.task) return false;
+                const auto* receipt = ready_native_join_wake(fragment.task, *fragment.owner);
+                if (!receipt || receipt->wake_key() != *fragment.reissue) return false;
+            }
+            return true;
+        };
+        if (reissue && !reissue_choices_valid()) return false;
         const auto join_choices_valid = [&] {
             if (!scheduler_->requests.empty() || !scheduler_->started.empty() || pending_ ||
                 !scheduler_->deadlines.empty() || !scheduler_->cancellations.empty() ||
@@ -9781,6 +9876,23 @@ private:
         if (evaluated && park && (!join_choices_valid() ||
             (evidence.reject_first_native_join_park && !evidence.native_join_commit_refusals))) {
             ++evidence.native_join_commit_refusals;
+            evaluated = false;
+        }
+        // A finished physical worker never owns the logical receipt. A
+        // changed authority-side receipt denies publication, without
+        // mutating the live task or spending its reserved credits.
+        if (evaluated && reissue && !reissue_choices_valid()) evaluated = false;
+        if (evaluated && reissue && evidence.reject_first_native_join_reissue &&
+            !evidence.native_join_reissue_refusals) {
+            for (const auto& fragment : selected) {
+                auto* receipt = lookup_native_join_wake(*fragment.reissue);
+                if (!receipt || receipt->native_admission_refused) std::terminate();
+                // Fault injection revokes proof admission only: the actual
+                // runnable authority turn and unspent wake are unchanged.
+                receipt->native_admission_refused = true;
+                if (ready_native_join_wake(fragment.task, *fragment.owner)) std::terminate();
+                ++evidence.native_join_reissue_refusals;
+            }
             evaluated = false;
         }
         if (!evaluated) {

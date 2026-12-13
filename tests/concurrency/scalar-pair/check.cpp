@@ -422,15 +422,19 @@ void verify_overlapping_escrows(const nvr::Image& image) {
     probe.scalar_pair_evidence = &paused;
     {
         nvm::Execution exec(image, args, probe);
+        nvm::Execution oracle(image, args, normal);
         for (unsigned i = 0; i < 400 && !paused.overlap_verified; ++i) {
             const auto start = exec.steps();
-            check(!exec.advance_slice(1), "overlap abandonment reached a host effect too early");
-            check(exec.steps() - start <= 1, "scalar escrow overshot an externally visible slice");
+            check(!exec.advance_slice(1) && !oracle.advance_slice(1),
+                  "overlap abandonment reached a host effect too early");
+            check(exec.steps() - start <= 1 && exec.steps() == oracle.steps(),
+                  "scalar escrow overshot an externally visible slice");
         }
         check(paused.overlap_verified && paused.leases_issued == 2 && !paused.leases_settled,
               "test did not pause with two unsettled frame leases");
-        check(exec.dump_tasks(nvm::TaskDumpFormat::Text).find("runnable") != std::string::npos,
-              "paused escrow tasks disappeared from diagnostics");
+        for (const auto format : {nvm::TaskDumpFormat::Text, nvm::TaskDumpFormat::Json})
+            check(exec.dump_tasks(format) == oracle.dump_tasks(format),
+                  "paused escrow tasks changed their visible scheduler stacks");
     }
     check(paused.workers_stopped == 2 && paused.leases_issued == paused.leases_settled &&
           paused.steps_reserved == paused.steps_returned, "paused destruction leaked worker leases or credits");

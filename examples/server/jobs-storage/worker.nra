@@ -1,6 +1,12 @@
-// Run as a separate process against the server's database. Drain the current queue, then exit.
+// Run as a separate process against the server's database. Drain the jobs that are due, remove uploads
+// abandoned while staged, then exit. Optional arguments: the attempts a job gets, the backoff in seconds and
+// the age in seconds of an abandoned upload, `worker.nvr 5 30 3600` by default. A failed job is reported and
+// retried later, or moved to neura_failed_jobs after its last attempt.
 import Std.App.Jobs as jobs;
+import Std.App.Uploads as uploads;
 import Std.Core.Error as errors;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
 import * from Std.Core.Result;
 import * from Std.Core.Unit;
 import Std.Data.Sql as sql;
@@ -9,9 +15,12 @@ import Std.Program as program;
 
 let Main = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode {
-        match (drain()) {
-            Result.Ok(count) => {
-                console.println("processed {}", count);
+        match (drain(args)) {
+            Result.Ok(counts) => {
+                console.println("processed {}", counts.processed);
+                if (counts.reclaimed > 0) {
+                    console.println("reclaimed {}", counts.reclaimed);
+                }
                 return program.ExitCode.Ok;
             },
             Result.Err(problem) => {
@@ -21,13 +30,31 @@ let Main = module:program.Entry (
         }
     };
 
-    let drain = func() -> Result<int32> {
+    const Counts = record (processed: int32, reclaimed: int64);
+
+    let drain = func(args: string[]) -> Result<Counts> {
+        last max_attempts = if (args.length > 0) int32s.parse(args[0])? else jobs.DefaultMaxAttempts;
+        last backoff_seconds = if (args.length > 1) int64s.parse(args[1])? else jobs.DefaultBackoffSeconds;
+        last abandoned_seconds: int64 = if (args.length > 2) int64s.parse(args[2])? else 3600;
         last pool = sql.pool("main")?;
         let count = 0;
-        while (jobs.run_next(pool, receipt)?) {
-            count++;
+        while (true) {
+            match (jobs.run_next(pool, receipt, max_attempts, backoff_seconds)?) {
+                jobs.Outcome.Empty => {
+                    return Result<Counts>.Ok(Counts(count, uploads.reclaim(pool, abandoned_seconds)?));
+                },
+                jobs.Outcome.Done => {
+                    count++;
+                },
+                jobs.Outcome.Retrying(message) => {
+                    console.eprintln("job failed, will retry: {}", message);
+                },
+                jobs.Outcome.Failed(message) => {
+                    console.eprintln("job failed its last attempt: {}", message);
+                },
+            }
         }
-        return Result<int32>.Ok(count);
+        return Result<Counts>.Ok(Counts(count, 0));
     };
 
     let receipt = func(tx: sql.Transaction, job: jobs.Job) -> Result<Unit> {

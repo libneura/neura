@@ -460,6 +460,27 @@ std::optional<std::size_t> close(std::string_view source, std::size_t body, Toke
     return kind == TokenKind::HtmlIsland ? scanner.html() : scanner.css();
 }
 
+std::optional<std::pair<std::size_t, std::string>> unclosed_sql(std::string_view source, std::size_t body) {
+    for (auto at = body; at < source.size();) {
+        const auto next = skip_sql(source, at);
+        if (next == std::string_view::npos) {
+            const auto tail = source.substr(at);
+            if (tail.starts_with("--")) return std::nullopt;
+            if (tail.starts_with("/*")) return std::pair{at, std::string("this comment has no closing '*/'")};
+            if (tail.starts_with('$')) return std::pair{at, std::string("this dollar-quoted string is not closed")};
+            return std::pair{at, std::string("this quoted text has no closing quote")};
+        }
+        if (next != at) at = next;
+        else if (source[at] == '}') return std::nullopt;
+        else if (source[at] == '{') {
+            const auto end = close_neura(source, at, '}');
+            if (!end) return std::pair{at, std::string("this {hole} has no closing '}'")};
+            at = *end + 1;
+        } else ++at;
+    }
+    return std::nullopt;
+}
+
 std::size_t skip_sql(std::string_view source, std::size_t at) {
     return sql::lexical::skip_quoted(source, at);
 }

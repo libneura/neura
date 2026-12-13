@@ -62,6 +62,15 @@ struct Options {
     bool openapi = false;
     std::optional<fs::path> contracts_project;
     std::optional<fs::path> contracts_lock;
+    // `neura contracts --write`: replace contracts.lock (after the
+    // compatibility check). Without it the command writes no lock.
+    bool contracts_write = false;
+    // `--contracts-lock-update` (a project build with --update-lock): create
+    // or replace the lock that --contracts-lock names after checking it.
+    bool contracts_lock_update = false;
+    // `--project-root=<dir>`, from a project build: the project whose
+    // neura.toml a checked SQL island reads.
+    std::optional<fs::path> project_root;
     std::vector<std::string> package_roots;
     // emit-ir --equality-sites: print the program's equality sites for the
     // equality migration instead of the listing (neura-ir/equality_sites.hpp).

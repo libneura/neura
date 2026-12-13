@@ -24,8 +24,9 @@ bool compatible(const Json& before, const Json& after, bool properties = false) 
     if (before.is_object()) {
         if (!after.is_object() || (!properties && before.size() != after.size())) return false;
         for (const auto& [key, value] : before.fields()) {
-            if (!after.contains(key) || !compatible(value, after[key],
-                    key == "properties" && before["type"].string() == "object")) return false;
+            const bool object = before.contains("type") && before["type"].is_string() &&
+                                before["type"].string() == "object";
+            if (!after.contains(key) || !compatible(value, after[key], key == "properties" && object)) return false;
         }
         return true;
     }
@@ -89,8 +90,25 @@ Json openapi(const Json& endpoints) {
 }
 } // namespace
 
-void check_contracts(const fs::path& lock, const std::string& description) {
-    const auto next = Json::parse(description, contract_depth);
+namespace {
+// One project lock pins every target's endpoints. A server build owns the
+// HTTP entries, a desktop build the .Bridge operations (a nonempty bridge).
+bool in_scope(const Json& entry, ContractScope scope) {
+    if (scope == ContractScope::All) return true;
+    const bool bridge = entry.contains("bridge") && entry["bridge"].is_string() && !entry["bridge"].string().empty();
+    return bridge == (scope == ContractScope::Desktop);
+}
+
+Json scoped(const Json& entries, ContractScope scope) {
+    Json result(Json::Object{});
+    for (const auto& [id, entry] : entries.fields())
+        if (in_scope(entry, scope)) result[id] = entry;
+    return result;
+}
+} // namespace
+
+void check_contracts(const fs::path& lock, const std::string& description, ContractScope scope) {
+    const auto next = scoped(Json::parse(description, contract_depth), scope);
     const auto site = Span{app::display_path(lock)};
     Json old;
     try {
@@ -98,17 +116,34 @@ void check_contracts(const fs::path& lock, const std::string& description) {
     } catch (const std::exception& error) {
         throw Diagnostic(site, "cannot read contracts.lock: " + std::string(error.what())).with_code("E1042");
     }
-    if (!old.is_object()) throw Diagnostic(site, "invalid contracts.lock").with_code("E1042");
+    if (!old.is_object()) throw Diagnostic(site, "invalid contracts.lock: expected a JSON object").with_code("E1042");
     for (const auto& [id, previous] : old.fields()) {
         const auto separator = id.rfind('.');
-        if (separator == std::string::npos || !separator || separator == id.size() - 1 ||
-            !previous.is_object() || !previous["parameters"].is_object() || !previous["result"].is_object() ||
-            !previous["method"].is_string() || !previous["path"].is_string() || !previous["policy"].is_string() ||
-            !previous["stream"].is_bool() || !previous["bridge"].is_string())
-            throw Diagnostic(site, "invalid endpoint in contracts.lock").with_code("E1042");
+        const auto invalid = [&](const std::string& why) {
+            return Diagnostic(site, "invalid contracts.lock entry '" + id + "': " + why).with_code("E1042")
+                .help("restore contracts.lock from version control, or recreate it with --update-lock");
+        };
+        if (separator == std::string::npos || !separator || separator == id.size() - 1)
+            throw invalid("expected a name 'Module.endpoint'");
+        if (!previous.is_object()) throw invalid("expected an object");
+        // Each key the comparison reads, with the type it must have.
+        const std::pair<const char*, bool (Json::*)() const> keys[] = {
+            {"method", &Json::is_string}, {"path", &Json::is_string}, {"version", &Json::is_number},
+            {"policy", &Json::is_string}, {"bridge", &Json::is_string}, {"stream", &Json::is_bool},
+            {"parameters", &Json::is_object}, {"result", &Json::is_object}};
+        for (const auto& [key, is] : keys) {
+            if (!previous.contains(key)) throw invalid("missing key '" + std::string(key) + "'");
+            if (!(previous[key].*is)()) throw invalid("key '" + std::string(key) + "' has the wrong type");
+        }
+        std::int64_t version = 0;
+        try {
+            version = previous["version"].integer();
+        } catch (const std::exception&) {
+            throw invalid("key 'version' must be a positive integer");
+        }
+        if (version <= 0) throw invalid("key 'version' must be a positive integer");
+        if (!in_scope(previous, scope)) continue;
         const auto prefix = id.substr(0, separator + 1);
-        const auto version = previous["version"].integer();
-        if (version <= 0) throw Diagnostic(site, "invalid version for '" + id + "'").with_code("E1042");
         if (next.contains(id)) {
             if (next[id]["version"].integer() > version || compatible(previous, next[id])) continue;
         } else if (std::ranges::any_of(next.fields(), [&](const auto& item) {
@@ -119,6 +154,32 @@ void check_contracts(const fs::path& lock, const std::string& description) {
     }
 }
 
+void apply_contracts_lock(const fs::path& lock, const std::string& description, bool update, ContractScope scope) {
+    std::error_code error;
+    const bool present = fs::exists(lock, error);
+    const auto next = Json::parse(description, contract_depth);
+    // A program with no endpoint pins nothing, so it needs no lock.
+    if (!present && !update) {
+        if (scoped(next, scope).size() == 0) return;
+        throw Diagnostic(Span{app::display_path(lock)}, "contracts.lock is missing").with_code("E1042")
+            .label("a server or desktop build with endpoints checks them against this lock")
+            .help("create it with `neura build --project <directory> --target <name> --update-lock` "
+                  "(or `neura contracts --project <directory> --write`) and check it in");
+    }
+    if (present) check_contracts(lock, description, scope);
+    if (!update) return;
+    // Replace this target's entries and keep the other targets' entries.
+    Json merged(Json::Object{});
+    if (present) {
+        const auto old = Json::parse(app::read_file(lock), contract_depth);
+        for (const auto& [id, entry] : old.fields())
+            if (!in_scope(entry, scope)) merged[id] = entry;
+    }
+    const auto owned = scoped(next, scope);
+    for (const auto& [id, entry] : owned.fields()) merged[id] = entry;
+    app::write_file(lock, merged.dump() + "\n");
+}
+
 int contracts(Options options) {
     auto root = fs::current_path();
     if (options.files.empty() || options.contracts_project) {
@@ -127,7 +188,9 @@ int contracts(Options options) {
         auto project = app::load_project(fs::absolute(manifest));
         root = project.resolved.root;
         for (const auto& [name, target] : project.manifest.targets) {
-            if (target.kind.value != project::TargetKind::Server) continue;
+            // Desktop .Bridge endpoints are pinned like server endpoints.
+            if (target.kind.value != project::TargetKind::Server && target.kind.value != project::TargetKind::Desktop)
+                continue;
             const auto package = target.package.value;
             const auto parent = project.resolved.packages.at(package).root.value.parent_path();
             options.files.push_back(parent / module_path(target.entry.value));
@@ -152,12 +215,16 @@ int contracts(Options options) {
     if (options.contracts_check) {
         if (!fs::exists(lock) || app::read_file(lock) != text)
             throw Diagnostic(Span{app::display_path(lock)}, "contracts.lock is absent or stale").with_code("E1042");
-    } else {
+    } else if (options.contracts_write) {
         app::write_file(lock, text);
     }
     if (options.openapi || options.output) {
         if (options.output) app::write_file(fs::absolute(*options.output), document);
         else std::cout << document;
+    } else if (!options.contracts_check && !options.contracts_write) {
+        // Without --write the command only describes: it never leaves a
+        // lock beside a source file it was given.
+        std::cout << text;
     }
     return 0;
 }

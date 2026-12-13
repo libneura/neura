@@ -52,6 +52,19 @@ IrNode Lowering::sql_island(const Expr& expr, Context& context) {
                       symbol(source_file(program_, output.symbol)).library_path == "std/collections/frozen.nra";
     if (list && !limit) throw problem(result_span, "a FrozenList result requires limit:");
     if (!list && limit) throw problem(limit->span, "limit: is only meaningful for FrozenList results");
+    // A FrozenList crosses an endpoint with at most 10,000 items (FullStack.md,
+    // Wire schemas). A literal limit above that, on an island whose value is
+    // the endpoint's result type, would only fail at run time.
+    if (list && limit->kind == ExprKind::Integer && !limit->character && context.function != no_symbol &&
+        has_tag(symbol(context.function), TagId::Endpoint) && symbol(context.function).type.arguments.size() == 1 &&
+        symbol(context.function).type.arguments.front() == output) {
+        const auto value = parse_integer_literal(limit->text);
+        if (value && !value->negative && value->magnitude > 10000)
+            throw Diagnostic(limit->span, "limit: " + limit->text + " exceeds the 10,000 items a list can carry "
+                                          "across an endpoint").with_code("E1041")
+                .label("an endpoint result list holds at most 10000 items")
+                .help("lower the limit to 10000 or fewer, or page the result");
+    }
     const auto& item = list || optional ? output.arguments.front() : output;
     const bool record = item.kind == TypeKind::Record;
     const auto result = library_enum("std/core/result.nra", "Result", "Result", at, context);

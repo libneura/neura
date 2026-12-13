@@ -202,14 +202,18 @@ static neura::IrProgram lower_source_program(const Options& options) {
     neura::set_c_import_options(options.c_import);
     ApplicationOptions application;
     application.package_roots = options.package_roots;
+    if (options.project_root) application.project_root = platform::native_utf8_path(*options.project_root);
     if (options.application_target == "web") application.target = ApplicationTarget::Web;
     if (options.application_target == "server") application.target = ApplicationTarget::Server;
     if (options.application_target == "desktop") application.target = ApplicationTarget::Desktop;
     if (options.application_target == "contracts") application.target = ApplicationTarget::Contracts;
     auto program = neura::lower_sources(options.files, roots, options.library,
                                         options.proof_fuel.value_or(default_proof_fuel), application);
-    if (options.contracts_lock && application.target == ApplicationTarget::Server)
-        check_contracts(*options.contracts_lock, program.contracts);
+    if (options.contracts_lock &&
+        (application.target == ApplicationTarget::Server || application.target == ApplicationTarget::Desktop))
+        apply_contracts_lock(*options.contracts_lock, program.contracts, options.contracts_lock_update,
+                             application.target == ApplicationTarget::Desktop ? ContractScope::Desktop
+                                                                              : ContractScope::Server);
     if (options.command != Command::Check && options.command != Command::Prove) link_native(program, options);
     return program;
 }
@@ -260,10 +264,13 @@ neura::IrProgram load_program(const Options& options) {
         // Never generate a second dispatcher or re-resolve server-only
         // validators from web stubs. The ordinary artifact checks below
         // still apply, including the installed library comparison.
-        if (options.contracts_lock && target == "server") {
+        if (options.contracts_lock && (target == "server" || target == "desktop")) {
             auto describe = options;
             describe.application_target = "contracts";
-            check_contracts(*options.contracts_lock, lower_source_program(describe).contracts);
+            describe.contracts_lock.reset();
+            apply_contracts_lock(*options.contracts_lock, lower_source_program(describe).contracts,
+                                 options.contracts_lock_update,
+                                 target == "desktop" ? ContractScope::Desktop : ContractScope::Server);
         }
     }
     // The file's library identity is its own claim. Importing it from source

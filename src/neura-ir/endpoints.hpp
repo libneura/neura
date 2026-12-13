@@ -31,6 +31,9 @@ enum class ApplicationTarget { Shared, Web, Server, Desktop, Contracts };
 struct ApplicationOptions {
     ApplicationTarget target = ApplicationTarget::Shared;
     std::vector<std::string> package_roots;
+    // A project build's root (--project-root): its neura.toml is the only
+    // manifest a checked SQL island reads.
+    std::string project_root;
 };
 
 // Per-source lowering data only. Scoped class names become literal strings,

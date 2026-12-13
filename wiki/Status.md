@@ -46,6 +46,8 @@ Arrays use [activation and static regions](Collections#array-lifetime). An owned
 
 The browser runtime runs an image in a page under Node, headless Chromium and headless Firefox: `nvm.wasm` at tiers 0 to 2, waits and timers without polling, and the [UI and history host services](Providers#ui-services) with their commit and event encodings. `Std.Web.mount` drives these services from Neura, under hash or history routing. `neura.http.fetch` is served in the browser through the browser's own `fetch`, with the library binding `Std.Net.Http.Fetch` ([HTTP fetch](Providers#http-fetch)); native runs bind the same service and can grant it with `--allow-http-client`. `scripts/build-web-bundle.py` assembles web bundles holding an image, its stylesheets and assets and the runtime, refuses images that import services a web target cannot have, and has the browser check every module by its digest. Recording and replay in the browser, gesture actions, and Safari are not implemented yet.
 
+The full-stack proposal's requirements that this release does not deliver, or changes ([Departures from the proposal](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md#departures-from-the-proposal)): run-time `Router.add` and `ui.component` and `ui.slot` are kept, not retired; there is no in-process test application; `context.principal` is a `string` under `.Auth`, not a non-optional principal; a query is retried once and an action never; no test runs the same queries on SQLite and PostgreSQL; a `.nir` input is trusted and not checked again; and streams have no per-client concurrency cap.
+
 ## Outside this release
 
 | Area | Status |

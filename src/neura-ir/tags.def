@@ -216,7 +216,7 @@ NEURA_TAG(RequiresCapability, 73, Security, Callables | Module, reserved, true, 
           "callers need the named runtime capability",
           "capabilities are granted per run (`neura run --deny-*`); document the requirement")
 NEURA_TAG(Sensitive, 74, Security, Values | Local | Parameter | Class, implemented, false, "", "0.2.0",
-          "excluded from endpoint schemas; a secret: on a field or class, Std.Reflect.Codec writes a placeholder instead of the value; on other "
+          "rejected in endpoint schemas (E1041): a parameter or field that crosses an endpoint cannot carry it; a secret: on a field or class, Std.Reflect.Codec writes a placeholder instead of the value; on other "
           "declarations it is only recorded, and to_string, traces and dumps do not read it",
           "")
 NEURA_TAG(Untrusted, 75, Security, Values | Parameter | Callables, reserved, false, "", "0.2.0",

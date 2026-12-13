@@ -178,10 +178,13 @@ A directory with `neura.toml` is a project ([Projects and bundles](Apps-Projects
 
 ### Check endpoint contracts
 
-Use `neura contracts --project <directory> --openapi -o api.json` to inspect the HTTP API and update
-`contracts.lock` in the project. The project defaults to the current directory. You can also give source
-files directly. In that case, the lock belongs beside the first file. Run `neura contracts --check` to
-compare the current signatures with the lock without updating it. See [compatibility](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md#checking-a-contract).
+Use `neura contracts --project <directory> --openapi -o api.json` to export the HTTP API; without
+`--openapi` or `-o` the command prints the contracts. It writes `contracts.lock` only with `--write`, after
+checking compatibility with the existing lock. The project defaults to the current directory. You can also
+give source files directly. In that case, the lock belongs beside the first file. Run `neura contracts
+--check` to compare the current signatures with the lock without updating it. A project build of a server,
+fullstack or desktop target with endpoints requires the lock; `neura build --update-lock` creates or updates
+it with `neura.lock`. See [compatibility](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md#checking-a-contract).
 
 For a paired web and server project, use `neura build --target fullstack` or `neura dev --target fullstack`.
 A server or fullstack bundle supports `neura package --format standalone` on supported packaging hosts.

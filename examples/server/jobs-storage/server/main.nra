@@ -28,10 +28,11 @@ let Main = module:program.Entry (
             return Result<app.Response>.Ok(app.empty(400));
         }
         if (request.method == "PUT") {
-            last saved = sql.in_transaction<int64>(pool, new func(tx: sql.Transaction) -> Result<int64> {
-                jobs.enqueue(tx, jobs.Job(key, "receipt", key))?;
-                return uploads.store_in(tx, key, body, 100000);
-            });
+            // The body streams in without a long transaction. The receipt job commits with the upload's
+            // publication, so a failed upload enqueues nothing.
+            last saved = uploads.store_with(pool, key, body, 100000,
+                new func(tx: sql.Transaction, size: int64) -> Result<Unit> =>
+                    jobs.enqueue(tx, jobs.Job(key, "receipt", key)));
             return match (saved) {
                 Result.Ok(size) => Result<app.Response>.Ok(app.text(201, size.to_string())),
                 Result.Err(problem) => failure(problem),

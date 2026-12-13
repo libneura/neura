@@ -409,8 +409,14 @@ Compiled compile(const Project& project, const Target& target, const BuildOption
         command.emplace_back("--no-source-map");
     }
     command.emplace_back("--app-target=" + kind_text(target.kind.value));
-    if (target.kind.value == TargetKind::Server && fs::exists(project.resolved.root / "contracts.lock"))
+    command.emplace_back("--project-root=" + argument_path(project.resolved.root));
+    // A server or desktop build checks its endpoints against the project's
+    // contracts.lock and fails when it is missing (E1042); only --update-lock
+    // creates or replaces it (docs/lang/FullStack.md, Checking a contract).
+    if (target.kind.value == TargetKind::Server || target.kind.value == TargetKind::Desktop) {
         command.emplace_back("--contracts-lock=" + argument_path(project.resolved.root / "contracts.lock"));
+        if (options.update_lock) command.emplace_back("--contracts-lock-update");
+    }
     for (const auto& package : package_closure(project.manifest, target.package.value)) {
         const auto found = project.resolved.packages.find(package);
         if (found != project.resolved.packages.end())

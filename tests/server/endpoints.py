@@ -97,6 +97,36 @@ def checks(neura, work, source):
     ]:
         probe.write_text(API.replace(old, new))
         run(neura, "check", probe, fails=error)
+    # Of two patterns one path can match, one must be more specific: a literal
+    # beats a hole at the same place. Otherwise declaration order would choose.
+    routes = """import * from Std.Core.Result;
+.Server("/o")
+export const Routes = module (
+    .[Endpoint("GET FIRST"), Public]
+    export const first = func(a: string) -> Result<int64> => Result<int64>.Ok(1);
+    .[Endpoint("GET SECOND"), Public]
+    export const second = func(b: string) -> Result<int64> => Result<int64>.Ok(2);
+);
+"""
+    for first, second, expected in [("/{a}/x", "/y/{b}", "both match GET /o/y/x"),
+                                    ("/{a}/x/y", "/p/{b}/y", "both match GET /o/p/x/y"),
+                                    ("/search", "/{b}", ""), ("/x/search", "/x/{b}", ""), ("/{a}", "/x/{b}", ""),
+                                    ("/y/{a}", "/{b}/x", "both match GET /o/y/x")]:
+        probe.write_text(routes.replace("FIRST", first).replace("SECOND", second))
+        if expected:
+            assert expected in run(neura, "check", probe, fails="E1040"), (first, second)
+        else:
+            run(neura, "check", probe)
+    probe.write_text(routes.replace("FIRST", "/y/{a}").replace("SECOND", "/y/{b}"))
+    assert "'GET /o/y/{}'" in run(neura, "check", probe, fails="E1040")
+    # A server build generates the dispatcher as its entry point.
+    probe.write_text(routes.replace("FIRST", "/{a}").replace("SECOND", "/x/{b}") + """import Std.Program as program;
+export const Main = module:program.Entry (
+    export override const main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
+);
+""")
+    assert "endpoint dispatcher" in run(neura, "build", "--app-target=server", probe, "-o", work / "entry.nvr",
+                                        fails="E0804")
     probe.write_text("""import * from Std.Core.Result;
 const Secret = record (.Sensitive token: string);
 const Reply = record (inner: Secret);
@@ -158,10 +188,13 @@ export const Identity = module (
 """.replace("FIELDS", fields))
 
     record("id: int64")
-    run(neura, "contracts", api)
+    # Without --write the command describes the contract and leaves no lock.
+    assert json.loads(run(neura, "contracts", api))["Identity.echo"]["method"] == "POST"
+    assert not lock.exists()
+    run(neura, "contracts", "--write", api)
     record("id: int64, note: string?")
     run(neura, "contracts", "--check", api, fails="E1042")
-    run(neura, "contracts", api)
+    run(neura, "contracts", "--write", api)
     run(neura, "contracts", "--check", api)
     saved = lock.read_bytes()
     for options in ([], ["--check"]):
@@ -170,13 +203,22 @@ export const Identity = module (
     for fields in ["id: int64", "id: int64, note: string", "id: int32, note: string?",
                    "id: int64, note: string?, active: bool"]:
         record(fields)
-        run(neura, "contracts", api, fails="E1042")
+        run(neura, "contracts", "--write", api, fails="E1042")
         assert lock.read_bytes() == saved
     lock.write_text("{")
-    run(neura, "contracts", api, fails="E1042")
+    run(neura, "contracts", "--write", api, fails="E1042")
     assert lock.read_text() == "{"
     lock.write_text('{"no_module":{"version":1}}')
     run(neura, "contracts", api, fails="E1042")
+    # Every malformed shape is E1042 and names the offending key.
+    entry = json.loads(saved)["Identity.echo"]
+    for key, value in [("version", "1"), ("version", 1.5), ("version", 0), ("method", 1), ("stream", "no"),
+                       ("parameters", []), ("result", None)]:
+        lock.write_text(json.dumps({"Identity.echo": {**entry, key: value}}))
+        assert f"'{key}'" in run(neura, "contracts", api, fails="E1042"), (key, value)
+    lock.write_text(json.dumps({"Identity.echo": {k: v for k, v in entry.items() if k != "path"}}))
+    assert "missing key 'path'" in run(neura, "contracts", api, fails="E1042")
+    lock.write_bytes(saved)
 
 
 def nested_schemas(neura, host, work):
@@ -195,7 +237,7 @@ export const Identity = module (
 """)
     emitted = root / "identity.nir"
     run(neura, "emit-ir", api, "-o", emitted)
-    spec = json.loads(run(neura, "contracts", "--openapi", api))
+    spec = json.loads(run(neura, "contracts", "--write", "--openapi", api))
     assert json.loads(run(neura, "contracts", "--check", "--openapi", emitted)) == spec
     projected = root / "server.nir"
     run(neura, "emit-ir", "--app-target=server", emitted, "-o", projected)
@@ -243,12 +285,48 @@ export const Data = module (
 );
 """
     source.write_text(chain + endpoint)
-    run(neura, "contracts", "--openapi", source)
+    run(neura, "contracts", "--write", "--openapi", source)
     run(neura, "contracts", "--check", source)
     # A branch reaching an already computed shape must still count its depth.
     source.write_text(chain + "const Deeper = record (first: Choice0, second: Choice30);\n" +
                       endpoint.replace("Choice30", "Deeper"))
     run(neura, "check", source, fails="E1041")
+
+
+def stream_result(neura, work):
+    """In the browser a standalone stream call returns Result<Receiver<T>>: a failure is an Err."""
+    root = work / "streams"
+    root.mkdir()
+    (root / "api.nra").write_text("""import Std.Concurrent.Channel as channels;
+.Server("/api")
+export const Api = module (
+    .[Endpoint("GET /feed/{n}"), Public]
+    export const feed = func(n: int64) -> channels.Receiver<int64> {
+        const (_, receiver, closer) = channels.open<int64>(0);
+        closer.close();
+        return receiver;
+    };
+);
+""")
+    page = root / "page.nra"
+    body = """import Api as api;
+import Std.Concurrent.Channel as channels;
+import * from Std.Core.Result;
+const read = func -> int64 {
+    STATEMENT
+};
+"""
+    page.write_text(body.replace("STATEMENT", """match (api.feed(3)) {
+        Result.Ok(stream) => {
+            return 1;
+        },
+        Result.Err(problem) => {
+            return 0;
+        },
+    }"""))
+    run(neura, "check", "--app-target=web", page)
+    page.write_text(body.replace("STATEMENT", "last stream: channels.Receiver<int64> = api.feed(3);\n    return 1;"))
+    assert "Result<Receiver<int64>>" in run(neura, "check", "--app-target=web", page, fails="E0403")
 
 
 def schema_partition(neura, work):
@@ -364,7 +442,7 @@ def main(neura, host, source, work):
     (work / "impl.nra").write_text('export const Impl = module (export const secret = func -> string => "SERVER_SENTINEL";);\n')
     api.write_text(API)
     page.write_text(PAGE)
-    spec = json.loads(run(neura, "contracts", "--openapi", api))
+    spec = json.loads(run(neura, "contracts", "--write", "--openapi", api))
     assert spec["paths"]["/api/{id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["format"] == "int64"
     assert spec["paths"]["/api/{id}"]["post"]["x-neura-policy"] == "staff"
     assert spec["components"]["securitySchemes"]["session"]["name"] == "__Host-neura_session"
@@ -372,10 +450,10 @@ def main(neura, host, source, work):
     lock = work / "contracts.lock"
     initial = lock.read_bytes()
     api.write_text(API.replace("/api", "/v2"))
-    run(neura, "contracts", api, fails="E1042")
+    run(neura, "contracts", "--write", api, fails="E1042")
     assert lock.read_bytes() == initial
     api.write_text(api.read_text().replace('Server("/v2")', 'Server("/v2", version: 2)'))
-    run(neura, "contracts", api)
+    run(neura, "contracts", "--write", api)
     assert initial != lock.read_bytes()
     api.write_text(API)
     image = work / "server.nvr"
@@ -404,6 +482,7 @@ def main(neura, host, source, work):
     schema_compatibility(neura, work)
     nested_schemas(neura, host, work)
     schema_partition(neura, work)
+    stream_result(neura, work)
     bridge, child = work / "bridge.nra", work / "desktop.nvr"
     bridge.write_text("""import * from Std.Core.Result;
 .Bridge("stock")
@@ -413,6 +492,25 @@ export const Bridge = module (
         Result<int64>.Ok(id + (amount as int64));
 );
 """)
+    run(neura, "build", "--app-target=desktop", bridge, "-o", child)
+    # One project lock pins both kinds: a desktop build checks and updates only
+    # the .Bridge operations, a server build only the HTTP endpoints.
+    shared = work / "shared.lock"
+    lock_flag = "--contracts-lock=" + str(shared)
+    run(neura, "build", "--app-target=server", lock_flag, api, "-o", work / "shared.nvr", fails="E1042")
+    run(neura, "build", "--app-target=server", lock_flag, "--contracts-lock-update", api, "-o", work / "shared.nvr")
+    server_entries = json.loads(shared.read_text())
+    assert "Api.add" in server_entries and "Bridge.add" not in server_entries, server_entries
+    run(neura, "build", "--app-target=desktop", lock_flag, "--contracts-lock-update", bridge, "-o", child)
+    merged = json.loads(shared.read_text())
+    assert merged == {**server_entries, "Bridge.add": merged["Bridge.add"]}, merged
+    run(neura, "build", "--app-target=server", lock_flag, api, "-o", work / "shared.nvr")
+    bridge.write_text(bridge.read_text().replace("amount: int32", "amount: int64").replace(
+        "(amount as int64)", "amount"))
+    assert "Bridge.add" in run(neura, "build", "--app-target=desktop", lock_flag, bridge, "-o", child, fails="E1042")
+    run(neura, "build", "--app-target=server", lock_flag, api, "-o", work / "shared.nvr")
+    bridge.write_text(bridge.read_text().replace("amount: int64", "amount: int32").replace(
+        "id + amount", "id + (amount as int64)"))
     run(neura, "build", "--app-target=desktop", bridge, "-o", child)
     if node := shutil.which("node"):
         subprocess.run([node, source / "tests/desktop/typed-bridge.js", neura.absolute(), child], check=True, timeout=45)

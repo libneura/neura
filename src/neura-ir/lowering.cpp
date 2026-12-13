@@ -1235,6 +1235,7 @@ private:
     std::optional<IrNode> endpoint_hook(const Expr& expr, SymbolId target, Context& context);
     void prepare_hook(IrNode& call);
     void prepare_endpoints();
+    void check_endpoint_ambiguity();
     void lower_endpoints();
     std::vector<CodecShape> wire_schema(const IrType& type, const Span& at, const std::string& endpoint);
     std::vector<SymbolId> derivations_;
@@ -9190,6 +9191,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     const auto* warnings = DiagnosticSink::current();
     const auto warning_mark = warnings ? warnings->size() : 0;
     application_ = std::move(linked.application);
+    sql_catalog_.project_root = application_.project_root;
     seed(std::move(linked));
     const auto linked_symbols = program_.symbols.size();
     const auto linked_bodies = program_.bodies.size();
@@ -9250,7 +9252,8 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     prepare_routes();
     for (const auto id : generated_routes_) lower_declaration(id);
     prepare_endpoints();
-    if (application_.target == ApplicationTarget::Contracts || application_.target == ApplicationTarget::Server)
+    if (application_.target == ApplicationTarget::Contracts || application_.target == ApplicationTarget::Server ||
+        application_.target == ApplicationTarget::Desktop)
         program_.contracts = endpoint_description(program_, endpoints_);
     if (!endpoints_.empty()) lower_endpoints();
     for (std::size_t i = 0; i < files.size(); ++i) {

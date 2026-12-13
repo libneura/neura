@@ -15,6 +15,17 @@ library below `share/neura/stdlib/std/`.
 ```text
 .Since("0.3.0") export let App = module (
 export const LogLevel = enum (Trace, Debug, Info, Warn, Error)
+export const RequestContext = class (
+  export last request: Request
+  export last principal: string
+  export const init = func(context: Context, incoming: Request, identity: string)
+  export const config = func(key: string) -> string?
+  export const sql_pool = func(name: string) -> Result<sql.Pool>
+  export const log = func(level: LogLevel, message: string)
+  .[Since("0.3.1"), NoDiscard] export const login = func(policy: string, identity: string) -> Result<Unit>
+  .[Since("0.3.1"), NoDiscard] export const login_with = func(policy: string, verify: func(Request) -> Result<string>) -> Result<bool>
+  .[Since("0.3.1"), NoDiscard] export const renew = func -> Result<Unit>
+  .[Since("0.3.1"), NoDiscard] export const logout = func -> Result<Unit>
 export const Request = class (
   export last method: string
   export last target: string
@@ -79,6 +90,44 @@ export const FunctionHandler = class implements Handler (
   .NoDiscard export const serve = func(handler: Handler) -> Result<Unit>
   export override const to_string = func -> string
 .NoDiscard export let run = func(serve: func(Context) -> Result<Unit>) -> program.ExitCode
+```
+
+## `Std.App.Endpoints`
+
+```text
+export const Endpoints = module (
+export const reply = func(status: int) -> Result<app.Response>
+export const success = func(request: app.Request, text: string, age: string, head: bool) -> Result<app.Response>
+export const matches = func(pattern: string, path: string) -> bool
+export const accepts = func(request: app.Request, version: string) -> bool
+export const same_origin = func(request: app.Request) -> bool
+export const principal = func(policy: string) -> string
+export const body = func(request: app.Request) -> Result<json.JsonValue>
+export const field = func(value: json.JsonValue, name: string) -> Result<json.JsonValue>
+export const parameter = func(request: app.Request, name: string, index: int, text: bool)
+```
+
+## `Std.App.Jobs`
+
+```text
+export const Jobs = module (
+export const Job = record (id: string, kind: string, payload: string)
+export const Outcome = enum (Empty, Done, Retrying(string), Failed(string))
+export const DefaultMaxAttempts: int32 = 5
+export const DefaultBackoffSeconds: int64 = 30
+.NoDiscard export const enqueue = func(transaction: sql.Transaction, job: Job) -> Result<Unit>
+.NoDiscard export const run_next = func(pool: sql.Pool, perform: func(sql.Transaction, Job) -> Result<Unit>, max_attempts: int32 = 5, backoff_seconds: int64 = 30)
+```
+
+## `Std.App.Uploads`
+
+```text
+export const Uploads = module (
+.NoDiscard export const store = func(pool: sql.Pool, key: string, body: app.BodyReader, limit: int64) -> Result<int64>
+.NoDiscard export const store_with = func(pool: sql.Pool, key: string, body: app.BodyReader, limit: int64, publish: func(sql.Transaction, int64) -> Result<Unit>) -> Result<int64>
+.NoDiscard export const store_in = func(transaction: sql.Transaction, key: string, body: app.BodyReader, limit: int64)
+.NoDiscard export const reclaim = func(pool: sql.Pool, older_than_seconds: int64) -> Result<int64>
+.NoDiscard export const download = func(pool: sql.Pool, key: string) -> Result<app.Response>
 ```
 
 ## `Std.Collections.ArrayDeque`
@@ -239,7 +288,12 @@ export let Deque = interface<T>:Queue<T> (
 
 ```text
 .Since("0.3.0") export let Frozen = module (
+.Immutable export const Revision = class (
+  export override const to_string = func -> string
 .[Immutable, NoDiscard] export const FrozenList = class<T> implements Iterable<T> (
+  export last revision: Revision = new
+  export last base: Revision?
+  export last changed: int
   export const init = func(values: List<T>)
   export const length = func -> int
   export const is_empty = func -> bool
@@ -6492,6 +6546,17 @@ export const KindCode: string = "net.handoff_kind"
   export override const to_string = func -> string
 ```
 
+## `Std.Net.Bridge`
+
+```text
+export const Bridge = module (
+export const exchange = func(operation: string, body: string) -> client.Reply
+export const call = func(operation: string, body: json.JsonValue) -> Result<string>
+export const request = func(bytes: List<uint8>, arity: int) -> Result<json.JsonValue>
+export const argument = func(value: json.JsonValue, name: string) -> Result<json.JsonValue>
+export const reply = func(data: string) -> Result<List<uint8>>
+```
+
 ## `Std.Net.Connector`
 
 ```text
@@ -7423,6 +7488,49 @@ export const MaxPointerOffset: int = 16383
 .Since("0.3.0") export let Endpoint = module (
 export let Endpoint = interface<Addr> (
   let address = func -> Addr
+```
+
+## `Std.Net.EndpointClient`
+
+```text
+export const EndpointClient = module (
+export const observe = func(name: string)
+export const invalidate = func(name: string)
+export const component = func(value: json.JsonValue, path: bool) -> string
+.Immutable export const Wire = class (
+  export method: string, export path: string, export version: string, export body: string, export revision: string, ) (
+  export path: string, export version: string, export body: string, export revision: string, ) (
+  export version: string, export body: string, export revision: string, ) (
+  export body: string, export revision: string, ) (
+  export revision: string, ) (
+  export override const to_string = func -> string
+export const Reply = enum (Ok(string, bool), Failed(errors.PortableError))
+export const encode = func(method: string, path: string, version: string, body: json.JsonValue, name: string) -> Wire
+export const exchange = func(wire: Wire) -> Reply
+export const unpack = func(reply: Reply) -> Result<string>
+export const call = func(method: string, path: string, version: string, body: json.JsonValue, name: string)
+```
+
+## `Std.Net.EndpointStreams`
+
+```text
+export const EndpointStreams = module (
+  export const close = func
+  export const next = func(first: bool)
+  export const finish = func(number: uint64, events: channels.Receiver<Step>) -> bool
+  export override const to_string = func -> string
+export const stream = func<T>(method: string, path: string, version: string, body: json.JsonValue, name: string, decode: func(string) -> Result<T>, invalidate: (func() -> void)? = nil) -> channels.Receiver<T>
+export const fetch_all = func<T>(method: string, path: string, version: string, body: json.JsonValue, name: string, decode: func(string) -> Result<T>, invalidate: (func() -> void)? = nil) -> Result<channels.Receiver<T>>
+export const failed = func<T>(problem: errors.Error) -> channels.Receiver<T>
+```
+
+## `Std.Net.EndpointTasks`
+
+```text
+export const EndpointTasks = module (
+export const prepare = func<T>(method: string, path: string, version: string, body: json.JsonValue, name: string, decode: func(string) -> Result<T>, invalidate: func() -> void) -> ui.Prepared<T>
+export const prepare_exchange = func<T>(exchange: func() -> client.Reply, decode: func(string) -> Result<T>, invalidate: func() -> void) -> ui.Prepared<T>
+export const send = func<T>(request: ui.Prepared<T>) -> Result<T>
 ```
 
 ## `Std.Net.Filter`
@@ -12135,6 +12243,7 @@ export let Ui = module (
   export last last_slot: storage.Slot?
   export let owner: class? = nil
   export let pass: uint64 = 0
+  export let preparing: class? = nil
   export const init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot? = nil)
   export override const to_string = func -> string
 .Immutable export const Url = class (
@@ -12265,9 +12374,12 @@ export const PointerKind = enum (Mouse, Pen, Touch, Other)
   export override const hash_code = func -> uint32
   export override const to_string = func -> string
 .NotThreadSafe export const Subscription = class (
+  export let unlink: (func() -> void)? = nil
   export const close = func
   export const is_open = func -> bool
   export override const to_string = func -> string
+  export let previous: Subscriber<T>? = nil
+  export let next: Subscriber<T>? = nil
   export override const to_string = func -> string
 .NotThreadSafe export const State = class<T> (
   export const init = func(initial: T)
@@ -12275,13 +12387,110 @@ export const PointerKind = enum (Mouse, Pen, Touch, Other)
   export const set = func(next: T)
   export const update = func(change: func(T) -> T)
   export const subscribe = func(listener: func(T) -> void) -> Subscription
+  export const connect = func(listener: func(T) -> void) -> Subscription
+  export const remove = func(entry: Subscriber<T>)
   export const subscriber_count = func -> int
   export const use_equality = func(same: func(T, T) -> bool)
+  export const disconnect = func
   export override const to_string = func -> string
 export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> State<T>
+export let current_mount = func -> Component?
+export let previous_view = func -> View?
+.NotThreadSafe export const Observer = class (
+  export const init = func(run: func() -> void, owner: Component?, computed: bool, slot: build.Builder?)
+  export const adopt = func(child: Observer)
+  export const retain = func(handle: Subscription)
+  export const read = func(source: State<bool>)
+  export const changed = func
+  export const ensure_current = func
+  export const evaluate = func
+  export const flush = func(journal: Journal)
+  export const restore = func(previous: List<State<bool>>, subscriptions: List<Subscription>, children: List<Observer>)
+  export const close = func
+  export override const to_string = func -> string
+.NotThreadSafe export const Signal = class<T> (
+  export const init = func(initial: T)
+  export const get = func -> T
+  export const set = func(next: T)
+  export const update = func(change: func(T) -> T)
+  export const subscribe = func(listener: func(T) -> void) -> Subscription
+  export const subscriber_count = func -> int
+  export const close = func
+  export override const to_string = func -> string
+export let signal = func<T>(initial: T) -> Signal<T>
+export let watch_slot = func(slot: build.Builder, body: func() -> void)
+export let effect = func(body: func() -> void) -> Observer
+.NotThreadSafe export const Computed = class<T> (
+  export const init = func(read: func() -> T)
+  export const replace = func(next: T)
+  export const get = func -> T
+  export const close = func
+  export override const to_string = func -> string
+export let computed = func<T>(read: func() -> T) -> Computed<T>
+export const RemoteState = enum<T> (Loading, Ready(T), Failed(error.PortableError))
+.NotThreadSafe export const Prepared = class<T> (
+  export last send: func() -> result.Result<T>
+  export last launch: (func(Root, func(uint64, result.Result<T>) -> bool) -> uint64)?
+  export const init = func(send: func() -> result.Result<T>, launch: (func(Root, func(uint64, result.Result<T>) -> bool) -> uint64)? = nil)
+  export override const to_string = func -> string
+.NotThreadSafe export const RemoteJob = class<T> (
+  export last state: Signal<RemoteState<T>> = new(RemoteState<T>.Loading)
+  export const init = func
+  export const supersede = func
+  export const run = func(prepare: func() -> result.Result<Prepared<T>>)
+  export const finish = func(ticket: uint64, current: uint64, response: result.Result<T>) -> bool
+  export const cancel = func
+  export const close = func
+  export override const to_string = func -> string
+.NotThreadSafe export const Query = class<T> (
+  export last state: Signal<RemoteState<T>>
+  export const init = func(work: func() -> result.Result<Prepared<T>>)
+  export const refresh = func
+  export const schedule = func
+  export const cancel = func
+  export const close = func
+  export override const to_string = func -> string
+export let use_prepared_query = func<T>(work: func() -> result.Result<Prepared<T>>) -> Query<T>
+export let use_query = func<T>(work: func() -> result.Result<T>) -> Query<T>
+.NotThreadSafe export const Action = class<A, B, T> (
+  export last state: Signal<RemoteState<T>>
+  export const init = func(work: func(A, B) -> result.Result<Prepared<T>>)
+  export const run = func(first: A, second: B)
+  export const handler = func(first: A, second: B) -> func(ClickEvent) -> void
+  export const cancel = func
+  export const close = func
+  export override const to_string = func -> string
+export let use_prepared_action = func<A, B, T>(work: func(A, B) -> result.Result<Prepared<T>>) -> Action<A, B, T>
+export let use_action = func<A, B, T>(work: func(A, B) -> result.Result<T>) -> Action<A, B, T>
+.NotThreadSafe export const StreamObserver = class (
+  export let start: func() -> void = new func() {}
+  export let publish: func() -> void = new func() {}
+  export let fail: func(error.PortableError) -> void = new func(problem: error.PortableError) {}
+  export let cancel: func() -> void = new func() {}
+  export override const to_string = func -> string
+export let active_stream: StreamObserver? = nil
+.NotThreadSafe export const Live = class<T> (
+  export last state: Signal<RemoteState<T>> = new(RemoteState<T>.Loading)
+  export last source: StreamObserver
+  export const init = func(stream: channels.Receiver<T>, source: StreamObserver)
+  export const poll = func -> bool
+  export const is_closed = func -> bool
+  export const cancel = func
+  export const close = func
+  export override const to_string = func -> string
+export let use_live = func<T>(work: func() -> channels.Receiver<T>) -> Live<T>
 .NotThreadSafe export const Component = class (
+  export let setup_once: bool = false
+  export let mount_signature: string = ""
+  export let mount_sources: build.Source? = nil
+  export let keyed_children: bool = false
+  export let observers: List<Observer> = new
   export let subscription: Subscription? = nil
   export let children: List<Component> = new
+  export let pending_mount: bool = false
+  export let parent: Component? = nil
+  export let descendants_dirty: bool = false
+  export let position: int = -1
   export let owner: Root? = nil
   export let dirty: bool = false
   export let view: View? = nil
@@ -12290,17 +12499,21 @@ export let with_equality = func<T>(initial: T, same: func(T, T) -> bool) -> Stat
   export let rendered_pass: uint64 = 0
   export let mount_actions: List<(func(Root) -> void)> = new
   export let unmount_actions: List<(func() -> void)> = new
+  export let cleanups: List<(func() -> void)> = new
   export const init = func(render_view: func() -> View, attach: func(Component) -> Subscription)
   export const generation = func -> uint64
   export const is_mounted = func -> bool
   export const render_count = func -> int64
   export const current_view = func -> View?
   export const invalidate = func
-  export const render_now = func -> View
+  export const render_now = func(journal: Journal) -> View
+  export const release_observers = func
   export const attach_to = func(root: Root)
+  export const discard_setup = func
   export const detach = func
   export override const to_string = func -> string
 export let component = func<T>(state: State<T>, render: func(T) -> View) -> Component
+export let setup = func(body: func() -> View) -> Component
 export let slot = func(child: Component) -> View
 export const RenderFailure = enum (Invalid(Diagnostic), Fault(Error))
 export const RootEvent = enum (InputOverflow(uint32))
@@ -12346,6 +12559,8 @@ export let Host = interface (
   export last old_views: List<View?> = new
   export last attached: List<Component> = new
   export last removed: List<Component> = new
+  export const on_settle = func(change: func(bool) -> void)
+  export const settle = func(committed: bool)
   export const rendering = func(node: Component)
   export const moved = func(child: Component) -> bool
   export const roll_back = func
@@ -12364,6 +12579,7 @@ export let Host = interface (
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
 .NotThreadSafe export const Root = class (
+  export let stream_loop: (func(Root) -> void)? = nil
   export const init = func(host: Host, handle: uint64, top: Component)
   export const on_render_failure = func(handler: func(RenderFailure) -> void)
   export const on_overflow = func(handler: func(RootEvent) -> void)
@@ -12460,6 +12676,7 @@ export let button = func(label: string, on_click: func(ui.ClickEvent) -> void) -
 export let submit_button = func(label: string) -> ui.View
 export let form = func(form: forms.Form, action: func() -> void, content: func(forms.FormState) -> ui.View) -> ui.Component
 export let list = func<T>(items: ui.State<frozen.FrozenList<T>>, key: func(T) -> string, item: func(T) -> ui.View) -> ui.Component
+export let projected_list = func<T>(items: ui.State<frozen.FrozenList<T>>, key: func(T) -> string, item: func(T) -> ui.View) -> ui.Component
 export let table = func(caption: string, columns: frozen.FrozenList<string>, rows: ui.State<frozen.FrozenList<TableRow>>) -> ui.Component
 export let dialog = func(id: string, title: string, open: ui.State<bool>, content: func() -> ui.View) -> ui.Component
 ```
@@ -12578,12 +12795,33 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export const open = func(target: string) -> result.Result<uint64>
   export const commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome>
   export const dispatch_click = func(root: ui.Root, handler: uint64, event: ui.ClickEvent) -> bool
+  export const dispatch_input = func(root: ui.Root, handler: uint64, value: string, checked: bool = false, composing: bool = false) -> bool
+  export const dispatch_change = func(root: ui.Root, handler: uint64, value: string, checked: bool) -> bool
   export const stats = func(root: uint64) -> ui.HostStats
   export const wait = func(root: ui.Root) -> bool
   export const resynchronize = func(root: ui.Root)
   export const reset = func(root: uint64)
   export const close = func(root: uint64)
   export override const to_string = func -> string
+```
+
+## `Std.Ui.RouteCodec`
+
+```text
+export const RouteCodec = module (
+export const encode = func(value: string, query: bool) -> string
+export const segments = func(path: string) -> List<string>
+export const query = func(path: string, name: string) -> string?
+export const read_string = func(text: string) -> string?
+export const read_bool = func(text: string) -> bool?
+export const read_int8 = func(text: string) -> int8?
+export const read_int16 = func(text: string) -> int16?
+export const read_int32 = func(text: string) -> int32?
+export const read_int64 = func(text: string) -> int64?
+export const read_uint8 = func(text: string) -> uint8?
+export const read_uint16 = func(text: string) -> uint16?
+export const read_uint32 = func(text: string) -> uint32?
+export const read_uint64 = func(text: string) -> uint64?
 ```
 
 ## `Std.Ui.Routing`
@@ -12608,6 +12846,15 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export override const to_string = func -> string
   export override const equals = func(other: class) -> bool
   export override const hash_code = func -> uint32
+  export override const to_string = func -> string
+.NotThreadSafe export const PageRouter = class<T> (
+  export last page: ui.Signal<T?>
+  export const init = func(parse_page: func(string) -> T?, page_path: func(T) -> string)
+  export const attach = func(root: ui.Root)
+  export const close = func
+  export const navigate = func(next: T)
+  export const replace = func(next: T)
+  export const link = func(destination: T) -> ui.Url
   export override const to_string = func -> string
 .NotThreadSafe export const Router = class (
   export last location: ui.State<Location>
@@ -12672,4 +12919,5 @@ export let email = func(message: string) -> func(string) -> result.Result<string
   export const stats = func(root: uint64) -> ui.HostStats
   export override const to_string = func -> string
 export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root>
+  or func(selector: string, component: func() -> ui.View, tasks: scopes.Scope) -> result.Result<ui.Root>
 ```

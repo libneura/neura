@@ -1643,6 +1643,21 @@ FunctionOrigin Converter::entry_point() const {
             .with_code("E0803");
     }
     if (candidates.size() > 1) {
+        // A server or desktop build adds the endpoint dispatcher as its entry
+        // point (FullStack.md); its span is the first .Endpoint tag.
+        const auto generated = std::ranges::find_if(candidates, [&](SymbolId id) {
+            return symbol(symbol(id).owner).name == "$endpoint_adapter";
+        });
+        if (generated != candidates.end()) {
+            const auto own = *std::ranges::find_if(candidates, [&](SymbolId id) { return id != *generated; });
+            throw Diagnostic(symbol(own).span, "the program has more than one entry point")
+                .with_code("E0804")
+                .label("this main is a second entry point")
+                .label(symbol(*generated).span, "the build generates the endpoint dispatcher as the entry point here")
+                .note("a server or desktop build with endpoints runs the generated dispatcher's main")
+                .help("remove ':Program.Entry' and main from '" + symbol(symbol(own).owner).name +
+                      "', or build it as a separate target");
+        }
         throw Diagnostic(symbol(candidates[1]).span, "the program has more than one entry point").with_code("E0804");
     }
     const auto main = candidates.front();

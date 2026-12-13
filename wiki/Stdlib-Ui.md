@@ -428,16 +428,16 @@ The following public declarations are taken from the module source; each links t
   Unmounts the component tree and closes the root on the host.
 - **Ui.Root** · [`export const stats = func -> RootStats`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2678)
   The root's counts.
-- **Ui.Root** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2867)
+- **Ui.Root** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2872)
   `Root(open)`, `Root(faulted)` or `Root(closed)`.
-- **Ui** · [`export const Wake = enum (  Events,  Completed(uint64),   Idle )`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2931)
+- **Ui** · [`export const Wake = enum (  Events,  Completed(uint64),   Idle )`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2936)
   What a root's `TaskHost.wait_with` saw first.
-- **Ui** · [`export let TaskHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2948)
+- **Ui** · [`export let TaskHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2953)
   A host that can wait for its own events and for command completions together. A root run by `Std.Ui.Commands.run`, with commands in flight and no event queued, calls `wait_with` instead of `wait`. The host returns `Events` after posting events, or `Completed` with a ticket it received from `completions`, whichever comes first; or `Idle` when it will post nothing until a command completes. A host may open a scope of its own for the wait, for example to race a cancellable host request against the channel, as long as every task it starts has finished when `wait_with` returns.
-- **Ui** · [`export let HistoryHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2955)
+- **Ui** · [`export let HistoryHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2960)
   A host that keeps the history of a document: the router reads and changes the location through it. Paths are absolute (`/parts/7`). The host reports a navigation the program did not make with `root.post_navigation(path)`.
-- **Ui** · [`export let FocusHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2967)
+- **Ui** · [`export let FocusHost = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2972)
   A host that can move the keyboard focus to an element of a root, named by its `id`.
-- **Ui** · [`export let mount = func(host: Host, target: string, top: Component) -> result.Result<Root>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2974)
+- **Ui** · [`export let mount = func(host: Host, target: string, top: Component) -> result.Result<Root>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui.nra#L2979)
   Opens a root on `target` of `host`, renders `top` and commits it. `Err` when the host refuses the target (a second root on one element, more than U-9 roots) or `top` is mounted.
 <!-- END SOURCE API -->

@@ -95,11 +95,12 @@ export const PartsApi = module (
 | Rule | |
 | --- | --- |
 | Targets | `.Server(base: string, version: integer = 1)` applies to a module; `.Endpoint(route: string)` to a function of a `.Server` module, and nowhere else (a new diagnostic). |
-| Method | One of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`. `GET` and `HEAD` endpoints are queries: they may be cached, retried and fetched ahead, and they must not write: a body that can reach a `sql` island whose statement writes is a new diagnostic. SQL passed to `Std.Data.Sql` as text is not read by the compiler, so this rule does not cover it. Every other method is an action, which is never retried on its own. |
+| Method | One of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`. `GET` and `HEAD` endpoints are queries: they may be cached, retried and fetched ahead, and they must not write: a body that can reach a `sql` island whose statement writes, or a raw `execute` of `Std.Data.Sql`, is a new diagnostic ([E1043](../diagnostics/E1043.md)). The check is early and conservative: a call through a function value reaches every function value of its type, wherever it was made or stored. It does not read SQL text given to a query entry point such as `query_page`; the server host enforces the rule at run time by giving a `GET` or `HEAD` request read-only SQL connections ([Sql](../runtime/Sql.md#read-only-requests)). Every other method is an action, which is never retried on its own. |
 | Streams | An endpoint whose result is a `Std.Concurrent.Channel.Receiver<T>` is a stream of `T` values, which must be transferable ([Concurrency](Concurrency.md#6-channels-and-select)). A stream needs a server that keeps a request open, which the [isolation milestone](#platform-milestones) provides. |
 | Context | The first parameter may be an `app.RequestContext`: the request, its principal, and the host services of today's `app.Context` (`sql_pool`, `config`, `log`). It is never part of the wire. |
 | Binding | Every other parameter binds by name: from a path hole `{name}` first, then from the query for `GET`, `HEAD` and `DELETE`, else from the body. A path hole that names no parameter, a path or query parameter whose type is not `bool`, a fixed-width integer or `string`, and two endpoints of one module with the same method and path shape are errors at the tag. |
-| Result | `Result<T>`, or a `Receiver<T>` for a stream. `T` has a wire schema: the types of the [contract design](../design/Components030.md#contracts) (`bool`, fixed-width integers, `float64`, `string`, records, enums, optional record fields, `FrozenList`), acyclic. |
+| Routing | A request goes to the endpoint of its method whose path matches, and a hole matches any nonempty segment whatever its parameter type; a value the type refuses is a 400, not a reason to try another endpoint. When one path can match two endpoints, the more specific one wins: it has a literal segment wherever the other has one, with the same text, and a literal where the other has a hole, so `GET /parts/search` wins over `GET /parts/{id}`. Two endpoints that can match one path when neither is more specific, such as `GET /{a}/x` and `GET /y/{b}` (both match `/y/x`), are an error ([E1040](../diagnostics/E1040.md)) that names both and the path. |
+| Result | `Result<T>`, or a `Receiver<T>` for a stream. `T` has a wire schema: the types of the [contract design](../design/Components030.md#contracts) (`bool`, fixed-width integers, `float64`, `string`, records, enums, optional record fields, `FrozenList`), acyclic. A `FrozenList` crosses an endpoint with at most 10,000 items: a longer one fails to encode, which the server answers with 500, and a `sql` island whose literal `limit:` exceeds 10,000 and whose value is the endpoint's result is an error ([E1041](../diagnostics/E1041.md)). The JSON Schema of the list says `maxItems: 10000`. |
 | Headers and cookies | Read from `context.request`. They do not appear as parameters, so the browser's signature of an endpoint says only what the program passes. |
 
 An expected refusal is a variant of the result, as `Restock.NotFound` is, so the browser can match it like any
@@ -120,7 +121,7 @@ export const restock = func(id: int64, amount: int32) -> Result<Restock>;
 | Rule | |
 | --- | --- |
 | Context | The leading `app.RequestContext` parameter is dropped. |
-| Failure | The type stays `Result<T>`; the set of `Err` values widens. A browser call can also fail with an `Io` error of kind `TimedOut`, `ConnectionRefused`, `ConnectionReset` or `Cancelled` (the calling component unmounted), or a `Custom` error whose code names a server failure, a version mismatch, or an action whose outcome is unknown because the connection ended after the request was sent ([Error](Stdlib.md#63-error)). Only a query is ever retried; an action never is. |
+| Failure | The type stays `Result<T>`; the set of `Err` values widens. A stream's result `Receiver<T>` becomes `Result<Receiver<T>>` in the browser: a standalone call reads the whole response, and a failed request, a failed response or a record that does not decode is an `Err`, never a stream that looks complete. Through `ui.use_live` the same failures set the hook's state to `Failed`. A browser call can also fail with an `Io` error of kind `TimedOut`, `ConnectionRefused`, `ConnectionReset` or `Cancelled` (the calling component unmounted), or a `Custom` error whose code names a server failure, a version mismatch, or an action whose outcome is unknown because the connection ended after the request was sent ([Error](Stdlib.md#63-error)). Only a query is ever retried; an action never is. |
 | What the web image may not contain | An endpoint body; the text of a `sql` island; any function, constant or import reached only from them. The web image is then checked by [E1027](../diagnostics/E1027.md) as today, so a body that survived would be refused by its `sql` or `app` services. |
 | Server-only types | `app.RequestContext`, `sql.Pool`, `sql.Connection`, `sql.Transaction`, and any type whose module needs a capability group the web target cannot have, may appear in no signature the web target keeps. A new diagnostic at the type. |
 | Secrets | A field or class tagged `.Sensitive` may not be part of an endpoint's result or parameters, at any depth. A new diagnostic at the field, naming the endpoint. |
@@ -404,9 +405,17 @@ on this channel. The host still checks the registry and window origin.
 
 ### Checking a contract
 
-`neura contracts --project <directory> --openapi -o api.json` exports OpenAPI 3.1 and updates
-`contracts.lock`. Omit `-o` to print the description. Use `--check` in CI to require an exact lock.
-A project server build checks compatibility with an existing lock. Newly optional record fields are
+A project build of a server, fullstack or desktop target whose program has endpoints requires
+`contracts.lock` at the project root: when it is missing the build fails with
+[E1042](../diagnostics/E1042.md) and names the command that creates it. `neura build --project <directory>
+--target <name> --update-lock` creates or replaces it together with `neura.lock`, after checking the new
+contracts against the old lock, so `--update-lock` cannot accept a breaking change either. Check the lock in.
+Desktop `.Bridge` operations are pinned in the same lock.
+
+`neura contracts --project <directory>` prints the contracts and writes nothing; `--write` replaces
+`contracts.lock` after the same check, `--openapi` prints OpenAPI 3.1 and `-o api.json` writes it. Given
+source files instead of a project, the lock is the one beside the first file, which only `--write` creates.
+Use `--check` in CI to require an exact lock. A malformed lock is E1042 and names the entry and key. Newly optional record fields are
 compatible. Removing a field or changing an endpoint's method, path, policy, binding or result needs a
 higher module version ([E1042](../diagnostics/E1042.md)). A build of a shared `.nir` retains the
 original declarations. To inspect the projection, use `neura emit-ir --app-target=web --no-optimize`
@@ -563,6 +572,43 @@ two additional text cells under the literal B-W9 comparison, with equal non-text
 11. **A web target imports a `.Server` module across packages** and receives its signatures, so endpoint
     bodies can use the server's own modules. Alternative: require `.Server` modules in a shared package whose
     bodies use only that package and `Std`.
+
+## Departures from the proposal
+
+The proposal as first written asked for the following, and this branch does not deliver it or does it
+differently.
+
+1. **Run-time string-pattern routing was to be retired and is kept.** `routing.Router()` and
+   `Router.add(pattern, make)` of `Std.Ui.Routing` (`stdlib/std/ui/routing.nra`) still add a route by a
+   pattern string at run time, with the trap on an invalid or ambiguous pattern. The typed page table is
+   added beside it.
+2. **`ui.component` and `ui.slot` were to be replaced and are kept.** `ui.component<T>(state, render)` and
+   `ui.slot(child)` remain in `Std.Ui` (`stdlib/std/ui.nra`). The `.Component` tag is added beside them.
+3. **The in-process test application is not implemented.** Nothing runs a server and components together on
+   the model host. A component is tested on `Std.Ui.ModelHost`, and an endpoint through the server host or
+   a browser.
+4. **`.Auth` does not make `context.principal` non-optional.** `RequestContext.principal` is always a
+   `string` (`stdlib/std/app.nra`), empty for an open endpoint. A body under `.Auth` can rely on the host
+   having refused an anonymous request, but the type does not say so.
+5. **A query is retried once, and an action is never sent again.** The proposal said only that a query is
+   retried. `Std.Net.EndpointClient.exchange` (`stdlib/std/net/endpoint-client.nra`) sends a `GET` or `HEAD`
+   a second time, once, after 100 ms, when the first attempt failed with a timeout, a refused or reset
+   connection, an unknown outcome or a busy or unprocessed answer, or when the status was 502, 503 or 504.
+   With `Retry-After` of a single digit from 0 to 5 it waits that many seconds, and with any other value it
+   does not retry. Any other method is sent once: a timed-out action fails with the custom error
+   `http.OutcomeUnknown`, and a lost reply refreshes the observers without submitting the action again
+   (`stdlib/std/net/endpoint-tasks.nra`). `hosts/web/fetch.mjs` retries nothing.
+6. **Running the same queries on SQLite and PostgreSQL is not demonstrated.** Phase 4's check asked for it.
+   `tests/server/sql_islands.py` builds the program against PostgreSQL and compares the emitted SQL
+   description with the SQLite one, but no test runs a query on both databases and compares the results.
+7. **A `.nir` input is a trusted toolchain input.** `neura build x.nir` skips lowering, where the checks on
+   endpoints run (for example the write check of a query, E1043, in `src/neura-ir/lowering.cpp`). A `.nir`
+   without the `sql.write` attribute, with renamed route codecs, or carrying a `$endpoint_adapter` module is
+   not checked again for those properties; only the NeuraIR verifier runs.
+8. **Streams have no concurrency cap of their own.** An endpoint that returns a stream holds one worker of
+   the server host until it ends or reaches the request deadline. The limits are the host's `--max-workers`
+   and, for HTTP/2, `--max-streams` per connection. No limit applies to one client or principal, so a client
+   can occupy every worker with open streams ([ServerHost](../runtime/ServerHost.md)).
 
 ## Deferred
 

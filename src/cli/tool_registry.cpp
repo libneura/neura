@@ -295,7 +295,7 @@ const char* usage_text() {
            "       neura fmt [--check | --write] [--stdin --stdin-filepath <file>] <file.nra>...\n"
            "       neura capabilities --json\n"
            "       neura rename [-I source-root] <file.nra> <line>:<column> <new-name>\n"
-           "       neura contracts --openapi [--project neura.toml] [--check] [-o file] [<file.nra>...]\n"
+           "       neura contracts [--openapi] [--project neura.toml] [--check | --write] [-o file] [<file.nra>...]\n"
            "       neura check [-I source-root] [--task-safety | --fix | --show-derived[=Name]] <file.nra>...\n"
            "       neura check --fix --syntax-only [--dry-run] [--fix-only=CODE,...] --stdin-filepath <name>\n"
            "       neura prove [-I source-root] [--proof-fuel N] <file.nra>... | <file.nir>\n"

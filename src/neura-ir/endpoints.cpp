@@ -27,42 +27,115 @@ std::string_view endpoint_projection(const IrProgram& program) {
     return {};
 }
 
+namespace {
+
+// Two function-value types can describe the same value. A type parameter
+// stands for any type: a generic body can call a closure it was handed.
+bool compatible(const IrType& a, const IrType& b) {
+    if (a.kind == TypeKind::TypeParameter || b.kind == TypeKind::TypeParameter) return true;
+    if (a.kind != b.kind || a.symbol != b.symbol || a.arguments.size() != b.arguments.size()) return false;
+    if (a.symbol == no_symbol && a.kind != TypeKind::Callable && a.name != b.name) return false;
+    for (std::size_t i = 0; i < a.arguments.size(); ++i)
+        if (!compatible(a.arguments[i], b.arguments[i])) return false;
+    return true;
+}
+
+// The raw statement entry points of Std.Data.Sql. A statement's text is not
+// checked, so running any statement through them counts as a write. The
+// query entry points (query_one, query_page, open_cursor) do not.
+bool raw_write(const IrProgram& program, SymbolId id) {
+    const auto& fn = program.symbols[id];
+    if (fn.kind != SymbolKind::Function || (fn.name != "execute" && fn.name != "execute_values")) return false;
+    if (fn.owner == no_symbol) return false;
+    const auto& owner = program.symbols[fn.owner];
+    if (owner.name != "Pool" && owner.name != "Connection" && owner.name != "Transaction") return false;
+    const auto file = source_file(program, id);
+    return file != no_symbol && program.symbols[file].library_path == "std/data/sql.nra";
+}
+
+struct WriteEdge {
+    SymbolId target;
+    Span at;
+    bool through_value = false;
+};
+
+} // namespace
+
+// E1043 is an early, conservative check. The host also runs every GET and
+// HEAD request on read-only SQL leases (docs/runtime/ServerHost.md).
 void check_query_writes(const IrProgram& program, const std::vector<Endpoint>& endpoints) {
-    if (std::ranges::none_of(program.symbols, [](const auto& s) { return has_attribute(s, AttributeId::SqlWrite); }))
-        return;
     // Follow references as well as calls: taking the address of a writer
     // and passing it to another function must not defeat the check.
     DispatchTargets dispatch(program);
-    std::vector<std::vector<SymbolId>> edges(program.symbols.size());
+    std::vector<std::vector<WriteEdge>> edges(program.symbols.size());
+    // A function value can be called wherever it can be read: from a global,
+    // a field, a collection element, a captured variable, or a caller it was
+    // returned or passed to. So a call through a function value can run every
+    // function value of the same type, wherever it was made. One that is
+    // assigned to a place or a binding also matches a call whose type has a
+    // type parameter, as in a generic container of callbacks.
+    struct Stored {
+        IrType type;
+        SymbolId invoke;
+        bool kept;
+    };
+    std::vector<Stored> stored;
+    std::set<const IrNode*> direct, assigned;
+    std::vector<std::pair<SymbolId, const IrNode*>> value_calls;
+    // A local that a closure captures lives on in that closure.
+    std::set<SymbolId> captured;
+    const auto captures = [&](const auto& self, const auto& region) -> void {
+        for (const auto& node : region) {
+            if (node.op == IrOp::MakeClosure)
+                for (const auto& input : node.operands)
+                    if (input.op == IrOp::Load && input.symbol != no_symbol &&
+                        program.symbols[input.symbol].kind == SymbolKind::Local) captured.insert(input.symbol);
+            self(self, node.operands);
+            self(self, node.body);
+            self(self, node.alternative);
+        }
+    };
+    for (const auto& body : program.bodies) captures(captures, body.instructions);
     for (const auto& body : program.bodies) {
         const auto visit = [&](const auto& self, const auto& region, SymbolId from) -> void {
             auto& outgoing = edges[from];
             for (const auto& node : region) {
-                if (node.symbol != no_symbol) outgoing.push_back(node.symbol);
+                if (node.symbol != no_symbol) outgoing.push_back({node.symbol, node.span});
                 if (node.op == IrOp::VirtualCall)
-                    for (auto callee : dispatch.of(node)) outgoing.push_back(callee);
+                    for (auto callee : dispatch.of(node)) outgoing.push_back({callee, node.span});
                 // A function value names the constructor of its layout.
                 // Its executable body is the layout's $invoke method.
                 if (node.op == IrOp::MakeClosure && node.symbol != no_symbol)
                     for (auto invoke : dispatch.declared(program.symbols[node.symbol].owner, "$invoke"))
-                        outgoing.push_back(invoke);
+                        outgoing.push_back({invoke, node.span});
+                if ((node.op == IrOp::CallClosure || node.op == IrOp::Spawn) && !node.operands.empty())
+                    value_calls.emplace_back(from, &node);
+                // A lambda called where it is written runs only there.
+                if (node.op == IrOp::CallClosure && !node.operands.empty()) direct.insert(&node.operands.front());
+                if (node.op == IrOp::Store ||
+                    (node.op == IrOp::Initialize && node.symbol != no_symbol &&
+                     (program.symbols[node.symbol].kind != SymbolKind::Local || captured.contains(node.symbol))))
+                    for (const auto& value : node.operands) assigned.insert(&value);
+                if (node.op == IrOp::MakeClosure && node.symbol != no_symbol && !direct.contains(&node))
+                    for (auto invoke : dispatch.declared(program.symbols[node.symbol].owner, "$invoke"))
+                        stored.push_back({node.type, invoke, assigned.contains(&node)});
                 if (node.op == IrOp::Allocate) {
                     // Construction also executes field initializers and
                     // implicit base constructors, including inherited ones.
                     std::set<SymbolId> seen;
                     for (auto cls = node.type.symbol; cls != no_symbol && seen.insert(cls).second;
                          cls = program.symbols[cls].base) {
-                        outgoing.push_back(cls);
+                        outgoing.push_back({cls, node.span});
                         if (cls != node.type.symbol)
                             for (auto ctor : dispatch.declared(cls, "init"))
-                                if (program.symbols[ctor].parameters.empty()) outgoing.push_back(ctor);
+                                if (program.symbols[ctor].parameters.empty()) outgoing.push_back({ctor, node.span});
                     }
                 }
                 if (!node.operands.empty() && (node.op == IrOp::ValueEquals || node.op == IrOp::ValueText ||
                                                node.op == IrOp::ValueHash)) {
                     bool deferred = false;
                     for (auto callee : dispatch.value_members(node.operands.front().type, node.op, deferred))
-                        outgoing.push_back(callee);
+                        outgoing.push_back({callee, node.span});
                 }
                 // Keep a global callback's initializer reachable through a
                 // load of that binding, without importing every sibling.
@@ -76,20 +149,44 @@ void check_query_writes(const IrProgram& program, const std::vector<Endpoint>& e
         };
         visit(visit, body.instructions, body.owner);
     }
-    std::set<SymbolId> visited;
+    for (const auto& [from, call] : value_calls)
+        for (const auto& value : stored)
+            if (value.kept ? compatible(call->operands.front().type, value.type)
+                           : call->operands.front().type == value.type)
+                edges[from].push_back({value.invoke, call->span, true});
+    // Each query is searched on its own, so the path that reaches a write
+    // can name the call through a function value that led there.
     for (const auto& ep : endpoints) {
         if (!ep.query()) continue;
+        std::map<SymbolId, std::pair<SymbolId, const WriteEdge*>> parent;
         std::vector<SymbolId> pending{ep.function};
-        if (ep.validator != no_symbol) pending.push_back(ep.validator);
+        parent.emplace(ep.function, std::pair{no_symbol, nullptr});
+        if (ep.validator != no_symbol && parent.emplace(ep.validator, std::pair{no_symbol, nullptr}).second)
+            pending.push_back(ep.validator);
         while (!pending.empty()) {
             const auto id = pending.back();
             pending.pop_back();
-            if (!visited.insert(id).second) continue;
-            if (const auto* write = find_attribute(program.symbols[id], AttributeId::SqlWrite))
-                throw Diagnostic(*tag_span(program.symbols[ep.function], TagId::Endpoint),
-                    ep.method + " query '" + program.symbols[ep.function].name + "' can write through a SQL island")
-                    .with_code("E1043").label(write->value.span, "the reachable statement writes here");
-            pending.insert(pending.end(), edges[id].begin(), edges[id].end());
+            const auto* write = find_attribute(program.symbols[id], AttributeId::SqlWrite);
+            const auto* via = parent.at(id).second;
+            if (write || (raw_write(program, id) && via)) {
+                const auto& fn = program.symbols[ep.function];
+                Diagnostic problem(*tag_span(fn, TagId::Endpoint), write
+                    ? ep.method + " query '" + fn.name + "' can write through a SQL island"
+                    : ep.method + " query '" + fn.name + "' can write through " + program.symbols[program.symbols[id].owner].name +
+                      "." + program.symbols[id].name);
+                problem.with_code("E1043");
+                if (write) problem.label(write->value.span, "the reachable statement writes here");
+                else problem.label(via->at, "this runs a statement, which can write");
+                // Name the call through a function value nearest the query.
+                const WriteEdge* value_call = nullptr;
+                for (auto at = id; at != no_symbol; at = parent.at(at).first)
+                    if (const auto* edge = parent.at(at).second; edge && edge->through_value) value_call = edge;
+                if (value_call)
+                    problem.label(value_call->at, "a call through a function value can run a stored function that writes");
+                throw problem;
+            }
+            for (const auto& edge : edges[id])
+                if (parent.emplace(edge.target, std::pair{id, &edge}).second) pending.push_back(edge.target);
         }
     }
 }
@@ -146,25 +243,34 @@ std::string client(const IrProgram& program, const Endpoint& ep, bool hooks) {
         << fields.str();
     if (ep.query()) out << "Client.observe(" << endpoint_name(id) << ");\n";
     if (ep.stream) {
+        // A live hook opens an incremental reader in its component. Its
+        // failures reach the hook's state through the stream observer.
         out << "last url = " << path << query << ";\n"
             << "return CodecResult<" << result_type << ">.Ok(Streams.stream<" << value_type << ">("
             << quote(ep.method) << ", url, " << quote(ep.version) << ", CodecJson.Object(fields), "
             << endpoint_name(id) << ", " << codec(id, count) << ".decode";
+        std::string invalidate;
         if (!ep.invalidates.empty()) {
-            out << ", new func() {\n";
-            for (const auto target : ep.invalidates) out << "Client.invalidate(" << endpoint_name(target) << ");\n";
-            out << "}";
+            invalidate = ", new func() {\n";
+            for (const auto target : ep.invalidates) invalidate += "Client.invalidate(" + endpoint_name(target) + ");\n";
+            invalidate += "}";
         }
-        out << ")); };\n"
-            << "let invoke" << id << " = func(" << signature.str() << ") -> " << result_type << " {\n"
-            << "match (open" << id << "(" << arguments << ")) { CodecResult.Ok(stream) => { return stream; }, "
-            << "CodecResult.Err(_) => {}, }\n"
-            << "const (sender, receiver, closer) = Channel.open<" << value_type << ">(0); "
-            << "closer.close(); return receiver; };\n";
-        if (hooks && count)
+        out << invalidate << ")); };\n";
+        // A standalone call reads the whole response. Its failures widen
+        // into the result: a request, transport or decoding failure is an
+        // Err, never a stream that looks complete.
+        out << "let invoke" << id << " = func(" << signature.str() << ") -> CodecResult<" << result_type
+            << "> {\nlast fields: List<(string, CodecJson)> = new;\n" << fields.str();
+        if (ep.query()) out << "Client.observe(" << endpoint_name(id) << ");\n";
+        out << "last url = " << path << query << ";\n"
+            << "return Streams.fetch_all<" << value_type << ">(" << quote(ep.method) << ", url, " << quote(ep.version)
+            << ", CodecJson.Object(fields), " << endpoint_name(id) << ", " << codec(id, count) << ".decode"
+            << invalidate << "); };\n";
+        if (hooks)
             out << "let live" << id << " = func(" << signature.str() << ") -> UiApi.Live<" << value_type
-                << "> => UiApi.use_live<" << value_type << ">(new func() -> " << result_type << " => invoke"
-                << id << "(" << arguments << "));\n";
+                << "> => UiApi.use_live<" << value_type << ">(new func() -> " << result_type << " => match (open"
+                << id << "(" << arguments << ")) { CodecResult.Ok(stream) => stream, "
+                << "CodecResult.Err(problem) => Streams.failed<" << value_type << ">(problem), });\n";
         return out.str();
     }
     if (prepared) {
@@ -470,10 +576,26 @@ void partition_web(IrProgram& program, const std::vector<Endpoint>& endpoints, S
         return path == "std/app.nra" || path == "std/data/sql.nra" || path == "std/desktop.nra" ||
                path.starts_with("std/fs/") || path.starts_with("std/net/socket") || path.starts_with("std/net/tls");
     };
-    const auto check_type = [&](const auto& self, const IrType& type, const Span& at) -> void {
+    // Name what the web build reached. A SQL island lowers to a generated
+    // closure whose parameter is the pool, at the island's span.
+    const auto describe_site = [&](SymbolId id, const IrType& type) {
+        auto owner = id;
+        while (owner != no_symbol && symbols[owner].kind != SymbolKind::Class && symbols[owner].kind != SymbolKind::Module &&
+               symbols[owner].kind != SymbolKind::File) owner = symbols[owner].owner;
+        const bool generated = owner != no_symbol && symbols[owner].name.starts_with('$');
+        const auto file = source_file(program, type.symbol);
+        if (generated && file != no_symbol && symbols[file].library_path == "std/data/sql.nra")
+            return std::string("the web build reaches a SQL island, which runs only on the server");
+        const auto& s = symbols[id];
+        const auto what = s.kind == SymbolKind::Parameter ? "parameter" : s.kind == SymbolKind::Field ? "field" : "function";
+        return "the web build reaches " + std::string(what) + " '" + s.name + "', whose type uses server-only type '" +
+               type.name + "'";
+    };
+    const auto check_type = [&](const auto& self, const IrType& type, SymbolId id) -> void {
         if (forbidden(type.symbol))
-            throw Diagnostic(at, "server-only type '" + type.name + "' cannot appear in a web signature").with_code("E1046");
-        for (const auto& arg : type.arguments) self(self, arg, at);
+            throw Diagnostic(symbols[id].span, describe_site(id, type)).with_code("E1046")
+                .help("keep server code behind an endpoint; browser code may call only endpoints and shared code");
+        for (const auto& arg : type.arguments) self(self, arg, id);
     };
     // This also checks ordinary web targets with no server import.
     if (services.empty()) {
@@ -482,7 +604,7 @@ void partition_web(IrProgram& program, const std::vector<Endpoint>& endpoints, S
             const auto file = source_file(program, id);
             if (file != no_symbol && symbols[file].library_path.empty() &&
                 (s.kind == SymbolKind::Function || s.kind == SymbolKind::Parameter || s.kind == SymbolKind::Field))
-                check_type(check_type, s.type, s.span);
+                check_type(check_type, s.type, id);
         }
         return;
     }
@@ -545,7 +667,7 @@ void partition_web(IrProgram& program, const std::vector<Endpoint>& endpoints, S
         if (file != no_symbol && !service_files.contains(file)) include(file);
         if (file != no_symbol && symbols[file].library_path.empty() &&
             (s.kind == SymbolKind::Function || s.kind == SymbolKind::Parameter || s.kind == SymbolKind::Field))
-            check_type(check_type, s.type, s.span);
+            check_type(check_type, s.type, id);
         include(s.base);
         include(s.overrides);
         include(s.overload_group);

@@ -157,7 +157,7 @@ void Lowering::prepare_endpoints() {
         const auto path = route.substr(space + 1);
         const auto shape = endpoint_path(path, at, &ep.holes);
         ep.path = (base == "/" ? "" : base) + path;
-        const auto key = ep.bridge + " " + ep.method + " " + (base == "/" ? "" : base) + shape;
+        const auto key = (ep.bridge.empty() ? "" : ep.bridge + " ") + ep.method + " " + (base == "/" ? "" : base) + shape;
         if (const auto [other, added] = routes.emplace(key, at); !added)
             throw Diagnostic(at, "duplicate endpoint method and path shape '" + key + "'")
                 .with_code("E1040").label(other->second, "first declared here");
@@ -243,6 +243,67 @@ void Lowering::prepare_endpoints() {
             }
         }
         endpoints_.push_back(std::move(ep));
+    }
+    check_endpoint_ambiguity();
+}
+
+// The dispatcher tries the endpoints of a method in order of their number of
+// holes and takes the first whose path matches, comparing text only: a hole
+// matches any nonempty segment, whatever its parameter type, and a value its
+// type refuses is a 400, not a reason to try the next endpoint. So of two
+// patterns that one path can match, one must be more specific than the other
+// (FullStack.md, Routing an endpoint): it has a literal wherever the other has
+// a literal, and the same text there. Otherwise declaration order would decide.
+void Lowering::check_endpoint_ambiguity() {
+    const auto pattern = [&](const Endpoint& ep) {
+        route_patterns::Pattern result{*tag_span(symbol(ep.function), TagId::Endpoint), {}, {}, {}, {}};
+        if (ep.path == "/") return result;
+        for (std::size_t start = 1;;) {
+            const auto end = ep.path.find('/', start);
+            const auto part = ep.path.substr(start, end - start);
+            route_patterns::Segment segment{part};
+            if (part.starts_with('{')) {
+                // Typed as text, as the dispatcher compares it.
+                segment.field = result.fields.size();
+                result.fields.push_back({part.substr(1, part.size() - 2), string_type, false});
+            }
+            result.path.push_back(std::move(segment));
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        return result;
+    };
+    const auto narrower = [](const route_patterns::Pattern& a, const route_patterns::Pattern& b) {
+        for (std::size_t i = 0; i < a.path.size(); ++i)
+            if (b.path[i].field == no_symbol && a.path[i].field != no_symbol) return false;
+        return true;
+    };
+    std::vector<route_patterns::Pattern> patterns;
+    for (const auto& ep : endpoints_) patterns.push_back(pattern(ep));
+    for (std::size_t i = 0; i < endpoints_.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            const auto& a = endpoints_[i];
+            const auto& b = endpoints_[j];
+            if (!a.bridge.empty() || !b.bridge.empty() || a.method != b.method) continue;
+            if (!route_patterns::overlap(patterns[i], patterns[j]) || narrower(patterns[i], patterns[j]) ||
+                narrower(patterns[j], patterns[i])) continue;
+            std::string example;
+            for (std::size_t k = 0; k < patterns[i].path.size(); ++k) {
+                const auto& x = patterns[i].path[k];
+                const auto& y = patterns[j].path[k];
+                example += "/" + (x.field == no_symbol ? x.text : y.field == no_symbol ? y.text : std::string("x"));
+            }
+            const auto name = [&](const Endpoint& ep) {
+                return symbol(symbol(ep.function).owner).name + "." + symbol(ep.function).name;
+            };
+            throw Diagnostic(patterns[i].at, "endpoint '" + name(a) + "' (" + a.method + " " + a.path +
+                                                 ") and endpoint '" + name(b) + "' (" + b.method + " " + b.path +
+                                                 ") both match " + a.method + " " + example)
+                .with_code("E1040")
+                .label("neither path is more specific, so only declaration order would choose")
+                .label(patterns[j].at, "the other endpoint")
+                .help("give one path a literal segment where the other has a hole, or make the literals differ");
+        }
     }
 }
 
@@ -352,8 +413,12 @@ void Lowering::lower_endpoints() {
         const auto site = *tag_span(symbol(id), TagId::Endpoint);
         auto& params = symbol(id).parameters;
         if (ep.context) params.erase(params.begin());
+        const auto client = own_member(adapter, "invoke" + std::to_string(id));
+        // A stream's failures widen into its result in the browser: the call
+        // returns Result<Receiver<T>> (FullStack.md, Failure).
+        if (ep.stream) symbol(id).type = symbol(client).type;
         auto invoke = node(IrOp::Call, site, symbol(id).type);
-        invoke.symbol = own_member(adapter, "invoke" + std::to_string(id));
+        invoke.symbol = client;
         for (auto param : params) {
             auto load = node(IrOp::Load, site, symbol(param).type);
             load.symbol = param;
@@ -374,7 +439,7 @@ std::optional<IrNode> Lowering::endpoint_hook(const Expr& expr, SymbolId target,
     const auto& name = symbol(target).name;
     const bool action = name == "use_action";
     if (!action && name != "use_query" && name != "use_live") return std::nullopt;
-    if (!action && expr.operands.size() == 2) return std::nullopt;
+    if (name == "use_query" && expr.operands.size() == 2) return std::nullopt;
     const auto file = source_file(program_, target);
     if (file == no_symbol || symbol(file).library_path != "std/ui.nra") return std::nullopt;
     const auto hook = name.substr(4);

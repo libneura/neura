@@ -533,8 +533,13 @@ private:
             return literal(token.is("length") ? "int32" : "string", arg.column.nullable);
         }
         if (token.is("sum")) {
+            // Each engine's result type (docs/runtime/Sql.md, Checked types):
+            // SQLite sums integers as a 64-bit integer, PostgreSQL sums int4
+            // as int8 but int8 as numeric, which arrives as text.
             if (arg.column.type == "int32") return literal("int64", true);
+            if (arg.column.type == "int64" && schema_.sqlite) return literal("int64", true);
             if (arg.column.type == "float64") return literal("float64", true);
+            if (arg.column.type == "int64") return literal("string", true);
             invalid(token.span, "unsupported SQL sum operand '" + arg.column.type + "'");
         }
         arg.column.span = token.span;
@@ -736,13 +741,22 @@ private:
     }
 };
 
-fs::path manifest_of(const Span& site) {
+// A project build names its root, and only its manifest counts. A loose
+// source file looks in its directory and the ones above it, but not past
+// the root of the repository that holds it (a directory with .git), so an
+// unrelated neura.toml higher up never supplies a schema.
+fs::path manifest_of(const Span& site, const std::string& project_root) {
+    std::error_code error;
+    if (!project_root.empty()) {
+        const auto file = fs::absolute(path_from_text(project_root)) / "neura.toml";
+        if (fs::is_regular_file(file, error)) return file;
+        invalid(site, "a checked query needs SQL migrations in the project's neura.toml");
+    }
     auto directory = fs::absolute(path_from_text(site.file)).parent_path();
     for (;;) {
         const auto file = directory / "neura.toml";
-        std::error_code error;
         if (fs::is_regular_file(file, error)) return file;
-        if (directory == directory.root_path()) break;
+        if (directory == directory.root_path() || fs::exists(directory / ".git", error)) break;
         directory = directory.parent_path();
     }
     invalid(site, "a checked query needs a project with SQL migrations in neura.toml");
@@ -778,7 +792,7 @@ SqlCatalog::Project read_project(const fs::path& path) {
 
 SqlQuery SqlCatalog::check(const SqlSyntax& syntax, std::string pool) {
     const auto& span = syntax.body.span;
-    const auto manifest = manifest_of(span);
+    const auto manifest = manifest_of(span, project_root);
     const auto path = path_text(manifest);
     if (!projects.contains(path)) projects.emplace(path, read_project(manifest));
     auto& project = projects.at(path);

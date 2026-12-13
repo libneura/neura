@@ -37,6 +37,8 @@ struct SqlCatalog {
         std::map<std::string, Schema> schemas;
     };
     std::map<std::string, Project> projects;
+    // Set for a project build: the manifest is <root>/neura.toml.
+    std::string project_root;
     SqlQuery check(const SqlSyntax& syntax, std::string pool);
 };
 

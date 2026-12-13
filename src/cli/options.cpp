@@ -428,10 +428,16 @@ Options read_options(int argc, char** argv) {
             options.openapi = true;
         } else if (options.contracts && arg == "--check") {
             options.contracts_check = true;
+        } else if (options.contracts && arg == "--write") {
+            options.contracts_write = true;
         } else if (options.contracts && arg == "--project") {
             options.contracts_project = platform::path_from_utf8(next());
         } else if (builds && arg.starts_with("--contracts-lock=")) {
             options.contracts_lock = platform::path_from_utf8(arg.substr(17));
+        } else if (builds && arg == "--contracts-lock-update") {
+            options.contracts_lock_update = true;
+        } else if (builds && arg.starts_with("--project-root=")) {
+            options.project_root = fs::absolute(platform::path_from_utf8(arg.substr(15)));
         } else if (!options.contracts && arg.starts_with("--app-target=")) {
             options.application_target = arg.substr(13);
             if (options.application_target != "web" && options.application_target != "server" &&

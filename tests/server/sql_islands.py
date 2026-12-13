@@ -83,6 +83,15 @@ const probe = func(pool: sql.Pool, id: int64, code: string) {
     check("sql<string>(pool) { SELECT $quoted$}'{ignored}$quoted$ }", "not supported by SQLite")
     check("sql<int64>(pool) { SELECT a.id FROM parts a LEFT JOIN parts b ON a.id=b.id }")
     check("sql<int64>(pool) { SELECT b.id FROM parts a LEFT JOIN parts b ON a.id=b.id }", "nullable")
+    # SQLite sums a BIGINT column as a 64-bit integer; an empty table sums to NULL.
+    check("sql<int64?>(pool) { SELECT sum(id) FROM parts }")
+    check("sql<int64>(pool) { SELECT sum(id) FROM parts }", "nullable")
+    # An unterminated island names the construct that is still open.
+    for query, expected in [("sql<int64>(pool) { SELECT id FROM parts WHERE code = 'x }", "no closing quote"),
+                            ("sql<int64>(pool) { SELECT id FROM parts /* open }", "no closing '*/'")]:
+        probe.write_text(prefix + query + ";\n};\n")
+        output = run(neura, "check", probe, fails="E1045")
+        assert "unterminated SQL island" in output and expected in output, output
     migration = app / "server/migrations/0003_extension.sql"
     migration.write_text("CREATE VIEW popular AS SELECT code FROM parts;")
     check("sql<int64>(pool) { SELECT id FROM parts }", "view")
@@ -104,6 +113,9 @@ const probe = func(pool: sql.Pool, id: int64, code: string) {
     manifest.write_text(original.replace('"sqlite"', '"postgresql"'))
     check("sql<string>(pool) { SELECT $quoted$}'{ignored}$quoted$ }")
     check("sql<int64>(pool) { SELECT id / quantity FROM parts }")
+    # PostgreSQL sums a BIGINT column as numeric, which arrives as text.
+    check("sql<string?>(pool) { SELECT sum(id) FROM parts }")
+    check("sql<int64?>(pool) { SELECT sum(id) FROM parts }", "string")
     run(neura, "build", app / "console.nra", "-o", app / "postgres.nvr")
     postgres = json.loads((app / "postgres.nvr.sql.json").read_bytes())["main"]
     assert postgres != json.loads((app / "console.nvr.sql.json").read_bytes())["main"]
@@ -139,6 +151,94 @@ export const Main = module (
 );
 """)
         assert "can write" in run(neura, "check", probe, fails="E1043")
+    # A call through a function value reaches every function value of its
+    # type, and the raw execute entry points of Std.Data.Sql count as writes.
+    imports = "import Std.App as app;\n" + imports
+    delete = 'func(pool: sql.Pool) -> Result<int64> => sql(pool) { DELETE FROM parts }'
+    for declaration, members, expected in [
+        ("const noop = func(pool: sql.Pool) -> Result<int64> => Result<int64>.Ok(0);\n"
+         "let writer: func(sql.Pool) -> Result<int64> = noop;",
+         f""".[Endpoint("POST /arm"), Public]
+    export const arm = func() -> Result<int64> {{ writer = {delete}; return Result<int64>.Ok(0); }};
+    .[Endpoint("GET /"), Public]
+    export const write = func(context: app.RequestContext) -> Result<int64> => writer(context.sql_pool("main")?);""",
+         "a call through a function value"),
+        (f"let hooks: List<func(sql.Pool) -> Result<int64>> = new;\nhooks.append({delete});",
+         """.[Endpoint("GET /"), Public]
+    export const write = func(context: app.RequestContext) -> Result<int64> => hooks[0](context.sql_pool("main")?);""",
+         "a call through a function value"),
+        ("", """.[Endpoint("GET /{id}"), Public]
+    export const write = func(context: app.RequestContext, id: int64) -> Result<int64> =>
+        (context.sql_pool("main")?).execute("DELETE FROM parts WHERE id = $1", id);""",
+         "can write through Pool.execute"),
+    ]:
+        probe.write_text(imports + declaration + """
+.Server("/api")
+export const Main = module (
+    """ + members + """
+);
+""")
+        assert expected in run(neura, "check", probe, fails="E1043")
+    # Reading through a function value and through the raw query API builds,
+    # beside an action that writes through a closure.
+    probe.write_text(imports + """const count = func(pool: sql.Pool) -> Result<int64> => sql<int64>(pool) { SELECT count(*) FROM parts };
+let reader: func(sql.Pool) -> Result<int64> = count;
+.Server("/api")
+export const Main = module (
+    .[Endpoint("GET /"), Public]
+    export const read = func(context: app.RequestContext) -> Result<int64> {
+        last pool = context.sql_pool("main")?;
+        last rows = pool.query_page("SELECT id FROM parts", 10)?;
+        last first = (pool.query_one("SELECT count(*) AS n FROM parts")?).int64("n")?;
+        return Result<int64>.Ok(reader(pool)? + first + rows.size() as int64);
+    };
+    .[Endpoint("POST /"), Public]
+    export const clear = func(context: app.RequestContext) -> Result<int64> =>
+        sql.in_transaction<int64>(context.sql_pool("main")?, func(transaction: sql.Transaction) -> Result<int64> =>
+            transaction.execute("DELETE FROM parts"));
+);
+""")
+    run(neura, "check", probe)
+
+
+def contracts_lock(neura, source, work):
+    """A project build of a server target requires contracts.lock; only --update-lock writes it."""
+    project, out = work / "locked", work / "locked-out"
+    shutil.copytree(source / "examples/server/checked-parts", project)
+    lock = project / "contracts.lock"
+    build = [neura, "build", "--project", project, "--target", "server", "--out", out]
+    run(*build, "--update-lock")
+    created = lock.read_bytes()
+    assert json.loads(created), created
+    lock.unlink()
+    output = run(*build, fails="E1042")
+    assert "contracts.lock is missing" in output and "--update-lock" in output, output
+    assert not lock.exists()
+    run(*build, "--update-lock")
+    assert lock.read_bytes() == created
+    run(*build)
+    # A breaking change fails the build, and --update-lock does not accept it.
+    main = project / "server/main.nra"
+    original = main.read_text()
+    assert 'Endpoint("GET /")' in original, original
+    main.write_text(original.replace('Endpoint("GET /")', 'Endpoint("GET /all")'))
+    for flags in ([], ["--update-lock"]):
+        assert "breaking change" in run(*build, *flags, fails="E1042")
+        assert lock.read_bytes() == created
+    main.write_text(original)
+    lock.write_text('{"Main.inventory": {"version": "1"}}')
+    assert "'Main.inventory'" in run(*build, fails="E1042")
+    # A list crosses an endpoint with at most 10,000 items (E1041).
+    main.write_text(original.replace("limit: 100", "limit: 20000"))
+    assert "10,000" in run(neura, "check", main, fails="E1041")
+    main.write_text(original)
+    lock.write_bytes(created)
+    # The contracts command writes a lock only when asked.
+    lock.unlink()
+    assert json.loads(run(neura, "contracts", "--project", project)) == json.loads(created)
+    assert not lock.exists()
+    run(neura, "contracts", "--project", project, "--write")
+    assert lock.read_bytes() == created
 
 
 def console(neura, app, source):
@@ -276,7 +376,7 @@ def read_only(neura, args, source):
             request(host, path, headers=version, status=500)
         request(host, "/api/head/1", "HEAD", headers=version, status=500)
         assert rows() == [1, 2, 3], rows()
-        assert request(host, "/api/read", headers=version)[0] == b"0"
+        assert request(host, "/api/read", headers=version)[0] == b"3"
         # The connection the GETs used is writable again for an action.
         assert request(host, "/api/remove/1", "POST", version)[0] == b"1"
         assert rows() == [2, 3], rows()
@@ -299,6 +399,7 @@ def main(neura, host, source):
         args = SimpleNamespace(host=host, work=work)
         serving(args, server, web, digest, postgres)
         read_only(neura, args, source)
+        contracts_lock(neura, source, work)
 
 
 if __name__ == "__main__":

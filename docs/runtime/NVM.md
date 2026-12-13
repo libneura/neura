@@ -616,6 +616,8 @@ Diagnostics identify the runtime fault and, when execution has begun, the functi
 
 ### The scheduler
 
+The [multicore scheduler and service runtime design](../design/NVMMulticoreScheduler.md) specifies the proposed parallel scheduler. The reference scheduler below remains the execution model for conformance and legacy replay.
+
 An image with a `TRNS` table has tasks. One scheduler runs one task at a time. Its state (task records, the runnable queue, channel buffers and waiter queues, cancellation signals, timers, guards, and pending host requests) is NVM state reached through scheduler exits, as the heap is reached through state operations. [Concurrency, section 10](../lang/Concurrency.md#10-runtime) is the contract for programs; this section states what the runtime does.
 
 - **Queues and identity.** The runnable queue and every waiter queue are FIFO. The root task is task 0, and tasks, channels, and timers are numbered in creation order.

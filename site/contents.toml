@@ -112,6 +112,7 @@ title = "Runtime"
 plate = "tape"
 pages = [
   { source = "docs/runtime/NVM.md", label = "Neura Virtual Machine" },
+  { source = "docs/design/NVMMulticoreScheduler.md", label = "Multicore scheduler design" },
   { source = "docs/runtime/Service.md", label = "Runtime service" },
   { source = "docs/runtime/NVR.md", label = "NVR format" },
   { source = "docs/runtime/ServerHost.md", label = "Server host" },

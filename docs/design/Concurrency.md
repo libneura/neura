@@ -2,6 +2,8 @@
 
 This page records why the concurrency design is as it is, for contributors. [Concurrency](../lang/Concurrency.md) is authoritative for behavior: the language forms, the checks, the runtime rules, and the limits are defined there, and this page adds no rule to them. The identifiers are kept so that earlier discussion stays searchable.
 
+For the proposed extension from a single execution thread to bounded workers, see [NVM Multicore Scheduler and Enterprise Service Runtime](NVMMulticoreScheduler.md).
+
 ## Decisions
 
 | ID | Decision |

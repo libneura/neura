@@ -1192,6 +1192,40 @@ def test_step_limit(args, image):
     check("2000000 steps" in host.stderr(), "the step-limit trap is logged")
 
 
+def test_drain_waiting(args, image):
+    # Hold the only S-1 slot with a partially sent body. The queued
+    # request must get its 503 before the admitted request releases S-1.
+    host = Host(args, image, "--max-workers", "1", "--ready-workers", "1", "--max-queue", "1",
+                "--admin-listen", "127.0.0.1:0", "--no-startup-check", "--drain-timeout", "15",
+                "--body-idle-timeout", "30", "--min-body-rate", "0")
+    active = http.client.HTTPConnection("127.0.0.1", host.port, timeout=15)
+    try:
+        def wait_for(name):
+            deadline = time.monotonic() + 10
+            while metric(host.ports["admin"], name) != 1:
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"{name} never reached 1")
+                time.sleep(0.01)
+
+        active.request("POST", "/echo", body=b"a", headers={"Content-Length": "2"})
+        wait_for("neura_workers_running")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            queued = pool.submit(request, host.port, "GET", "/hello")
+            wait_for("neura_requests_waiting")
+            host.process.send_signal(TERMINATE)
+            try:
+                status, headers, _ = queued.result(timeout=5)
+                check(status == 503 and headers.get("retry-after") == "1", f"queued at drain: {status} {headers}")
+            finally:
+                active.send(b"b")
+            response = active.getresponse()
+            check(response.status == 201 and response.read() == b"ab", "admitted request completed during drain")
+        check(host.process.wait(15) == 0, "drain with queued request exited cleanly")
+    finally:
+        active.close()
+        host.stop()
+
+
 def test_drain_completes_responses(args, image):
     host = Host(args, image, "--drain-timeout", "10", "--admin-listen", "127.0.0.1:0")
     try:
@@ -1622,7 +1656,7 @@ def main():
         return 1
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
-             test_process_bound, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
+             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]

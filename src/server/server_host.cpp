@@ -662,7 +662,7 @@ public:
                 return;
             }
         }
-        if (draining.load() || !admit(deadline, peer)) {
+        if (!admit(deadline, peer)) {
             count_response(503);
             ++metrics_.rejected;
             write_buffered(writer, unavailable());
@@ -819,6 +819,16 @@ public:
 
     void mark_ready() { ready_for_requests_ = true; }
 
+    // Serialize the drain boundary with both paths to S-1. A waiter must
+    // not need a running worker to exit before it can send its 503.
+    void begin_drain() {
+        {
+            std::lock_guard lock(admission_mutex_);
+            draining = true;
+        }
+        slot_free_.notify_all();
+    }
+
     void log(std::uint32_t level, std::string_view id, std::string_view message,
              const neura::nvm::HeaderPairs& fields = {}) {
         const auto line = json_log_line(level, id, message, fields);
@@ -972,20 +982,18 @@ private:
             const auto found = held_by_client_.find(peer);
             return found == held_by_client_.end() || found->second < client_workers_;
         };
-        const auto take = [&] {
-            ++running_;
-            ++held_by_client_[peer];
-        };
-        if (fits()) {
-            take();
-            return true;
+        if (!fits()) {
+            if (draining.load() || waiting_ >= options_.max_queue) return false;
+            ++waiting_;
+            const bool got = slot_free_.wait_until(lock, deadline, [&] { return fits() || draining.load(); });
+            --waiting_;
+            if (!got) return false;
         }
-        if (waiting_ >= options_.max_queue) return false;
-        ++waiting_;
-        const bool got = slot_free_.wait_until(lock, deadline, [&] { return fits() || draining.load(); });
-        --waiting_;
-        if (!got || !fits()) return false;
-        take();
+        // The slot can become free during drain or after the deadline
+        // while the waiter is still reacquiring the mutex.
+        if (draining.load() || Clock::now() >= deadline) return false;
+        ++held_by_client_[peer];
+        ++running_;
         return true;
     }
 
@@ -2411,7 +2419,7 @@ int serve(HostOptions options, const char* argv0) {
     // the drain also waits until every such worker has been reaped (the
     // reaper still kills one that outlives its grace period); killing it
     // here would lose its trace.
-    draining = true;
+    host->begin_drain();
     listeners.reset();
     host->log(2, {}, "draining");
     const auto drain_deadline = Clock::now() + options.drain_timeout;

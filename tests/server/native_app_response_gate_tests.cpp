@@ -73,9 +73,19 @@ bool native_ready(const NativeAppResponseGate& gate, int timeout) {
 }
 
 void response(Outcome& outcome, const std::string& expected) {
-    check(outcome.retired && !outcome.cancelled && outcome.terminal &&
-          outcome.terminal->kind == nvm::Event::Kind::Completed &&
-          outcome.terminal->status == 0, "App did not exit normally");
+    if (!outcome.retired || outcome.cancelled || !outcome.terminal ||
+        outcome.terminal->kind != nvm::Event::Kind::Completed || outcome.terminal->status != 0) {
+        std::string detail = "App did not exit normally for " + expected +
+            " (retired=" + std::to_string(outcome.retired) + ", cancelled=" + std::to_string(outcome.cancelled);
+        if (outcome.terminal) {
+            const auto& event = *outcome.terminal;
+            detail += ", kind=" + std::to_string(static_cast<unsigned>(event.kind)) +
+                ", status=" + std::to_string(event.status);
+            if (event.kind == nvm::Event::Kind::Trapped)
+                detail += ", trap=" + std::string(nvm::describe(event.trap.kind)) + ": " + event.trap.detail;
+        }
+        throw std::runtime_error(detail + ")");
+    }
     const auto response = outcome.app->take_response();
     check(response && response->status == 200 && response->body == expected, "wrong App response owner or body");
 }
@@ -115,12 +125,26 @@ void cannot_admit_network_import(const std::shared_ptr<const nvr::Image>& image)
     check(::fcntl(fd, F_GETFD) < 0 && errno == EBADF, "closed fixture retained private fd");
 }
 
-void independent_app_requests(const std::shared_ptr<const nvr::Image>& image) {
+enum class InitialPublication { Concurrent, Alpha, Beta };
+
+void independent_app_requests(const std::shared_ptr<const nvr::Image>& image, InitialPublication before) {
     auto owner = dispatcher(3);
     auto gate = std::make_shared<NativeAppResponseGate>(2);
     Outcome first, second, refused;
-    static_cast<void>(admit(owner, image, gate, first, "alpha"));
-    static_cast<void>(admit(owner, image, gate, second, "beta"));
+    if (before == InitialPublication::Beta) {
+        static_cast<void>(admit(owner, image, gate, second, "beta"));
+        run_ready(owner);
+        check(!second.retired && gate->outstanding() == 1, "beta failed to publish before alpha");
+        static_cast<void>(admit(owner, image, gate, first, "alpha"));
+    } else {
+        static_cast<void>(admit(owner, image, gate, first, "alpha"));
+        if (before == InitialPublication::Alpha) {
+            run_ready(owner);
+            check(!first.retired && gate->outstanding() == 1, "alpha failed to publish before beta");
+        }
+        static_cast<void>(admit(owner, image, gate, second, "beta"));
+    }
+    run_ready(owner);
     static_cast<void>(admit(owner, image, gate, refused, "no-capacity"));
     run_ready(owner);
     check(gate->outstanding() == 2 && owner->active() == 2 && refused.retired && !refused.app->take_response(),
@@ -133,12 +157,24 @@ void independent_app_requests(const std::shared_ptr<const nvr::Image>& image) {
     // Pump does not invoke the original host provider or commit the reply.
     check(!first.app->take_response() && !second.app->take_response(), "native IO owner called App itself");
     run_ready(owner);
-    response(first, "/alpha");
-    check(!second.retired, "one read woke a different request with the same sequence");
+    // Request admission order is not the order in which independently
+    // stepped Apps reach respond(). A query-specific branch or a different
+    // amount of work can swap their publication order. One native packet
+    // must settle exactly its own execution and never wake the other.
+    check(first.retired != second.retired, "one native packet must finish exactly one App");
+    check((before != InitialPublication::Alpha || first.retired) &&
+          (before != InitialPublication::Beta || second.retired), "known first publication reached the wrong execution");
+    auto& finished = first.retired ? first : second;
+    auto& pending = first.retired ? second : first;
+    const auto finished_body = first.retired ? "/alpha" : "/beta";
+    const auto pending_body = first.retired ? "/beta" : "/alpha";
+    response(finished, finished_body);
+    check(!pending.app->take_response(), "native hint published to the other App with the same sequence");
     const auto second_batch = gate->pump(1);
     check(second_batch.ready == 1 && second_batch.stale == 0, "second native packet was lost");
     run_ready(owner);
-    response(second, "/beta");
+    response(pending, pending_body);
+    check(!finished.app->take_response(), "finished App published twice");
     check(!native_ready(*gate, 0) && gate->outstanding() == 0 && owner->active() == 0, "native resources retained");
 }
 
@@ -192,7 +228,9 @@ int main(int argc, char** argv) {
                 verify_decoder();
                 auto image = std::make_shared<const nvr::Image>(nvr::load(bytes));
                 cannot_admit_network_import(image);
-                independent_app_requests(image);
+                independent_app_requests(image, InitialPublication::Concurrent);
+                independent_app_requests(image, InitialPublication::Alpha);
+                independent_app_requests(image, InitialPublication::Beta);
                 cancelled_signal_cannot_resume_replacement(image, false);
                 cancelled_signal_cannot_resume_replacement(image, true);
                 ::_exit(0);

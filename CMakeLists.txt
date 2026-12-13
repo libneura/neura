@@ -1498,6 +1498,15 @@ if(TARGET neura_server_worker)
     endif()
 endif()
 
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
+    add_executable(neura_resource_budget_tests tests/backend/resource_budget_tests.cpp)
+    target_include_directories(neura_resource_budget_tests PRIVATE src)
+    target_link_libraries(neura_resource_budget_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_resource_budget_tests)
+    add_test(NAME nvm-resource-budget COMMAND neura_resource_budget_tests)
+    set_tests_properties(nvm-resource-budget PROPERTIES TIMEOUT 10)
+endif()
+
 if(BUILD_TESTING AND NEURA_SDK)
     add_executable(neura_wait_source_tests
         src/nvm/pending_requests.cpp

@@ -62,6 +62,7 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.verify_initial_worker_barrier = probe == 1;
     out.evidence.verify_wait_for_result = probe == 1;
     out.evidence.verify_late_result = probe == 2;
+    out.evidence.verify_reject_first_transition = probe == 3;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -142,6 +143,8 @@ void same(const Observation& reference, const Observation& candidate) {
     check(reference.events == candidate.events && reference.schedule == candidate.schedule &&
           reference.output == candidate.output, "reference schedule, events or output differ");
     const auto& evidence = candidate.evidence;
+    check(evidence.worker_transitions + evidence.rejected_transitions <= evidence.blocks_committed &&
+          evidence.worker_writes <= 128 * evidence.worker_transitions, "invalid worker delta accounting");
     const auto wanted = evidence.queued_workers ? evidence.queued_workers : 2;
     check(evidence.workers_started <= wanted && evidence.workers_started == evidence.workers_stopped &&
           (!evidence.pairs || evidence.workers_started == wanted),
@@ -161,7 +164,7 @@ void same(const Observation& reference, const Observation& candidate) {
 
 void verify_queued(const nvr::Image& image) {
     for (unsigned count : {1, 2, 4, 8}) {
-        unsigned peak = 0, acquired = 0, late_jobs = 0;
+        unsigned peak = 0, acquired = 0, late_jobs = 0, transitions = 0, writes = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
             const auto base = execute(image, quantum, 1'000'000, false, false, false, ~0U, 0, 0, true);
             for (unsigned probe : {0, 1, 2}) {
@@ -170,11 +173,15 @@ void verify_queued(const nvr::Image& image) {
                 peak = std::max(peak, candidate.evidence.peak_worker_leases);
                 acquired += candidate.evidence.acquired_jobs;
                 late_jobs += candidate.evidence.late_jobs;
+                transitions += candidate.evidence.worker_transitions;
+                writes += candidate.evidence.worker_writes;
             }
         }
         std::cout << "queued " << count << " workers: peak " << peak << ", "
-                  << acquired << " acquired, " << late_jobs << " late completions discarded\n";
-        check(peak == count && acquired && late_jobs, "queued-worker instrumentation was vacuous");
+                  << acquired << " acquired, " << late_jobs << " late completions discarded, "
+                  << transitions << " worker transition deltas, " << writes << " committed scalar writes\n";
+        check(peak == count && acquired && late_jobs && transitions && writes,
+              "queued-worker transition instrumentation was vacuous");
         for (auto max_steps : {120, 1'000'000}) {
             const auto base = execute(image, 1, max_steps, false, true);
             const auto candidate = execute(image, 1, max_steps, true, true, false, ~0U, count, 2);
@@ -252,6 +259,12 @@ int main(int argc, char** argv) {
         evaluated_blocks += probe_trap.evidence.blocks_evaluated;
         committed_blocks += probe_trap.evidence.blocks_committed;
         multiblock += probe_trap.evidence.multi_block_slices;
+        const auto reject_reference = execute(image, 1, 1'000'000, false, false);
+        const auto rejected_transition = execute(image, 1, 1'000'000, true, false, false, ~0U, 0, 3);
+        same(reject_reference, rejected_transition);
+        check(rejected_transition.evidence.rejected_transitions == 1 &&
+              rejected_transition.evidence.worker_transitions != 0 && rejected_transition.evidence.worker_writes != 0,
+              "worker transition validation and rejection were not exercised");
         const auto reference = execute(image, 1, 1'000'000, false, false);
         const auto partial = execute(image, 1, 1'000'000, true, false, false, 1);
         same(reference, partial);

@@ -130,6 +130,10 @@ struct ScalarPairEvidence {
     unsigned acquired_jobs = 0;
     unsigned late_jobs = 0;
     unsigned peak_worker_leases = 0;
+    unsigned worker_transitions = 0;
+    unsigned worker_writes = 0;
+    unsigned rejected_transitions = 0;
+    bool verify_reject_first_transition = false;
 };
 
 struct RunLimits {

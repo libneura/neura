@@ -364,13 +364,22 @@ struct ScalarGraphExit {
     std::vector<std::pair<std::uint32_t, ScalarOperand>> assignments;
 };
 
+constexpr std::size_t scalar_slice_max_slots = 128;
+
 struct ScalarGraphBlock {
+    struct Write {
+        std::uint64_t value;
+        std::uint64_t prior;
+    };
     const nvr::Graph* graph = nullptr;
     std::vector<std::int64_t> wires;
     std::vector<ScalarOperand> inputs;
     std::array<ScalarGraphExit, 8> exits;
     std::size_t exit_count = 0;
     std::optional<std::size_t> failed;
+    std::array<Write, scalar_slice_max_slots> writes{};
+    std::uint32_t proposed_exit = nvr::absent;
+    std::uint32_t proposed_resume = nvr::absent;
     std::uint32_t block = 0;
     std::uint32_t selector = 0;
     unsigned selector_width = 0;
@@ -378,7 +387,7 @@ struct ScalarGraphBlock {
 
 struct ScalarSliceJob {
     static constexpr std::size_t max_blocks = 4;
-    static constexpr std::size_t max_slots = 128;
+    static constexpr std::size_t max_slots = scalar_slice_max_slots;
     std::array<ScalarGraphBlock, max_blocks> blocks;
     std::array<std::size_t, max_blocks> execution_order{};
     std::array<std::uint64_t, max_slots> slots{};
@@ -428,7 +437,7 @@ struct ScalarSliceJob {
             block.failed = evaluate_nodes(*block.graph, block.wires);
             execution_order[evaluated++] = index;
             visited[index] = true;
-            if (block.failed || evaluated == prepared) return;
+            if (block.failed) return;
 
             std::uint32_t selected = 0;
             for (unsigned bit = 0; bit < block.selector_width; ++bit) {
@@ -438,16 +447,21 @@ struct ScalarSliceJob {
             }
             if (selected >= block.exit_count) return;
             const auto& exit = block.exits[selected];
-            if (exit.resume == nvr::absent || !included(exit.resume)) return;
-            std::array<std::uint64_t, max_slots> values;
+            if (exit.resume == nvr::absent) return;
             for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
-                const auto value = read(exit.assignments[i].second, block);
+                const auto& operand = exit.assignments[i].second;
+                const auto value = read(operand, block);
                 if (!value) return;
-                values[i] = *value;
+                // A slot used only by the exit may not have been one of
+                // the graph inputs. Retain that pre-state in the proposal.
+                block.writes[i] = {*value, operand.kind == nvr::ValueKind::Slot ? slots[operand.index] : 0};
             }
+            block.proposed_exit = selected;
+            block.proposed_resume = exit.resume;
+            if (!included(exit.resume)) return;
             for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
                 const auto slot = exit.assignments[i].first;
-                slots[slot] = values[i];
+                slots[slot] = block.writes[i].value;
                 initialized[slot] = true;
             }
             cursor = exit.resume;
@@ -5753,6 +5767,48 @@ private:
                frame.function == candidate.function && frame.block == block.block &&
                std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, block.wires.begin());
     }
+
+    // A worker-prepared pure transition can be installed by the reference
+    // owner instead of evaluating its exit again. No observable operation
+    // (including a poll) is represented by this path.
+    bool apply_scalar_transition(const ScalarGraphBlock& block) {
+        if (block.proposed_exit == nvr::absent || block.proposed_exit >= active_block_->exits.size())
+            return false;
+        const auto& exit = active_block_->exits[block.proposed_exit];
+        const auto& prepared = block.exits[block.proposed_exit];
+        auto& evidence = *limits_.scalar_pair_evidence;
+        auto resume = block.proposed_resume;
+        if (evidence.verify_reject_first_transition && !evidence.rejected_transitions) {
+            // Test the real validation boundary, not an unconditional
+            // decline. The normal interpreter must then commit this block.
+            resume ^= 1U;
+        }
+        if (exit.kind != nvr::ExitKind::Continue || exit.poll || !exit.arguments.empty() ||
+            exit.resume != resume || exit.assignments.size() != prepared.assignments.size()) {
+            ++evidence.rejected_transitions;
+            return false;
+        }
+        auto frame = frames_.back();
+        for (std::size_t i = 0; i < prepared.assignments.size(); ++i) {
+            const auto& source = exit.assignments[i].value;
+            if (prepared.assignments[i].first != exit.assignments[i].slot ||
+                (source.kind == nvr::ValueKind::Slot &&
+                 (!frame.initialized[source.index] || frame.slots[source.index] != block.writes[i].prior))) {
+                ++evidence.rejected_transitions;
+                return false;
+            }
+        }
+        // All input and exit reads were checked against the same pre-state.
+        // These scalar assignments cannot allocate, poll, trap, or touch the
+        // heap. The caller already charged the ordinary step and call limit.
+        active_block_ = nullptr;
+        for (std::size_t i = 0; i < prepared.assignments.size(); ++i)
+            write_result(frame, prepared.assignments[i].first, block.writes[i].value);
+        frame.block = resume;
+        ++evidence.worker_transitions;
+        evidence.worker_writes += static_cast<unsigned>(prepared.assignments.size());
+        return true;
+    }
 #endif
 
     std::optional<Event> finish_reference_step(std::vector<std::int64_t>& scratch, bool deferred_inputs) {
@@ -5774,6 +5830,7 @@ private:
                         }
                         candidate->consumed = candidate->used == candidate->job.evaluated;
                         if (block.failed) return fail_step(*block.failed);
+                        if (apply_scalar_transition(block)) return std::nullopt;
                         for (std::size_t i = 0; i < graph.outputs.size(); ++i)
                             outputs[i] = block.wires[graph.outputs[i]];
                         return finish_active_step();

@@ -311,10 +311,16 @@ The reference authority waits for both leases to be returned.
 The authority consumes each result at most once, and only at the captured
 task's actual reference dispatch tick. It checks depth, function, block
 and input bits against the normally prepared step. Standard step charging
-and call budgets run before this check. The usual interpreter selects
-and commits all real exits, polls, traps and slot writes. If a normal
-boundary, trap or mismatched state interrupts the slice, the unused
-suffix is dropped without changing the runtime or any external effect.
+and call budgets run before this check. For a non-poll scalar continuation,
+the worker returns the chosen exit, next block, simultaneous writes and
+the pre-state of assignment-only slot reads. The reference owner validates
+that scalar read set and the proposed exit/target before installing the
+delta directly. Thus the worker can prepare a complete pure transition
+without the authority evaluating its exit again. Polls, traps and any
+unapproved transition still take the ordinary path. If a boundary or
+mismatched state interrupts the slice, the unused suffix is dropped
+without changing the runtime or an external effect. A deliberate bad
+resume proposal in the test exercises rejection and ordinary fallback.
 
 The experiment caps each run at eight two-worker batches and 64 capture
 attempts with up to eight candidate queue entries per scan. Each scalar

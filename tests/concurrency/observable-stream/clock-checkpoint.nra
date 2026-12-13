@@ -1,0 +1,42 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.ObservableDeadlineFixture as virtual_timer;
+import Std.Core.Result as result;
+import Std.Time.Duration as duration;
+import Std.Time.SystemClock as clock;
+
+const spin = func() -> int {
+    let value = 0;
+    for (let i = 0; i < 120; i++) { value += i; }
+    return value;
+};
+
+const wait = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Cancelled => -1,
+        _ => -2,
+    };
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let target = channels.open<int>(0);
+        let independent = channels.open<int>(0);
+        scope {
+            let peer = spawn wait(independent[1]);
+            let payload = 0;
+            scope {
+                virtual_timer.arm(2, 100);
+                let first = spawn wait(target[1]);
+                if (spin() != 7140) { return program.ExitCode.Failure; }
+                let captured = result.expect<duration.Duration>(clock.create().monotonic(), "clock checkpoint").to_nanos();
+                payload = (captured % 97) as int + args.length;
+                if (first.join() != -1) { return program.ExitCode.Failure; }
+            }
+            let _ = independent[0].send(payload);
+            if (peer.join() != payload) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,4 +1,4 @@
-"""Compile the private deadline primitive using the actual SDK in a disposable overlay."""
+"""Build the private virtual-time fixtures in a disposable SDK overlay."""
 import argparse
 from pathlib import Path
 import shutil
@@ -10,6 +10,7 @@ def main():
     parser = argparse.ArgumentParser()
     for name in ("neura", "neurac", "stdlib", "fixtures", "check", "work"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--clock-restart", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
@@ -26,12 +27,24 @@ def main():
         binding = stdlib / "std/concurrent/observable-deadline-fixture.nra"
         assert not binding.exists(), "test binding may not replace an installed module"
         shutil.copy2(args.fixtures / "deadline-binding.nra", binding)
+        fixture = "clock-checkpoint" if args.clock_restart else "deadline"
         for mode, flags in (("optimized", []), ("unoptimized", ["--no-optimize"])):
-            image = root / f"deadline-{mode}.nvr"
-            subprocess.run([bin_dir / "neura", "build", *flags, args.fixtures / "deadline.nra", "-o", image],
+            image = root / f"{fixture}-{mode}.nvr"
+            subprocess.run([bin_dir / "neura", "build", *flags, args.fixtures / f"{fixture}.nra", "-o", image],
                            check=True, timeout=30)
             print(f"{mode}:", flush=True)
-            subprocess.run([args.check, image], check=True, timeout=20)
+            if not args.clock_restart:
+                subprocess.run([args.check, image], check=True, timeout=20)
+                continue
+            archive = root / f"{mode}.checkpoint"
+            subprocess.run([args.check, "capture", image, archive], check=True, timeout=20)
+            subprocess.run([args.check, "replay", image, archive], check=True, timeout=20)
+            interrupted = root / f"{mode}.interrupted"
+            interrupted.write_bytes(archive.read_bytes()[:-1])
+            failed = subprocess.run([args.check, "replay", image, interrupted], capture_output=True,
+                                    text=True, check=False, timeout=20)
+            assert failed.returncode == 1 and not failed.stdout and "invalid event count or length" in failed.stderr, failed
+            print("truncated_file_restarts_refused=1", flush=True)
 
 
 if __name__ == "__main__":

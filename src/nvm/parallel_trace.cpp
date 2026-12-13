@@ -1,5 +1,7 @@
 #include "parallel_trace.hpp"
 
+#include "nvm/host.hpp"
+
 #include <algorithm>
 #include <limits>
 
@@ -63,6 +65,11 @@ void validate_shape(const Operation& op) {
         case Step::ScopeCancelBatch:
             if (op.result && op.object >= 2 && op.object <= observable_scope_wait_limit &&
                 op.input == none && !op.occurrence) return;
+            break;
+        case Step::ClockIntent:
+        case Step::ClockAnswer:
+            if (op.object == 1 && op.occurrence && !op.input &&
+                (op.phase == static_cast<std::uint8_t>(Step::ClockIntent) ? !op.result : op.result <= INT64_MAX)) return;
             break;
         case Step::ScopeDeadlineArm:
             if (!op.object || !op.occurrence || op.input != none || op.result >= INT64_MAX) break;
@@ -353,7 +360,19 @@ std::size_t channel_capacity(std::size_t capacity) {
 }
 
 ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy)
-    : journal_(std::in_place, manifest, channel_capacity(capacity)), policy_(policy) {}
+    : journal_(std::in_place, manifest, channel_capacity(capacity)), policy_(policy) {
+    if (allows_clock_checkpoint()) throw InvalidCapture("clock capture requires its explicit typed provider");
+}
+
+ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity, HostService& clock)
+    : journal_(std::in_place, manifest, channel_capacity(capacity)), policy_(Policy::ClockCheckpoint), clock_(&clock) {
+    const auto& sig = clock.signature();
+    if (sig.name != "neura.clock.monotonic" || sig.version != 1 || !sig.parameters.empty() ||
+        sig.success.kind != nvr::TypeKind::Signed || sig.success.width != 64 || !sig.success.components.empty() ||
+        sig.error.kind != nvr::TypeKind::Unsigned || sig.error.width != 32 || !sig.error.components.empty() ||
+        clock.overlapping() || clock.cancellable() || clock.background())
+        throw InvalidCapture("incompatible clock capture service");
+}
 
 ObservableChannelStream::ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest,
                                                  std::size_t capacity, Policy policy)
@@ -387,7 +406,8 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
         if (second.kind != Step::ScopeCancel || second.actor != first.actor || second.tick != first.tick ||
             second.result != first.channel || second.waiter == no_waiter)
             fail("unsupported compound observable commitment");
-    } else if (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline()) {
+    } else if (first.kind == Step::ClockIntent || first.kind == Step::ClockAnswer ||
+               (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline())) {
         fail("unsupported observable clock commitment");
     }
     try {
@@ -421,6 +441,54 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
         // A late refusal abandons the entire run and all reservations.
         // No guest mutation is possible until this compound gate returns.
         pending_count_ = events.size();
+    } catch (...) {
+        abandon();
+        throw;
+    }
+}
+
+std::uint64_t ObservableChannelStream::prepare_clock(const HostRequest& request, std::uint64_t task,
+                                                      std::uint64_t tick) {
+    using Step = ObservableEvent::Kind;
+    if (!attached_ || state_ != State::open || pending_count_ || !allows_clock_checkpoint() ||
+        request.import != 0 || request.sequence == UINT64_MAX || !request.arguments.empty() ||
+        request.callbacks || request.now)
+        fail("unsupported observable clock request");
+    const Operation intent{task, tick, request.sequence + 1, 1, 0, 0,
+                           Kind::observable_commit, static_cast<std::uint8_t>(Step::ClockIntent)};
+    auto answer = intent;
+    answer.phase = static_cast<std::uint8_t>(Step::ClockAnswer);
+    try {
+        if (gate_) {
+            if (gate_->commit(intent).status != GateStatus::committed) fail("observable clock intent diverged");
+            const auto* recorded = gate_->next_operation();
+            if (!recorded || recorded->result > INT64_MAX) fail("missing or invalid virtual clock reply");
+            answer.result = recorded->result;
+            if (gate_->commit(answer).status != GateStatus::committed) fail("observable clock reply diverged");
+            const auto* surplus = gate_->next_operation();
+            if (surplus && surplus->kind == Kind::observable_commit && surplus->task == task && surplus->site == tick &&
+                surplus->occurrence == intent.occurrence && surplus->object == intent.object &&
+                (surplus->phase == intent.phase || surplus->phase == answer.phase))
+                fail("duplicated observable clock receipt");
+        } else {
+            for (std::size_t i = 0; i < 2; ++i) {
+                auto credit = journal_->reserve();
+                if (!credit) fail("observable clock capacity exhausted before provider access");
+                credits_[i].emplace(std::move(*credit));
+            }
+            // Mark this preparation busy before invoking even a synchronous
+            // service. The replay constructor has no live service capability.
+            pending_count_ = 2;
+            const auto response = clock_->invoke(request);
+            if (state_ != State::open || !response.success || response.exit_status || !response.value.bytes.empty() ||
+                !response.value.elements.empty() || response.value.bits > INT64_MAX)
+                fail("unsupported clock capture response");
+            answer.result = response.value.bits;
+        }
+        pending_[0] = intent;
+        pending_[1] = answer;
+        pending_count_ = 2;
+        return answer.result;
     } catch (...) {
         abandon();
         throw;

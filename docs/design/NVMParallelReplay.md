@@ -1045,3 +1045,37 @@ other parallel synchronization are not added by this policy.
 channels and confirms a third, independent receiver survives with
 its original registration. On rejection it inspects the actual
 queue positions, generation, and scope cancellation state.
+
+
+### Synchronous host checkpoint and process restart
+
+The private `ClockCheckpoint` embedding is the first combination of
+the bounded authoritative stream with a real host observation. It
+admits exactly one import signature: `neura.clock.monotonic` v1,
+no arguments or callbacks, a nonnegative signed 64-bit successful
+response. Its ordinary Host exit builds and validates the copied
+request, then reserves both intent and answer credits before the
+capture run accesses the synchronous clock service. On replay, the
+stream has no provider capability; it matches request and answer
+against the sealed archive. The resulting scalar goes through the
+ordinary pending-frame completion path. Only successful conversion
+publishes the pair. A refused host pair closes the stream without
+changing the request sequence, pending result, armed deadline, or receiver
+queues. Asynchronous service ownership and cancellation are untouched.
+
+The installed-SDK fixture binds the exact bytecode and fixed fixture
+configuration into the manifest, uses the maintained monotonic
+clock on capture, and seals a file only after the guest completes.
+A fresh process replays that data without creating a host registry.
+The recorded clock value determines a real channel payload. The
+same fixture checks virtual scope expiry and cancellation with two
+previously parked receivers, refuses a truncated file on restart,
+and inspects pre-commit state after wrong host/timer records. Capacity
+shortage causes zero clock calls; interruption and unsupported host
+responses never yield a complete file.
+
+This is not an authenticated trace format, a crash-durable write-ahead
+log, or a general checkpoint of a live VM. Overlapping/cancellable
+providers, external writes, arbitrary provider failures, live
+service-state restoration and general parallel replay remain
+unqualified. No public v5 mode is enabled.

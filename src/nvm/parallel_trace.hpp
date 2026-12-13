@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+namespace neura::nvm { class HostService; }
+
 namespace neura::nvm::parallel_trace {
 
 // Experimental internal v5 envelope. No CLI support, scheduler integration,
@@ -219,15 +221,19 @@ private:
 // scheduler. The same owner invokes it in order for one Execution only.
 class ObservableChannelStream final : public ObservableStream {
 public:
-    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch };
+    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch, ClockCheckpoint };
     ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy = Policy::ChannelsOnly);
+    // This overload is capture-only; replay never receives a capability.
+    ObservableChannelStream(Manifest manifest, std::size_t capacity, HostService& clock);
     ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest, std::size_t capacity,
                             Policy policy = Policy::ChannelsOnly);
 
     void attach() override;
     void prepare_batch(std::span<const ObservableEvent>) override;
-    [[nodiscard]] bool allows_scope_deadline() const noexcept override { return policy_ == Policy::ScopedDeadline; }
-    [[nodiscard]] bool allows_scope_cancel_batch() const noexcept override { return policy_ == Policy::ScopedCancelBatch; }
+    [[nodiscard]] bool allows_scope_deadline() const noexcept override { return policy_ == Policy::ScopedDeadline || allows_clock_checkpoint(); }
+    [[nodiscard]] bool allows_scope_cancel_batch() const noexcept override { return policy_ == Policy::ScopedCancelBatch || allows_clock_checkpoint(); }
+    [[nodiscard]] bool allows_clock_checkpoint() const noexcept override { return policy_ == Policy::ClockCheckpoint; }
+    std::uint64_t prepare_clock(const HostRequest&, std::uint64_t task, std::uint64_t tick) override;
     void published() override;
     void complete(std::uint32_t status) override;
     void abandon() noexcept override;
@@ -244,6 +250,7 @@ private:
     std::array<Operation, observable_scope_wait_limit + 1> pending_{};
     std::size_t pending_count_ = 0;
     const Policy policy_;
+    HostService* clock_ = nullptr;
     State state_ = State::open;
     bool attached_ = false;
 };

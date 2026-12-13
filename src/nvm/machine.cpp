@@ -1323,7 +1323,7 @@ public:
         throw std::invalid_argument("observable stream requires native reference execution");
 #endif
         if (!image_.transferable_layouts || image_.native_library || !image_.callbacks.empty() ||
-            !image_.imports.empty() || entry_ || start_function_ || item_ || limits_.tier != 0 ||
+            entry_ || start_function_ || item_ || limits_.tier != 0 ||
             limits_.jit != jit::Mode::Off || limits_.graph_device || limits_.parallel_workers != 1 ||
             limits_.tier_shadow || tier_shadow_enabled() || limits_.observer || limits_.chooser ||
             limits_.block_observer || limits_.task_dump || limits_.channel_commit_observer ||
@@ -1331,6 +1331,17 @@ public:
             limits_.reference_pair_reservation || limits_.host_scope_tracking || limits_.scoped_app_request_steps ||
             limits_.background_heap_release || limits_.verify_background_mark || limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("unsupported observable stream execution profile");
+        if (limits_.observable_stream->allows_clock_checkpoint()) {
+            if (image_.imports.size() != 1 || limits_.host_modes)
+                throw std::invalid_argument("clock checkpoint requires one synchronous import and no provider mode table");
+            const auto& clock = image_.imports.front();
+            if (clock.name != "neura.clock.monotonic" || clock.interface_version != 1 || !clock.parameter_types.empty() ||
+                type(clock.success_type) != nvr::Type{nvr::TypeKind::Signed, 64} ||
+                type(clock.error_type) != nvr::Type{nvr::TypeKind::Unsigned, 32})
+                throw std::invalid_argument("unsupported clock checkpoint import");
+        } else if (!image_.imports.empty()) {
+            throw std::invalid_argument("observable stream cannot expose host imports");
+        }
         using Op = nvr::SchedulerOp;
         for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {
             if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::RegisterSoftCell)
@@ -10825,7 +10836,8 @@ private:
             }
             Event event;
             event.kind = Event::Kind::HostRequest;
-            event.request.sequence = sequence_++;
+            auto* const observable = limits_.observable_stream;
+            event.request.sequence = observable ? sequence_ : sequence_++;
             event.request.import = exit.target;
             auto remaining = limits_.max_heap_cells;
             for (std::size_t i = 0; i < arguments.size(); ++i) {
@@ -10836,6 +10848,19 @@ private:
             if (scheduler_) {
                 event.task = scheduler_->current;
                 event.tick = scheduler_->ticks;
+            }
+            if (observable) {
+                // This exact copied request comes from the ordinary Host exit.
+                // Reserve both records before accessing the capture service;
+                // on replay obtain only the checked virtual response. The
+                // normal pending/complete path still converts it into the VM.
+                const auto value = observable->prepare_clock(event.request, event.task, event.tick);
+                ++sequence_;
+                pending_ = pending;
+                complete(HostCompletion::ok({value, {}, {}}));
+                if (finished_) return finished_;
+                observable->published();
+                return std::nullopt;
             }
             emit(TaskEvent::Kind::HostRequest, event.task, event.request.sequence, [&] { return import.name; });
             if (scheduler_ && mode != 0) {

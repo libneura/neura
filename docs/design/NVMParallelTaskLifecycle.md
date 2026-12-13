@@ -216,6 +216,55 @@ with real threads. These checks are bounded and do not verify actual task
 routing, replay, system shutdown, memory ordering outside the channel
 mutex, or managed object lifetime.
 
+### Detached multi-object select
+
+[ParallelSelect](../../src/nvm/parallel_select.hpp) uses a single transition
+mutex for its private channel and virtual timer domain. Plain operations
+use one arm. There are no separately accessible object locks or sequential
+commits to already-mutated channels. This is a separate experimental
+shared-domain layer, not a wrapper around independent try-send/receive calls.
+It reserves waiter slots and per-slot arm arrays at construction. It
+validates all arms and checks capacity before publishing a new registration.
+Each parked select has a domain-incarnation/sequence key and a single
+outcome; completing that record makes all its arms ineligible at once.
+
+- Immediate checks consider arms in rotation order, then default, then
+  cancellation. Closed is ready, and a buffered receive drains data before
+  reporting closed. Preparation is read-only. Only the selected arm changes
+  a buffer or commits with its peer. A rendezvous or refill commits both
+  participating operations under the domain mutex.
+- Parked waiters are chosen by registration order; duplicate references do
+  not allocate or acquire duplicate locks, but retain source-arm positions.
+  Ties within a parked select use source order. A select cannot rendezvous
+  with itself. Close processes senders before receivers, following the
+  reference to preserve the outcome of duplicate mixed arms.
+- Registration and default arm eligible timers, as in the reference
+  language. The domain neither reads a clock nor invokes a provider. A
+  supplied virtual fire commits only on an armed, not-yet-fired timer.
+  A fired timer remains ready. Cancel, timer fire, close and matching
+  compete for the same registration, never for independent arm outcomes.
+- A replay caller may gate commitment outside the mutex and pass an expected
+  immediate arm, status and scalar value. A mismatch reports divergence
+  without consuming any data, arming any timer or settling any peer. A
+  matching expectation does not make an unready arm legal. Provider
+  virtualization, trace reservation and asynchronous wake sequencing
+  remain the outer runtime's responsibility.
+
+The domain is bounded and deliberately conservative: FIFO lookup scans
+reserved waiter records and fan-out currently repeats that bounded scan.
+Before integration, supply bounded wake routing for close/timer fan-out,
+connect scope cancellation to atomic wait publication, and test replay
+dependency revalidation under the run transition mutex. Do not pass VM
+handles through scalar payloads. Join and host-provider arms are not
+implemented here; their noncancellable semantics must not be inferred from
+the channel/timer kernel.
+
+Build the standalone [select tests](../../tests/model/parallel_select.cpp)
+using `c++ -std=c++20 -O2 -pthread -Isrc tests/model/parallel_select.cpp`.
+They include every order of a competing send, timer fire, close and cancel,
+plus actual threaded races, duplicate arms, buffered refill, and invalid or
+divergent replay decisions.
+
 ## Executable check and limits
 
 From the repository root:

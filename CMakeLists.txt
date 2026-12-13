@@ -1513,6 +1513,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-internal-parallel-trace COMMAND neura_parallel_trace_tests)
     set_tests_properties(nvm-internal-parallel-trace PROPERTIES TIMEOUT 30)
 
+    add_executable(neura_parallel_workers_tests src/nvm/parallel_workers.cpp tests/concurrency/parallel-workers.cpp)
+    target_include_directories(neura_parallel_workers_tests PRIVATE src)
+    target_link_libraries(neura_parallel_workers_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_parallel_workers_tests)
+    add_test(NAME nvm-parallel-workers COMMAND neura_parallel_workers_tests)
+    set_tests_properties(nvm-parallel-workers PROPERTIES TIMEOUT 15)
+
     add_executable(neura_blocking_pool_tests
         src/nvm/blocking_pool.cpp
         src/nvm/pending_requests.cpp

@@ -1,7 +1,7 @@
 // Standalone native test until ParallelWorkers is linked into the NVM:
 // c++ -std=c++20 -pthread -Isrc/nvm src/nvm/parallel_workers.cpp tests/concurrency/parallel-workers.cpp -o /tmp/neura-parallel-workers-test
 
-#include "parallel_workers.hpp"
+#include "nvm/parallel_workers.hpp"
 
 #include <atomic>
 #include <cstdlib>

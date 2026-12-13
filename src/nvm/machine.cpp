@@ -3699,6 +3699,20 @@ private:
 
     Task& current_task() { return scheduler_->tasks.at(scheduler_->current); }
 
+    // An authority-only borrow for one reference turn. Capture the task
+    // record and its active frame custody together at the effect boundary.
+    // The borrow never crosses a dispatch, host return, or native handoff.
+    struct ReferenceTurn {
+        std::uint64_t id;
+        Task& task;
+        FrameStack& frames;
+    };
+
+    ReferenceTurn reference_turn() {
+        const auto id = scheduler_->current;
+        return {id, scheduler_->tasks.at(id), frames_};
+    }
+
     // A spawn site or a spawning frame: always user code, so the block's own
     // location (frame_location over the one frame).
     std::string task_location(std::uint32_t function, std::uint32_t block) const {
@@ -3817,15 +3831,16 @@ private:
 
     // The running task stops here. The next step begins with a scheduling
     // decision, which the driver can precede with deliveries and time.
-    void park(TaskState state) {
-        auto& task = current_task();
-        set_state(task, state);
-        task.continuation.publish_from(frames_);
-        if (state == TaskState::Runnable) scheduler_->runnable.push_back(scheduler_->current);
+    void park(TaskState state) { park(reference_turn(), state); }
+
+    void park(const ReferenceTurn& turn, TaskState state) {
+        set_state(turn.task, state);
+        turn.task.continuation.publish_from(turn.frames);
+        if (state == TaskState::Runnable) scheduler_->runnable.push_back(turn.id);
         scheduler_->deciding = true;
-        emit(TaskEvent::Kind::Park, scheduler_->current, 0, [&] {
+        emit(TaskEvent::Kind::Park, turn.id, 0, [&] {
             return state == TaskState::Runnable ? std::string("quantum spent")
-                                                : wait_text(scheduler_->current, task).substr(8);
+                                                : wait_text(turn.id, turn.task).substr(8);
         });
     }
 
@@ -4222,17 +4237,17 @@ private:
 
     // Sends without parking. A parked receiver takes the value directly;
     // otherwise it is buffered if there is room.
-    Attempt try_send(std::uint64_t handle, Channel& target, std::uint64_t value) {
+    Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value) {
         if (target.closed) return Attempt::Closed;
         discard_stale_selections(target.receivers);
         if (!target.receivers.empty()) {
             const auto waiter = target.receivers.front();
             target.receivers.pop_front();
             stash(scheduler_->tasks.at(waiter.task), value, target.type);
-            emit(TaskEvent::Kind::Send, scheduler_->current, target.number);
+            emit(TaskEvent::Kind::Send, turn.id, target.number);
             emit(TaskEvent::Kind::Receive, waiter.task, target.number);
             complete_waiter(waiter, nvr::SchedulerOutcome::Done);
-            channel_commit(ChannelCommitKind::HandOffSend, target, scheduler_->current, value, waiter.task);
+            channel_commit(ChannelCommitKind::HandOffSend, target, turn.id, value, waiter.task);
             return Attempt::Done;
         }
         if (target.buffer.size() < target.capacity) {
@@ -4245,17 +4260,17 @@ private:
             target.buffer.push_back(value);
             add_live_cells(1);
             scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
-            emit(TaskEvent::Kind::Send, scheduler_->current, target.number);
-            channel_commit(ChannelCommitKind::BufferedSend, target, scheduler_->current, value);
+            emit(TaskEvent::Kind::Send, turn.id, target.number);
+            channel_commit(ChannelCommitKind::BufferedSend, target, turn.id, value);
             return Attempt::Done;
         }
         return Attempt::Blocked;
     }
 
-    // Receives without parking; on Done the value is stashed for `receiver`.
+    // Receives without parking; on Done the value is stashed for the active receiver.
     // Buffered values come first, in order, and the longest-parked sender's
     // value takes the place a receive frees.
-    Attempt try_receive(Channel& source, Task& receiver) {
+    Attempt try_receive(const ReferenceTurn& turn, Channel& source) {
         discard_stale_selections(source.senders);
         if (!source.buffer.empty()) {
             if (!source.senders.empty()) require_no_channel_observer("unrepresented receive/refill transaction");
@@ -4271,9 +4286,9 @@ private:
                 --scheduler_->queued;
                 remove_live_cells(1);
             }
-            stash(receiver, value, source.type);
-            emit(TaskEvent::Kind::Receive, scheduler_->current, source.number);
-            channel_commit(ChannelCommitKind::BufferedReceive, source, scheduler_->current, value);
+            stash(turn.task, value, source.type);
+            emit(TaskEvent::Kind::Receive, turn.id, source.number);
+            channel_commit(ChannelCommitKind::BufferedReceive, source, turn.id, value);
             return Attempt::Done;
         }
         if (!source.senders.empty()) {
@@ -4283,18 +4298,18 @@ private:
             const auto value = offered_value(waiter);
             emit(TaskEvent::Kind::Send, waiter.task, source.number);
             complete_waiter(waiter, nvr::SchedulerOutcome::Done);
-            stash(receiver, value, source.type);
-            emit(TaskEvent::Kind::Receive, scheduler_->current, source.number);
-            channel_commit(ChannelCommitKind::HandOffReceive, source, scheduler_->current, value, waiter.task);
+            stash(turn.task, value, source.type);
+            emit(TaskEvent::Kind::Receive, turn.id, source.number);
+            channel_commit(ChannelCommitKind::HandOffReceive, source, turn.id, value, waiter.task);
             return Attempt::Done;
         }
         return source.closed ? Attempt::Closed : Attempt::Blocked;
     }
 
-    void close_channel(Channel& target) {
+    void close_channel(const ReferenceTurn& turn, Channel& target) {
         if (target.closed) return;
         target.closed = true;
-        emit(TaskEvent::Kind::Close, scheduler_->current, target.number);
+        emit(TaskEvent::Kind::Close, turn.id, target.number);
         // Parked senders learn the channel closed; their values are not
         // delivered. Receivers are parked only when nothing is buffered.
         while (!target.senders.empty()) {
@@ -4939,18 +4954,26 @@ private:
     }
 
     void scheduler_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
-        // A class hook event of an image before NVR 1.16 never spans a
-        // suspension.
-        if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
-        if (nvr::is_request_operation(exit.scheduler)) {
-            request_exit(exit, arguments);
+        if (!nvr::is_request_operation(exit.scheduler)) {
+            scheduler_exit(reference_turn(), exit, arguments);
             return;
         }
+        // Host request operations still use their existing authority path,
+        // without another lookup of the active scheduler task.
+        if (!frames_.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
+        request_exit(exit, arguments);
+    }
+
+    void scheduler_exit(const ReferenceTurn& turn, const nvr::Exit& exit,
+                        const std::vector<std::uint64_t>& arguments) {
+        // A class hook event of an image before NVR 1.16 never spans a
+        // suspension.
+        if (!turn.frames.hooks.empty()) fault(TrapKind::InvalidHook, "a scheduler operation with a class hook event open");
         using Op = nvr::SchedulerOp;
         using Outcome = nvr::SchedulerOutcome;
-        const auto self = scheduler_->current;
-        auto& task = current_task();
-        auto frame = frames_.back();
+        const auto self = turn.id;
+        auto& task = turn.task;
+        auto frame = turn.frames.back();
         const auto block = frame.block;
         frame.block = exit.resume;
         const auto outcome = [&](Outcome value) {
@@ -4968,7 +4991,7 @@ private:
             task.waiting_for = arguments.front();
             task.join_slot = exit.result_slot;
             queue.push_back({self, nvr::absent});
-            park(state);
+            park(turn, state);
         };
         switch (exit.scheduler) {
         case Op::ScopeEnter: {
@@ -5086,7 +5109,7 @@ private:
                 fault(TrapKind::InvalidTaskOperation, "the value does not have the channel's element type");
             }
             check_sent(arguments[1], exit.arguments[1].type);
-            switch (try_send(arguments[0], target, arguments[1])) {
+            switch (try_send(turn, arguments[0], target, arguments[1])) {
             case Attempt::Done: outcome(Outcome::Done); break;
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
@@ -5105,7 +5128,7 @@ private:
         case Op::ChannelReceive:
         case Op::ChannelTryReceive: {
             auto& source = channel(arguments[0]);
-            switch (try_receive(source, task)) {
+            switch (try_receive(turn, source)) {
             case Attempt::Done: outcome(Outcome::Done); break;
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
@@ -5119,7 +5142,7 @@ private:
         }
         case Op::ChannelClose:
             require_no_channel_observer("unrepresented channel close transaction");
-            close_channel(channel(arguments[0]));
+            close_channel(turn, channel(arguments[0]));
             break;
         case Op::TimerOpen: {
             auto& opened = scheduler_->timers[arguments[0]];
@@ -5266,10 +5289,10 @@ private:
                 Attempt attempt = Attempt::Blocked;
                 switch (arm.kind) {
                 case nvr::SelectArm::Receive:
-                    attempt = try_receive(channel(arm.handle), task);
+                    attempt = try_receive(turn, channel(arm.handle));
                     break;
                 case nvr::SelectArm::Send:
-                    attempt = try_send(arm.handle, channel(arm.handle), arm.value);
+                    attempt = try_send(turn, arm.handle, channel(arm.handle), arm.value);
                     break;
                 case nvr::SelectArm::Join: {
                     const auto& child = child_task(arm.handle);
@@ -6918,10 +6941,11 @@ private:
             return false;
         };
         const auto& exit = active_block_->exits[0];
-        auto frame = frames_.back();
+        const auto turn = reference_turn();
+        auto frame = turn.frames.back();
         const auto handle_slot = exit.arguments[0].index;
         if (!frame.initialized[handle_slot] || frame.slots[handle_slot] != permit.handle ||
-            cancelled(current_task().context)) return fail();
+            cancelled(turn.task.context)) return fail();
         const auto found = scheduler_->channels.find(permit.handle);
         if (found == scheduler_->channels.end()) return fail();
         const auto& channel = found->second;
@@ -6943,7 +6967,7 @@ private:
         assignment_scratch_.clear();
         check_scheduler_exit(exit, argument_scratch_, assignment_scratch_);
         active_block_ = nullptr;
-        scheduler_exit(exit, argument_scratch_);
+        scheduler_exit(turn, exit, argument_scratch_);
         ++evidence.worker_channel_wakes;
         if (permit.waiter.select_arm()) ++evidence.worker_select_wakes;
         return true;

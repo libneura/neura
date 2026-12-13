@@ -590,3 +590,19 @@ uncancellable: the reference child may still finish and publish the legal
 result. The native cursor reproduces no host call, guard transition, or
 external effect. The test compares both the legacy recording and a bounded
 typed lifecycle journal; the latter does not claim general v5 replay.
+
+### Explicit authority ownership of channel turns
+
+A reference scheduler effect borrows one explicit task ID, task record and
+active frame stack together. Channel send, receive, close and ready select
+arms use that borrowed actor for writes, observations and any publication
+of the active stack into the task's parked continuation. The detached
+scalar-send receipt acquires the same authority borrow only after native
+handoff. Waiter discovery, result delivery and typed publication order do
+not change.
+
+The borrow is local to the serial effect and never goes to native workers,
+across a host return, or into a queued wait. Selection still installs the
+reference VM's single active frame stack; heap and scheduler objects are
+still serial-authority only. This separates actor identity from one set of
+interpreter effects without making the active stack safe for shared mutation.

@@ -497,6 +497,18 @@ public:
     // next call goes on exactly where this one stopped. A run with a shadow
     // (NEURA_TIER_CHECK=2) behaves as advance().
     std::optional<Event> advance_slice(std::uint64_t budget);
+
+    // The portable checkpoint of an isolated browser image at its first
+    // synchronous UI commit. Only the WebAssembly host can consume one.
+#ifdef NEURA_WASM_RUNTIME
+    void resume_ui(std::string_view bytes);
+    void read_tier_counts(struct TierStatistics& stats) const;
+    // Non-destructive snapshot at a browser yield. Includes region entries.
+    struct Reachable { std::uint64_t handles, cells, text_bytes; };
+    Reachable inspect_reachable();
+#else
+    std::string suspend_ui(std::size_t limit);
+#endif
     // Snapshot of scheduler state between block steps: the task tree with
     // each task's spawn site, state, and stack. Empty for a serial image.
     std::string dump_tasks(TaskDumpFormat format = TaskDumpFormat::Text) const;

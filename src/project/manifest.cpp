@@ -337,7 +337,7 @@ bool capability_allowed(Capability value, TargetKind kind) {
     switch (value) {
     case Capability::Ui:
     case Capability::Bridge: return kind == TargetKind::Web;
-    case Capability::HttpServer: return kind == TargetKind::Server;
+    case Capability::HttpServer: return kind == TargetKind::Server || kind == TargetKind::Fullstack;
     case Capability::Desktop: return kind == TargetKind::Desktop;
     case Capability::HttpClient: return true;
     default: return kind != TargetKind::Web;
@@ -386,7 +386,7 @@ bool limit_allowed(std::string_view name, TargetKind kind) {
     switch (name.front()) {
     case 'U':
     case 'W': return kind == TargetKind::Web;
-    case 'S': return kind == TargetKind::Server;
+    case 'S': return kind == TargetKind::Server || kind == TargetKind::Fullstack;
     case 'D': return kind == TargetKind::Desktop;
     default: return true;
     }
@@ -507,13 +507,29 @@ Located<TargetKind> read_kind(const TomlTable& table) {
     if (kind.value == "web") return {TargetKind::Web, kind.span};
     if (kind.value == "server") return {TargetKind::Server, kind.span};
     if (kind.value == "desktop") return {TargetKind::Desktop, kind.span};
-    invalid_target(kind.span, "expected a target kind of 'web', 'server' or 'desktop'");
+    if (kind.value == "fullstack") return {TargetKind::Fullstack, kind.span};
+    invalid_target(kind.span, "expected a target kind of 'web', 'server', 'desktop' or 'fullstack'");
 }
 
 Target read_target(const TomlDocument& doc, const TomlEntry& entry, const Named<Package>& packages) {
     const auto& table = as_table(doc, entry);
     auto kind = read_kind(table);
     switch (kind.value) {
+    case TargetKind::Fullstack: {
+        keys(table, {"kind", "web", "server", "render"});
+        const auto* web = find(table, "web");
+        const auto* server = find(table, "server");
+        if (!web || !server)
+            invalid_target(entry.key_span, "a fullstack target requires 'web' and 'server' naming project targets");
+        FullstackSettings settings{as_text(*web), as_text(*server)};
+        if (const auto* render = find(table, "render")) {
+            const auto mode = as_text(*render);
+            if (mode.value != "server" && mode.value != "client")
+                invalid_target(mode.span, "fullstack render must be 'client' or 'server'");
+            settings.render_server = mode.value == "server";
+        }
+        return {table.span, std::move(kind), {}, {}, {}, {}, std::move(settings)};
+    }
     case TargetKind::Web:
         keys(table, {"kind", "package", "entry", "capabilities", "styles", "routing", "origins", "limits"});
         break;
@@ -534,8 +550,9 @@ Target read_target(const TomlDocument& doc, const TomlEntry& entry, const Named<
     auto capabilities = read_capabilities(required(table, "capabilities"), kind.value);
     auto limits = read_limits(doc, find(table, "limits"), kind.value);
 
-    std::variant<WebSettings, ServerSettings, DesktopSettings> settings;
+    decltype(Target::settings) settings;
     switch (kind.value) {
+    case TargetKind::Fullstack: break; // Returned above.
     case TargetKind::Web: settings = read_web(doc, table); break;
     case TargetKind::Server: settings = read_server(doc, table); break;
     case TargetKind::Desktop: settings = read_desktop(doc, table, entry.key_span); break;
@@ -582,14 +599,19 @@ void check_package_graph(const Named<Package>& packages, const Named<ExternalDep
     }
 }
 
-void check_desktop_targets(const Named<Target>& targets) {
+void check_target_references(const Named<Target>& targets) {
     for (const auto& [name, target] : targets) {
-        const auto* desktop = std::get_if<DesktopSettings>(&target.settings);
-        if (!desktop) continue;
-        const auto& ui = desktop->ui;
-        const auto web = targets.find(ui.value);
-        if (web == targets.end() || web->second.kind.value != TargetKind::Web) {
-            invalid_target(ui.span, "desktop target '" + name + "' needs a web target for 'ui'");
+        if (const auto* desktop = std::get_if<DesktopSettings>(&target.settings)) {
+            const auto web = targets.find(desktop->ui.value);
+            if (web == targets.end() || web->second.kind.value != TargetKind::Web)
+                invalid_target(desktop->ui.span, "desktop target '" + name + "' needs a web target for 'ui'");
+        } else if (const auto* stack = std::get_if<FullstackSettings>(&target.settings)) {
+            const auto web = targets.find(stack->web.value);
+            if (web == targets.end() || web->second.kind.value != TargetKind::Web)
+                invalid_target(stack->web.span, "fullstack target '" + name + "' needs a web target for 'web'");
+            const auto server = targets.find(stack->server.value);
+            if (server == targets.end() || server->second.kind.value != TargetKind::Server)
+                invalid_target(stack->server.span, "fullstack target '" + name + "' needs a server target for 'server'");
         }
     }
 }
@@ -661,7 +683,7 @@ Manifest parse_manifest(std::string_view bytes, std::string_view file) {
         for (const auto& [name, target] : as_table(doc, *item).entries) {
             project.targets.emplace(name, read_target(doc, target, project.packages));
         }
-        check_desktop_targets(project.targets);
+        check_target_references(project.targets);
     }
     return project;
 }

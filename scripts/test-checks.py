@@ -416,6 +416,27 @@ let selected = Choice
          repr(api.comment_notes(hashed, 4) + api.tag_notes(api.tags_above(hashed, 4))))
     same("wiki API: parameter tags in signatures use hash", api.declaration(mixed, 4), api.declaration(hashed, 4))
 
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "sample.nra"
+        path.write_text("""export const Sample = module (
+    const Reader = class<T> (
+        value: T,
+    ) (
+        export const read = func -> T => value;
+    );
+    export const Wire = class (
+        text: string,
+    ) (
+        export const send = func -> string => text;
+    );
+    export const open = func -> Wire => new("message");
+);
+""", encoding="utf-8")
+        members = [(owner, signature) for _, owner, signature, _ in api.exports(path, "Sample")]
+        same("wiki API: multiline class headers preserve ownership and visibility", repr(members),
+             repr([("Sample", "export const Wire = class"), ("Sample.Wire", "export const send = func -> string"),
+                   ("Sample", "export const open = func -> Wire")]))
+
     generator = load_script("generate-wiki")
     spec = "\n".join(["# Spec", "", "## 8. Text", "", "### 8.1 `Strings`", "",
                       "See [8.2](#82-builder) and [it](Overview.md#top).", "",

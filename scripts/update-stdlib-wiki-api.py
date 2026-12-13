@@ -271,9 +271,6 @@ def exports(path, module):
         if not line.strip():
             # A line of tags only; they belong to the declaration below.
             continue
-        tags = [tag_name(tag) for tag in tags_above(lines, index)]
-        while owners and owners[-1][0] >= indent:
-            owners.pop()
         # A declaration's modifiers stand before its `let`, `const` or `last`
         # in any order (docs/lang/CoreLanguage.md, Modifiers).
         container = re.match(
@@ -281,6 +278,13 @@ def exports(path, module):
         )
         # `last` is contextual: it declares only when a name follows it.
         match = re.match(r"^\s*(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const|last(?=\s+[A-Za-z_]))\s+(\w+)\b", line)
+        # Only a new declaration can change ownership. The `) (` between a
+        # multiline class header and its body has the class's indentation.
+        if not match and not container:
+            continue
+        while owners and owners[-1][0] >= indent:
+            owners.pop()
+        tags = [tag_name(tag) for tag in tags_above(lines, index)]
         if match and "export" not in match.group(1).split():
             match = None
         owner = ".".join(item[1] for item in owners)

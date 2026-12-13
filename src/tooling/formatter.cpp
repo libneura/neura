@@ -321,7 +321,9 @@ private:
         if (value.type) type(*value.type);
         types(value.type_arguments);
         if (!value.type_arguments.empty() && !value.operands.empty()) {
-            const auto start = value.operands.front().span.offset + value.operands.front().span.length;
+            const auto start = value.sql_island ? value.span.offset + 3 :
+                               value.kind == Expr::Kind::Collection && value.text == "table" ? value.span.offset :
+                               value.operands.front().span.offset + value.operands.front().span.length;
             const auto end = value.open ? value.open->offset : value.span.offset + value.span.length;
             if (end > start) angle_span({{}, 1, 1, start, end - start});
         }
@@ -1331,7 +1333,10 @@ std::string render(std::string_view source, const std::vector<Token>& tokens, co
         if (!space && previous && !previous->comment && previous->kind == TokenKind::Symbol &&
             item.kind == TokenKind::Symbol && would_merge(before, text))
             space = true;
-        if (item.kind == TokenKind::HtmlIsland || item.kind == TokenKind::CssIsland) {
+        if (item.kind == TokenKind::SqlIsland) {
+            // SQL whitespace can be data in a multiline quoted literal.
+            out.text(text, indent(), true);
+        } else if (item.kind == TokenKind::HtmlIsland || item.kind == TokenKind::CssIsland) {
             out.text(reindent_island(text, item.kind, indent(), options, line_end), indent(), true);
         } else if (text == "<" && hints.angles.contains(item.offset)) {
             emit(text, continuation, false, anchor);

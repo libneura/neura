@@ -1,0 +1,46 @@
+import Bridge as api;
+import * from Std.Core.Result;
+import Std.Ui as ui;
+import Std.Web as web;
+import Std.Program as program;
+import Std.Core.Error as error;
+const describe = func(value: ui.RemoteState<int64>) -> string => match (value) {
+    ui.RemoteState.Ready(n) => n.to_string(),
+    ui.RemoteState.Loading => "loading",
+    ui.RemoteState.Failed(problem) => match (problem) {
+        error.PortableError.Io { kind, message: _, path: _ } =>
+            if (kind == error.IoErrorKind.Cancelled) "cancelled" else "failed",
+        _ => "failed",
+    },
+};
+.Component
+const App = func -> ui.View {
+    last add = ui.use_action(api.add);
+    last slow = ui.use_action(api.slow);
+    last stop = new func(event: ui.ClickEvent) {
+        slow.cancel();
+    };
+    let view = html() {
+        <span id="value">{describe(add.state.get())}</span>
+        <span id="state">{describe(slow.state.get())}</span>
+        <button id="add" on:click={add.handler(9223372036854775806, 1)}>Add</button>
+        <button id="slow" on:click={slow.handler(1)}>Slow</button>
+        <button id="stop" on:click={stop}>Stop</button>
+    };
+    return view();
+};
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope (jobs) {
+            match (web.mount("#app", App, jobs)) {
+                Result.Ok(root) => {
+                    root.run();
+                },
+                Result.Err(_) => {
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

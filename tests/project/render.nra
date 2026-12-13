@@ -1,0 +1,39 @@
+import Std.Ui as ui;
+import Std.Web as web;
+import Std.Ui.Routing as routing;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+const Page = enum (Home, Part { name: string, tab: string? });
+
+.Route
+const Routes = table<Page, string>(
+    Page.Home => "/",
+    Page.Part => "/items/{name}?tab={tab}",
+);
+
+const active = func(tab: string?) -> string => if (tab != nil) tab else "Overview";
+
+.Component
+const Catalog = func() -> ui.View {
+    last router = new routing.Router<Page>();
+    let page = html() {
+        <a href={Page.Part { name: "a/b", tab: "stock" }}>Show item</a>
+        @match (router.page.get()) {
+            Page.Home => { <h1>Welcome</h1> },
+            Page.Part { name, tab } => { <h1>{name}</h1><p>{active(tab)}</p> },
+            nil => { <p>No such page</p> },
+        }
+    };
+    return page();
+};
+
+const Main = module:program.Entry (
+    export override const main = func(args: string[]) -> program.ExitCode {
+        scope (tasks) {
+            last root = result.expect<ui.Root>(web.mount("#app", Catalog, tasks), "mount");
+            root.run();
+        }
+        return program.ExitCode.Ok;
+    };
+);

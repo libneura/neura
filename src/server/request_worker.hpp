@@ -44,6 +44,8 @@ struct WorkerOptions {
     bool refuse_assign = false;
     // The host holds TLS keys or SQL passwords: no core files (--no-core).
     bool no_core = false;
+    // The host may initiate a fresh channel sequence after a clean run.
+    bool reuse = false;
 };
 
 // An image read, hashed, loaded and verified: everything a worker does
@@ -56,9 +58,8 @@ struct PreparedImage {
 
 PreparedImage prepare_image(const WorkerOptions& options);
 
-// Greets the host on options.channel, waits for one Assign and its request
-// body, runs the image once, and returns the process status. Runs no Neura
-// code before the Assign.
+// Greets the host and runs the image once per assignment. An opted-in
+// worker can take a second assignment after successful teardown.
 int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared);
 
 // The worker mode of neura-server-host (--worker): prepare_image, then

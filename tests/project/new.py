@@ -15,6 +15,8 @@ than W-1, the 64 MiB limit of one bundle file, which a desktop target cannot rai
 usage: new.py <neura> <source directory> <scratch directory>
 """
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -29,7 +31,7 @@ NEURA = Path(sys.argv[1]).resolve()
 SOURCE = Path(sys.argv[2]).resolve()
 SCRATCH = Path(sys.argv[3]).resolve()
 TARGETS = {'web': ['web'], 'server': ['server'], 'desktop': ['web', 'desktop'],
-           'fullstack': ['web', 'server', 'desktop']}
+           'fullstack': ['web', 'server', 'desktop', 'fullstack']}
 WINDOWS = os.name == 'nt'
 EXE = '.exe' if WINDOWS else ''
 # The server host is part of every POSIX build; on Windows it comes with the Windows server host.
@@ -71,7 +73,7 @@ def runtime():
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'nvm.wasm').write_bytes(b'\0asm\x01\0\0\0stand-in runtime')
     (directory / 'nvm.mjs').write_text('export default async function () {}\n')
-    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'boot.mjs'):
+    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'early.js', 'boot.mjs'):
         shutil.copy(SOURCE / 'hosts/web' / module, directory / module)
     return directory
 
@@ -80,6 +82,62 @@ def free_port():
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         return probe.getsockname()[1]
+
+
+def rendered_pages(project, env):
+    # No browser runtime is invoked here. The server runs the compiled
+    # page to its initial UI commit with the request's typed location.
+    shutil.copyfile(SOURCE / 'tests/project/render.nra', project / 'ui/main.nra')
+    manifest = project / 'neura.toml'
+    settings = read(manifest).replace('[targets.web]\n', '[targets.web]\nrouting = "history"\n')
+    settings += '\n[targets.rendered]\nkind = "fullstack"\nweb = "web"\nserver = "server"\nrender = "server"\n'
+    write(manifest, settings)
+    out = project / 'dist/rendered'
+    old = SCRATCH / 'incomplete-runtime'
+    shutil.copytree(env['NEURA_WEB_RUNTIME'], old, ignore=shutil.ignore_patterns('early.js'))
+    missing = run('build', '--target', 'rendered', '--update-lock', cwd=project, env=dict(env, NEURA_WEB_RUNTIME=str(old)))
+    check(missing.returncode == 1 and '[E1031]' in missing.stderr and 'early.js' in missing.stderr,
+          'diagnose an incomplete server-rendering runtime at the web target')
+    built = run('build', '--target', 'rendered', '--update-lock', '--no-lift-hints', cwd=project, env=env)
+    check(built.returncode == 0, 'build server-rendered typed pages without source metadata')
+    if built.returncode:
+        print(built.stdout + built.stderr)
+        return
+    for options in ([], ['--max-steps=10000']):
+        port = free_port()
+        host = subprocess.Popen([str(NEURA), 'run', str(out), '--', '--listen', f'127.0.0.1:{port}', *options],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            def get(path):
+                request = urllib.request.Request(f'http://127.0.0.1:{port}' + path, headers={'Accept': 'text/html'})
+                for _ in range(600):
+                    if host.poll() is not None:
+                        raise RuntimeError(host.stdout.read().decode(errors='replace'))
+                    try:
+                        with urllib.request.urlopen(request, timeout=3) as response:
+                            return response.read().decode(), response.headers
+                    except urllib.error.HTTPError:
+                        raise
+                    except OSError:
+                        time.sleep(0.1)
+                raise RuntimeError('rendering host did not listen')
+
+            body, headers = get('/')
+            if options:
+                check(body == read(out / 'web/index.html'), 'the render budget falls back to client rendering')
+                continue
+            check('<div id="app" data-neura-ssr>' in body and '<h1>Welcome</h1>' in body and
+                  'href="/items/a%2Fb?tab=stock"' in body and headers['Cache-Control'] == 'no-store' and
+                  headers['Content-Security-Policy'] and not headers.get('ETag'), 'the root renders with typed links')
+            for path, text in [('/items/a%2Fb?tab=stock', '<h1>a/b</h1><p>stock</p>'),
+                               ('/items/%3Cscript%3E?tab=hi%26bye', '<h1>&lt;script&gt;</h1><p>hi&amp;bye</p>'),
+                               ('/items/%CE%BB', '<h1>λ</h1><p>Overview</p>'),
+                               ('/items/%41', '<p>No such page</p>'), ('/absent', '<p>No such page</p>')]:
+                body, _ = get(path)
+                check(text in body and body.count('data-neura-ssr') == 1, f'server renders {path} safely')
+        finally:
+            host.terminate()
+            host.wait(timeout=30)
 
 
 def main():
@@ -121,12 +179,13 @@ def main():
         print(result.stdout + result.stderr)
     page = fullstack / 'ui/main.nra'
     original = read(page)
+    import_line = original[:original.index('import Contracts.Parts as parts;')].count('\n') + 2
     write(page, original.replace('import Contracts.Parts as parts;',
                                  'import Contracts.Parts as parts;\nimport Server.Main as server;'))
     for args, what in ((['check', 'ui/main.nra'], 'neura check'), (['build', '--target', 'web'], 'neura build')):
         result = run(*args, cwd=fullstack, env=env)
         output = result.stdout + result.stderr
-        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
+        check(result.returncode == 1 and f'ui/main.nra:{import_line}:1: error[E1030]' in output and "package 'server'" in output,
               f'{what}: the ui package importing Server.Main is E1030 at the import (case 31)')
         if '[E1030]' not in output:
             print(output)
@@ -138,7 +197,7 @@ def main():
         write(page, original.replace('import Contracts.Parts as parts;', 'import Contracts.Parts as parts;\n' + form))
         result = run('check', 'ui/main.nra', cwd=fullstack)
         output = result.stdout + result.stderr
-        check(result.returncode == 1 and 'ui/main.nra:6:1: error[E1030]' in output and "package 'server'" in output,
+        check(result.returncode == 1 and f'ui/main.nra:{import_line}:1: error[E1030]' in output and "package 'server'" in output,
               f'neura check: {form!r} in the ui package is E1030 at the import')
         if '[E1030]' not in output:
             print(output)
@@ -147,7 +206,7 @@ def main():
                                  'import Contracts.Parts as parts;\nlet quote = b\'"\'; import Server.Main as server;'))
     result = run('check', 'ui/main.nra', cwd=fullstack)
     output = result.stdout + result.stderr
-    check(result.returncode == 1 and 'ui/main.nra:6:19: error[E1030]' in output and "package 'server'" in output,
+    check(result.returncode == 1 and f'ui/main.nra:{import_line}:19: error[E1030]' in output and "package 'server'" in output,
           "neura check: an import after b'\"' on its line is E1030 at the import")
     if '[E1030]' not in output:
         print(output)
@@ -157,16 +216,38 @@ def main():
                                  'let note = html() { <p>don\'t</p> }; import Server.Main as server;'))
     result = run('check', 'ui/main.nra', cwd=fullstack)
     output = result.stdout + result.stderr
-    check(result.returncode == 1 and 'ui/main.nra:6:37: error[E1030]' in output and "package 'server'" in output,
+    check(result.returncode == 1 and f'ui/main.nra:{import_line}:37: error[E1030]' in output and "package 'server'" in output,
           "neura check: an import after don't in a template on its line is E1030 at the import")
     if '[E1030]' not in output:
         print(output)
     write(page, original)
 
-    # The fullstack server answers from the shared contract.
+    # A typed page opts into encoded URLs even when a stripped image is
+    # built. The boot config cannot rely on source metadata in the image.
+    write(page, original + '\nconst Address = enum (Item { slug: string });\n'
+                           '.Route const Addresses = table(Address.Item => "/item/{slug}");\n')
+    typed = SCRATCH / 'typed page'
+    result = run('build', '--target', 'web', '--no-lift-hints', '--out', typed, cwd=fullstack, env=env)
+    check(result.returncode == 0 and '"encodedRoutes":true' in read(typed / 'index.html'),
+          'a stripped web build preserves already encoded typed URLs')
+    if result.returncode:
+        print(result.stdout + result.stderr)
+    write(page, original)
+
+    # Both sides build separately with the same output bytes and grants.
+    bundle = fullstack / 'dist/fullstack'
+    paired = json.loads((bundle / 'bundle.json').read_text())
+    server = json.loads((fullstack / 'dist/server/bundle.json').read_text())
+    web_pin = hashlib.sha256((bundle / 'web/bundle.json').read_bytes()).hexdigest()
+    check(paired['kind'] == 'fullstack' and paired['ui'] == web_pin and
+          paired['capabilities'] == server['capabilities'] and paired['image'] == server['image'],
+          'a fullstack bundle pins the page and preserves only the server grants at the root')
+    check(tree(bundle / 'web') == tree(fullstack / 'dist/web'),
+          'the embedded web bundle is byte-identical to the separate web build')
+    # The same origin serves the page and the shared contract.
     if SERVER_HOST:
         port = free_port()
-        host = subprocess.Popen([str(NEURA), 'run', str(SCRATCH / 'fullstack-app/dist/server'), '--', '--listen',
+        host = subprocess.Popen([str(NEURA), 'run', str(bundle), '--', '--listen',
                                  f'127.0.0.1:{port}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
             body = None
@@ -178,6 +259,17 @@ def main():
                 except OSError:
                     time.sleep(0.1)
             check(body == 'Bolt\nNut\nWasher\n', 'fullstack server lists the starting parts')
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=2) as response:
+                check(response.read() == (bundle / 'web/index.html').read_bytes() and
+                      response.headers['Content-Security-Policy'] == json.loads((bundle / 'web/bundle.json').read_text())['csp'],
+                      'the server sends the verified page and its policy on the same origin')
+            for url in ('server.json', paired['image']['path'], '__neura/dev'):
+                try:
+                    urllib.request.urlopen(f'http://127.0.0.1:{port}/{url}', timeout=2)
+                    status = 200
+                except urllib.error.HTTPError as error:
+                    status = error.code
+                check(status == 404, f'the web mount does not expose /{url}')
             request = urllib.request.Request(f'http://127.0.0.1:{port}/parts?name=', method='POST')
             try:
                 urllib.request.urlopen(request, timeout=2)
@@ -191,6 +283,19 @@ def main():
             host.wait(timeout=30)
     else:
         print(f'note: neura-server-host{EXE} is not built here; the fullstack server is not run')
+
+    if SERVER_HOST:
+        denied = run('run', bundle, '--', '--web-dev')
+        check(denied.returncode == 1 and 'development mode' in denied.stderr,
+              'the operator cannot make a release mount into a dev mount')
+    with (bundle / 'web/index.html').open('ab') as output:
+        output.write(b'changed')
+    refused = run('run', bundle)
+    check(refused.returncode == 1 and '[E1029]' in refused.stderr and 'web/index.html' in refused.stderr,
+          'a changed embedded web file is refused before the host runs')
+
+    if SERVER_HOST:
+        rendered_pages(fullstack, env)
 
     # Case 40: a directory that holds a file is refused, and nothing is written.
     occupied = SCRATCH / 'occupied'

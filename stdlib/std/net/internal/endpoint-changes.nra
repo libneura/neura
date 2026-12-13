@@ -1,0 +1,86 @@
+/// @brief Connects generated endpoint calls to their mounted query owners.
+.Internal
+export const EndpointChanges = module (
+    let active: Registration? = nil;
+    let registrations: List<Registration> = new;
+
+    /// @brief One live query. Its dependency set is replaced on each refresh.
+    .NotThreadSafe
+    export const Registration = class (
+        last refresh: func() -> void;
+        let names: List<string> = new;
+        let open: bool = true;
+
+        export const init = func(refresh: func() -> void) {
+            instance.refresh = refresh;
+        };
+
+        export const begin = func -> Registration? {
+            names = new;
+            last previous = active;
+            active = instance;
+            return previous;
+        };
+
+        export const observe = func(name: string) {
+            names.append(name);
+        };
+
+        export const invalidate = func(name: string) {
+            if (open) {
+                for (let dependency in names) {
+                    if (name == "" || dependency == name) {
+                        last run = refresh;
+                        run();
+                        return;
+                    }
+                }
+            }
+        };
+
+        export const close = func {
+            if (open) {
+                open = false;
+                for (let i = 0; i < registrations.length; i++) {
+                    if (registrations[i] === instance) {
+                        registrations.remove_at(i);
+                        return;
+                    }
+                }
+            }
+        };
+
+        /// @brief Names the query registration.
+        export override const to_string = func -> string => "EndpointChanges.Registration";
+    );
+
+    export const register = func(refresh: func() -> void) -> Registration {
+        last registration = new Registration(refresh);
+        registrations.append(registration);
+        return registration;
+    };
+
+    export const restore = func(previous: Registration?) {
+        active = previous;
+    };
+
+    export const observe = func(name: string) {
+        if (let registration = active; registration) {
+            registration.observe(name);
+        }
+    };
+
+    export const invalidate_all = func {
+        invalidate("");
+    };
+
+    export const invalidate = func(name: string) {
+        last current: List<Registration> = new;
+        for (let registration in registrations) {
+            current.append(registration);
+        }
+        for (let registration in current) {
+            registration.invalidate(name);
+        }
+    };
+);

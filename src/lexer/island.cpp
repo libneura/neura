@@ -1,5 +1,6 @@
 #include "island.hpp"
 #include "lexer/modifier_words.hpp"
+#include "sql/lexical.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -37,7 +38,7 @@ std::optional<std::size_t> matching_open(const std::vector<Token>& tokens, std::
     return std::nullopt;
 }
 
-std::optional<std::size_t> html_introducer(const std::vector<Token>& tokens, std::size_t index) {
+std::optional<std::size_t> introducer_of(const std::vector<Token>& tokens, std::size_t index) {
     if (!symbol(tokens, index, ")")) return std::nullopt;
     auto open = matching_open(tokens, index, "(", ")");
     if (!open || *open == 0) return std::nullopt;
@@ -46,7 +47,7 @@ std::optional<std::size_t> html_introducer(const std::vector<Token>& tokens, std
         if (!open || *open == 0) return std::nullopt;
     }
     const auto introducer = *open - 1;
-    if (tokens[introducer].kind == TokenKind::Identifier && tokens[introducer].text == "html" &&
+    if (tokens[introducer].kind == TokenKind::Identifier &&
         (introducer == 0 || !symbol(tokens, introducer - 1, "."))) return introducer;
     return std::nullopt;
 }
@@ -86,12 +87,61 @@ public:
         return offset_ - 1;
     }
 
+    // A match alternates Neura patterns with template bodies. Skipping a
+    // whole arm as a Neura group would misread e.g. </p> or quoted text.
+    std::optional<std::size_t> arrow() {
+        while (!done()) {
+            if (remaining().starts_with("=>")) return offset_;
+            if (peek() == '}') break;
+            if (remaining().starts_with("//")) {
+                while (!done() && !line_end(peek())) ++offset_;
+            } else if (remaining().starts_with("/*")) {
+                offset_ += 2;
+                until("*/");
+            } else if (peek() == '"' || peek() == '\'') {
+                const auto quote = peek();
+                ++offset_;
+                while (!done() && peek() != quote && !line_end(peek())) {
+                    if (peek() == '\\') escaped_byte();
+                    else ++offset_;
+                }
+                if (peek() != quote) break;
+                ++offset_;
+            } else if (peek() == '{' || peek() == '(') {
+                if (!neura_group(peek() == '(' ? ')' : '}')) break;
+            } else if (auto end = skip_neura_word(source_, offset_); end > offset_) {
+                offset_ = end;
+            } else ++offset_;
+        }
+        return std::nullopt;
+    }
+
     std::optional<std::size_t> html() {
-        std::vector<std::size_t> controls;
+        struct Control { std::size_t depth; bool match; };
+        std::vector<Control> controls;
         std::size_t element_depth = 0;
         std::size_t tag = 0;
         bool in_tag = false;
         while (!done()) {
+            if (!controls.empty() && controls.back().match) {
+                whitespace();
+                if (peek() == ',') ++offset_;
+                whitespace();
+                if (peek() != '}') {
+                    if (arrow()) {
+                        offset_ += 2;
+                        whitespace();
+                        if (peek() == '{') {
+                            ++offset_;
+                            controls.push_back({element_depth, false});
+                            continue;
+                        }
+                    }
+                    // Recover enough of a malformed arm to report it at the pattern.
+                    controls.back().match = false;
+                    if (done()) break;
+                }
+            }
             const char c = peek();
             if (in_tag) {
                 if (c == '"' || c == '\'') quoted(c, false);
@@ -124,7 +174,7 @@ public:
             } else if (c == '{') {
                 neura_group('}');
             } else if (c == '}') {
-                const auto outer_depth = controls.empty() ? 0 : controls.back();
+                const auto outer_depth = controls.empty() ? 0 : controls.back().depth;
                 if (element_depth > outer_depth && text_continues_after_brace()) {
                     ++offset_;
                     continue;
@@ -133,7 +183,8 @@ public:
                 controls.pop_back();
                 ++offset_;
             } else if (c == '@' && alpha(peek(1)) && !text_word_char(source_[offset_ - 1])) {
-                if (control_head()) controls.push_back(element_depth);
+                const bool match = remaining().starts_with("@match") && !name_char(peek(6));
+                if (control_head()) controls.push_back({element_depth, match});
             } else {
                 ++offset_;
             }
@@ -367,8 +418,10 @@ std::optional<Start> start(const std::vector<Token>& tokens) {
         if (tokens[name].text == "css") return Start{TokenKind::CssIsland, declaration_offset(tokens, name)};
         if (tokens[name].text == "html") return Start{TokenKind::HtmlIsland, declaration_offset(tokens, name)};
     }
-    if (const auto html = html_introducer(tokens, last))
-        return Start{TokenKind::HtmlIsland, declaration_offset(tokens, *html)};
+    if (const auto word = introducer_of(tokens, last)) {
+        if (tokens[*word].text == "html") return Start{TokenKind::HtmlIsland, declaration_offset(tokens, *word)};
+        if (tokens[*word].text == "sql") return Start{TokenKind::SqlIsland, declaration_offset(tokens, *word)};
+    }
 
     // A result annotation is reserved for the parser's malformed-factory
     // diagnostic. Look back through type tokens only, up to a statement boundary.
@@ -380,7 +433,7 @@ std::optional<Start> start(const std::vector<Token>& tokens) {
                                                   token.text == "implements"))) continue;
         if (token.kind != TokenKind::Symbol) break;
         if (token.text == "->" && i > 0) {
-            if (const auto html = html_introducer(tokens, i - 1))
+            if (const auto html = introducer_of(tokens, i - 1); html && tokens[*html].text == "html")
                 return Start{TokenKind::HtmlIsland, declaration_offset(tokens, *html)};
         } else if (token.text != "." && token.text != "&" && token.text != "<" && token.text != ">" &&
                    token.text != "[" && token.text != "]" && token.text != "(" && token.text != ")" &&
@@ -390,12 +443,33 @@ std::optional<Start> start(const std::vector<Token>& tokens) {
 }
 
 std::optional<std::size_t> close(std::string_view source, std::size_t body, TokenKind kind) {
+    if (kind == TokenKind::SqlIsland) {
+        for (auto at = body; at < source.size();) {
+            const auto next = skip_sql(source, at);
+            if (next != at) at = next;
+            else if (source[at] == '}') return at;
+            else if (source[at] == '{') {
+                const auto end = close_neura(source, at, '}');
+                if (!end) return std::nullopt;
+                at = *end + 1;
+            } else ++at;
+        }
+        return std::nullopt;
+    }
     BodyScanner scanner(source, body);
     return kind == TokenKind::HtmlIsland ? scanner.html() : scanner.css();
 }
 
+std::size_t skip_sql(std::string_view source, std::size_t at) {
+    return sql::lexical::skip_quoted(source, at);
+}
+
 std::optional<std::size_t> close_neura(std::string_view source, std::size_t open, char close) {
     return BodyScanner(source, open).embedded_neura(close);
+}
+
+std::optional<std::size_t> match_arrow(std::string_view source, std::size_t begin) {
+    return BodyScanner(source, begin).arrow();
 }
 
 std::size_t skip_neura_word(std::string_view source, std::size_t offset) {

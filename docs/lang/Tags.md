@@ -20,7 +20,7 @@ let Shapes = module (
 );
 ```
 
-`neura tags` prints every tag with its arguments, the declarations it applies to, and its status; `neura tags <Name>` prints one. The registry holds 87 tags: 18 implemented, 20 informational, and 49 reserved. The [catalogue](#catalogue) below lists them all.
+`neura tags` prints every tag with its arguments, the declarations it applies to, and its status; `neura tags <Name>` prints one. The registry holds 98 tags, with 31 implemented, 19 informational and 48 reserved. The [catalogue](#catalogue) below lists them all.
 
 ## Syntax
 
@@ -414,7 +414,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.RequiresCapability(capability: name...)` | modules, functions, methods | reserved, repeatable | Callers need the named runtime capability. Instead: capabilities are granted per run (`neura run --deny-*`); document the requirement. |
-| `.Sensitive` | classes, fields, file and module bindings, locals, parameters | informational | A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
+| `.Sensitive` | classes, fields, file and module bindings, locals, parameters | implemented | Rejected in endpoint schemas ([E1041](../diagnostics/E1041.md)). A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib.md#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
 | `.Untrusted` | functions, methods, fields, file and module bindings, parameters | reserved | Data from outside the program that must be validated before use. Instead: validate the value where it enters the program. |
 | `.ConstantTime` | functions, methods | reserved | Runs in time independent of secret inputs. Instead: write the comparison without early exits; no analysis proves it yet. |
 
@@ -433,7 +433,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.Resource` | classes | reserved | Instances must be destroyed before they become unreachable. Instead: destroy the instance explicitly or bind it in a scope block. |
 | `.NoAlloc` | functions, methods | reserved | Never allocates heap cells. Instead: measure peak_heap_cells with `neura run --stats`. |
-| `.MaxSteps(steps: integer)` | functions, methods | reserved | A step budget for each call. Instead: bound the whole run with --max-steps. |
+| `.MaxSteps(steps: integer)` | functions, methods | implemented | A positive VM step limit on an endpoint call. Reserved elsewhere. See [scope budgets](../runtime/NVR.md#scheduler-operations-15). |
 | `.HostEffects(allocates: bool = true, traps: bool = true, scheduler: bool = true, retains: bool = true)` | functions | implemented | What a call of this host binding may do; an omitted argument says it may (E0923). |
 
 ### Numerics
@@ -442,6 +442,24 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.Unit(name: string)` | functions, methods, fields, file and module bindings, locals, parameters | informational | The unit of measure of the value or result, such as "ms". |
 | `.Range(min: number, max: number)` | functions, methods, fields, file and module bindings, locals, parameters | reserved | The value always lies within [min, max]. Instead: check the bounds where the value is produced and trap_with_message. |
+
+### Applications
+
+The [full-stack application contract](FullStack.md) describes the generated calls, wire types and browser partition.
+
+| Tag | Applies to | Status | Meaning |
+| --- | --- | --- | --- |
+| `.Server(base: string, version: integer = 1)` | modules | implemented | A versioned group of HTTP endpoints under an absolute base path. |
+| `.Endpoint(route: string)` | functions | implemented | The method and path determine how arguments bind. |
+| `.Route` | file and module bindings | implemented | A total table between page variants and URL patterns. |
+| `.Component` | functions | implemented | A view created at mount, used as a template element or root. |
+| `.Scoped` | file and module bindings | implemented | Local stylesheet classes and keyframes. |
+| `.Auth(policy: name)` | modules, functions | implemented | Requires an authenticated principal for the policy. |
+| `.Public` | functions | implemented | Admits requests without a principal. |
+| `.Cache(max_age: integer)` | functions | implemented | A query response may be reused for this many seconds. |
+| `.Invalidates(targets: name...)` | functions | implemented | A successful action makes the named queries stale. |
+| `.Validate(validator: name)` | functions | implemented | A pure validator can answer before the endpoint runs. |
+| `.Bridge(name: string)` | modules | implemented | A group of desktop bridge operations. |
 
 ## Adding or enabling a tag
 

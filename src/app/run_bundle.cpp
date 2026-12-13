@@ -108,7 +108,7 @@ int exec(std::vector<std::string> arguments, [[maybe_unused]] TargetKind kind, s
     spawn.arguments = std::move(arguments);
     spawn.job = platform::JobMode::kill_on_close;
     spawn.new_process_group = kind == TargetKind::Desktop;
-    if (kind == TargetKind::Server) platform::ignore_console_events();
+    if (kind == TargetKind::Server || kind == TargetKind::Fullstack) platform::ignore_console_events();
     std::error_code error;
     auto host = platform::Process::start(spawn, error);
     if (!host) {
@@ -150,6 +150,12 @@ std::optional<std::vector<std::string>> server_command(const VerifiedBundle& bun
     std::vector<std::string> command{argument_path(host)};
     bool listens = false;
     for (const auto& argument : arguments) {
+        if (argument == "--web-render" || argument.starts_with("--web-render=") ||
+            argument == "--web-dev" || argument.starts_with("--web-dev=") || argument == "--web-bundle" ||
+            argument.starts_with("--web-bundle=") || argument == "--web-digest" || argument.starts_with("--web-digest=")) {
+            err << "neura run: the bundle fixes the embedded web page and its development mode\n";
+            return std::nullopt;
+        }
         if (argument == "--listen" || argument.starts_with("--listen=") || argument == "--tls-listen" ||
             argument.starts_with("--tls-listen=") || argument == "--no-http")
             listens = true;
@@ -204,6 +210,24 @@ std::optional<std::vector<std::string>> server_command(const VerifiedBundle& bun
         }
     }
     command.insert(command.end(), arguments.begin(), arguments.end());
+    // A replacement directory may be supplied, but it must describe the same schema.
+    for (const auto& [pool, entry] : settings["sql"].fields()) {
+        if (!entry.contains("migrations_sha256")) continue;
+        command.emplace_back("--config");
+        command.push_back("sql." + pool + ".migrations_sha256=" + entry["migrations_sha256"].string());
+    }
+    if (bundle.manifest().kind == TargetKind::Fullstack) {
+        const auto pin = std::string(bundle.manifest().ui->hex());
+        if (!settings.contains("web_bundle") || settings["web_bundle"].string() != "web" ||
+            !settings.contains("web_digest") || settings["web_digest"].string() != pin) {
+            err << "neura run: server.json disagrees with the fullstack bundle's web page or digest\n";
+            return std::nullopt;
+        }
+        command.push_back("--web-bundle=" + argument_path(root / "web"));
+        command.push_back("--web-digest=" + pin);
+        if (bundle.manifest().dev.value_or(false)) command.emplace_back("--web-dev");
+        if (settings.contains("web_render") && settings["web_render"].boolean()) command.emplace_back("--web-render");
+    }
     command.push_back(argument_path(root / detail::path_from_text(bundle.manifest().image.path)));
     return command;
 }
@@ -251,6 +275,7 @@ std::optional<std::vector<std::string>> host_command(const VerifiedBundle& bundl
             << " is a web bundle, which runs in a browser: serve it with `neura dev --target <web target>` "
                "while developing, or copy the directory to any static file host\n";
         return std::nullopt;
+    case TargetKind::Fullstack:
     case TargetKind::Server: return server_command(bundle, root, arguments, err);
     case TargetKind::Desktop: return desktop_command(root, arguments, err);
     }

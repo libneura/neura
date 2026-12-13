@@ -1,0 +1,108 @@
+import Std.Collections.Frozen as frozen;
+import Std.Test as test;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
+import Std.Ui.Controls as controls;
+import Std.Ui.ModelHost as model;
+
+.Immutable
+let Product = class (export key: string, export label: string);
+
+let product = html(label: string, pick: func(ui.ClickEvent) -> void) {
+    <button on:click={pick}>{label}</button>
+};
+
+let suffix = "!";
+let selected = "";
+
+let Projections = module (
+    let initial = func -> ui.State<frozen.FrozenList<Product>> =>
+        new ui.State<frozen.FrozenList<Product>>(frozen.of<Product>(new Product("x", "X"), new Product("y", "Y")));
+
+    let saw = func(host: model.Host, text: string) -> bool {
+        for (let line in host.log) {
+            if (strings.index_of(line, text) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    export let test_edit_rebinds_handlers_and_uses_accepted_revision = func {
+        last rows = initial();
+        last listing = controls.list<Product>(rows, new func(row: Product) -> string => row.key,
+            new func(row: Product) -> ui.View {
+                last label = row.label;
+                return product(label, new func(event: ui.ClickEvent) {
+                    selected = label;
+                });
+            });
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", listing));
+        last errors: List<string> = new;
+        root.on_render_failure(new func(failure: ui.RenderFailure) {
+            match (failure) {
+                ui.RenderFailure.Invalid(problem) => {
+                    errors.append(problem.kind.to_string());
+                },
+                ui.RenderFailure.Fault(_) => {
+                    errors.append("fault");
+                },
+            }
+        });
+        host.clear_log();
+        root.post(1, listing, false, new func() {
+            rows.set(rows.get().replaced(0, new Product("x", "First")));
+        });
+        root.run();
+        test.assert(saw(host, "First") && !saw(host, "remove"));
+        host.click(1, listing, new func(event: ui.ClickEvent) {
+            host.dispatch_click(root, 1, event);
+        });
+        host.end_batch();
+        root.run();
+        test.assert_equal_string("First", selected);
+        host.clear_log();
+        root.post(2, listing, false, new func() {
+            rows.set(rows.get().replaced(1, new Product("x", "Duplicate")));
+        });
+        root.run();
+        test.assert(errors.length == 1 && errors[0] == "DuplicateKey");
+        root.post(3, listing, false, new func() {
+            rows.set(rows.get().replaced(0, new Product("z", "New")));
+        });
+        root.run();
+        test.assert(errors.length == 1 && saw(host, "New") && saw(host, "Duplicate"));
+        host.clear_log();
+        root.post(4, listing, false, new func() {
+            rows.set(rows.get().replaced(0, new Product("z", "Left")));
+            rows.set(rows.get().replaced(1, new Product("x", "Right")));
+        });
+        root.run();
+        test.assert(saw(host, "Left") && saw(host, "Right") && root.host_stats().listeners == 2);
+        root.close();
+    };
+
+    export let test_mutable_key_and_row_are_not_projections = func {
+        for (let i = 0; i < 2; i++) {
+            suffix = "!";
+            last rows = initial();
+            last host = new model.Host();
+            host.reconcile_commits();
+            last listing = if (i == 0) controls.list<Product>(rows, new func(row: Product) -> string => row.key,
+                new func(row: Product) -> ui.View => product(row.label + suffix, new func(event: ui.ClickEvent) {}))
+                else controls.list<Product>(rows, new func(row: Product) -> string => row.key + suffix,
+                new func(row: Product) -> ui.View => product(row.label, new func(event: ui.ClickEvent) {}));
+            last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", listing));
+            host.clear_log();
+            root.post(1, listing, false, new func() {
+                suffix = "?";
+                rows.set(rows.get().replaced(0, new Product("x", "First")));
+            });
+            root.run();
+            test.assert(if (i == 0) saw(host, "Y?") else saw(host, "remove") && saw(host, "\"Y\""));
+            root.close();
+        }
+    };
+);

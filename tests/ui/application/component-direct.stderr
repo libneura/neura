@@ -1,0 +1,7 @@
+error[E1017]: direct call of a component
+ --> $DIR/component-direct.nra:7:13
+  |
+7 | let badge = Badge();
+  |             ^^^^^^^ use '<Badge />' in a template or pass the component to 'mount'
+
+For more information about this error, try `neura explain E1017`.

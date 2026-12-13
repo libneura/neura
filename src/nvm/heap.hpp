@@ -13,6 +13,7 @@
 #include <memory>
 #include <new>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -156,6 +157,36 @@ public:
     // The highest handle ever assigned; zero before the first allocation.
     // The executor's handle limit counts it.
     std::uint64_t last_handle() const { return blocks_.native.last; }
+
+#ifdef NEURA_WASM_RUNTIME
+    // Inspection between steps. Clear the collector's marks without a
+    // sweep, visiting each reachable handle but counting aliased storage
+    // just once. No change to collection thresholds or handle lifetimes.
+    template<typename Visit>
+    void inspect_marks(Visit&& visit) {
+        for_each([&](std::uint64_t h, Ref ref) {
+            if (clear_mark(h, ref.entry_)) visit(ref, !shared_handle(h) || mark(ref));
+        });
+        for (const auto& [h, alias] : storage_aliases_) {
+            if (shared_handle(h)) find(h).entry_->flags &= static_cast<std::uint8_t>(~marked_flag);
+        }
+    }
+
+    // Recreate gaps left by collection without allocating dummy entries.
+    void restore_watermark(std::uint64_t last) {
+        if (last < last_handle()) throw std::invalid_argument("non-monotonic heap checkpoint");
+        blocks_.native.last = last;
+    }
+    void restore_version(Ref ref, std::uint64_t value) { list(ref).version = value; }
+    void restore_identity(Ref ref, std::uint64_t value) {
+        object(ref).identity = value;
+        last_identity_ = std::max(last_identity_, value);
+    }
+    void restore_identity_counter(std::uint64_t last) {
+        if (last < last_identity_) throw std::invalid_argument("non-monotonic identity checkpoint");
+        last_identity_ = last;
+    }
+#endif
 
     // The lowest live handle above `handle`, or zero when there is none:
     // the live entries in handle order, for comparing two heaps entry by
@@ -1567,6 +1598,7 @@ private:
 
     // Whether `handle` shares its entry with another live handle.
     bool shared_handle(std::uint64_t handle) const {
+        if (storage_aliases_.empty()) return false;
         const auto alias = storage_aliases_.find(handle);
         return alias != storage_aliases_.end() && storage_groups_.at(alias->second.group).size() > 1;
     }

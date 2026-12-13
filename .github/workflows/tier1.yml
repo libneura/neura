@@ -63,6 +63,7 @@ jobs:
 
   build-and-test:
     name: Build and test (Linux x86-64)
+    needs: browser-runtime
     runs-on: ubuntu-24.04
     # The suite takes about 78 minutes on this runner after an 11-minute
     # build; on a busy runner the same tests have taken 1.6 times as long.
@@ -182,6 +183,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/check-test-inventory.py registered tests/inventory/tier1-linux-x86_64.txt build/ctest-inventory.json
 
+      # Leave the CTest configuration intact until after the suite. The
+      # deployable build must carry libffi and the C++ runtime with it.
+      - name: Download the browser runtime for deployment
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-runtime
+          path: build/standalone-wasm
+      - name: Check standalone deployment on a clean Linux image
+        run: |
+          cmake -S . -B build -DNEURA_PORTABLE_RELEASE=ON
+          cmake --build build --target neura --parallel "$(nproc)"
+          python3 tests/project/standalone.py --neura build/neura --wasm build/standalone-wasm \
+            --browser /usr/bin/google-chrome --browser /usr/bin/firefox \
+            --docker debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5
+
       - name: Upload the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -291,6 +307,7 @@ jobs:
           cmake --build build/wasm-runtime --target neura_wasm --parallel "$(nproc)"
           ls -l build/wasm-runtime/nvm.wasm build/wasm-runtime/nvm.mjs
           sha256sum build/wasm-runtime/nvm.wasm build/wasm-runtime/nvm.mjs
+          python3 scripts/check-web-size.py
       - name: Upload the browser runtime
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -468,6 +485,12 @@ jobs:
           python scripts/check-core-closure.py build-windows-msvc
           sh scripts/check-kernels.sh build-windows-msvc
           python scripts/check-windows-binaries.py build-windows-msvc
+      - name: Check standalone deployment on Windows
+        if: ${{ matrix.shard == 1 }}
+        shell: pwsh
+        run: |
+          $edge, $chrome = $env:NEURA_TEST_BROWSERS -split ';'
+          python -X utf8 tests/project/standalone.py --neura build-windows-msvc/neura.exe --wasm build/wasm-runtime --browser "$edge" --browser "$chrome"
       # The shard's tests: a pure function of the inventory and the weights,
       # so the four shards run every inventoried entry once between them
       # (CTest adds the fixture setups, such as stdlib-install, to each).

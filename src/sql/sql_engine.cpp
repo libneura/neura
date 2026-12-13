@@ -1,6 +1,7 @@
 #include "sql/sql_engine.hpp"
 
 #include "nvm/providers.hpp"
+#include "platform/text.hpp"
 #include "sql/sql_providers.hpp"
 
 #include <algorithm>
@@ -228,8 +229,12 @@ void apply_pool_setting(std::map<std::string, PoolConfig, std::less<>>& pools, s
     } else if (setting == "page_rows") {
         config.page_rows = parse_number(full, value, 1, 1'000'000);
     } else if (setting == "migrations") {
-        std::filesystem::path path{std::string(value)};
+        const auto path = platform::path_from_utf8(value);
         config.migrations = path.is_absolute() ? path : base / path;
+    } else if (setting == "migrations_sha256") {
+        if (value.size() != 64 || value.find_first_not_of("0123456789abcdef") != std::string_view::npos)
+            throw std::runtime_error(full + " must be a lowercase SHA-256 digest");
+        config.migrations_sha256 = std::string(value);
     } else if (setting == "migrate") {
         if (value == "manual") config.migrate = MigrateMode::Manual;
         else if (value == "on_start") config.migrate = MigrateMode::OnStart;

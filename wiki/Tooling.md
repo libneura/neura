@@ -176,6 +176,16 @@ A directory with `neura.toml` is a project ([Projects and bundles](Apps-Projects
 
 `neura run <bundle directory> [-- arguments]` verifies the bundle and then runs a server bundle under `neura-server-host` or a desktop bundle under the desktop host, passing the arguments after `--` to the host. A web bundle is refused with the ways to serve it. A single-file `neura build app.nra -o app.nvr` is unchanged, in a project directory too.
 
+### Check endpoint contracts
+
+Use `neura contracts --project <directory> --openapi -o api.json` to inspect the HTTP API and update
+`contracts.lock` in the project. The project defaults to the current directory. You can also give source
+files directly. In that case, the lock belongs beside the first file. Run `neura contracts --check` to
+compare the current signatures with the lock without updating it. See [compatibility](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md#checking-a-contract).
+
+For a paired web and server project, use `neura build --target fullstack` or `neura dev --target fullstack`.
+A server or fullstack bundle supports `neura package --format standalone` on supported packaging hosts.
+
 ### Package a native executable
 
 ```sh

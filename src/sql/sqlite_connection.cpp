@@ -91,6 +91,9 @@ struct Guard {
     // Set while a plain VACUUM (no INTO) steps: its internal attach is let
     // through.
     bool vacuuming = false;
+    // Migration scripts run inside a host-owned transaction. Reject an
+    // explicit COMMIT (including END) before it can escape that transaction.
+    bool script = false;
     // Why the authorizer refused the statement being prepared, when the
     // refusal is not the plain "not authorized".
     std::string refusal;
@@ -124,6 +127,12 @@ int authorize(void* context, int action, const char* first, const char* second, 
         return SQLITE_OK;
     };
     switch (action) {
+    case SQLITE_TRANSACTION:
+        if (guard->script) {
+            guard->refusal = "a migration cannot control its own transaction";
+            return SQLITE_DENY;
+        }
+        return SQLITE_OK;
     case SQLITE_ATTACH:
         return guard->vacuuming && first != nullptr && first[0] == '\0' ? SQLITE_OK : SQLITE_DENY;
     case SQLITE_DETACH:
@@ -294,7 +303,9 @@ public:
         sqlite3_busy_timeout(db_, busy_milliseconds(wait));
         char* message = nullptr;
         const std::string text(sql);
+        guard_.script = true;
         const int code = sqlite3_exec(db_, text.c_str(), nullptr, nullptr, &message);
+        guard_.script = false;
         watch_.wait = nullptr;
         Status status;
         if (code != SQLITE_OK) {
@@ -614,7 +625,7 @@ std::string sqlite_path(const PoolConfig& config) { return config.url.substr(7);
 // give memory back before the hard one is reached.
 // SQLite may already have been started without its statistics, in which
 // case the limit would have no effect: then no pool opens.
-static bool bound_sqlite_memory() {
+bool bound_sqlite_memory() {
     static bool bounded = false;
     static std::once_flag once;
     std::call_once(once, [] {

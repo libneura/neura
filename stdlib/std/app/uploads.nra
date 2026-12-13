@@ -1,0 +1,70 @@
+import Std.App as app;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+
+/// @brief Immutable streamed uploads backed by SQL. The schema is in examples/server/jobs-storage/migrations.
+/// A caller chooses a key and checks access before calling store or download. Keys are bound data.
+export const Uploads = module (
+    /// @brief Saves a request body in chunks and returns its size. A duplicate key, a read error or a size
+    /// violation rolls back the upload. Empty bodies are represented by a metadata row with size zero.
+    .NoDiscard
+    export const store = func(pool: sql.Pool, key: string, body: app.BodyReader, limit: int64) -> Result<int64> {
+        return sql.in_transaction<int64>(pool, new func(transaction: sql.Transaction) -> Result<int64> =>
+            store_in(transaction, key, body, limit));
+    };
+
+    /// @brief Streams the upload into an existing transaction. Propagate any error to roll the transaction
+    /// back, including metadata or jobs written alongside the upload.
+    .NoDiscard
+    export const store_in = func(transaction: sql.Transaction, key: string, body: app.BodyReader, limit: int64)
+        -> Result<int64> {
+        if (key == "" || limit < 0) {
+            return Result<int64>.Err(errors.custom("uploads.invalid", "expected a key and nonnegative size limit"));
+        }
+        last _ = transaction.execute("INSERT INTO neura_uploads(id, size_bytes) VALUES ($1, 0)", key)?;
+        let size: int64 = 0;
+        let block = body.read(16384)?;
+        while (block.length > 0) {
+            last count = block.length as int64;
+            if (count > limit - size) {
+                return Result<int64>.Err(errors.custom("uploads.too_large", "upload exceeds its size limit"));
+            }
+            last _ = transaction.execute("INSERT INTO neura_upload_chunks(upload_id, offset_bytes, data) "
+                + "VALUES ($1, $2, $3)", key, size, sql.bytes_value(block))?;
+            size += count;
+            block = body.read(16384)?;
+        }
+        last _ = transaction.execute("UPDATE neura_uploads SET size_bytes = $1 WHERE id = $2", size, key)?;
+        return Result<int64>.Ok(size);
+    };
+
+    /// @brief Returns a streamed binary response or a SQL NotFound error. Reads one chunk at a time and
+    /// waits for the writer before reading the next chunk.
+    .NoDiscard
+    export const download = func(pool: sql.Pool, key: string) -> Result<app.Response> {
+        last metadata = pool.query_one("SELECT size_bytes FROM neura_uploads WHERE id = $1", key)?;
+        last size = metadata.int64("size_bytes")?;
+        last headers: List<(string, string)> = new;
+        headers.append(("Content-Type", "application/octet-stream"));
+        headers.append(("Content-Disposition", "attachment"));
+        headers.append(("X-Content-Type-Options", "nosniff"));
+        headers.append(("Cache-Control", "private, no-store"));
+        return Result<app.Response>.Ok(app.stream(200, headers, new func(writer: app.BodyWriter) -> Result<Unit> {
+            let sent: int64 = 0;
+            while (sent < size) {
+                last row = pool.query_one("SELECT data FROM neura_upload_chunks "
+                    + "WHERE upload_id = $1 AND offset_bytes = $2", key, sent)?;
+                last block = row.bytes("data")?;
+                last count = block.length as int64;
+                if (count == 0 || count > size - sent) {
+                    return Result<Unit>.Err(errors.custom("uploads.corrupt", "invalid stored chunk length"));
+                }
+                writer.write(block)?;
+                sent += count;
+            }
+            return Result<Unit>.Ok(Unit.Value);
+        }));
+    };
+);

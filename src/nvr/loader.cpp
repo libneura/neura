@@ -1063,7 +1063,10 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
     };
     switch (exit.scheduler) {
     case SchedulerOp::ScopeEnter:
-        arity(0);
+        if (!exit.arguments.empty()) {
+            arity(1);
+            typed_operand(0, unsigned64, "uint64");
+        }
         // With a slot, the identity of the new scope for its handle.
         if (exit.result_slot != absent) require_slot_type(unsigned64, "uint64");
         break;

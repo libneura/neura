@@ -1,0 +1,42 @@
+// Run as a separate process against the server's database. Drain the current queue, then exit.
+import Std.App.Jobs as jobs;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (drain()) {
+            Result.Ok(count) => {
+                console.println("processed {}", count);
+                return program.ExitCode.Ok;
+            },
+            Result.Err(problem) => {
+                console.eprintln("process next job: {}", errors.message(problem));
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+
+    let drain = func() -> Result<int32> {
+        last pool = sql.pool("main")?;
+        let count = 0;
+        while (jobs.run_next(pool, receipt)?) {
+            count++;
+        }
+        return Result<int32>.Ok(count);
+    };
+
+    let receipt = func(tx: sql.Transaction, job: jobs.Job) -> Result<Unit> {
+        if (job.kind != "receipt") {
+            return Result<Unit>.Err(errors.custom("jobs.unknown", "unknown job kind"));
+        }
+        last upload = tx.query_one("SELECT size_bytes FROM neura_uploads WHERE id = $1", job.payload)?;
+        last size = upload.int64("size_bytes")?;
+        last _ = tx.execute("INSERT INTO upload_receipts(job_id, uploaded_bytes) VALUES ($1, $2)", job.id, size)?;
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);

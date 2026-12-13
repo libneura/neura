@@ -47,8 +47,13 @@ struct Import {
 // literals: `import:Name.Name`, and the import statements `import Name.Name`,
 // `import * from Name.Name`, `import { ... } from Name.Name` and `import
 // extensions from Name.Name` (Modules.md, Imports).
-std::vector<Import> imports_of(const std::string& text, const std::string& file) {
+std::vector<Import> imports_of(const std::string& text, const std::string& file, bool* service = nullptr) {
     std::vector<Import> found;
+    // This scan runs in the project layer, also linked without the SDK.
+    // Only a possible service tag defers E1030 to the compiler, where
+    // the resolved module itself has to carry the tag.
+    char previous = 0;
+    bool group = false;
     std::size_t line = 1, column = 1;
     const auto advance = [&](std::size_t from, std::size_t to) {
         for (std::size_t i = from; i < to; ++i) {
@@ -63,6 +68,18 @@ std::vector<Import> imports_of(const std::string& text, const std::string& file)
     std::size_t i = 0;
     while (i < text.size()) {
         const auto start = i;
+        if (service && text.compare(i, 2, "//") && text.compare(i, 2, "/*") &&
+            std::string_view(" \r\n\t").find(text[i]) == std::string_view::npos) {
+            if (text[i] == '[' && previous == '.') group = true;
+            if (text[i] == ']') group = false;
+            if (previous == '.' || (group && (previous == '[' || previous == ','))) {
+                for (const auto tag : {std::string_view("Server"), std::string_view("Bridge")}) {
+                    if (text.compare(i, tag.size(), tag) == 0 &&
+                        (i + tag.size() == text.size() || !name_char(text[i + tag.size()]))) *service = true;
+                }
+            }
+            previous = text[i];
+        }
         if (text.compare(i, 2, "//") == 0) {
             const auto end = text.find('\n', i);
             i = end == std::string::npos ? text.size() : end;
@@ -142,6 +159,12 @@ std::vector<Import> imports_of(const std::string& text, const std::string& file)
     return found;
 }
 
+bool web_package(const Manifest& manifest, const std::string& name) {
+    return std::ranges::any_of(manifest.targets, [&](const auto& pair) {
+        return pair.second.kind.value == TargetKind::Web && pair.second.package.value == name;
+    });
+}
+
 std::vector<std::string> closure_of(const Manifest& manifest, const std::string& package) {
     std::vector<std::string> order;
     std::vector<std::string> stack{package};
@@ -183,6 +206,14 @@ std::vector<fs::path> package_import_roots(const Project& project, const std::st
         auto parent = found->second.root.value.parent_path();
         if (std::ranges::find(roots, parent) == roots.end()) roots.push_back(parent);
     }
+    if (web_package(project.manifest, package)) {
+        // Endpoint signatures can reside in a sibling package. The
+        // resolved import is checked against its module tag in lowering.
+        for (const auto& [name, paths] : project.resolved.packages) {
+            auto parent = paths.root.value.parent_path();
+            if (std::ranges::find(roots, parent) == roots.end()) roots.push_back(parent);
+        }
+    }
     return roots;
 }
 
@@ -218,6 +249,17 @@ std::vector<Diagnostic> check_closure(const Project& project, const std::vector<
                 std::error_code error;
                 if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(candidate, error)) continue;
                 if (std::ranges::find(allowed, name) == allowed.end()) {
+                    // Preserve the early project diagnostic for an ordinary
+                    // import. A possible service still has to pass the
+                    // compiler's resolved-module check, including aliases.
+                    if (web_package(project.manifest, *importer)) {
+                        bool service = false;
+                        imports_of(read_file(candidate), import.module, &service);
+                        if (service) {
+                            work.push_back(fs::weakly_canonical(candidate, error));
+                            break;
+                        }
+                    }
                     problems.push_back(
                         Diagnostic(import.span, "module '" + import.module + "' belongs to package '" + name +
                                                     "', which package '" + *importer + "' does not depend on")
@@ -266,6 +308,14 @@ std::optional<std::vector<std::string>> project_check_arguments(const std::vecto
     }
     auto result = arguments;
     std::vector<std::string> roots;
+    if (web_package(project.manifest, *package)) {
+        roots.emplace_back("--app-target=web");
+        for (const auto& name : closure_of(project.manifest, *package)) {
+            const auto found = project.resolved.packages.find(name);
+            if (found != project.resolved.packages.end())
+                roots.emplace_back("--app-package=" + argument_path(found->second.root.value));
+        }
+    }
     for (const auto& root : package_import_roots(project, *package)) {
         roots.emplace_back("-I");
         roots.push_back(argument_path(root));

@@ -1,0 +1,61 @@
+import Std.Ui as ui;
+import Std.Ui.Routing as routing;
+import Std.Ui.ModelHost as model;
+import Std.Test as test;
+import Std.Text.Strings as strings;
+
+const Page = enum (Home, Detail { id: int64 });
+
+.Route
+const Pages = table<Page, string>(Page.Home => "/", Page.Detail => "/view/{id}");
+
+.Component
+const App = func() -> ui.View {
+    last router = new routing.Router<Page>();
+    let screen = html() {
+        <a href={Page.Detail { id: 123 }}>View</a>
+        @match (router.page.get()) {
+            Page.Home => { <h1>Home</h1> },
+            Page.Detail { id } => { <p>{id}</p> },
+            nil => { <h1>Missing</h1> },
+        }
+    };
+    return screen();
+};
+
+let TypedNavigation = module (
+    let contains = func(host: model.Host, expected: string) -> bool {
+        for (const line in host.log) {
+            if (strings.index_of(line, "\"" + expected + "\"") >= 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    let check = func(history: bool, expected: string) {
+        last host = new model.Host();
+        host.reconcile_commits();
+        host.start_at("/view/5");
+        if (history) {
+            host.use_history_routing();
+        }
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", App));
+        test.assert(contains(host, expected));
+        test.assert(contains(host, "5"));
+        host.clear_log();
+        host.navigate_externally("/unknown");
+        host.end_batch();
+        host.navigate_externally("/");
+        host.end_batch();
+        root.run();
+        test.assert(contains(host, "Missing"));
+        test.assert(contains(host, "Home"));
+        root.close();
+    };
+
+    export let test_links = func {
+        check(false, "#/view/123");
+        check(true, "/view/123");
+    };
+);

@@ -3043,8 +3043,9 @@ std::uint32_t forge_proof(IrProgram& program, std::string_view mutation) {
                 auto store = forged_node(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
                 store.operands.push_back(forged_node(IrOp::Load, program.symbols[local].type, span, local));
                 store.operands.push_back(forged_node(IrOp::Load, program.symbols[absent].type, span, absent));
+                const auto projection_line = span.line;
                 items.insert(items.begin() + static_cast<std::ptrdiff_t>(i), std::move(store));
-                line = static_cast<std::uint32_t>(span.line);
+                line = static_cast<std::uint32_t>(projection_line);
                 return true;
             }
             return false;

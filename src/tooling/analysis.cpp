@@ -322,7 +322,8 @@ std::string signature(const Declaration &d, std::string_view source = {}) {
                 text += " from " + path->text;
         } else if (!d.type && d.initializer && d.initializer->stylesheet) {
             const auto &sheet = *d.initializer->stylesheet;
-            text += sheet.module ? " = css.module" : " = css";
+            if (sheet.module) text = ".Scoped " + text;
+            text += " = css";
             if (sheet.source.kind != TokenKind::CssIsland)
                 text += " from " + sheet.source.text;
         }

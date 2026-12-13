@@ -499,6 +499,22 @@ function handlers() {
         button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         equal([events.length, bubbled, adapter.stats().listeners], [1, 1, 0], "removing a handler removes its behavior");
     }, event => events.push(event));
+
+    const order = [];
+    fixture((root, adapter) => {
+        adapter.apply([element(1, "div"), element(2, "button", 1),
+                       { ...handler(1, "click", 10), capture: true, passive: true, once: true },
+                       handler(2, "click", 11)]);
+        const button = root.querySelector("button");
+        button.dispatchEvent(deliveryEvent("click"));
+        button.dispatchEvent(deliveryEvent("click"));
+        equal(order, [10, 11, 11], "capture runs before target and once consumes the first listener");
+        equal(adapter.stats().listeners, 1, "a consumed listener is no longer installed");
+        adapter.apply([{ ...handler(1, "click", 12), capture: true }]);
+        adapter.apply([handler(1, "click", 13)]);
+        button.dispatchEvent(deliveryEvent("click"));
+        equal(order, [10, 11, 11, 11, 13], "capture is removed before replacing a listener");
+    }, event => order.push(event.handler));
 }
 
 function controls() {
@@ -758,6 +774,68 @@ async function namedAccessServices() {
     }
 }
 
+function adoptServerPage() {
+    const events = [];
+    fixture((root, adapter) => {
+        root.setAttribute("data-neura-ssr", "");
+        root.innerHTML = '<button id="add">Part <!--n-->7</button>';
+        const button = root.firstChild;
+        const count = button.lastChild;
+        const first = [element(1, "button"), text(2, "Part ", 1), text(3, "7", 1),
+                       attr(1, "id", "add"), handler(1, "click", 4)];
+        throws(() => adapter.apply([...first, attr(1, "onclick", "bad")]), InvalidBatch, "validate before adopting");
+        assert(root.firstChild === button && root.hasAttribute("data-neura-ssr"), "refused adoption leaves markup");
+        adapter.apply(first);
+        assert(root.firstChild === button && button.lastChild === count, "the browser adopts the original DOM nodes");
+        equal(adapter.stats(), { nodes: 3, listeners: 1 }, "server nodes have ordinary ids and handlers");
+        button.click();
+        equal(events.map(event => event.handler), [4], "adopted buttons dispatch once");
+        adapter.apply([{ op: "setText", id: 3, value: "8" }]);
+        assert(root.firstChild === button && count.data === "8", "a later commit updates the adopted text");
+    }, event => events.push(event));
+    for (const stale of ['<p>Old</p>', '<p class="extra">New</p>', '<div>New</div>', '<p>New</p>extra']) {
+        fixture((root, adapter) => {
+            root.setAttribute("data-neura-ssr", "");
+            root.innerHTML = stale;
+            const old = root.firstChild;
+            adapter.apply([element(1, "p"), text(2, "New", 1)]);
+            equal(root.innerHTML, "<p>New</p>", "a divergent page is replaced exactly once");
+            assert(root.firstChild !== old, "no stale nodes are reused");
+        });
+    }
+}
+
+// Typed page routes encode their fields before handing the URL to the host.
+function pageRoutes() {
+    const original = location.href;
+    for (const mode of ["hash", "history"]) {
+        const host = new HistoryHost({ mode, base: "/catalog/", encoded: true });
+        try {
+            for (const route of ["/search/a%2Fb?tab=%E2%9C%93%3F%20%25", "/search/!.", "/search/!..", "/search/%21"]) {
+                const url = mode === "hash" ? "#" + route : "/catalog" + route;
+                equal(host.link(route), url, mode + " preserves a typed href");
+                equal(host.push(route), route, mode + " push preserves percent-encoded fields");
+                equal(mode === "hash" ? location.hash : location.pathname + location.search, url,
+                      mode + " writes a canonical URL");
+                history.replaceState(null, "", original);
+                history.replaceState(null, "", url);
+                equal(host.current(), route, mode + " reads a typed deep link");
+                equal(host.replace("/"), "/", mode + " replaces a route");
+            }
+        } finally {
+            history.replaceState(null, "", original);
+            host.close();
+        }
+    }
+    const plain = new HistoryHost();
+    try {
+        equal(plain.replace("/café"), "/café", "plain text paths still round-trip");
+    } finally {
+        history.replaceState(null, "", original);
+        plain.close();
+    }
+}
+
 function assets() {
     const base = new URL("/bundle/", location.href).href;
     const operations = [
@@ -794,7 +872,7 @@ function assets() {
     });
 }
 
-const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, shadowTree, handlers, controls, hostFailure,
+const tests = [batches, validation, snapshots, sharedCases, presentationFetches, formAncestor, labelClicks, attributes, namedAccess, namedAccessServices, pageRoutes, adoptServerPage, shadowTree, handlers, controls, hostFailure,
                postCommit, assets];
 let report;
 try {

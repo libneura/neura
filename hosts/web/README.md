@@ -10,6 +10,18 @@ This directory holds the browser host of Neura web applications: the NVM adapter
 
 A template names each bundled media file `assets/<digest>.<extension>`, relative to the bundle. `options.assetBase`, the URL of the bundle's directory, makes such a value resolve against the bundle rather than the page: the adapter rewrites a `src` (of `img`, `source`, `video`, `audio` or `track`), a `poster`, each URL of a `srcset`, and the `href` of an SVG `use`, when the value begins with `assets/`, to an absolute URL. A link's `href` and every other attribute are written as committed. Without the option nothing is rewritten, which suits hash routing, where the page is the bundle's `index.html`; under history routing, a deep link such as `/parts/7` needs it.
 
+### Taking over a server-rendered page
+
+For a server-rendered target, `early.js` captures input before the browser parses the mount.
+The bundle loads it with subresource integrity and the normal script policy.
+`boot.mjs` verifies the page's opaque
+[continuation](../../docs/apps/Projects.md#server-rendering) against the bundle and history location.
+The adapter opens a fresh UI host and registers the original templates in order. The saved commit
+passes through the normal decoder. The DOM adapter adopts a complete match, preserves edits and
+replays queued events to the adopted targets. A mismatch rebuilds the tree. A missing or rejected
+continuation starts the client at its entry point. `data-neura-hydration` on the document element
+reports `resumed` or `client`.
+
 ### Decoded operations
 
 Use node ID 0 for the container when an operation names its parent. Insertion uses a sibling ID in `before` or `null` to append. A subtree removal releases all its descendant IDs. Each following phase consumes the node IDs that the earlier phases leave.
@@ -23,8 +35,13 @@ Use node ID 0 for the container when an operation names its parent. Insertion us
 | Content | `setText` | `id`, `value` |
 | Content | `attribute` | `id`, `name`, string `value` or `null` to remove |
 | Content | `variable` | `id`, `name`, `value` with `number` and `unit`, or `null` to remove |
-| Handler | `handler` | `id`, `event`, `handler` or `null` to detach, Boolean `preventDefault` and `stopPropagation` |
+| Handler | `handler` | `id`, `event`, `handler` or `null` to detach, Boolean `preventDefault` and `stopPropagation`, optional Booleans `capture`, `passive` and `once` |
 | Property | `property` | `id`, `name`, string or Boolean `value` |
+
+A [server-rendered page](../../docs/apps/Projects.md#server-rendering) marks its mount with
+`data-neura-ssr`. The adapter validates the first batch, checks the server DOM against it and adopts matching
+nodes. The commit supplies every node id and listener. An incompatible tree is replaced once. Subsequent
+commits follow the normal update path.
 
 `apply(operations)` validates the whole batch before changing the DOM. It throws `InvalidBatch` for a bad batch and accepts a subsequent valid one. A batch is bad when it asks for an element templates do not offer; an attribute name other than those the checker allows on the element, `aria-*` and `data-*`, written in lowercase except `viewBox` and `pathLength` on SVG elements; a URL attribute (`href`, `src`, `poster`, `cite`, `action`, `formaction`) whose value is neither a relative reference nor an `http`, `https`, `mailto` or `tel` URL, or that holds a space, a control character or a backslash; a `srcset` with a URL, split as HTML parses a `srcset`, that is not relative, `http` or `https` by the same rule; an SVG presentation attribute whose value holds a quote, a backslash, or a function other than those the checker lists (colour, transform, filter and math functions, and `url(#name)`), with no `var(...)`; or an event or DOM property the element does not offer. The checker refuses these too. Templates have no `form` attribute. The adapter does not check what it cannot see in one operation: the type of a value, whether a value was written in the template or bound, the rules for static values only (a bare boolean attribute, a static `srcset`, SVG content other than the root's `class`, `aria-*` and `var:`), the id that `<label for>` must name, unique ids, element nesting, and a local media file's presence.
 
@@ -64,6 +81,8 @@ Every answer may instead be `{ error }` with a positive uint32 host error code, 
 `run()` drives the execution until it completes or traps, as [Scheduling](../../docs/runtime/Providers.md#scheduling) describes: it answers requests, delivers overlapping answers at scheduling points, gives the task clock to timers, and waits for an answer or a timer without polling. It checks the browser's work budget after each 4,096-step slice or intervening event. It defaults to 8 ms with a configurable ceiling of 50 ms. A charged kernel or a parallel join runs atomically, so that operation can pass the next step sample. An idle callback may attempt one queued proof after the page has had an event turn, and while the run waits. Pass `hasPendingEvents` when a host has queued events of its own; a `UiHost` reports its count as `queued`. `onProof` receives the duration of an idle attempt in milliseconds. Embedders can also drive the instance through `advanceSlice()`, `serveRequest()`, `cancelRequest()`, `deliverReady()`, `advanceClock()` and `proveOneIdle()`.
 
 ## UI services
+
+For a mounted `ui.use_live` endpoint, `FetchHost` intercepts the pair of private request headers `Neura-Stream` (`open`, `next` or `close`) and `Neura-Stream-Id` before sending any request. The initial call starts a fetch. Each read returns one complete newline-delimited JSON record as bytes, or status 204 at end of stream. A reader counts toward W-4 until it closes. W-3 bounds one record. Cancellation or an explicit close aborts the reader and releases its slot. Each execution supplies its own lifetime signal. Closing an execution also releases readers between pulls, without affecting another execution that uses the same provider and stream number. Requests carrying `Neura-Version` reject redirects so that a redirect cannot replay a write.
 
 `ui.mjs` serves the UI and history groups over `DomRoot`, and `ui-wire.mjs` decodes [commits](../../docs/runtime/Providers.md#commit-encoding) and encodes [events](../../docs/runtime/Providers.md#event-encoding). Each root queues its events, coalesces `pointermove` and `scroll`, and reports overflow at the limit U-7. A commit marks `neura:first-commit` once and `neura:commit-end` after each, for the browser budgets. `new UiHost({ assetBase })` passes `assetBase` to each root's `DomRoot`; the boot module of a bundle sets it to the bundle's directory. `new HistoryHost({ mode, base })` keeps the path in the fragment (`hash`, the default) or in the URL below `base` (`history`). A cancelled `nextEvents` or `next` whose answer the adapter discarded returns what it took to the queue, so `Std.Web` can race them against each other and against command completions without losing an event.
 

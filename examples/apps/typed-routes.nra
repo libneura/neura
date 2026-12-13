@@ -1,0 +1,52 @@
+// Open a deep link and navigate back to the list on the model host.
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Ui as ui;
+import Std.Ui.ModelHost as model;
+import Std.Ui.Routing as routing;
+
+const Page = enum (List, Part { id: int64, tab: string? });
+
+.Route
+const Pages = table<Page, string>(
+    Page.List => "/",
+    Page.Part => "/parts/{id}?tab={tab}",
+);
+
+const tab_name = func(tab: string?) -> string => if (tab != nil) tab else "Overview";
+
+.Component
+const Catalog = func() -> ui.View {
+    last router = new routing.Router<Page>();
+    let screen = html() {
+        <nav>
+            <a href={Page.List}>All parts</a>
+            <a href={Page.Part { id: 7, tab: "in stock" }}>Part 7</a>
+        </nav>
+        @match (router.page.get()) {
+            Page.List => { <h1>Parts</h1> },
+            Page.Part { id, tab } => {
+                <h1>Part {id}</h1>
+                <p>{tab_name(tab)}</p>
+            },
+            nil => { <h1>No such page</h1> },
+        }
+    };
+    return screen();
+};
+
+const Main = module:program.Entry (
+    export override const main = func(args: string[]) -> program.ExitCode {
+        last host = new model.Host();
+        last path = routing.path(Page.Part { id: 7, tab: "in stock" });
+        console.print_line(path);
+        host.start_at(path);
+        last root = result.expect<ui.Root>(ui.mount(host, "#app", Catalog), "mount");
+        host.navigate_externally(routing.path(Page.List));
+        host.end_batch();
+        root.run();
+        root.close();
+        return program.ExitCode.Ok;
+    };
+);

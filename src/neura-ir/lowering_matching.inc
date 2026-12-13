@@ -822,7 +822,7 @@ Lowering::CoverPattern Lowering::lower_pattern(const PatternSyntax& pattern, con
             as_type.type = std::move(tuple);
             return is_pattern(as_type, value, steps, declarations, context, owner);
         }
-        if (type.kind != TypeKind::Tuple)
+        if (type.kind != TypeKind::Tuple || table_type(type))
             throw Diagnostic(pattern.span, "a tuple pattern cannot match a value of type " + describe(type))
                 .with_code("E0412").label("the value has type " + describe(type));
         if (pattern.elements.size() != type.arguments.size())
@@ -1569,7 +1569,8 @@ Diagnostic Lowering::non_exhaustive_match(const Statement& stmt, const IrType& s
 }
 
 IrNode Lowering::general_match(const Statement& stmt, Context& context, bool produces_value, const IrType* expected,
-                               bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject) {
+                               bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject,
+                               const ArmRenderer& render) {
     // A collection literal matched by tuple patterns is a tuple, as it is
     // where a tuple is expected.
     const auto& written = stmt.expressions.front();
@@ -1660,7 +1661,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
             // A plain fallback that its fix removes is reported, and
             // lowering goes on without it, so that one `--fix` removes every
             // such arm of a file.
-            if (!fallback_fix(error, arm)) throw error;
+            if (render || !fallback_fix(error, arm)) throw error;
             report_retired_form(std::move(error));
             arm_scopes.push_back(std::move(context.scopes.back()));
             context.scopes.pop_back();
@@ -1740,6 +1741,8 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
             if (!match_type) match_type = returned.type;
             region.type = *match_type;
             region.body.push_back(std::move(returned));
+        } else if (render) {
+            render(index, region.body);
         } else {
             for (const auto& child : arm.body) append_statement(region.body, child, context);
         }

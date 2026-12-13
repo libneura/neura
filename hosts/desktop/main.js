@@ -941,13 +941,15 @@ class BridgeRouter {
         return count;
     }
 
-    call(window, operationId, request) {
+    call(window, operationId, request, ticket) {
         if (!this.#open) return Promise.resolve({ status: DesktopStatus.Cancelled });
         if (typeof operationId !== 'string' || !this.#registry.operations.has(operationId)) {
             this.#log('Refused a bridge call for an operation outside registry.json');
             return Promise.resolve({ status: DesktopStatus.NotFound });
         }
         if (!(request instanceof Uint8Array)) return Promise.resolve({ status: DesktopStatus.InvalidInput });
+        if (ticket !== undefined && (typeof ticket !== 'string' || !/^[0-9a-f-]{36}$/.test(ticket) ||
+            this.#ticket(window, ticket) !== undefined)) return Promise.resolve({ status: DesktopStatus.InvalidInput });
         const operation = wireText(operationId);
         if (envelopeBytes + callHeaderBytes + operation.length - 4 + request.byteLength > this.#limits.frameBytes) {
             return Promise.resolve({ status: DesktopStatus.TooLarge });
@@ -957,7 +959,7 @@ class BridgeRouter {
         this.#nextId = id === 0xffffffff ? 1 : id + 1;
         const result = Promise.withResolvers();
         const timer = setTimeout(() => this.#cancel(id, DesktopStatus.TimedOut), this.#limits.deadlineMs);
-        this.#pending.set(id, { window, resolve: result.resolve, timer });
+        this.#pending.set(id, { window, ticket, resolve: result.resolve, timer });
         const deadline = Buffer.allocUnsafe(8);
         deadline.writeBigInt64LE(BigInt(this.#limits.deadlineMs) * 1000000n);
         const body = Buffer.concat([u32(id), u32(window), deadline, operation, request]);
@@ -973,6 +975,18 @@ class BridgeRouter {
         if (!this.#finish(id, { status, bytes: reply })) {
             this.#log('Dropped a late or unknown bridge reply');
         }
+    }
+
+    #ticket(window, ticket) {
+        for (const [id, call] of this.#pending) {
+            if (call.window === window && call.ticket === ticket) return id;
+        }
+    }
+
+    cancel(window, ticket) {
+        if (typeof ticket !== 'string') return;
+        const id = this.#ticket(window, ticket);
+        if (id !== undefined) this.#cancel(id, DesktopStatus.Cancelled);
     }
 
     closeWindow(window) {
@@ -1148,10 +1162,13 @@ let bridgeOwners;
 function registerBridgeIpc(ipcMain) {
     if (bridgeOwners) return bridgeOwners;
     bridgeOwners = new Map();
-    ipcMain.handle('neura:bridge-call', (event, operationId, request) => {
+    ipcMain.handle('neura:bridge-call', (event, operationId, request, ticket) => {
         const owner = bridgeOwners.get(event.sender.id);
         if (!owner) throw new Error('The Neura desktop bridge is unavailable');
-        return owner.call(event, operationId, request);
+        return owner.call(event, operationId, request, ticket);
+    });
+    ipcMain.on('neura:bridge-cancel', (event, ticket) => {
+        bridgeOwners.get(event.sender.id)?.cancel(event, ticket);
     });
     ipcMain.handle('neura:next-host-event', event => {
         const owner = bridgeOwners.get(event.sender.id);
@@ -1325,12 +1342,15 @@ async function runDesktopApplication(configuration, {
                     const trusted = event => !value.isDestroyed() && event.senderFrame === value.webContents.mainFrame &&
                         ownOrigin(parseUrl(event.senderFrame.url), applicationId);
                     owners.set(contentsId, {
-                        call(event, operationId, request) {
+                        call(event, operationId, request, ticket) {
                             if (!trusted(event)) {
                                 log('Refused a bridge call from a frame outside the application');
                                 return { status: DesktopStatus.PermissionDenied };
                             }
-                            return router.call(handle, operationId, request);
+                            return router.call(handle, operationId, request, ticket);
+                        },
+                        cancel(event, ticket) {
+                            if (trusted(event)) router.cancel(handle, ticket);
                         },
                         nextHostEvent(event) {
                             if (!trusted(event)) {

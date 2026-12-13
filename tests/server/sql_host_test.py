@@ -65,8 +65,9 @@ def check(condition, message):
 
 class Host:
     def __init__(self, args, image, *options, expect_ready=True, env=None, listen=True):
-        self.err_path = Path(tempfile.mkstemp(prefix="sql-host-", suffix=".err", dir=args.work)[1])
-        self.err = open(self.err_path, "w")
+        descriptor, path = tempfile.mkstemp(prefix="sql-host-", suffix=".err", dir=args.work)
+        self.err_path = Path(path)
+        self.err = os.fdopen(descriptor, "w")
         command = [args.host]
         if listen:
             command += ["--listen", "127.0.0.1:0"]
@@ -92,7 +93,7 @@ class Host:
     def stderr(self):
         if not self.err.closed:
             self.err.flush()
-        return self.err_path.read_text()
+        return self.err_path.read_text(encoding="utf-8")
 
     def stop(self):
         if self.process.poll() is None:
@@ -382,6 +383,11 @@ def test_migrations(args):
     finally:
         host.stop()
 
+    renamed = (directory / "0002_seed.sql").rename(directory / "0002_other.sql")
+    result = run_host(args, image, "migrate", *pool)
+    check(result.returncode == 1 and "0002_seed.sql was renamed to 0002_other.sql" in result.stderr,
+          f"an applied migration cannot be renamed: {result.stderr}")
+    renamed.rename(directory / "0002_seed.sql")
     (directory / "0002_seed.sql").write_text("INSERT INTO probe (v) VALUES ('changed');")
     result = run_host(args, image, "--listen", "127.0.0.1:0", *pool)
     check(result.returncode == 1 and "0002_seed.sql was changed afterwards" in result.stderr,
@@ -390,6 +396,11 @@ def test_migrations(args):
     # A failing migration is rolled back and not recorded.
     (directory / "0002_seed.sql").write_text(
         "INSERT INTO probe (v) VALUES ('seed'); INSERT INTO probe (v) VALUES ('second');")
+    # A script must not be able to commit data ahead of its migration record.
+    (directory / "0003_broken.sql").write_text("INSERT INTO probe (v) VALUES ('partial'); END TRANSACTION;")
+    result = run_host(args, image, "migrate", *pool)
+    check(result.returncode == 1 and "cannot control its own transaction" in result.stderr,
+          f"explicit transaction control in a migration: {result.stderr}")
     (directory / "0003_broken.sql").write_text("INSERT INTO probe (v) VALUES ('third'); INSERT INTO nowhere VALUES (1);")
     result = run_host(args, image, "migrate", *pool)
     check(result.returncode == 1 and "migration 0003_broken.sql failed" in result.stderr,
@@ -519,12 +530,59 @@ class Postgres:
         subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, timeout=60)
 
 
+def postgres_migrations_and_uploads(args, server, env, upload, worker):
+    server.psql("CREATE DATABASE uploads")
+    pool = ["--sql-pool", f"main={server.url('uploads')}"]
+    options = [*pool, "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD"]
+    directory = Path(args.work) / "upload-migrations"
+    write_migrations(directory, {
+        "0001_test.sql": "CREATE TABLE test (v text DEFAULT $q$; END TRANSACTION; $q$);",
+        "0002_invalid.sql": "INSERT INTO test DEFAULT VALUES; /*outer /*inner*/ */ -- comment\n cOmMiT;",
+    })
+    result = run_host(args, upload, "migrate", *options, "--config", f"sql.main.migrations={directory}", env=env)
+    check(result.returncode == 1 and "cannot control its own transaction" in result.stderr,
+          f"PostgreSQL migration controls its transaction: {result.stderr}")
+    check(server.psql("SELECT count(*) FROM test", "uploads").stdout.strip() == "0",
+          "a PostgreSQL migration committed before its record")
+    # Keep the valid first migration. Append the actual upload schema.
+    (directory / "0002_invalid.sql").unlink()
+    migrations = Path(args.source) / "examples/server/jobs-storage/migrations"
+    for version, path in enumerate(sorted(migrations.glob("*.sql")), 2):
+        shutil.copyfile(path, directory / f"{version:04d}_{path.name[5:]}")
+    host = Host(args, upload, *options, "--config", "sql.main.migrate=on_start",
+                "--config", f"sql.main.migrations={directory}", env=env)
+    try:
+        data = (bytes(range(256)) * 391)[:100000]
+        check(call(args, host.port, "PUT", "/file?oversize", data + b"!")[0] == 413, "upload limit")
+        check(call(args, host.port, "GET", "/file?oversize")[0] == 404, "failed upload persisted")
+        check(call(args, host.port, "PUT", "/file?binary", data) == (201, b"100000"), "upload failed")
+        check(call(args, host.port, "GET", "/file?binary") == (200, data), "binary download changed")
+        result = subprocess.run([args.neura, "run", *pool, "--sql-pool", "main.password_env=NEURA_SQL_TEST_PASSWORD",
+                                 worker], capture_output=True, text=True, timeout=300, env=env)
+        check(result.returncode == 0 and result.stdout.strip() == "processed 1", f"upload receipt: {result}")
+        receipts = server.psql("SELECT job_id, uploaded_bytes FROM upload_receipts", "uploads")
+        check(receipts.stdout.strip() == "binary|100000", f"unexpected receipts: {receipts.stdout}")
+    finally:
+        host.stop()
+
+
 def test_postgres(args):
     env = {**os.environ, "NEURA_SQL_TEST_PASSWORD": PG_PASSWORD}
     parts = build(args, "examples/server/parts-sql.nra", "parts-sql.nvr")
     probe = build(args, "tests/server/fixtures/sql-probe.nra", "sql-probe.nvr")
+    upload = build(args, "examples/server/jobs-storage/server/main.nra", "upload.nvr")
+    worker = build(args, "examples/server/jobs-storage/worker.nra", "worker.nvr")
     migrations = Path(args.source) / "examples/server/parts-migrations/postgresql"
     tests = Path(args.source) / "tests/server/fixtures/sql-postgres-tests.nra"
+    # The exact same checked queries and migrations as the SQLite island
+    # test. Compile against PostgreSQL's schema rules, before starting a DB.
+    checked = Path(args.work) / "checked-parts"
+    shutil.copytree(Path(args.source) / "examples/server/checked-parts", checked, dirs_exist_ok=True)
+    manifest = checked / "neura.toml"
+    manifest.write_text(manifest.read_text().replace('"sqlite"', '"postgresql"'))
+    source = checked / "console.nra"
+    shutil.copyfile(Path(args.source) / "tests/server/fixtures/sql-islands.nra", source)
+    islands = build(args, source, "checked-parts.nvr")
     for version, image in PG_IMAGES.items():
         label = f"postgresql {version}"
         print("--", label, flush=True)
@@ -533,10 +591,19 @@ def test_postgres(args):
             server.psql("CREATE DATABASE parts")
             server.psql("CREATE DATABASE probe")
             server.psql("CREATE DATABASE unit")
+            server.psql("CREATE DATABASE checked")
+            result = subprocess.run([args.neura, "run", "--sql-pool", f"main={server.url('checked')}",
+                                     "--sql-pool", "main.password_env=NEURA_SQL_TEST_PASSWORD",
+                                     "--sql-pool", f"main.migrations={checked / 'server/migrations'}", str(islands)],
+                                    capture_output=True, text=True, env=env, timeout=300)
+            check(result.returncode == 0 and result.stdout.splitlines() ==
+                  ["1 true true 9223372036854775807", "1 12 true", "1 2 true true"],
+                  f"{label} checked SQL islands:\n{result.stdout}{result.stderr}")
             result = subprocess.run([args.neura, "test", "--sql-pool", f"main={server.url('unit')}",
                                      "--sql-pool", "main.password_env=NEURA_SQL_TEST_PASSWORD", str(tests)],
                                     capture_output=True, text=True, env=env, timeout=300)
             check(result.returncode == 0, f"{label} neura test:\n{result.stdout}{result.stderr}")
+            postgres_migrations_and_uploads(args, server, env, upload, worker)
 
             host = Host(args, parts, "--sql-pool", f"main={server.url('parts')}",
                         "--config", "sql.main.password_env=NEURA_SQL_TEST_PASSWORD",

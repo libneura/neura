@@ -1,0 +1,9 @@
+import Std.Ui as ui;
+.Component
+const Panel = func(header: ui.View) -> ui.View => header;
+let screen = html() {
+    <Panel>
+        <slot:header>One</slot:header>
+        <slot:header>Two</slot:header>
+    </Panel>
+};

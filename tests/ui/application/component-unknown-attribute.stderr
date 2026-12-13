@@ -1,0 +1,7 @@
+error[E1002]: unknown component attribute 'typo'
+ --> $DIR/component-unknown-attribute.nra:7:30
+  |
+7 | let screen = html() { <Badge typo="Stock" /> };
+  |                              ^^^^ 'Badge' has no parameter with that name
+
+For more information about this error, try `neura explain E1002`.

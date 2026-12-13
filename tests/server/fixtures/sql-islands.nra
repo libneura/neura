@@ -1,0 +1,84 @@
+import { FrozenList } from Std.Collections.Frozen;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
+import Std.Data.Sql as sql;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let evaluations: int32 = 0;
+
+const next_value = func() -> int32 {
+    evaluations += 1;
+    return evaluations;
+};
+
+let Main = module:program.Entry (
+    const Part = record (id: int64, code: string, quantity: int32, note: string?);
+    const Pair = record (a: int32, b: int32);
+
+    let restock = func(pool: sql.Pool, id: int64, amount: int32) -> Result<Part?> =>
+        sql<Part?>(pool) {
+            UPDATE parts SET quantity = quantity + {amount} WHERE id = {id}
+            RETURNING id, code, quantity, note
+        };
+
+    let inventory = func(pool: sql.Pool) -> Result<FrozenList<Part>> =>
+        sql<FrozenList<Part>>(pool, limit: 1) {
+            SELECT note, code, quantity, id FROM parts ORDER BY id DESC
+        };
+
+    let create_part = func(pool: sql.Pool, id: int64, code: string, note: string?) -> Result<int64> =>
+        sql(pool) {
+            INSERT INTO parts (id, code, quantity, note) VALUES ({id}, {code}, 0, {note})
+        };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last pool = expect(sql.pool("main"), "open pool");
+        last pair = expect(sql<Pair>(pool) {
+            SELECT {next_value()} AS a, {next_value()} AS b
+        }, "evaluate both holes");
+        if (evaluations != 2 || pair.a != 1 || pair.b != 2) {
+            trap_with_message("an SQL hole was duplicated, dropped or evaluated out of order");
+        }
+        last id: int64 = 9223372036854775807;
+        last code = "x'); DELETE FROM parts; --";
+        last created = expect(create_part(pool, id, code, nil), "create");
+        last note = expect(sql<string?>(pool) { SELECT note FROM parts WHERE id = {id} }, "nullable value");
+        last none = expect(sql<string?>(pool) { SELECT note FROM parts WHERE id = 42 }, "absent row");
+        last present = expect(sql<string?>(pool) { SELECT code FROM parts WHERE id = {id} }, "present scalar");
+        if (note != nil || none != nil || optional.value_or<string>(present, "") != code) {
+            trap_with_message("unexpected optional scalar");
+        }
+        last updated = expect(restock(pool, id, 12), "restock");
+        last missing = expect(restock(pool, 42, 12), "no such row");
+        last first = expect(sql<Part>(pool) { SELECT * FROM parts WHERE code = {code} }, "row");
+        last items = expect(inventory(pool), "inventory");
+        console.println("{} {} {} {}", created, updated != nil, missing == nil, first.id);
+        console.println("{} {} {}", items.length(), items.get(0).quantity, items.get(0).note == nil);
+
+        last connection = expect(pool.acquire(), "connection");
+        last tx = expect(connection.begin(), "begin");
+        last removed = expect(sql(tx) { DELETE FROM parts WHERE id = {id} }, "remove");
+        last _ = expect(tx.rollback(), "rollback");
+        last _ = expect(tx.close(), "close transaction");
+        last count = expect(sql<int64>(connection, pool: "main") {
+            SELECT COUNT(*) FROM parts /* } {{ */ WHERE code != '}''{ignored}' -- {ignored}
+        }, "count");
+        last _ = expect(connection.close(), "close connection");
+        last absent = sql<Part>(pool) { SELECT * FROM parts WHERE id = 42 };
+        match (absent) {
+            Result.Ok(_) => {
+                trap_with_message("missing required row");
+            },
+            Result.Err(problem) => {
+                if (optional.value_or<sql.ErrorKind>(sql.kind_of(problem), sql.ErrorKind.InvalidInput)
+                    != sql.ErrorKind.NotFound) {
+                    trap_with_message("expected SQL NotFound");
+                }
+            },
+        }
+        last wrong_pool = sql<int64>(new sql.Pool("wrong")) { SELECT COUNT(*) FROM parts };
+        console.println("{} {} {} {}", removed, count, is_err(absent), is_err(wrong_pool));
+        return program.ExitCode.Ok;
+    };
+);

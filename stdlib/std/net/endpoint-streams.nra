@@ -1,0 +1,247 @@
+import Std.Concurrent.Channel as channels;
+import Std.Ui as ui;
+import Std.Ui.Commands as commands;
+import Std.Time.Duration as duration;
+import Std.Text.Strings as strings;
+import Std.Core.Error as errors;
+import Std.Encoding.Json as json;
+import Std.Net.EndpointClient as client;
+import Std.Net.Http.Fetch as fetch;
+import * from Std.Core.Result;
+
+/// @brief Incremental NDJSON delivery for generated browser endpoints.
+export const EndpointStreams = module (
+    // A read task crosses only channel ends and immutable values. The decoder
+    // and every write to UI state stay in the task that owns the component.
+    const Step = enum (Line(string), End, Failed(errors.PortableError));
+    let next_stream: uint64 = 0;
+
+    const receive_line = func(verb: string, path: string, version: string, body: string,
+        id: string, first: bool) -> Step {
+        let request = fetch.request(if (first) verb else "GET", path)
+            .with_header("Neura-Stream", if (first) "open" else "next")
+            .with_header("Neura-Stream-Id", id).with_timeout(duration.of_seconds(0));
+        if (first) {
+            request = request.with_header("Neura-Version", version).with_header("Accept", "application/x-ndjson");
+            if (verb != "GET" && verb != "HEAD" && verb != "DELETE") {
+                request = request.with_text("application/json", body);
+            }
+        }
+        match (request.send()) {
+            Result.Err(problem) => {
+                return Step.Failed(errors.to_portable(problem));
+            },
+            Result.Ok(response) => {
+                if (response.status == 204) {
+                    return Step.End;
+                }
+                if (!response.ok()) {
+                    last code = if (response.status == 409) "endpoint.version" else "endpoint.server";
+                    return Step.Failed(errors.to_portable(errors.custom(code, response.status.to_string())));
+                }
+                return match (response.text()) {
+                    Result.Ok(line) => Step.Line(line),
+                    Result.Err(problem) => Step.Failed(errors.to_portable(problem)),
+                };
+            },
+        }
+    };
+
+    const read_one = func(verb: string, path: string, version: string, body: string, id: string, first: bool,
+        output: channels.Sender<Step>, stop: channels.Receiver<int>, done: channels.Sender<uint64>, ticket: uint64) {
+        scope (wait) {
+            last job = spawn receive_line(verb, path, version, body, id, first);
+            select {
+                let event = job.join() => {
+                    output.try_send(event);
+                },
+                let _ = stop.receive() => {
+                    wait.cancel();
+                    let _ = job.join();
+                },
+            }
+        }
+        done.send(ticket);
+    };
+
+    .NotThreadSafe
+    const Reader = class<T> (
+        root: ui.Root,
+        source: ui.StreamObserver,
+        sender: channels.Sender<T>,
+        closer: channels.Closer<T>,
+        decode: func(string) -> Result<T>,
+        verb: string,
+        path: string,
+        version: string,
+        body: string,
+        id: string,
+        invalidate: (func() -> void)?,
+    ) (
+        let ticket: uint64 = 0;
+        let open: bool = true;
+        let first_pending: bool = true;
+
+        // The first record, an empty response or a lost reply can all follow a write.
+        // Invalidate once, regardless of how many records the action produces.
+        const submitted = func {
+            if (first_pending) {
+                first_pending = false;
+                if (let changed = invalidate; changed != nil) {
+                    changed();
+                }
+            }
+        };
+
+        export const close = func {
+            if (open) {
+                open = false;
+                closer.close();
+                if (ticket != 0 && root.stop_ticket(ticket) && first_pending) {
+                    return;
+                }
+                submitted();
+                let _ = fetch.request("GET", path).with_header("Neura-Stream", "close")
+                    .with_header("Neura-Stream-Id", id).send();
+            }
+        };
+
+        const fail = func(problem: errors.PortableError) {
+            last report = source.fail;
+            report(problem);
+            close();
+        };
+
+        export const next = func(first: bool) {
+            if (!root.can_launch() || root.is_stopped()) {
+                if (first) {
+                    first_pending = false;
+                }
+                fail(errors.to_portable(errors.custom("endpoint.busy", "no stream read available")));
+                return;
+            }
+            const (send, events, _) = channels.open<Step>(1);
+            const (_, stop, stopping) = channels.open<int>(0);
+            last method = verb;
+            last url = path;
+            last revision = version;
+            last data = body;
+            last key = id;
+            last reader = instance;
+            ticket = root.launch(
+                new func(launch: ui.Launch, done: channels.Sender<uint64>) {
+                    read_one(method, url, revision, data, key, first, send, stop, done, launch.ticket);
+                },
+                    new func(number: uint64) -> bool => reader.finish(number, events),
+                    new func() {
+                        stopping.close();
+                    });
+        };
+
+        export const finish = func(number: uint64, events: channels.Receiver<Step>) -> bool {
+            if (!open || ticket != number) {
+                return false;
+            }
+            ticket = 0;
+            match (events.try_receive()) {
+                channels.TryReceived.Value(step) => {
+                    match (step) {
+                        Step.Line(line) => {
+                            submitted();
+                            if (!open) {
+                                return false;
+                            }
+                            last parse = decode;
+                            match (parse(line)) {
+                                Result.Err(problem) => {
+                                    fail(errors.to_portable(problem));
+                                },
+                                Result.Ok(value) => {
+                                    sender.try_send(value);
+                                    last publish = source.publish;
+                                    publish();
+                                    if (open) {
+                                        next(false);
+                                    }
+                                },
+                            }
+                        },
+                        Step.End => {
+                            close();
+                            last publish = source.publish;
+                            publish();
+                        },
+                        Step.Failed(problem) => {
+                            match (problem) {
+                                errors.PortableError.Custom { code, message: _ } => {
+                                    if (code != "http.OutcomeUnknown") {
+                                        first_pending = false;
+                                    }
+                                },
+                                _ => {},
+                            }
+                            fail(problem);
+                        },
+                    }
+                },
+                _ => {
+                    close();
+                },
+            }
+            return true;
+        };
+
+        export override const to_string = func -> string => "Reader";
+    );
+
+    /// @brief Opens one NDJSON endpoint. A live hook requests the next record
+    /// only after the current one has been decoded and published.
+    export const stream = func<T>(method: string, path: string, version: string, body: json.JsonValue, name: string,
+        decode: func(string) -> Result<T>, invalidate: (func() -> void)? = nil) -> channels.Receiver<T> {
+        if (let source = ui.active_stream; source) {
+            if (let owner = ui.current_mount(); owner) {
+                if (let root = owner.owner; root) {
+                    next_stream += 1;
+                    const (sender, receiver, closer) = channels.open<T>(1);
+                    last reader = new Reader<T>(root, source, sender, closer, decode, method, path, version,
+                        json.write(body), next_stream.to_string(), invalidate);
+                    source.cancel = new func() {
+                        reader.close();
+                    };
+                    source.start = new func() {
+                        reader.next(true);
+                    };
+                    root.stream_loop = commands.run;
+                    return receiver;
+                }
+            }
+        }
+        // A standalone call has no component scope to own a background task.
+        // The normal bounded fetch returns a finite response in that case.
+        let lines: List<string> = new;
+        match (client.call(method, path, version, body, name)) {
+            Result.Ok(text) => {
+                if (invalidate != nil) {
+                    invalidate();
+                }
+                lines = strings.split(text, "\n");
+            },
+            Result.Err(_) => {},
+        }
+        const (sender, receiver, closer) = channels.open<T>(lines.length);
+        for (const line in lines) {
+            if (line != "") {
+                match (decode(line)) {
+                    Result.Ok(value) => {
+                        sender.try_send(value);
+                    },
+                    Result.Err(_) => {
+                        break;
+                    },
+                }
+            }
+        }
+        closer.close();
+        return receiver;
+    };
+);

@@ -87,8 +87,10 @@ std::vector<std::uint8_t> answer_call(std::span<const std::uint8_t> body, const 
         return out;
     }
     const auto key = text_at(body, 12);
-    // SQL settings and passwords stay in the host.
-    const auto value = key.starts_with("sql.") ? std::nullopt : lookup(key);
+    // SQL and authentication settings stay in the host. Never let a NUL
+    // truncate the key when it reaches an environment lookup.
+    const auto value = key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
+                       key.find('\0') != key.npos ? std::nullopt : lookup(key);
     put32(out, 0);
     out.push_back(value ? 1 : 0);
     put32(out, value ? static_cast<std::uint32_t>(value->size()) : 0);

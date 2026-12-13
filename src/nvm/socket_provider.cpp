@@ -125,7 +125,25 @@ HostType option_values() { return HostType(Kind::List, std::vector<HostType>{int
 
 } // namespace
 
+bool padded_ipv4(std::string_view host) {
+    host = host.substr(0, host.find('%'));
+    if (const auto colon = host.rfind(':'); colon != host.npos) host.remove_prefix(colon + 1);
+    bool padded = false;
+    unsigned parts = 0;
+    while (!host.empty()) {
+        const auto dot = host.find('.');
+        const auto part = host.substr(0, dot);
+        if (part.empty() || part.find_first_not_of("0123456789") != part.npos) return false;
+        padded |= part.size() > 1 && part.front() == '0';
+        ++parts;
+        if (dot == host.npos) return parts == 4 && padded;
+        host.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
 bool numeric_shorthand(const std::string& host) {
+    if (padded_ipv4(host)) return true;
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
     // This build never asks the system's resolver, and takes only inet_pton's
     // forms already.
@@ -219,7 +237,7 @@ NativeSocket new_socket(int family, int type, int protocol = 0) {
 // address, for binding). Names other than localhost go through
 // neura.net.resolve first, so the datagram services never block on DNS.
 bool numeric_address(const std::string& host, std::int32_t port, sockaddr_storage& out, int& length) {
-    if (host.find('\0') != std::string::npos) return false;
+    if (host.find('\0') != std::string::npos || padded_ipv4(host)) return false;
     std::memset(&out, 0, sizeof out);
     const std::string text = host.empty() ? "0.0.0.0" : host == "localhost" ? "127.0.0.1" : host;
     auto* v4 = reinterpret_cast<sockaddr_in*>(&out);
@@ -780,7 +798,7 @@ int new_socket(int family, int type, int protocol = 0) {
 // address, for binding). Names other than localhost go through
 // neura.net.resolve first, so the datagram services never block on DNS.
 bool numeric_address(const std::string& host, std::int32_t port, sockaddr_storage& out, socklen_t& length) {
-    if (host.find('\0') != std::string::npos) return false;
+    if (host.find('\0') != std::string::npos || padded_ipv4(host)) return false;
     std::memset(&out, 0, sizeof out);
     const std::string text = host.empty() ? "0.0.0.0" : host == "localhost" ? "127.0.0.1" : host;
     auto* v4 = reinterpret_cast<sockaddr_in*>(&out);

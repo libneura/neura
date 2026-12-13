@@ -130,7 +130,7 @@ def runtime():
     directory.mkdir(parents=True)
     (directory / 'nvm.wasm').write_bytes(b'\0asm\x01\0\0\0stand-in runtime')
     (directory / 'nvm.mjs').write_text('export default async function () {}\n')
-    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'boot.mjs'):
+    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'early.js', 'boot.mjs'):
         shutil.copy(SOURCE / 'hosts/web' / module, directory / module)
     return directory
 

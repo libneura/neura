@@ -143,6 +143,32 @@ test('the call past D-2 for one window is Busy; another window is not limited by
     assert.equal(bridge.inFlight(1), 0);
 });
 
+test('renderer cancellation addresses one call in its own window', async () => {
+    const { channel, logged, router: bridge } = router();
+    const ticket = '86a31e80-ba3a-40fb-92e6-1ceb199078fc';
+    const request = Buffer.from('test');
+    const a = bridge.call(1, 'fixture.echo', request, ticket);
+    const b = bridge.call(2, 'fixture.echo', request, ticket);
+    assert.equal((await bridge.call(1, 'fixture.echo', request, ticket)).status, DesktopStatus.InvalidInput);
+    assert.equal((await bridge.call(1, 'fixture.echo', request, '')).status, DesktopStatus.InvalidInput);
+    bridge.cancel(1, undefined);
+    bridge.cancel(3, ticket);
+    assert.equal(bridge.inFlight(1), 1);
+    bridge.cancel(1, ticket);
+    bridge.cancel(1, ticket);
+    assert.equal((await a).status, DesktopStatus.Cancelled);
+    assert.equal(bridge.inFlight(1), 0);
+    assert.equal(bridge.inFlight(2), 1);
+    await until(() => channel.frames.length === 3, 'one cancel follows two calls');
+    const [one, two, cancel] = channel.frames;
+    assert.equal(cancel.kind, Kind.Cancel);
+    assert.equal(cancel.body.readUInt32LE(0), readCall(one.body).id);
+    bridge.onReturn(Buffer.concat([u32(readCall(one.body).id), u32(0), request]));
+    bridge.onReturn(Buffer.concat([u32(readCall(two.body).id), u32(0), request]));
+    assert.equal((await b).status, 0);
+    assert.ok(logged.some(line => line.includes('late')));
+});
+
 test('a call past D-4 is TimedOut, the child gets Cancel, and the late reply is dropped', async () => {
     const { channel, logged, router: bridge } = router({ 'D-4': 1 });
     const started = Date.now();

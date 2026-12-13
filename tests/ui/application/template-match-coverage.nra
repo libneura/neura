@@ -1,0 +1,6 @@
+const Page = enum (Home, Part { id: int64 });
+let screen = html(page: Page) {
+    @match (page) {
+        Page.Part { id } => { <p>{id}</p> },
+    }
+};

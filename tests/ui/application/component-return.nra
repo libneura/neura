@@ -1,0 +1,2 @@
+.Component
+const Badge = func() -> int => 1;

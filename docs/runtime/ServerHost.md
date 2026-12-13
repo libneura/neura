@@ -1,6 +1,6 @@
 # Server host
 
-`neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire, and runs no application code: each request is executed by a fresh worker process that loads the image, runs the whole program once for that one request, and exits. Nothing a program holds survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](../design/Backend030.md); this page describes what the 0.3.1 host does.
+`neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire. By default each API request runs in a fresh worker process. An opt-in mode reuses the process with a fresh NVM for every request. Nothing a program holds survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](../design/Backend030.md); this page describes what the 0.3.1 host does.
 
 The host is built on POSIX systems and Windows. The Linux and macOS [release archives](#release-archives) have HTTPS, HTTP/2 and the PostgreSQL provider. A POSIX source build needs `-DNEURA_ENABLE_SERVER_TLS=ON` and the static OpenSSL 4.1 archives from the [server component lock](../../packaging/server-components.lock.toml) for HTTPS. HTTP/2 also needs `-DNEURA_ENABLE_SERVER_HTTP2=ON` and `-DNEURA_NGHTTP2_ROOT=<prefix>` for the pinned static nghttp2. The Windows archives link the same OpenSSL and nghttp2 and serve HTTPS, HTTP/2 and `--h2c`; PostgreSQL is a Windows limit of 0.3.1, and a Windows build has no provider for a `postgresql://` pool.
 
@@ -29,7 +29,7 @@ neura serve hello.nra
 curl http://127.0.0.1:8080/parts
 ```
 
-`neura serve` builds the program beside its source (`hello.nvr`) and replaces itself with `neura-server-host`, found beside `neura-run`, which serves the command, or else on `PATH`, listening on `127.0.0.1:8080` unless a `--listen` or `--tls-listen` is given. It passes every other option to the host, and also takes a built image: `neura serve hello.nvr --listen 0.0.0.0:80 --max-workers 16`. It is the form of `neura run dist/server` this release has: project bundles do not exist yet. The two-step form is the same:
+`neura serve` builds the program beside its source (`hello.nvr`) and replaces itself with `neura-server-host`, found beside `neura-run`, which serves the command, or else on `PATH`, listening on `127.0.0.1:8080` unless a `--listen` or `--tls-listen` is given. It passes every other option to the host, and also takes a built image: `neura serve hello.nvr --listen 0.0.0.0:80 --max-workers 16`. Use `neura run dist/server` for a project bundle. The two-step form is the same:
 
 ```text
 neura build hello.nra -o hello.nvr
@@ -98,6 +98,10 @@ neura-server-host [options] <image.nvr>
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--listen <address>:<port>` | A plain HTTP listener on a numeric IPv4 or IPv6 address; port 0 asks for a free one. Repeatable | |
+| `--web-bundle <directory>` | Serve a verified web bundle on the same origin | |
+| `--web-render` | Enable [server rendering](../apps/Projects.md#server-rendering) of the first `#app` commit | off |
+| `--web-digest <sha256>` | Require this exact web manifest digest | |
+| `--web-dev` | Allow a development bundle during a local development session | off |
 | `--tls-listen <address>:<port>` | An HTTPS listener (TLS 1.2 and 1.3). Repeatable | |
 | `--cert <file>`, `--key <file>` | PEM certificate chain and private key for the TLS listeners. A missing file or a key that does not match fails the start | |
 | `--no-http2` | TLS listeners offer only `http/1.1` by ALPN (builds with HTTP/2, below) | `h2` and `http/1.1` |
@@ -106,8 +110,8 @@ neura-server-host [options] <image.nvr>
 | `--config <key>=<value>` | A configuration value. Repeatable | |
 | `--config-file <file>` | `key=value` lines; `#` starts a comment | |
 | `--config-env-prefix <prefix>` | The environment variable `<prefix><key>` overrides the file and `--config` | |
-| `--max-workers N` | S-1, requests executing at once (1 to 1,024). A request's worker holds its slot until the host has reaped it | 8 |
-| `--ready-workers N` | S-2, workers started ahead that have loaded and verified the image and executed nothing (0 to 64) | 2 |
+| `--max-workers N` | S-1, requests executing at once (1 to 1,024). A slot is held until the host reaps the worker or returns it to the ready queue | 8 |
+| `--ready-workers N` | S-2, workers started ahead with a verified image, also the idle pool limit when reusing workers (0 to 64) | 2 |
 | `--max-queue N` | S-3, requests waiting for a worker; beyond it, 503 with `Retry-After: 1`. With 0, a request that follows a response at once can find the slot still held by the exiting worker and be refused | 64 |
 | `--max-connections N` | S-4, open connections | 1,024 |
 | `--max-head-bytes N` | S-5, request line and fields; beyond it, 431 | 16,384 |
@@ -120,6 +124,7 @@ neura-server-host [options] <image.nvr>
 | `--drain-timeout SECONDS` | S-12, how long a drain waits for requests in flight | 30 |
 | `--max-steps N` | NVM steps one request's execution may take (1 to 2^62); past it the execution traps and the answer is 500 | 100,000,000 |
 | `--worker-tier 0\|1\|2`, `--worker-jit off\|on\|auto` | The highest execution tier and the native compilation of each worker, as `neura run --tier` and `--jit` | 2, auto |
+| `--worker-requests N` | Maximum assignments per worker process (1 to 1,000,000). A value above one needs a nonzero `--ready-workers` | 1 |
 | `--worker-start zygote\|exec` | How workers start (below): forked from a zygote that loaded the image once, or each with `exec` | `zygote` on Linux, `exec` elsewhere |
 | `--admin-listen <address>:<port>` | The admin listener (below). Repeatable; give it a loopback address | none |
 | `--allow-fs[=prefix,...]`, `--allow-net`, `--allow-http-client[=origin,...]`, `--deny-http-client`, `--allow-env` | Grant the workers the named group. With `--allow-env` a worker's environment is the host's without its secrets ([Worker environment](#worker-environment)). HTTP client access enables outgoing `neura.http.fetch` requests, to the listed origins only when a list is given ([HTTP client origins](NVM.md#http-client-services)) | denied |
@@ -135,16 +140,39 @@ A request's SQL statements are held to the [SQL memory bounds](Sql.md#memory-bou
 
 Before it listens, the host runs one worker with a *startup check*: `Context.serve` answers it with 204 without calling the handler. If `serve` fails or the worker does not exit with status 0, the host does not listen and exits with status 1.
 
+## Hosting a web bundle
+
+Running a `fullstack` bundle selects its embedded web directory and pins the web manifest digest. You can also use `--web-bundle` with a standalone server image. The host verifies the web bundle and its requirements at startup. It only serves files listed in the manifest and checks their length and digest again when reading them. The page gets the bundle's content security policy.
+
+Bodyless `GET` and `HEAD` requests within the web base can read these files. A request with `Neura-Version` always goes to the server image. For history routing, an unmatched browser navigation receives the page if the server answered 404. API, asset and development paths and malformed paths are excluded from history fallback. A dotted route needs an explicit HTML or navigation request. A development bundle requires `--web-dev` and exposes the reload version at `/__neura/dev`.
+
+With `--web-render` the host executes the web image in its own process under the usual request admission
+limits. Server API handlers continue to run in workers. Only the verified image is shared across page renders.
+Each render starts with a
+fresh heap, task scheduler and globals. It can open the `#app` root, register templates, read the route, format
+links and submit one initial HTML commit. Other services cause a fallback to the static page. Limits include
+the smaller of `--max-steps` and 10 million steps, 256 tasks, 4,194,304 heap cells, 1,048,576 stack cells and
+a one-second deadline checked between execution slices. Rendering stops when the result would exceed the
+response limit. Only the page's HTML changes, so scripts and styles keep their verified digests.
+
 ## Worker start
 
-Every request still gets a new process that has run no Neura code and serves that one request. What differs is how the process gets its loaded image:
+A worker gets a verified image in one of two ways.
 
 - **zygote** (Linux): at startup the host starts one helper process, the zygote (`neura-zygote` in `ps`), which reads the image, computes its SHA-256, loads it and verifies it once, and then waits. For each worker the host passes it the worker's end of a new channel and the zygote forks; the fork is made with `CLONE_PARENT`, so the worker is a child of the host, which waits for it, limits it and kills it like any other worker. The zygote has one thread, runs no Neura code and holds no request data, so a forked worker starts in the same state a worker started with `exec` reaches after its verification. A zygote that ends is replaced, up to three times; after that, or when one cannot start, the host starts workers with `exec` and logs it.
 - **exec**: each worker is `neura-server-host --worker` started with `posix_spawn` on POSIX or `CreateProcessW` on Windows. It reads, hashes, loads and verifies the image itself. On Windows the host puts the workers in a job object that ends them when the host closes.
 
 Forked workers share the zygote's address-space layout: address-space layout randomization differs between the host and its workers, but not from one worker to the next. A program that must not share its layout with other requests' workers runs with `--worker-start exec`.
 
-A worker holds its S-1 slot from its assignment until the host has reaped it, so the host's workers, exited or not, never outnumber S-1 plus S-2, and with the zygote the host's process tree never exceeds S-1 + S-2 + 2 processes. The host learns that a worker exited from its `pidfd` (Linux 5.3 and later; elsewhere it looks every 2 ms).
+A worker holds its S-1 slot until it is reaped or safely returned to S-2, so the host's workers, exited or not, never outnumber S-1 plus S-2, and with the zygote the host's process tree never exceeds S-1 + S-2 + 2 processes. The host learns that a worker exited from its `pidfd` (Linux 5.3 and later; elsewhere it looks every 2 ms).
+
+### Reusing worker processes
+
+With `--worker-requests N` above one the host prewarms S-2 workers once and starts replacements on demand. The worker shares the immutable verified image. Each assignment gets its own NVM, tier cache, bindings, service providers, request buffers and SQL leases. Each stream holds its worker until it finishes or reaches the request deadline. The startup check always uses a dedicated process.
+
+The host returns a process to S-2 only after the request and response have ended, all calls have answers, the host has released the SQL leases and the worker has completed a fresh `Hello` exchange. The worker acknowledges that exchange only after a successful run and destruction of the execution state. Unread frames, a trap, a missed deadline, cancellation or a protocol failure prevent reuse. The worker also exits at its assignment limit or when the ready queue is full. The counter `neura_worker_resets_total` counts returns to the ready queue.
+
+This mode preserves process identity and address-space layout. Use the default of one request per worker when separate operating-system processes are required.
 
 ## Requests and failures
 
@@ -168,7 +196,7 @@ A ready worker whose process has ended is never given a request: the host discar
 
 A failed request affects no other request: each runs in its own process.
 
-A worker's response frames carry no request identifier, and need none: each worker channel serves exactly one request. The host gives a worker one Assign in its life and never puts it back among the ready workers; when the exchange ends (at the worker's `Done`, a second response head, a broken frame, the deadline, or a failed client) the host closes the channel and hands the process to the reaper. Whatever a worker sends after that is read by no one, so a second response cannot reach the next request on the connection, which gets a new worker. The channel's frame checks (`ChannelSequence` in `src/server/worker_wire.cpp`) also refuse a second Head, a second Done and any response frame before the Assign, as a broken protocol. A ready worker whose channel is readable before its Assign is discarded. A worker the host starts for a request is not checked that way: whatever it sent before its Assign is read as its answer to that one request, which is the only request it can answer. The worker is the program under the host's limits, so a wrong answer to its own request is a program bug, not a crossing between requests. `server_host_test.py` checks both cases with a worker that sends two whole responses, and with workers that send one before any Assign.
+In the default mode each worker channel serves exactly one request. The host gives a worker one Assign in its life and never puts it back among the ready workers; when the exchange ends (at the worker's `Done`, a second response head, a broken frame, the deadline, or a failed client) the host closes the channel and hands the process to the reaper. Whatever a worker sends after that is read by no one, so a second response cannot reach the next request on the connection, which gets a new worker. The channel's frame checks (`ChannelSequence` in `src/server/worker_wire.cpp`) also refuse a second Head, a second Done and any response frame before the Assign, as a broken protocol. A ready worker whose channel is readable before its Assign is discarded. A worker the host starts for a request is not checked that way: whatever it sent before its Assign is read as its answer to that one request, which is the only request it can answer. The worker is the program under the host's limits, so a wrong answer to its own request is a program bug, not a crossing between requests. `server_host_test.py` checks both cases with a worker that sends two whole responses, and with workers that send one before any Assign.
 
 The time limits only bound what one connection holds; a server reachable by untrusted clients should sit behind a reverse proxy that buffers request bodies and limits connections per client. S-16 counts the client address the host sees: behind a proxy every request has the proxy's address, so raise `--max-client-workers` to S-1 there.
 
@@ -238,9 +266,101 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 
 The Windows archives carry HTTP/1.1, HTTPS, HTTP/2 and SQLite, and no PostgreSQL provider. On Windows the release workflow runs the server check (check 15) with `--server-components`: it requires HTTPS with HTTP/2, h2c, and a `postgresql://` pool refused as the Windows limit. See [release qualification](../ReleaseProcess.md#what-the-release-workflow-checks).
 
+## Endpoint sessions
+
+An `.Auth("staff")` endpoint runs only after the host has resolved a principal for the
+`staff` policy. The dispatcher checks this before it decodes arguments or calls the validator.
+An endpoint can inherit a module's policy, set its own, or use `.Public` for an empty principal.
+Passing a user id in a request never changes `context.principal`.
+
+The application chooses its identity provider and decides which accounts have the named policy.
+Supply a verifier of type `func(app.Request) -> Result<string>`. Return a stable user id after
+authentication and authorization, an empty string for a rejected login, or an error if the
+verifier failed. Keep the verifier and its keys on the server. Use an established identity
+service or password verifier. Do not accept a policy or user id on the client's word.
+
+<!-- example: fragment: application supplies verify_staff and the imports of Std.App and Std.Core.Result -->
+```neura
+.[Server("/api"), Auth("staff")]
+export const Accounts = module (
+    .[Endpoint("POST /login"), Public]
+    export const login = func(context: app.RequestContext) -> Result<bool> =>
+        context.login_with("staff", verify_staff);
+
+    .Endpoint("GET /who")
+    export const who = func(context: app.RequestContext) -> Result<string> =>
+        Result<string>.Ok(context.principal);
+
+    .Endpoint("POST /renew")
+    export const renew = func(context: app.RequestContext) -> Result<bool> {
+        last _ = context.renew()?;
+        return Result<bool>.Ok(true);
+    };
+
+    .Endpoint("POST /logout")
+    export const logout = func(context: app.RequestContext) -> Result<bool> {
+        last _ = context.logout()?;
+        return Result<bool>.Ok(true);
+    };
+);
+```
+
+`login_with` checks the request origin and marks the exchange private before invoking the
+verifier, including on a rejected login. If the application has already verified the user,
+`context.login(policy, identity)` stages a login directly. Policy names use 1–1,024 ASCII
+letters, digits, underscores, dots or hyphens. Identities use 1–1,024 UTF-8 bytes without
+ASCII control characters. Both APIs need the server's `http_server` and `app` capabilities.
+The [session test](../../tests/server/fixtures/sessions.nra) uses fixed test assertions.
+
+Enable managed sessions with `sessions.origin` in the host configuration. The store uses
+the host's SQLite build and needs no SQL grant or pool in the application.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `sessions.origin` | Exact browser origin including any non-default port, such as `https://app.example`, without a trailing slash | Managed sessions off |
+| `sessions.directory` | Private directory for `sessions.sqlite3`, relative to the last configuration file or the working directory | In memory, lost on host exit |
+| `sessions.ttl` | Seconds after login or explicit renewal, 1–31,536,000 | 1,800 |
+| `sessions.lifetime` | Maximum seconds after login, 1–31,536,000, including renewals | 28,800 |
+| `sessions.capacity` | Maximum active records, 1–1,000,000 | 10,000 |
+
+Use a dedicated, trusted parent directory outside the web root and any worker file grants.
+The host creates the last directory privately or checks its ownership and permissions.
+Treat the database and backups as private user data. They contain policy, principal, expiry,
+absolute deadline and an origin-bound SHA-256 digest of the token. Use one store per application.
+Login and renewal generate a fresh 256-bit token from the operating system. A browser has one
+managed policy and principal at a time. Logging in again replaces the presented session.
+Renewal requires a live managed session validated on this request. Logout revokes the
+presented session and clears the cookie. Reads never extend the deadline.
+
+The host commits at most one change when it accepts a 2xx response head. An earlier handler
+failure leaves the old session intact. Two concurrent renewals can consume a token only once.
+The loser receives 401. Expired rows are reclaimed before creating a session. A full or
+unavailable store at commit yields 503. A lost reply after commit can require a fresh login.
+Session changes are independent of application SQL transactions. Authenticated replies and
+session changes use `Cache-Control: private, no-store`, overriding `.Cache`.
+
+HTTPS uses the host-only `__Host-neura_session` cookie with `Secure`, `HttpOnly`,
+`SameSite=Strict`, `Path=/` and a bounded `Max-Age`. Only local development may use
+an HTTP origin on `127.0.0.1`, `[::1]` or `localhost`, with a loopback peer and a
+separate `neura_session_dev` cookie without `Secure`. The host removes these cookies
+before assigning a worker. Serve the site directly on the configured origin. Forwarded
+headers cannot override the scheme or host. Session actions require POST, PUT, PATCH or
+DELETE with exactly one matching `Origin` and one `Neura-Version` header. A managed
+request carrying `Sec-Fetch-Site` must say `same-origin`. A mismatching origin yields
+403. See the [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html),
+[CSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+and [cookie prefix rules](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
+
+Existing deployments can still configure `auth.staff.token` for a bearer credential or
+the legacy `neura_session` cookie. Its principal is `auth.staff.principal` or the policy name.
+Omit that setting when using managed sessions exclusively. These static credentials last
+until the configuration changes. Login, renewal and logout operate only on managed cookies.
+Duplicate or conflicting credentials fail authorization. Provision secrets outside source
+control, the command line and any worker-accessible directory.
+
 ## Configuration, logs and signals
 
-`Context.config(key)` reads the environment variable `<prefix><key>` when `--config-env-prefix` is set, then the `--config` values, then the configuration file. The worker asks the host for each value over its channel; it never receives the whole configuration. Keys that start with `sql.` are pool settings: the host removes them before any worker starts and answers `None` for them.
+`Context.config(key)` reads the environment variable `<prefix><key>` when `--config-env-prefix` is set, then the `--config` values, then the configuration file. The worker asks the host for each value over its channel. It never receives the whole configuration. Keys beginning with `sql.`, `auth.` or `sessions.` remain in the host and return `None`. The host also removes prefixed authentication and session settings from the worker environment, even with `--allow-env`.
 
 The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
 
@@ -262,7 +382,17 @@ Another method is 405, another path 404. An application metric name is `[A-Za-z_
 
 ## Record and replay
 
-With `--record-dir`, each worker records its execution's host requests and completions. The image then runs without a host, a socket or a client:
+With `--record-dir`, each worker records its execution's host requests and completions. It masks
+incoming authorization, proxy authorization, cookies, Set-Cookie, X-API-Key, X-Auth-Token and
+X-CSRF-Token headers. A reply that sets a cookie, an outgoing HTTP call with a credential
+header, or a copy of a known credential elsewhere in the trace suppresses recording. A generated
+`.Auth` call replays the principal lookup offline. A custom handler that inspects a masked value
+may diverge. Login, renewal and logout calls suppress the whole recording and redact subsequent
+application log messages. A request marked `Neura-Sensitive: 1` also suppresses recording.
+Keep traces private. They can contain principals, request and response bodies, SQL and
+other application data. Never log secrets or send them in URLs. Disable recording while
+handling sensitive data outside these APIs. See also [browser traces](Providers.md#browser-traces).
+The recorded image runs without a host, a socket or a client.
 
 ```text
 neura run --replay traces/<request id>.trace hello.nvr
@@ -272,4 +402,4 @@ Under `neura run` without a trace, a server image binds its application services
 
 ## Not in 0.3.1
 
-HTTP/3, WebSocket and other upgrades, `Upgrade: h2c` and server push (approved decision 9 of the design note, as amended for HTTP/2), trusted proxies, and a per-route step limit. See the [implementation status](../design/Backend030.md#implementation-status-2026-11-17).
+HTTP/3, WebSocket and other upgrades, `Upgrade: h2c` and server push (approved decision 9 of the design note, as amended for HTTP/2), and trusted proxies. See the [implementation status](../design/Backend030.md#implementation-status-2026-11-17).

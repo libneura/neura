@@ -2,6 +2,7 @@ import Std.Core.Hash as hashing;
 import Std.Ui.Internal.Build as build;
 import Std.Concurrent.Channel as channels;
 import Std.Io.Console as console;
+import Std.Net.Internal.EndpointChanges as changes;
 import Std.Core.Error as error;
 import Std.Core.Result as result;
 import Std.Ui.Internal.Storage as storage;
@@ -26,6 +27,9 @@ export let Ui = module (
         export let owner: class? = nil;
         .Internal
         export let pass: uint64 = 0;
+        // Tentative duplicate detection is separate from committed ownership.
+        .Internal
+        export let preparing: class? = nil;
 
         .Internal
         export const init = func(descriptor: string, fragment: uint32, last_slot: storage.Slot? = nil) {
@@ -710,10 +714,16 @@ export let Ui = module (
     .[NotThreadSafe]
     export const Subscription = class (
         let open: bool = true;
+        .Internal
+        export let unlink: (func() -> void)? = nil;
 
         /// @brief Stops the notifications. Later calls do nothing.
         export const close = func {
             open = false;
+            if (let remove = unlink; remove != nil) {
+                unlink = nil;
+                remove();
+            }
         };
 
         /// @brief Reports whether the subscriber is still notified.
@@ -730,7 +740,10 @@ export let Ui = module (
 
     /// @brief One subscriber of a state and the handle that closes it.
     .[NotThreadSafe]
-    const Subscriber = class<T> (export handle: Subscription, export listener: func(T) -> void) (
+    const Subscriber = class<T> (export handle: Subscription, export listener: func(T) -> void, export id: uint64) (
+        export let previous: Subscriber<T>? = nil;
+        export let next: Subscriber<T>? = nil;
+
         /// @brief `Subscriber(` and its subscription `)`.
         export override const to_string = func -> string => "Subscriber(" + handle.to_string() + ")";
     );
@@ -747,7 +760,10 @@ export let Ui = module (
         let value: T;
         let equal: func(T, T) -> bool;
         let has_equal: bool = false;
-        let subscribers: List<Subscriber<T>> = new;
+        let first: Subscriber<T>? = nil;
+        let last_entry: Subscriber<T>? = nil;
+        let sequence: uint64 = 0;
+        let count: int = 0;
         let pending: List<T> = new;
         let notifying: bool = false;
 
@@ -793,47 +809,86 @@ export let Ui = module (
             set(change(value));
         };
 
-        /// @brief Adds a subscriber that is notified after each accepted update until its subscription is closed.
+        /// @brief Adds a subscriber until its subscription closes or its owner unmounts.
         export const subscribe = func(listener: func(T) -> void) -> Subscription {
-            last handle = new Subscription();
-            subscribers.append(new Subscriber<T>(handle, listener));
+            last handle = connect(listener);
+            if (let parent = observing; parent) {
+                parent.retain(handle);
+            } else if (let component = current_mount(); component) {
+                component.cleanups.append(new func() {
+                    handle.close();
+                });
+            }
             return handle;
         };
 
-        /// @brief The number of subscribers whose subscription is open.
-        export const subscriber_count = func -> int {
-            let count = 0;
-            for (let i = 0; i < subscribers.length; i++) {
-                if (subscribers[i].handle.is_open()) {
-                    count += 1;
-                }
+        // The caller owns this handle. A doubly linked list lets close release a listener
+        // immediately, including on a long-lived source that may never be written again.
+        .Internal
+        export const connect = func(listener: func(T) -> void) -> Subscription {
+            sequence += 1;
+            last handle = new Subscription();
+            last entry = new Subscriber<T>(handle, listener, sequence);
+            if (let tail = last_entry; tail) {
+                tail.next = entry;
+                entry.previous = tail;
+            } else {
+                first = entry;
             }
-            return count;
+            last_entry = entry;
+            count += 1;
+            last source = instance;
+            handle.unlink = new func() {
+                source.remove(entry);
+            };
+            return handle;
         };
 
-        /// @brief Suppresses the notification of an update whose value `same` reports equal to the current one. `same` is retained.
+        .Internal
+        export const remove = func(entry: Subscriber<T>) {
+            if (let before = entry.previous; before) {
+                before.next = entry.next;
+            } else {
+                first = entry.next;
+            }
+            if (let after = entry.next; after) {
+                after.previous = entry.previous;
+            } else {
+                last_entry = entry.previous;
+            }
+            count -= 1;
+            // Keep the successor on this removed node until deliver advances past it.
+            entry.previous = nil;
+        };
+
+        /// @brief The number of subscribers whose subscription is open.
+        export const subscriber_count = func -> int => count;
+
+        /// @brief Suppresses an update when same reports the values equal.
         .Internal
         export const use_equality = func(same: func(T, T) -> bool) {
             equal = same;
             has_equal = true;
         };
 
+        .Internal
+        export const disconnect = func {
+            while (first != nil) {
+                last head = first as Subscriber<T>;
+                head.handle.close();
+            }
+        };
+
         const deliver = func(current: T) {
-            last count = subscribers.length;
-            for (let i = 0; i < count; i++) {
-                last entry = subscribers[i];
-                if (entry.handle.is_open()) {
-                    last listener = entry.listener;
+            // New listeners start with the next round, even if the old tail closed.
+            last boundary = sequence;
+            let next = first;
+            while (next != nil && next.id <= boundary) {
+                if (next.handle.is_open()) {
+                    last listener = next.listener;
                     listener(current);
                 }
-            }
-            let j = 0;
-            while (j < subscribers.length) {
-                if (subscribers[j].handle.is_open()) {
-                    j += 1;
-                } else {
-                    subscribers.remove_at(j);
-                }
+                next = next.next;
             }
         };
 
@@ -848,17 +903,872 @@ export let Ui = module (
         return state;
     };
 
+    // Only a synchronous setup or observer evaluation installs these. Nested
+    // evaluations restore their caller, so a child never subscribes its parent.
+    let mounting: Component? = nil;
+
+    /// @brief The component currently running its per-mount setup.
+    .Internal
+    export let current_mount = func -> Component? {
+        if (let owner = mounting; owner != nil) {
+            if (owner.setup_once) {
+                return owner;
+            }
+        }
+        return nil;
+    };
+
+    .Internal
+    export let previous_view = func -> View? {
+        if (let owner = mounting; owner) {
+            return owner.view;
+        }
+        return nil;
+    };
+
+    let observing: Observer? = nil;
+
+    // A source may reach an effect through more than one computed value. Mark all its
+    // readers first, then settle the derived values before running user effects.
+    let publishing = false;
+    let publication: uint64 = 0;
+    let derived: List<Observer> = new;
+    let effects: List<Observer> = new;
+
+    let publish = func(source: State<bool>) {
+        if (publishing) {
+            source.set(true);
+            return;
+        }
+        publishing = true;
+        publication += 1;
+        source.set(true);
+        let i = 0;
+        let j = 0;
+        while (i < derived.length || j < effects.length) {
+            if (i < derived.length) {
+                derived[i].ensure_current();
+                i += 1;
+            } else {
+                effects[j].ensure_current();
+                j += 1;
+            }
+        }
+        if (i != 0) {
+            derived = new;
+        }
+        if (j != 0) {
+            effects = new;
+        }
+        publishing = false;
+    };
+
+    /// @brief A tracked computation. Closing it also closes its nested computations.
+    .NotThreadSafe
+    export const Observer = class (
+        last run: func() -> void;
+        last owner: Component?;
+        last computed: bool;
+        last slot: build.Builder?;
+        let evaluating = false;
+        let last_publication: uint64 = 0;
+        let rounds = 0;
+        let sources: List<State<bool>> = new;
+        let handles: List<Subscription> = new;
+        let nested: List<Observer> = new;
+        let dirty: bool = false;
+        let open: bool = true;
+
+        .Internal
+        export const init = func(run: func() -> void, owner: Component?, computed: bool, slot: build.Builder?) {
+            instance.slot = slot;
+            instance.computed = computed;
+            instance.run = run;
+            instance.owner = owner;
+        };
+
+        .Internal
+        export const adopt = func(child: Observer) {
+            if (open) {
+                nested.append(child);
+            } else {
+                child.close();
+            }
+        };
+
+        .Internal
+        export const retain = func(handle: Subscription) {
+            if (open) {
+                handles.append(handle);
+            } else {
+                handle.close();
+            }
+        };
+
+        .Internal
+        export const read = func(source: State<bool>) {
+            // A callback can close itself before its last signal read.
+            if (!open) {
+                return;
+            }
+            for (let seen in sources) {
+                if (seen === source) {
+                    return;
+                }
+            }
+            sources.append(source);
+            last observer = instance;
+            handles.append(source.connect(new func(next: bool) {
+                observer.changed();
+            }));
+        };
+
+        .Internal
+        export const changed = func {
+            if (!open || (dirty && owner == nil)) {
+                return;
+            }
+            dirty = true;
+            if (owner) {
+                owner.invalidate();
+            } else if (!evaluating) {
+                if (computed) {
+                    derived.append(instance);
+                } else {
+                    effects.append(instance);
+                }
+            }
+        };
+
+        const clear = func {
+            if (nested.length == 0 && handles.length == 0 && sources.length == 0) {
+                return;
+            }
+            for (let child in nested) {
+                child.close();
+            }
+            for (let i = 0; i < handles.length; i++) {
+                handles[i].close();
+            }
+            nested = new;
+            handles = new;
+            sources = new;
+        };
+
+        // A dependent can precede its source in the queue after changing branches.
+        // Asking for a pending computed value brings it up to date before the read.
+        .Internal
+        export const ensure_current = func {
+            if (evaluating) {
+                trap_with_message("computed dependency cycle");
+            }
+            if (dirty) {
+                evaluate();
+            }
+        };
+
+        .Internal
+        export const evaluate = func {
+            if (!open) {
+                return;
+            }
+            evaluating = true;
+            if (!publishing || publication != last_publication) {
+                rounds = 0;
+                last_publication = publication;
+            }
+            while (open) {
+                rounds += 1;
+                if (rounds > 100) {
+                    trap_with_message("state update loop");
+                }
+                clear();
+                dirty = false;
+                last previous = observing;
+                observing = instance;
+                last body = run;
+                body();
+                observing = previous;
+                if (!dirty || owner != nil) {
+                    break;
+                }
+            }
+            evaluating = false;
+        };
+
+        // A watched builder is part of the retained view. Keep the old slot head,
+        // child observations and subscriptions until the host accepts its replacement.
+        .Internal
+        export const flush = func(journal: Journal) {
+            if (!open) {
+                return;
+            }
+            if (!dirty) {
+                for (let child in nested) {
+                    child.flush(journal);
+                }
+                return;
+            }
+            last saved_sources = sources;
+            last saved_handles = handles;
+            last saved_nested = nested;
+            last live = slot;
+            last head: storage.Slot? = if (live != nil) live.last_slot else nil;
+            last observer = instance;
+            journal.on_settle(new func(committed: bool) {
+                if (committed) {
+                    for (let child in saved_nested) {
+                        child.close();
+                    }
+                    for (let handle in saved_handles) {
+                        handle.close();
+                    }
+                } else {
+                    if (live != nil) {
+                        live.last_slot = head;
+                    }
+                    observer.restore(saved_sources, saved_handles, saved_nested);
+                }
+            });
+            sources = new;
+            handles = new;
+            nested = new;
+            evaluate();
+        };
+
+        .Internal
+        export const restore = func(previous: List<State<bool>>, subscriptions: List<Subscription>,
+            children: List<Observer>) {
+            clear();
+            sources = previous;
+            handles = subscriptions;
+            nested = children;
+            // Retry this slot on the next update or root reset. Do not force a rejected
+            // view straight back through the host in the same turn.
+            dirty = true;
+        };
+
+        /// @brief Stops observing, including when called more than once.
+        export const close = func {
+            if (open) {
+                open = false;
+                clear();
+            }
+        };
+
+        /// @brief Names this computation.
+        export override const to_string = func -> string => "Observer";
+    );
+
+    let track_read = func(source: State<bool>, producer: Observer? = nil) {
+        if (producer) {
+            producer.ensure_current();
+        }
+        if (let observer = observing; observer) {
+            observer.read(source);
+        }
+    };
+
+    // A signal keeps State's update queue and subscription order. The
+    // dependency channel carries no copy of T, only notifications.
+    .[NotThreadSafe, Frozen]
+    export const Signal = class<T> (
+        last state: State<T>;
+        last changes: State<bool> = new(false);
+        let open: bool = true;
+
+        export const init = func(initial: T) {
+            state = new(initial);
+            last source = changes;
+            state.connect(new func(next: T) {
+                publish(source);
+            });
+            if (let owner = current_mount(); owner) {
+                last local = instance;
+                owner.cleanups.append(new func() {
+                    local.close();
+                });
+            }
+        };
+
+        /// @brief Returns the value and records the read in the current observation.
+        export const get = func -> T {
+            if (open) {
+                track_read(changes);
+            }
+            return state.get();
+        };
+
+        /// @brief Replaces the value and notifies subscribers.
+        export const set = func(next: T) {
+            if (open) {
+                state.set(next);
+            }
+        };
+
+        /// @brief Sets the result of calling change once.
+        export const update = func(change: func(T) -> T) {
+            if (open) {
+                state.update(change);
+            }
+        };
+
+        /// @brief Subscribes in notification order until the returned handle is closed.
+        export const subscribe = func(listener: func(T) -> void) -> Subscription {
+            if (open) {
+                return state.subscribe(listener);
+            }
+            last handle = new Subscription();
+            handle.close();
+            return handle;
+        };
+
+        /// @brief Counts external subscribers and active observations.
+        export const subscriber_count = func -> int =>
+            if (open) state.subscriber_count() - 1 + changes.subscriber_count() else 0;
+
+        /// @brief Disconnects subscribers and retains the last value for reads.
+        export const close = func {
+            if (open) {
+                open = false;
+                state.disconnect();
+                changes.disconnect();
+            }
+        };
+
+        /// @brief Shows the current value.
+        export override const to_string = func -> string => "Signal(" + state.get().to_string() + ")";
+    );
+
+    /// @brief A writable, task-local signal initialized to initial.
+    export let signal = func<T>(initial: T) -> Signal<T> => new Signal<T>(initial);
+
+    let observe = func(body: func() -> void, owner: Component?, computed: bool = false, slot: build.Builder? = nil)
+        -> Observer {
+        last observer = new Observer(body, owner, computed, slot);
+        if (let parent = observing; parent) {
+            parent.adopt(observer);
+        } else if (let component = mounting; component) {
+            component.observers.append(observer);
+        }
+        observer.evaluate();
+        return observer;
+    };
+
+    /// @brief Observes one checked template slot, coalescing changes until the end of the turn.
+    .Internal
+    export let watch_slot = func(slot: build.Builder, body: func() -> void) {
+        last owner = mounting;
+        if (owner == nil) {
+            body();
+        } else {
+            observe(body, owner, false, slot);
+        }
+    };
+
+    /// @brief Runs a computation immediately and again when a signal it read changes.
+    export let effect = func(body: func() -> void) -> Observer => observe(body, nil);
+
+    /// @brief A derived value, read like a signal and writable only by the computation.
+    .[NotThreadSafe, Frozen]
+    export const Computed = class<T> (
+        let value: T? = nil;
+        last changes: State<bool> = new(false);
+        let observer: Observer? = nil;
+
+        .Internal
+        export const init = func(read: func() -> T) {
+            last target = instance;
+            observer = observe(new func() {
+                target.replace(read());
+            }, nil, true);
+            if (let owner = current_mount(); owner) {
+                owner.cleanups.append(new func() {
+                    target.close();
+                });
+            }
+        };
+
+        .Internal
+        export const replace = func(next: T) {
+            value = next;
+            publish(changes);
+        };
+
+        /// @brief The current result of the computation.
+        export const get = func -> T {
+            if (let producer = observer; producer) {
+                track_read(changes, producer);
+            }
+            return value as T;
+        };
+
+        /// @brief Stops updating the result.
+        export const close = func {
+            if (let handle = observer; handle) {
+                handle.close();
+                observer = nil;
+                changes.disconnect();
+            }
+        };
+
+        /// @brief Names the computed value.
+        export override const to_string = func -> string => "Computed";
+    );
+
+    /// @brief A value recomputed from the signals that read observes.
+    export let computed = func<T>(read: func() -> T) -> Computed<T> => new Computed<T>(read);
+
+    /// @brief The latest result of a request. A failure is a transferable copy of the library error.
+    export const RemoteState = enum<T> (Loading, Ready(T), Failed(error.PortableError));
+
+    let outcome = func<T>(response: result.Result<T>) -> RemoteState<T> => match (response) {
+        result.Result.Ok(value) => RemoteState<T>.Ready(value),
+        result.Result.Err(problem) => RemoteState<T>.Failed(error.to_portable(problem)),
+    };
+
+    /// @brief A typed request. Only the transport runs in another task. Decoding and publication
+    /// run in the turn of the owner, so even a FrozenList never has to cross a task boundary.
+    .NotThreadSafe
+    export const Prepared = class<T> (
+        .Internal
+        export last send: func() -> result.Result<T>;
+
+        .Internal
+        export last launch: (func(Root, func(uint64, result.Result<T>) -> bool) -> uint64)?;
+
+        .Internal
+        export const init = func(send: func() -> result.Result<T>,
+            launch: (func(Root, func(uint64, result.Result<T>) -> bool) -> uint64)? = nil) {
+            instance.send = send;
+            instance.launch = launch;
+        };
+
+        export override const to_string = func -> string => "Prepared";
+    );
+
+    const cancelled_request = func<T> -> RemoteState<T> =>
+        RemoteState<T>.Failed(error.PortableError.Io {
+            kind: error.IoErrorKind.Cancelled, message: "request cancelled", path: "",
+        });
+
+    /// @brief Owns one hook's submissions. A superseded query stops. Earlier actions may still
+    /// finish and invalidate their dependencies, but cannot replace a newer invocation's state.
+    .[NotThreadSafe, Frozen]
+    export const RemoteJob = class<T> (
+        export last state: Signal<RemoteState<T>> = new(RemoteState<T>.Loading);
+        let revision: uint64 = 0;
+        let open: bool = true;
+        let running: bool = false;
+        last owner: Component?;
+        let pending: List<uint64> = new;
+
+        export const init = func {
+            owner = current_mount();
+            if (owner) {
+                last job = instance;
+                owner.cleanups.append(new func() {
+                    job.close();
+                });
+            }
+        };
+
+        .Internal
+        export const supersede = func {
+            revision += 1;
+            running = false;
+            if (owner) {
+                if (let root = owner.owner; root) {
+                    for (const ticket in pending) {
+                        root.stop_ticket(ticket);
+                    }
+                }
+            }
+            pending = new;
+        };
+
+        /// @brief Starts a prepared request, or calls it directly outside a mount.
+        export const run = func(prepare: func() -> result.Result<Prepared<T>>) {
+            if (!open) {
+                return;
+            }
+            revision += 1;
+            last current = revision;
+            running = true;
+            state.set(RemoteState<T>.Loading);
+            if (!open || current != revision) {
+                return;
+            }
+            last response: result.Result<T>;
+            match (prepare()) {
+                result.Result.Err(problem) => {
+                    response = result.Result<T>.Err(problem);
+                },
+                result.Result.Ok(request) => {
+                    if (!open || current != revision) {
+                        return;
+                    }
+                    if (owner) {
+                        if (let start = request.launch; start != nil) {
+                            last root = owner.owner;
+                            if (root == nil || root.is_stopped()) {
+                                running = false;
+                                state.set(cancelled_request<T>());
+                                return;
+                            }
+                            if (!root.can_launch()) {
+                                running = false;
+                                state.set(outcome<T>(result.Result<T>.Err(
+                                    error.custom("endpoint.busy", "too many requests in flight"))));
+                                return;
+                            }
+                            last job = instance;
+                            last ticket = start(root, new func(id: uint64, value: result.Result<T>) -> bool =>
+                                job.finish(id, current, value));
+                            pending.append(ticket);
+                            return;
+                        }
+                    }
+                    last send = request.send;
+                    response = send();
+                },
+            }
+            if (open && current == revision) {
+                running = false;
+                state.set(outcome<T>(response));
+            }
+        };
+
+        .Internal
+        export const finish = func(ticket: uint64, current: uint64, response: result.Result<T>) -> bool {
+            for (let i = 0; i < pending.length; i++) {
+                if (pending[i] == ticket) {
+                    pending.remove_at(i);
+                    break;
+                }
+            }
+            if (!open || current != revision) {
+                return false;
+            }
+            running = false;
+            state.set(outcome<T>(response));
+            return true;
+        };
+
+        /// @brief Cancels every outstanding submission. A later invocation may start again.
+        export const cancel = func {
+            if (running || pending.length != 0) {
+                // An older write can still be in flight after the newest answer.
+                last latest = running;
+                supersede();
+                if (latest) {
+                    state.set(cancelled_request<T>());
+                }
+            }
+        };
+
+        /// @brief Stops outstanding submissions and disables old handlers.
+        export const close = func {
+            if (open) {
+                open = false;
+                supersede();
+            }
+        };
+
+        export override const to_string = func -> string => "RemoteJob";
+    );
+
+    /// @brief A query with invalidation scoped to one owner and one mount.
+    .[NotThreadSafe, Frozen]
+    export const Query = class<T> (
+        export last state: Signal<RemoteState<T>>;
+        last job: RemoteJob<T> = new;
+        last work: func() -> result.Result<Prepared<T>>;
+        last owner: Component?;
+        let registration: changes.Registration? = nil;
+        let queued: bool = false;
+        let revision: uint64 = 0;
+        let open: bool = true;
+
+        .Internal
+        export const init = func(work: func() -> result.Result<Prepared<T>>) {
+            instance.work = work;
+            state = job.state;
+            owner = current_mount();
+            if (owner) {
+                last query = instance;
+                registration = changes.register(new func() {
+                    query.schedule();
+                });
+                owner.cleanups.append(new func() {
+                    query.close();
+                });
+            }
+        };
+
+        /// @brief Loads the latest result unless the query has closed.
+        export const refresh = func {
+            queued = false;
+            if (!open) {
+                return;
+            }
+            revision += 1;
+            job.supersede();
+            if (let handle = registration; handle) {
+                last previous = handle.begin();
+                job.run(work);
+                changes.restore(previous);
+            } else {
+                job.run(work);
+            }
+        };
+
+        .Internal
+        export const schedule = func {
+            if (!open || queued) {
+                return;
+            }
+            // Invalidate before posting, so an already queued reply cannot publish stale data.
+            job.supersede();
+            if (owner) {
+                if (let root = owner.owner; root) {
+                    last query = instance;
+                    last pending = revision;
+                    queued = root.post(0, owner, false, new func() {
+                        if (query.revision == pending) {
+                            query.refresh();
+                        }
+                    });
+                    if (queued) {
+                        return;
+                    }
+                }
+            }
+            refresh();
+        };
+
+        /// @brief Cancels a queued or running refresh. The next refresh can run normally.
+        export const cancel = func {
+            if (queued) {
+                queued = false;
+                revision += 1;
+                state.set(cancelled_request<T>());
+            } else {
+                job.cancel();
+            }
+        };
+
+        /// @brief Cancels pending refreshes and stops listening for invalidations.
+        export const close = func {
+            if (!open) {
+                return;
+            }
+            open = false;
+            if (let handle = registration; handle) {
+                handle.close();
+                registration = nil;
+            }
+            queued = false;
+            job.close();
+        };
+
+        export override const to_string = func -> string => "Query";
+    );
+
+    /// @brief Starts a prepared query on the next turn, after the loading view is committed.
+    export let use_prepared_query = func<T>(work: func() -> result.Result<Prepared<T>>) -> Query<T> {
+        last query = new Query<T>(work);
+        query.schedule();
+        return query;
+    };
+
+    /// @brief Starts a query on the next turn. Local functions execute on the owning task.
+    export let use_query = func<T>(work: func() -> result.Result<T>) -> Query<T> =>
+        use_prepared_query<T>(new func() -> result.Result<Prepared<T>> =>
+            result.Result<Prepared<T>>.Ok(new Prepared<T>(work)));
+
+    /// @brief A two-argument action bound to a mount. Each invocation sends exactly one request.
+    .NotThreadSafe
+    export const Action = class<A, B, T> (
+        export last state: Signal<RemoteState<T>>;
+        last job: RemoteJob<T> = new;
+        last work: func(A, B) -> result.Result<Prepared<T>>;
+
+        .Internal
+        export const init = func(work: func(A, B) -> result.Result<Prepared<T>>) {
+            instance.work = work;
+            state = job.state;
+        };
+
+        export const run = func(first: A, second: B) {
+            last prepare = work;
+            job.run(func() -> result.Result<Prepared<T>> => prepare(first, second));
+        };
+
+        /// @brief Binds the arguments for a future click.
+        export const handler = func(first: A, second: B) -> func(ClickEvent) -> void {
+            last action = instance;
+            return new func(event: ClickEvent) {
+                action.run(first, second);
+            };
+        };
+
+        export const cancel = func => job.cancel();
+
+        export const close = func => job.close();
+
+        export override const to_string = func -> string => "Action";
+    );
+
+    /// @brief Binds a prepared action endpoint without calling it.
+    export let use_prepared_action = func<A, B, T>(work: func(A, B) -> result.Result<Prepared<T>>) -> Action<A, B, T> =>
+        new Action<A, B, T>(work);
+
+    /// @brief Binds an action without calling it.
+    export let use_action = func<A, B, T>(work: func(A, B) -> result.Result<T>) -> Action<A, B, T> =>
+        use_prepared_action<A, B, T>(new func(first: A, second: B) -> result.Result<Prepared<T>> =>
+            result.Result<Prepared<T>>.Ok(new Prepared<T>(new func() -> result.Result<T> => work(first, second))));
+
+    // A generated endpoint binds its asynchronous reader to the surrounding
+    // use_live call. Ordinary channel producers need none of these callbacks.
+    .[Internal, NotThreadSafe]
+    export const StreamObserver = class (
+        export let start: func() -> void = new func() {};
+        export let publish: func() -> void = new func() {};
+        export let fail: func(error.PortableError) -> void = new func(problem: error.PortableError) {};
+        export let cancel: func() -> void = new func() {};
+
+        export override const to_string = func -> string => "StreamObserver";
+    );
+
+    .Internal
+    export let active_stream: StreamObserver? = nil;
+
+    /// @brief A stream that publishes the latest item on each poll.
+    .[NotThreadSafe, Frozen]
+    export const Live = class<T> (
+        export last state: Signal<RemoteState<T>> = new(RemoteState<T>.Loading);
+        last stream: channels.Receiver<T>;
+        let open: bool = true;
+        let received: bool = false;
+
+        .Internal
+        export last source: StreamObserver;
+
+        .Internal
+        export const init = func(stream: channels.Receiver<T>, source: StreamObserver) {
+            instance.stream = stream;
+            instance.source = source;
+            if (let owner = current_mount(); owner) {
+                last live = instance;
+                owner.cleanups.append(new func() {
+                    live.close();
+                });
+            }
+        };
+
+        /// @brief Delivers one buffered item without blocking the event loop.
+        export const poll = func -> bool {
+            if (!open) {
+                return false;
+            }
+            match (stream.try_receive()) {
+                channels.TryReceived.Value(item) => {
+                    received = true;
+                    state.set(RemoteState<T>.Ready(item));
+                    return true;
+                },
+                channels.TryReceived.Empty => {
+                    return false;
+                },
+                channels.TryReceived.Closed => {
+                    close();
+                    if (!received) {
+                        state.set(RemoteState<T>.Failed(
+                            error.to_portable(error.custom("stream.empty", "stream ended before its first item"))));
+                    }
+                    return false;
+                },
+            }
+        };
+
+        /// @brief True after the stream ends, fails or closes.
+        export const is_closed = func -> bool => !open;
+
+        /// @brief Cancels an active stream and publishes the cancellation.
+        export const cancel = func {
+            if (open) {
+                close();
+                state.set(cancelled_request<T>());
+            }
+        };
+
+        /// @brief Stops polling and cancels a pending endpoint read.
+        export const close = func {
+            if (open) {
+                open = false;
+                last cancel = source.cancel;
+                cancel();
+            }
+        };
+
+        /// @brief Names the stream.
+        export override const to_string = func -> string => "Live";
+    );
+
+    /// @brief Opens a stream and publishes its first buffered item, if present.
+    export let use_live = func<T>(work: func() -> channels.Receiver<T>) -> Live<T> {
+        last previous = active_stream;
+        last source = new StreamObserver();
+        active_stream = source;
+        last receiver = work();
+        active_stream = previous;
+        last live = new Live<T>(receiver, source);
+        source.publish = new func() {
+            live.poll();
+        };
+        source.fail = new func(problem: error.PortableError) {
+            if (!live.is_closed()) {
+                live.close();
+                live.state.set(RemoteState<T>.Failed(problem));
+            }
+        };
+        last start = source.start;
+        start();
+        live.poll();
+        return live;
+    };
+
     /// @brief A state and the function that renders a view of its value, mounted at most once at a time.
     /// Build one with `component`. It renders when it is mounted and after each turn in which its state
     /// notified; unmounting closes its subscription and raises its generation.
     .[NotThreadSafe]
     export const Component = class (
         last render_view: func() -> View;
+        .Internal
+        export let setup_once: bool = false;
+        .Internal
+        export let mount_signature: string = "";
+        .Internal
+        export let mount_sources: build.Source? = nil;
+        .Internal
+        export let keyed_children: bool = false;
+        .Internal
+        export let observers: List<Observer> = new;
         last attach: func(Component) -> Subscription;
         .Internal
         export let subscription: Subscription? = nil;
         .Internal
         export let children: List<Component> = new;
+        // Scratch bit for comparing a parent's old and new children. Cleared before mount callbacks run.
+        .Internal
+        export let pending_mount: bool = false;
+        .Internal
+        export let parent: Component? = nil;
+        .Internal
+        export let descendants_dirty: bool = false;
+        .Internal
+        export let position: int = -1;
         .Internal
         export let owner: Root? = nil;
         .Internal
@@ -882,6 +1792,9 @@ export let Ui = module (
         /// Called each time the component is unmounted, after its children and before its generation rises.
         .Internal
         export let unmount_actions: List<(func() -> void)> = new;
+        /// Resources acquired by this mount, released once when it ends.
+        .Internal
+        export let cleanups: List<(func() -> void)> = new;
 
         .Internal
         export const init = func(render_view: func() -> View, attach: func(Component) -> Subscription) {
@@ -906,18 +1819,70 @@ export let Ui = module (
         export const invalidate = func {
             if (let root = owner; root) {
                 dirty = true;
+                let ancestor = parent;
+                while (ancestor != nil && !ancestor.descendants_dirty) {
+                    ancestor.descendants_dirty = true;
+                    ancestor = ancestor.parent;
+                }
                 root.invalidated();
             }
         };
 
         .Internal
-        export const render_now = func -> View {
-            last render = render_view;
-            last next = render();
-            view = next;
+        export const render_now = func(journal: Journal) -> View {
+            last previous = mounting;
+            last parent = observing;
+            mounting = instance;
+            observing = nil;
             dirty = false;
+            last retained = view;
+            last next: View;
+            if (setup_once && retained != nil) {
+                for (let observer in observers) {
+                    observer.flush(journal);
+                }
+                next = retained;
+            } else {
+                last previous_observers = observers;
+                last had_observers = observers.length != 0;
+                if (had_observers) {
+                    observers = new;
+                }
+                last render = render_view;
+                next = render();
+                if (keyed_children && retained != nil && retained.descriptor == next.descriptor &&
+                    retained.fragment == next.fragment) {
+                    build.retain(retained.last_slot, next.last_slot);
+                }
+                if (retained != nil && (had_observers || observers.length != 0)) {
+                    last component = instance;
+                    journal.on_settle(new func(committed: bool) {
+                        if (committed && had_observers) {
+                            for (let observer in previous_observers) {
+                                observer.close();
+                            }
+                        } else if (!committed) {
+                            component.release_observers();
+                            if (had_observers) {
+                                component.observers = previous_observers;
+                            }
+                        }
+                    });
+                }
+            }
+            observing = parent;
+            mounting = previous;
+            view = next;
             render_total += 1;
             return next;
+        };
+
+        .Internal
+        export const release_observers = func {
+            for (let observer in observers) {
+                observer.close();
+            }
+            observers = new;
         };
 
         .Internal
@@ -933,11 +1898,22 @@ export let Ui = module (
         };
 
         .Internal
+        export const discard_setup = func {
+            release_observers();
+            last pending = cleanups;
+            cleanups = new;
+            for (let cleanup in pending) {
+                cleanup();
+            }
+        };
+
+        .Internal
         export const detach = func {
             for (let i = 0; i < children.length; i++) {
                 children[i].detach();
             }
             children = new;
+            discard_setup();
             if (let handle = subscription; handle) {
                 handle.close();
                 subscription = nil;
@@ -951,6 +1927,10 @@ export let Ui = module (
             view = nil;
             // The reconciler's memo holds the mounted nodes and views; an unmounted component keeps none of them.
             reconciled = nil;
+            rendered_by = nil;
+            parent = nil;
+            descendants_dirty = false;
+            position = -1;
             generation_count += 1;
         };
 
@@ -969,9 +1949,17 @@ export let Ui = module (
     export let component = func<T>(state: State<T>, render: func(T) -> View) -> Component =>
         new Component(
             new func() -> View => render(state.get()),
-            new func(target: Component) -> Subscription => state.subscribe(new func(value: T) {
+            new func(target: Component) -> Subscription => state.connect(new func(value: T) {
                 target.invalidate();
             }));
+
+    /// @brief A component whose body runs once per mount. Its template slots update independently.
+    .Internal
+    export let setup = func(body: func() -> View) -> Component {
+        last component = new Component(body, new func(target: Component) -> Subscription => new Subscription());
+        component.setup_once = true;
+        return component;
+    };
 
     /// @brief A view that embeds `child`. The child renders by itself when its own state changes;
     /// the parent's render does not run again for it.
@@ -1130,6 +2118,25 @@ export let Ui = module (
         export last old_views: List<View?> = new;
         export last attached: List<Component> = new;
         export last removed: List<Component> = new;
+        let changes: List<(func(bool) -> void)>? = nil;
+
+        export const on_settle = func(change: func(bool) -> void) {
+            if (changes == nil) {
+                changes = new List<(func(bool) -> void)>();
+            }
+            last pending = changes as List<(func(bool) -> void)>;
+            pending.append(change);
+        };
+
+        // A turn can render a slot repeatedly before committing. Restore in reverse order.
+        export const settle = func(committed: bool) {
+            if (let pending = changes; pending != nil) {
+                for (let i = pending.length - 1; i >= 0; i--) {
+                    last apply = pending[i];
+                    apply(committed);
+                }
+            }
+        };
 
         /// Records `node`'s children and view before it renders.
         export const rendering = func(node: Component) {
@@ -1151,14 +2158,21 @@ export let Ui = module (
 
         /// Unmounts the children this turn mounted and restores every rendered component's children and view.
         export const roll_back = func {
+            settle(false);
             for (let i = attached.length - 1; i >= 0; i--) {
                 if (attached[i].owner != nil) {
                     attached[i].detach();
                 }
             }
             for (let i = nodes.length - 1; i >= 0; i--) {
+                if (old_views[i] == nil && nodes[i].owner != nil) {
+                    nodes[i].discard_setup();
+                }
                 nodes[i].children = old_children[i];
                 nodes[i].view = old_views[i];
+                for (let child in old_children[i]) {
+                    child.parent = nodes[i];
+                }
             }
         };
 
@@ -1241,9 +2255,11 @@ export let Ui = module (
         let ticket_count: uint64 = 0;
         let command_limit: int = 32;
         let running_commands: bool = false;
+        .Internal
+        export let stream_loop: (func(Root) -> void)? = nil;
         let stale_total: uint64 = 0;
         // Navigations the host reports, and the element to focus after the turn's commit.
-        let navigation: List<Subscriber<string>> = new;
+        let navigation: State<string>? = nil;
         let pending_focus: string = "";
         // Set while the root renders, and when a component is invalidated meanwhile (a child's mount action that
         // changes state, such as a router reading the host's location), so that the turn renders again.
@@ -1398,6 +2414,10 @@ export let Ui = module (
         export const run = func {
             while (true) {
                 if (launches.length > 0) {
+                    if (let runner = stream_loop; runner != nil) {
+                        runner(instance);
+                        return;
+                    }
                     trap_with_message("a command needs Std.Ui.Commands.run(root)");
                 }
                 if (!turn()) {
@@ -1496,9 +2516,15 @@ export let Ui = module (
         /// @brief Adds a listener for navigations the program did not make (back, forward, an edited
         /// address), which the host reports with `post_navigation`.
         export const on_navigation = func(listener: func(string) -> void) -> Subscription {
-            last handle = new Subscription();
-            navigation.append(new Subscriber<string>(handle, listener));
-            return handle;
+            if (closed) {
+                last handle = new Subscription();
+                handle.close();
+                return handle;
+            }
+            if (navigation == nil) {
+                navigation = new State<string>("");
+            }
+            return (navigation as State<string>).subscribe(listener);
         };
 
         /// @brief Queues a navigation to `path`, called by a host. A queued navigation is replaced by a
@@ -1524,12 +2550,8 @@ export let Ui = module (
         /// the document's navigations only for a root that uses them.
         .Internal
         export const listens_for_navigation = func -> bool {
-            for (let i = 0; i < navigation.length; i++) {
-                if (navigation[i].handle.is_open()) {
-                    return true;
-                }
-            }
-            return false;
+            last events = navigation;
+            return events != nil && events.subscriber_count() != 0;
         };
 
         /// Called by `Component.invalidate`.
@@ -1559,21 +2581,8 @@ export let Ui = module (
 
         .Internal
         export const navigated = func(path: string) {
-            last count = navigation.length;
-            for (let i = 0; i < count; i++) {
-                last entry = navigation[i];
-                if (entry.handle.is_open()) {
-                    last listener = entry.listener;
-                    listener(path);
-                }
-            }
-            let j = 0;
-            while (j < navigation.length) {
-                if (navigation[j].handle.is_open()) {
-                    j += 1;
-                } else {
-                    navigation.remove_at(j);
-                }
+            if (let events = navigation; events) {
+                events.set(path);
             }
         };
 
@@ -1657,6 +2666,10 @@ export let Ui = module (
             }
             closed = true;
             top.detach();
+            if (let events = navigation; events) {
+                events.disconnect();
+                navigation = nil;
+            }
             queue = new;
             host.close(handle);
         };
@@ -1690,6 +2703,7 @@ export let Ui = module (
 
         const invalidate_all = func(node: Component) {
             node.dirty = true;
+            node.descendants_dirty = true;
             for (let i = 0; i < node.children.length; i++) {
                 invalidate_all(node.children[i]);
             }
@@ -1760,6 +2774,7 @@ export let Ui = module (
                 result.Result.Ok(outcome) => {
                     match (outcome) {
                         RenderOutcome.Committed => {
+                            journal.settle(true);
                             commit_total += 1;
                             for (let i = 0; i < journal.removed.length; i++) {
                                 if (journal.removed[i].owner != nil) {
@@ -1784,22 +2799,52 @@ export let Ui = module (
         };
 
         const render_tree = func(node: Component, out: List<Rendered>, journal: Journal) {
+            if (!node.dirty && !node.descendants_dirty) {
+                return;
+            }
+            let descend = node.descendants_dirty;
+            node.descendants_dirty = false;
             if (node.dirty) {
                 journal.rendering(node);
-                last view = node.render_now();
+                last view = node.render_now(journal);
                 render_total += 1;
                 out.append(new Rendered(node, view));
                 last found: List<Component> = new;
                 children_of(view, found);
-                for (let i = 0; i < node.children.length; i++) {
-                    last old = node.children[i];
-                    if (!contains_component(found, old)) {
+                if (found.length == 0 && node.children.length == 0) {
+                    return;
+                }
+                // Compare by component identity in linear time, including a complete reversal.
+                for (let child in found) {
+                    if (child.pending_mount) {
+                        trap_with_message("a component is mounted twice");
+                    }
+                    child.pending_mount = true;
+                }
+                let retained = 0;
+                for (let old in node.children) {
+                    if (old.pending_mount) {
+                        old.pending_mount = false;
+                        retained += 1;
+                    } else {
                         journal.removed.append(old);
                     }
                 }
-                for (let i = 0; i < found.length; i++) {
-                    last child = found[i];
-                    if (!contains_component(node.children, child)) {
+                if (retained != found.length) {
+                    // Clear all marks before running a new child's setup.
+                    last added: List<Component> = new;
+                    for (let child in found) {
+                        if (child.pending_mount) {
+                            child.pending_mount = false;
+                            added.append(child);
+                        }
+                    }
+                    for (let child in added) {
+                        if (child.mount_signature != "") {
+                            node.keyed_children = true;
+                        }
+                        descend = true;
+                        child.parent = node;
                         if (child.owner == nil) {
                             child.attach_to(instance);
                             journal.attached.append(child);
@@ -1812,8 +2857,14 @@ export let Ui = module (
                 }
                 node.children = found;
             }
+            if (!descend && !node.descendants_dirty) {
+                return;
+            }
             for (let i = 0; i < node.children.length; i++) {
-                render_tree(node.children[i], out, journal);
+                last child = node.children[i];
+                if (child.dirty || child.descendants_dirty) {
+                    render_tree(child, out, journal);
+                }
             }
         };
 
@@ -1826,18 +2877,31 @@ export let Ui = module (
         };
     );
 
-    let contains_component = func(items: List<Component>, item: Component) -> bool {
-        for (let i = 0; i < items.length; i++) {
-            if (items[i] === item) {
-                return true;
-            }
-        }
-        return false;
-    };
-
     // The components embedded by slots in `view`, in document order.
     let children_of = func(view: View?, found: List<Component>) {
         if (view == nil) {
+            return;
+        }
+        last only = view.last_slot;
+        if (only == nil) {
+            return;
+        }
+        if (only.next == nil && only is storage.Payload<Component>) {
+            found.append((only as storage.Payload<Component>).value);
+            return;
+        }
+        if (only.next == nil && only is storage.Payload<View>) {
+            children_of((only as storage.Payload<View>).value, found);
+            return;
+        }
+        // A text, attribute or listener payload cannot own a component.
+        // Most leaf views need no slot array or ordering pass at all.
+        let scan: storage.Slot? = only;
+        while (scan != nil && scan !is storage.Payload<View> && scan !is storage.Payload<Component> &&
+            scan !is storage.Payload<build.Items> && scan !is storage.Payload<build.Builder>) {
+            scan = scan.next;
+        }
+        if (scan == nil) {
             return;
         }
         for (let slot in build.slots_in_order(view)) {
@@ -1846,8 +2910,16 @@ export let Ui = module (
             } else if (slot is storage.Payload<View>) {
                 children_of((slot as storage.Payload<View>).value, found);
             } else if (slot is storage.Payload<build.Items>) {
-                for (let item in build.items_in_order((slot as storage.Payload<build.Items>).value)) {
-                    children_of(item.view, found);
+                last items = (slot as storage.Payload<build.Items>).value;
+                if (items.revision != nil) {
+                    continue;
+                }
+                for (let item in build.items_in_order(items)) {
+                    if (let direct = item.direct; direct != nil) {
+                        found.append(direct);
+                    } else {
+                        children_of(item.view, found);
+                    }
                 }
             }
         }
@@ -1918,5 +2990,6 @@ export let Ui = module (
                 return result.Result<Root>.Err(problem);
             },
         }
-    };
+    } or func(host: Host, target: string, top: func() -> View) -> result.Result<Root> =>
+        mount(host, target, setup(top));
 );

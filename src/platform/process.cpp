@@ -629,7 +629,13 @@ Capture run_capture(Spawn spawn, std::chrono::milliseconds timeout, std::size_t 
         if (::WaitForSingleObject(reader.done.get(), 2000) == WAIT_TIMEOUT) {
             stop = true;
             do {
+#if defined(__WINPTHREADS_VERSION) && defined(_GLIBCXX_GCC_GTHR_POSIX_H)
+                // The POSIX thread model returns a pthread_t. Borrow the
+                // Win32 handle from the joinable thread for cancellation.
+                ::CancelSynchronousIo(::pthread_gethandle(reader.thread.native_handle()));
+#else
                 ::CancelSynchronousIo(reader.thread.native_handle());
+#endif
             } while (::WaitForSingleObject(reader.done.get(), 50) == WAIT_TIMEOUT);
         }
         reader.thread.join();

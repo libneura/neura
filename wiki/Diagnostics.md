@@ -430,6 +430,10 @@ Errors about application forms and their build limits.
 | [E1013](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1013.md) | stylesheet import or asset cannot be resolved |
 | [E1014](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1014.md) | invalid static document structure |
 | [E1015](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1015.md) | template or stylesheet exceeds a limit |
+| [E1016](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1016.md) | invalid component or scoped stylesheet |
+| [E1017](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1017.md) | direct call of a component |
+| [E1018](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1018.md) | retired event modifiers |
+| [E1019](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1019.md) | retired css.module |
 
 ## E10xx: Application projects
 
@@ -451,6 +455,15 @@ Errors about projects and their artifacts.
 | [E1031](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1031.md) | unknown or incompatible provider |
 | [E1032](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1032.md) | dependency not pinned or not found |
 | [E1033](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1033.md) | package cannot be built here |
+| [E1040](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1040.md) | invalid endpoint contract |
+| [E1041](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1041.md) | type has no endpoint wire schema |
+| [E1042](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1042.md) | breaking change to a locked endpoint |
+| [E1043](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1043.md) | query can write through SQL |
+| [E1044](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1044.md) | invalid migration set |
+| [E1045](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1045.md) | invalid SQL island |
+| [E1046](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1046.md) | server declaration in a web target |
+| [E1050](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1050.md) | invalid table |
+| [E1051](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1051.md) | invalid page route |
 
 ## E13xx: Reflection
 

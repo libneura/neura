@@ -162,6 +162,42 @@ private:
         return result;
     }
 
+    // Each dependency boundary has its own callback, including a control
+    // head distinct from the holes in its branches. Evaluating a callback
+    // constructs only that slot's payloads, in a fresh private builder.
+    template<class Render>
+    Json observe(bool live, std::uint32_t index, const IrNode& builder, const Span& span,
+                 std::vector<IrNode>& code, Context& context, Render render) {
+        if (!live) return render(builder, code, context);
+        const auto slot = static_cast<std::uint32_t>(fragments_[index].slots.size());
+        const auto callable = compiler_.callable_type({builder.type}, span);
+        ClosureEnvironment environment{compiler_.closure_layout(span, context), context, {}, {}};
+        const auto method = compiler_.closure_method(environment.layout, callable, span, {});
+        Context inner{method, method, context.receiver, 0, {compiler_.entries_[method].names}, &environment};
+        std::vector<IrNode> statements;
+        const auto local = compiler_.save_temporary(invoke("begin", span), statements, inner, "$ui_dynamic");
+        auto descriptor = render(local, statements, inner);
+        auto result = node(IrOp::Return, span);
+        result.operands.push_back(local);
+        statements.push_back(std::move(result));
+        add_attribute(compiler_.symbol(method), AttributeId::UiFactory, attribute_symbol(descriptor_.symbol));
+        compiler_.program_.bodies.push_back({method, std::move(statements)});
+        auto callback = compiler_.closure_value(callable, environment, span);
+        callback.text = owned_lambda;
+        discard(invoke("watch", span, {builder, integer(slot, uint32_type, span), std::move(callback)}), code);
+        return descriptor;
+    }
+
+    // A read can also be indirect, through a helper call. Avoid creating
+    // observers for static expressions, handlers and simple field loads.
+    bool may_observe(const Expr& expr) const {
+        // A separate factory has exactly the same dynamic mount as a
+        // local one. A call may reach a getter through any number of
+        // helpers, including calls imported from a linked package.
+        if (expr.kind == ExprKind::Call) return true;
+        return expr.match || std::ranges::any_of(expr.operands, [&](const auto& arg) { return may_observe(arg); });
+    }
+
     Json::Array render(const std::vector<TemplateNode>& nodes, std::uint32_t index, const IrNode& builder,
                        std::vector<IrNode>& code, Context& context, std::size_t depth, bool svg_contents = false) {
         Json::Array children;
@@ -177,14 +213,26 @@ private:
                     throw Diagnostic(child.span, "unknown attribute, property or event").with_code("E1002")
                         .label("SVG content is static");
                 if (const auto* hole = std::get_if<TemplateHole>(&child.value)) {
-                    children.push_back(render_hole(*hole, child.span, index, builder, code, context));
+                    children.push_back(observe(may_observe(hole->expression), index, builder, child.span, code, context,
+                        [&](const auto& target, auto& out, auto& inner) {
+                            return render_hole(*hole, child.span, index, target, out, inner);
+                        }));
                 } else {
                     if (depth >= 64) limit("U-2 nesting depth", depth + 1, 64);
-                    if (const auto* choice = std::get_if<std::shared_ptr<TemplateIf>>(&child.value))
-                        children.push_back(render_if(**choice, child.span, index, builder, code, context, depth));
-                    else
-                        children.push_back(render_for(*std::get<std::shared_ptr<TemplateFor>>(child.value), child.span,
-                                                       index, builder, code, context, depth));
+                    const auto* choice = std::get_if<std::shared_ptr<TemplateIf>>(&child.value);
+                    const auto* match = std::get_if<std::shared_ptr<TemplateMatch>>(&child.value);
+                    const auto* loop = std::get_if<std::shared_ptr<TemplateFor>>(&child.value);
+                    const bool live = choice ? std::ranges::any_of((*choice)->branches, [&](const auto& branch) {
+                        return branch.condition && may_observe(*branch.condition);
+                    }) : match ? may_observe((*match)->match.expressions.front()) ||
+                        std::ranges::any_of((*match)->match.arms, [](const auto& arm) { return arm.guard.has_value(); })
+                        : may_observe((*loop)->head.input) || may_observe((*loop)->head.key);
+                    children.push_back(observe(live, index, builder, child.span, code, context,
+                        [&](const auto& target, auto& out, auto& inner) {
+                            if (choice) return render_if(**choice, child.span, index, target, out, inner, depth);
+                            if (match) return render_match(**match, index, target, out, inner, depth);
+                            return render_for(**loop, child.span, index, target, out, inner, depth);
+                        }));
                 }
             }
         }
@@ -345,6 +393,7 @@ private:
                 // Local media files: the bundle holds each under its digest.
                 auto& files = compiler_.program_.bundle_files;
                 for (const auto& asset : attribute.assets) {
+                    compiler_.web_assets_.owners[asset->path].insert(lexical_owner(context));
                     if (std::ranges::none_of(files, [&](const IrBundleFile& file) { return file.path == asset->path; }))
                         files.push_back({asset->path, asset->sha256, asset->contents});
                 }
@@ -360,6 +409,29 @@ private:
         case AttributeKind::Attribute:
             slot.emplace("kind", boolean ? "flag" : "attribute");
             break;
+        case AttributeKind::Class: {
+            slot.emplace("kind", "class");
+            if (const auto dot = name.find('.'); dot != std::string::npos) {
+                const auto sheet = compiler_.find(name.substr(0, dot), context, attribute.name_span);
+                if (sheet != no_symbol) compiler_.resolve(sheet);
+                const auto found = compiler_.style_modules_.find(sheet);
+                if (found == compiler_.style_modules_.end() || !found->second.classes.contains(name.substr(dot + 1)))
+                    throw Diagnostic(attribute.name_span, "unknown scoped class '" + name + "'").with_code("E0305")
+                        .label("use a declared class of a '.Scoped' stylesheet");
+                slot["name"] = found->second.classes.at(name.substr(dot + 1));
+                compiler_.web_assets_.sheets[lexical_owner(context)].insert(sheet);
+            }
+            expected = bool_type;
+            break;
+        }
+        case AttributeKind::Binding: {
+            if (name != "checked" && name != "value") wrong_name(attribute, {"checked", "value"});
+            const auto flag = property_flag(element, attribute);
+            slot.emplace("kind", "property");
+            expected = type_member(ui_, "Signal", span);
+            expected->arguments = {flag ? bool_type : string_type};
+            break;
+        }
         case AttributeKind::Property:
             slot.emplace("kind", "property");
             expected = property_flag(element, attribute) ? bool_type : string_type;
@@ -380,7 +452,12 @@ private:
             std::set<std::string, std::less<>> seen;
             for (const auto& modifier : attribute.modifiers) {
                 const bool valid = modifier.text == "prevent_default" ? event->prevent_default :
-                                   modifier.text == "stop_propagation" && event->stop_propagation;
+                                   modifier.text == "stop_propagation" ? event->stop_propagation :
+                                   modifier.text == "once" || modifier.text == "capture" || modifier.text == "passive";
+                if ((modifier.text == "prevent_default" && seen.contains("passive")) ||
+                    (modifier.text == "passive" && seen.contains("prevent_default")))
+                    throw Diagnostic(modifier.span, "modifier not valid for this event").with_code("E1003")
+                        .label("'passive' and 'prevent_default' cannot be combined");
                 if (!valid || !seen.insert(modifier.text).second)
                     throw Diagnostic(modifier.span, "modifier not valid for this event").with_code("E1003")
                         .label("use each supported modifier once on '" + std::string(event->name) + "'");
@@ -394,6 +471,9 @@ private:
             if (value.type != *expected) wrong_attribute(attribute, value.type, describe(*expected));
         } else if (boolean) {
             if (value.type != bool_type) wrong_attribute(attribute, value.type, "bool");
+        } else if (name == "href" && value.type.kind == TypeKind::Enum) {
+            value = compiler_.route_path(std::move(value), span);
+            slot.insert_or_assign("kind", "page-link");
         } else if (html_bindings::contains(html_bindings::url_attributes, name)) {
             if (value.type != type_member(ui_, "Url", span))
                 throw Diagnostic(span, "URL not allowed").with_code("E1007")
@@ -412,12 +492,153 @@ private:
                                  aria ? "string, Optional<string> or bool" : "string or Optional<string>");
         }
         const auto id = new_slot(index, std::move(slot));
-        put(builder, id, span, std::move(value), code);
+        if (attribute.kind == AttributeKind::Binding) {
+            // Store the target once. The property observes it; the handler
+            // writes it only when the control reports a change.
+            const auto signal = compiler_.save_temporary(std::move(value), code, context, "$ui_binding");
+            value = invoke(name == "checked" ? "read_checked" : "read_value", span, {signal});
+            put(builder, id, span, std::move(value), code);
+            put(builder, id + 1, span, invoke(name == "checked" ? "bind_checked" : "bind_value", span, {signal}), code);
+        } else put(builder, id, span, std::move(value), code);
         return Json::Object{{"slot", id}};
+    }
+
+    Json render_component(const TemplateElement& element, std::uint32_t index, const IrNode& builder,
+                          std::vector<IrNode>& code, Context& context, std::size_t depth) {
+        const auto& span = element.opening;
+        const auto target = compiler_.find(element.name, context, element.name_span);
+        if (target == no_symbol || !has_tag(compiler_.symbol(target), TagId::Component))
+            throw Diagnostic(element.name_span, "unknown component '" + element.name + "'").with_code("E1001")
+                .label("an upper-case element names a function tagged '.Component'");
+        compiler_.resolve(target);
+        const auto parameters = compiler_.symbol(target).parameters;
+        const auto view = view_type(span);
+        std::map<SymbolId, IrNode> values;
+        const auto parameter = [&](std::string_view name, const Span& where) {
+            const auto found = std::ranges::find_if(parameters, [&](SymbolId id) {
+                return compiler_.symbol(id).name == name;
+            });
+            if (found == parameters.end())
+                throw Diagnostic(where, "unknown component attribute '" + std::string(name) + "'").with_code("E1002")
+                    .label("'" + element.name + "' has no parameter with that name");
+            if (values.contains(*found))
+                throw Diagnostic(where, "repeated component parameter '" + std::string(name) + "'").with_code("E0245");
+            return *found;
+        };
+        for (const auto& attr : element.attributes) {
+            if (attr.kind != AttributeKind::Attribute) wrong_name(attr, {});
+            const auto id = parameter(attr.name, attr.name_span);
+            const auto expected = compiler_.symbol(id).type;
+            const auto& at = attribute_span(attr);
+            IrNode value;
+            if (const auto* expr = std::get_if<Expr>(&attr.value)) {
+                value = compiler_.value(*expr, context, &expected, true);
+            } else if (const auto* text = std::get_if<std::string>(&attr.value)) {
+                if (expected != string_type) wrong_attribute(attr, string_type, describe(expected));
+                value = node(IrOp::String, at, string_type);
+                value.text = line_endings(*text);
+            } else {
+                if (expected != bool_type) wrong_attribute(attr, bool_type, describe(expected));
+                value = node(IrOp::Boolean, at, bool_type);
+                value.text = "true";
+            }
+            values.emplace(id, compiler_.save_temporary(std::move(value), code, context, "$ui_argument"));
+        }
+        const auto slot_value = [&](std::string_view name, const Span& at, const std::vector<TemplateNode>& nodes) {
+            const auto id = parameter(name, at);
+            if (compiler_.symbol(id).type != view)
+                throw Diagnostic(at, "invalid component slot").with_code("E1005")
+                    .label("the parameter '" + std::string(name) + "' must be a ui.View");
+            // Give projected children their own mount. A signal observed
+            // in a slot updates its displayed subtree, even when the
+            // receiving component retains its view across parent updates.
+            const auto callable = compiler_.callable_type({view}, at);
+            ClosureEnvironment environment{compiler_.closure_layout(at, context), context, {}, {}};
+            const auto method = compiler_.closure_method(environment.layout, callable, at, {});
+            Context inner{method, method, context.receiver, 0, {compiler_.entries_[method].names}, &environment};
+            std::vector<IrNode> statements;
+            auto returned = node(IrOp::Return, at);
+            returned.operands.push_back(fragment(new_fragment(), nodes, at, statements, inner, depth + 1));
+            statements.push_back(std::move(returned));
+            add_attribute(compiler_.symbol(method), AttributeId::UiFactory, attribute_symbol(descriptor_.symbol));
+            compiler_.program_.bodies.push_back({method, std::move(statements)});
+            auto thunk = compiler_.closure_value(callable, environment, at);
+            thunk.text = owned_lambda;
+            auto value = invoke("mount_component", at, {std::move(thunk)});
+            values.emplace(id, compiler_.save_temporary(std::move(value), code, context, "$ui_slot"));
+        };
+        std::vector<TemplateNode> children;
+        for (const auto& child : element.children) {
+            if (const auto* node = std::get_if<std::shared_ptr<TemplateElement>>(&child.value);
+                node && (*node)->name.starts_with("slot:")) {
+                if (!(*node)->attributes.empty() || (*node)->name == "slot:children")
+                    throw Diagnostic((*node)->opening, "invalid named slot").with_code("E1002")
+                        .label("use an unadorned named slot, or direct content for 'children'");
+                slot_value((*node)->name.substr(5), (*node)->opening, (*node)->children);
+            } else children.push_back(child);
+        }
+        if (!children.empty()) slot_value("children", span, children);
+
+        // Only the arguments run in the template. A fresh retained thunk
+        // runs the effectful component body when this child is mounted.
+        const auto callable = compiler_.callable_type({view}, span);
+        ClosureEnvironment environment{compiler_.closure_layout(span, context), context, {}, {}};
+        const auto method = compiler_.closure_method(environment.layout, callable, span, {});
+        // Reuse a mounted setup at the same structural site only for
+        // arguments with exact, side-effect-free value representations.
+        // A projected slot is a fresh closure and can capture new values.
+        auto signature = node(IrOp::String, span, string_type);
+        signature.text = std::to_string(target) + "@" + std::to_string(descriptor_.symbol) + ":" +
+                         std::to_string(span.offset);
+        std::vector<IrNode> sources;
+        bool comparable = true;
+        auto call = node(IrOp::Call, span, view);
+        call.symbol = target;
+        for (auto id : parameters) {
+            if (auto found = values.find(id); found != values.end()) {
+                const auto& type = found->second.type;
+                if (type.kind == TypeKind::Integer || type == bool_type || type == string_type) {
+                    signature = invoke("argument_key", span, {std::move(signature), stringify(found->second)});
+                } else if (nominal(type, "std/ui.nra", "Signal") || nominal(type, "std/ui.nra", "Computed")) {
+                    sources.push_back(found->second);
+                } else comparable = false;
+                call.operands.push_back(compiler_.capture(environment, id, std::move(found->second), span));
+            } else if (compiler_.has_default(id)) {
+                call.operands.push_back(compiler_.default_value(id, compiler_.symbol(id).type, span));
+            } else throw Diagnostic(span, "missing component parameter '" + compiler_.symbol(id).name + "'")
+                .with_code("E0407").label(compiler_.symbol(id).span, "required here");
+        }
+        auto returned = node(IrOp::Return, span);
+        returned.operands.push_back(std::move(call));
+        compiler_.program_.bodies.push_back({method, {std::move(returned)}});
+        auto thunk = compiler_.closure_value(callable, environment, span);
+        thunk.text = owned_lambda;
+        auto identities = invoke("no_sources", span);
+        for (auto& source : sources)
+            identities = invoke("source_key", span, {std::move(identities), std::move(source)});
+        auto child = comparable ? invoke("mount_keyed", span, {std::move(thunk), std::move(signature),
+                                                               std::move(identities)})
+                                : invoke("mount_component", span, {std::move(thunk)});
+        const auto slot = new_slot(index, Json::Object{{"kind", "child"}});
+        put(builder, slot, span, std::move(child), code);
+        return slot_node(slot);
     }
 
     Json render_element(const TemplateElement& element, std::uint32_t index, const IrNode& builder,
                         std::vector<IrNode>& code, Context& context, std::size_t depth, bool svg_contents) {
+        if (!element.svg && element.name.front() >= 'A' && element.name.front() <= 'Z') {
+            const bool live = std::ranges::any_of(element.attributes, [&](const auto& attr) {
+                const auto* expr = std::get_if<Expr>(&attr.value);
+                return expr && may_observe(*expr);
+            });
+            return observe(live, index, builder, element.opening, code, context,
+                [&](const auto& target, auto& out, auto& inner) {
+                    return render_component(element, index, target, out, inner, depth);
+                });
+        }
+        if (element.name.starts_with("slot:"))
+            throw Diagnostic(element.name_span, "misplaced named slot").with_code("E1001")
+                .label("write a slot as a direct child of a component");
         const auto tags = element.svg ? html_bindings::svg_elements : html_bindings::html_elements;
         if (!html_bindings::contains(tags, element.name)) {
             std::vector<std::string> names;
@@ -434,8 +655,23 @@ private:
             throw Diagnostic(element.opening, "invalid static document structure").with_code("E1014")
                 .label("an image needs an 'alt' attribute");
         Json::Array attributes;
-        for (const auto& attribute : element.attributes)
-            attributes.push_back(bind_attribute(element, attribute, index, builder, code, context, svg_contents));
+        for (const auto& attribute : element.attributes) {
+            const auto* expr = std::get_if<Expr>(&attribute.value);
+            const bool live = attribute.kind == AttributeKind::Binding || (expr && may_observe(*expr));
+            attributes.push_back(observe(live, index, builder, attribute_span(attribute), code, context,
+                [&](const auto& target, auto& out, auto& inner) {
+                    return bind_attribute(element, attribute, index, target, out, inner, svg_contents);
+                }));
+            if (attribute.kind == AttributeKind::Binding) {
+                const auto event = attribute.name == "checked" ? "change" : "input";
+                if (std::ranges::any_of(element.attributes, [&](const TemplateAttribute& other) {
+                    return other.kind == AttributeKind::Event && other.name == event;
+                })) throw Diagnostic(attribute.name_span, "repeated event binding").with_code("E0245")
+                    .label("the binding already handles '" + std::string(event) + "'");
+                auto handler = new_slot(index, Json::Object{{"kind", "handler"}, {"name", event}});
+                attributes.emplace_back(Json::Object{{"slot", handler}});
+            }
+        }
         auto children = render(element.children, index, builder, code, context, depth + 1, element.svg);
         return Json::Object{{"attributes", std::move(attributes)}, {"children", std::move(children)},
                             {"kind", "element"}, {"name", element.name}, {"svg", element.svg}};
@@ -470,6 +706,25 @@ private:
         return slot_node(slot);
     }
 
+    Json render_match(const TemplateMatch& choice, std::uint32_t index, const IrNode& builder,
+                      std::vector<IrNode>& code, Context& context, std::size_t depth) {
+        const auto slot = new_slot(index, Json::Object{});
+        Json::Array arms;
+        // general_match owns the pattern bindings and the coverage proof. Each
+        // selected region writes one child view into the same descriptor slot.
+        auto match = compiler_.general_match(choice.match, context, false, nullptr, false, ValueUse::Ordinary,
+            std::nullopt, [&](std::size_t i, std::vector<IrNode>& body) {
+                const auto& span = choice.match.arms[i].span;
+                const auto child = new_fragment();
+                arms.emplace_back(child);
+                auto view = fragment(child, choice.bodies[i], span, body, context, depth + 1);
+                put(builder, slot, span, std::move(view), body);
+            });
+        code.push_back(std::move(match));
+        fragments_[index].slots[slot] = Json::Object{{"fragments", std::move(arms)}, {"kind", "block"}};
+        return slot_node(slot);
+    }
+
     IrNode frozen_member(const IrNode& input, std::string_view name, const Span& span, std::vector<IrNode> args,
                          const IrType& output) {
         const auto member = compiler_.value_member(input.type, name, true);
@@ -494,7 +749,7 @@ private:
                 .label("use an array or FrozenList, got " + describe(source.type));
         const auto element = source.type.arguments.front();
         const auto input = compiler_.save_temporary(std::move(source), code, context, "$ui_source");
-        const auto items = compiler_.save_temporary(invoke("begin_items", span), code, context, "$ui_items");
+        const auto items = compiler_.save_temporary(invoke("begin_order", span), code, context, "$ui_items");
         const auto position = compiler_.save_temporary(integer(0, int32_type, span), code, context, "$ui_index", false);
         const auto slot = new_slot(index, Json::Object{});
         const auto child = new_fragment();
@@ -531,7 +786,7 @@ private:
                 .label("a key must be a string or fixed-width integer, got " + describe(key.type));
         key = compiler_.save_temporary(stringify(std::move(key)), iteration.body, context, "$ui_key");
         const auto view = fragment(child, loop.children, span, iteration.body, context, depth + 1);
-        discard(invoke("add_item", span, {items, key, view}), iteration.body);
+        discard(invoke("append_item", span, {items, key, view}), iteration.body);
         context.scopes.pop_back();
 
         auto increment = node(IrOp::Binary, span, int32_type);
@@ -541,8 +796,22 @@ private:
         advance.operands = {position, std::move(increment)};
         iteration.body.push_back(std::move(advance));
         code.push_back(std::move(iteration));
-        put(builder, slot, span, items, code);
-        fragments_[index].slots[slot] = Json::Object{{"fragments", Json::Array{child}}, {"kind", "block"}, {"list", true}};
+        Json::Array branches{child};
+        if (loop.empty) {
+            auto empty = node(IrOp::Branch, span);
+            auto none = node(IrOp::Binary, span, bool_type);
+            none.text = "==";
+            none.operands = {position, integer(0, int32_type, span)};
+            empty.operands.push_back(std::move(none));
+            const auto fallback = new_fragment();
+            branches.emplace_back(fallback);
+            auto view = fragment(fallback, *loop.empty, span, empty.body, context, depth + 1);
+            discard(invoke("append_item", span, {items, node(IrOp::String, span, string_type), std::move(view)}),
+                    empty.body);
+            code.push_back(std::move(empty));
+        }
+        put(builder, slot, span, invoke("finish_items", span, {items}), code);
+        fragments_[index].slots[slot] = Json::Object{{"fragments", std::move(branches)}, {"kind", "block"}, {"list", true}};
         return slot_node(slot);
     }
 };
@@ -651,6 +920,7 @@ IrNode Lowering::stylesheet(const Expr& expr, Context& context) {
     auto digest = util::sha256_hex(rewritten.text);
     const auto path = "styles/" + digest + ".css";
     const auto add_file = [&](IrBundleFile file) {
+        web_assets_.owners[file.path].insert(constant);
         if (std::ranges::none_of(program_.bundle_files, [&](const IrBundleFile& item) { return item.path == file.path; }))
             program_.bundle_files.push_back(std::move(file));
     };
@@ -693,7 +963,7 @@ std::optional<IrNode> Lowering::style_module_name(const Expr& expr, Context& con
     const auto found = constant == no_symbol ? style_modules_.end() : style_modules_.find(constant);
     if (found == style_modules_.end())
         throw Diagnostic(receiver.span, "not a class of the CSS module").with_code("E1012")
-            .label("'" + callee.text + "' needs a css.module constant declared in source here");
+            .label("'" + callee.text + "' needs a .Scoped constant declared in source here");
     if (expr.operands.size() != 2 || expr.operands[1].kind != ExprKind::String)
         throw Diagnostic(expr.operands.size() == 2 ? expr.operands[1].span : expr.span,
                          "not a class of the CSS module").with_code("E1012")
@@ -711,6 +981,7 @@ std::optional<IrNode> Lowering::style_module_name(const Expr& expr, Context& con
         throw error;
     }
     auto result = node(IrOp::String, expr.span, string_type);
+    web_assets_.sheets[lexical_owner(context)].insert(constant);
     result.text = scoped->second;
     return result;
 }
@@ -734,4 +1005,100 @@ void Lowering::order_stylesheets() {
         throw Diagnostic(symbol(stylesheet_links_.back().constant).span, "template or stylesheet exceeds a limit")
             .with_code("E1015").label("U-8 stylesheets registered: " + std::to_string(program_.stylesheet_links.size()) +
                                       " exceeds " + std::to_string(maximum));
+}
+
+// A list can retain unchanged rows only if both callbacks are projections
+// of their immutable input. In particular, render compatibility alone is
+// insufficient: a render may consult mutable globals or other signals.
+// Prove this over resolved operations, never a spelling in source. Fail
+// closed for opaque calls, control flow, mutable reads and nested views.
+void select_list_projections(IrProgram& program) {
+    const auto& symbols = program.symbols;
+    const auto from = [&](SymbolId id, std::string_view path) {
+        const auto file = source_file(program, id);
+        return file != no_symbol && symbols[file].library_path == path;
+    };
+    SymbolId list = no_symbol, projected = no_symbol;
+    for (SymbolId id = 0; id < symbols.size(); ++id) {
+        const auto& item = symbols[id];
+        if (item.kind != SymbolKind::Function || (item.name != "list" && item.name != "projected_list") ||
+            item.owner == no_symbol || symbols[item.owner].name != "Controls" ||
+            !from(id, "std/ui/controls.nra")) continue;
+        if (item.name == "list") list = id;
+        else projected = id;
+    }
+    if (list == no_symbol || projected == no_symbol) return;
+    std::map<SymbolId, const IrBody*> bodies;
+    std::map<SymbolId, SymbolId> invokes;
+    for (const auto& body : program.bodies) {
+        bodies.emplace(body.owner, &body);
+        if (symbols[body.owner].name == "$invoke") invokes.emplace(symbols[body.owner].owner, body.owner);
+    }
+    const auto projection = [&](const IrNode& closure, bool view) {
+        if (closure.op != IrOp::MakeClosure || closure.symbol == no_symbol) return false;
+        const auto method = invokes.find(symbols[closure.symbol].owner);
+        if (method == invokes.end()) return false;
+        // An event handler may capture the outer closure's bindings by
+        // value. Its body runs on delivery, never during the projection.
+        const auto stable = [&](const auto& self, const IrNode& n, SymbolId factory, bool capture) -> bool {
+            switch (n.op) {
+            case IrOp::Load:
+                if (n.symbol == no_symbol) return false;
+                if (symbols[n.symbol].kind == SymbolKind::Global)
+                    return factory != no_symbol && n.symbol == factory;
+                break;
+            case IrOp::Field:
+                if (n.operands.size() != 1) return false;
+                // A handler may capture a reference but must not read the
+                // mutable contents of a captured object to construct it.
+                if (capture) return n.operands[0].op == IrOp::Receiver;
+                if (n.operands[0].op == IrOp::Receiver) return false;
+                break;
+            case IrOp::Receiver: return capture;
+            case IrOp::MakeClosure:
+                if (capture || factory != no_symbol || !view) return false;
+                capture = true;
+                break;
+            case IrOp::Call: {
+                if (factory != no_symbol) {
+                    if (!from(n.symbol, "std/ui/internal/build.nra")) return false;
+                    const auto& name = symbols[n.symbol].name;
+                    if (name != "begin" && name != "put" && name != "finish") return false;
+                } else {
+                    if (!view || capture || !bodies.contains(n.symbol)) return false;
+                    const auto* tag = find_attribute(symbols[n.symbol], AttributeId::UiFactory);
+                    if (!tag || !std::ranges::all_of(bodies.at(n.symbol)->instructions,
+                        [&](const auto& op) { return self(self, op, tag->value.symbol, false); })) return false;
+                }
+                break;
+            }
+            case IrOp::ValueText:
+                if (n.operands.size() != 1 || n.operands[0].type.kind != TypeKind::Integer) return false;
+                break;
+            case IrOp::Initialize: case IrOp::Discard: case IrOp::Return:
+            case IrOp::Integer: case IrOp::String: case IrOp::Boolean: case IrOp::Float:
+            case IrOp::Binary: case IrOp::Unary: case IrOp::ConcatText: case IrOp::Project:
+                break;
+            default: return false;
+            }
+            if (!n.body.empty() || !n.alternative.empty()) return false;
+            return std::ranges::all_of(n.operands, [&](const auto& op) { return self(self, op, factory, capture); });
+        };
+        const auto& code = bodies.at(method->second)->instructions;
+        if (code.empty() || code.back().op != IrOp::Return || code.back().operands.size() != 1 ||
+            (view && code.back().operands[0].op != IrOp::Call)) return false;
+        return std::ranges::all_of(code, [&](const auto& op) { return stable(stable, op, no_symbol, false); });
+    };
+    const auto visit = [&](const auto& self, std::vector<IrNode>& nodes) -> void {
+        for (auto& op : nodes) {
+            if ((op.op == IrOp::Call || op.op == IrOp::VirtualCall) && op.symbol == list &&
+                op.operands.size() >= 3 && projection(op.operands[op.operands.size() - 2], false) &&
+                projection(op.operands.back(), true))
+                op.symbol = projected;
+            self(self, op.operands);
+            self(self, op.body);
+            self(self, op.alternative);
+        }
+    };
+    for (auto& body : program.bodies) visit(visit, body.instructions);
 }

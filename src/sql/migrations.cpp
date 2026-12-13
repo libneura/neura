@@ -3,16 +3,14 @@
 // order, each in its own transaction, and recorded in neura_migrations.
 
 #include "nvm/providers.hpp"
+#include "platform/text.hpp"
 #include "sql/sql_engine.hpp"
-#include "util/sha256.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <ctime>
-#include <fstream>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 #include <cstdlib>
 
@@ -22,14 +20,6 @@ namespace host_error = nvm::host_error;
 namespace fs = std::filesystem;
 
 namespace {
-
-std::string e1044(const fs::path& directory, const std::string& reason) {
-    return "error[E1044]: invalid migration set in " + directory.string() + ": " + reason;
-}
-
-bool only_space(std::string_view text) {
-    return std::all_of(text.begin(), text.end(), [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; });
-}
 
 std::string number_text(std::uint32_t version) {
     char text[16];
@@ -69,54 +59,6 @@ constexpr const char* lock_sql = "SELECT pg_advisory_lock(7954879748133234535)";
 constexpr const char* unlock_sql = "SELECT pg_advisory_unlock(7954879748133234535)";
 
 } // namespace
-
-std::optional<std::string> read_migrations(const fs::path& directory, std::vector<Migration>& out) {
-    std::error_code error;
-    if (!fs::is_directory(directory, error)) return e1044(directory, "it is not a directory");
-    std::map<std::uint32_t, Migration> found;
-    for (const auto& entry : fs::directory_iterator(directory, error)) {
-        if (!entry.is_regular_file()) continue;
-        const auto file = entry.path().filename().string();
-        if (entry.path().extension() != ".sql") continue;
-        const auto stem = file.substr(0, file.size() - 4);
-        const bool shaped = stem.size() >= 6 && stem[4] == '_' &&
-                            std::all_of(stem.begin(), stem.begin() + 4, [](char c) { return c >= '0' && c <= '9'; }) &&
-                            std::all_of(stem.begin() + 5, stem.end(), [](char c) {
-                                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                                       c == '_';
-                            });
-        if (!shaped) return e1044(directory, file + " does not match NNNN_name.sql");
-        const auto version = static_cast<std::uint32_t>(std::stoul(stem.substr(0, 4)));
-        if (version == 0) return e1044(directory, file + ": numbering starts at 0001");
-        std::ifstream input(entry.path(), std::ios::binary);
-        std::stringstream text;
-        text << input.rdbuf();
-        if (!input) return e1044(directory, "cannot read " + file);
-        Migration migration;
-        migration.version = version;
-        migration.name = stem.substr(5);
-        migration.file = file;
-        migration.sql = text.str();
-        if (only_space(migration.sql)) return e1044(directory, file + " is empty");
-        migration.checksum = util::sha256_hex(migration.sql);
-        if (const auto other = found.find(version); other != found.end()) {
-            const auto& first = std::min(other->second.file, file);
-            const auto& second = std::max(other->second.file, file);
-            return e1044(directory, first + " and " + second + " repeat the number " + number_text(version));
-        }
-        found.emplace(version, std::move(migration));
-    }
-    if (error) return e1044(directory, "cannot list it: " + error.message());
-    std::uint32_t expected = 1;
-    for (auto& [version, migration] : found) {
-        if (version != expected) {
-            return e1044(directory, "number " + number_text(expected) + " is missing before " + migration.file);
-        }
-        ++expected;
-        out.push_back(std::move(migration));
-    }
-    return std::nullopt;
-}
 
 Status migrate(Pool& pool, const std::vector<Migration>& migrations, bool apply, MigrationReport& report) {
     Wait wait;
@@ -188,6 +130,10 @@ Status migrate(Pool& pool, const std::vector<Migration>& migrations, bool apply,
                               " is applied to the database but is not in the migration directory");
             }
             const auto& file = migrations[i];
+            if (file.name != row.name) {
+                return refuse("the applied migration " + number_text(file.version) + "_" + row.name +
+                              ".sql was renamed to " + file.file);
+            }
             if (file.checksum != row.checksum) {
                 return refuse("the applied migration " + file.file + " was changed afterwards: applied with checksum " +
                               row.checksum + ", the file has " + file.checksum + "; nothing is repaired or re-run");
@@ -234,7 +180,7 @@ LocalSql::LocalSql(const std::vector<std::string>& options, const std::optional<
             const auto setting = option.substr(dot + 1, equals - dot - 1);
             const auto value = option.substr(equals + 1);
             if (setting == "migrations") {
-                directories[option.substr(0, dot)] = fs::absolute(value);
+                directories[option.substr(0, dot)] = fs::absolute(platform::path_from_utf8(value));
                 continue;
             }
             if (setting == "password_env") {
@@ -289,7 +235,7 @@ LocalSql::LocalSql(const std::vector<std::string>& options, const std::optional<
         if (!pool->config().migrations) continue;
         std::vector<Migration> migrations;
         if (const auto problem = read_migrations(*pool->config().migrations, migrations)) {
-            throw std::runtime_error(*problem);
+            throw std::runtime_error("error[E1044]: " + *problem);
         }
         MigrationReport report;
         if (const auto status = migrate(*pool, migrations, true, report); !status.ok()) {

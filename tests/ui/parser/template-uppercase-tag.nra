@@ -1,1 +1,1 @@
-let view = html() { <DIV></DIV> };
+let view = html() { <dIV></dIV> };

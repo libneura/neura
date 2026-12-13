@@ -375,6 +375,13 @@ async function windows() {
     assert.deepEqual(refused, { status: DesktopStatus.PermissionDenied });
     assert.ok(logged.some(line => /frame outside the application/.test(line)));
 
+    step('cancel renderer operation');
+    await evaluate(`globalThis.waiting = neuraDesktop.call('fixture.wait', new TextEncoder().encode('60000'),
+        cancel => { globalThis.cancelWaiting = cancel; }); void 0`);
+    await waitFor(() => running.inFlight(1) === 1, 'the cancellable call did not reach the host');
+    assert.equal(await evaluate('cancelWaiting(); cancelWaiting(); waiting.then(reply => reply.status)'), DesktopStatus.Cancelled);
+    assert.equal(running.inFlight(1), 0);
+
     step('renderer crash');
     // Case 33: the second window's renderer ends. That window shows the failure page; the child and the
     // other windows continue, and Reload is a fresh execution.

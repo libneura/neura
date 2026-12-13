@@ -32,21 +32,21 @@ The following public declarations are taken from the module source; each links t
   Opens a root on the first element `target` (a CSS selector) matches.
 - **Web.Host** · [`export const commit = func(root: uint64, batch: ui.Commit) -> result.Result<ui.RenderOutcome>`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L237)
   Reconciles the turn's renders with the mounted tree, registers new templates, and applies the encoded operations. A refused tree changes nothing; a browser failure faults the root.
-- **Web.Host** · [`export const wait = func(root: ui.Root) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L272)
+- **Web.Host** · [`export const wait = func(root: ui.Root) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L273)
   Waits for the browser's next events, decodes them and posts each to its listener's component. A root whose router listens for navigations waits for the page's next navigation at the same time and posts it with `post_navigation`. False when the root was closed or the wait failed.
-- **Web.Host** · [`export const wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L307)
+- **Web.Host** · [`export const wait_with = func(root: ui.Root, completions: channels.Receiver<uint64>) -> ui.Wake`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L308)
   Waits for the browser's events, the page's navigations (when the root listens for them) and the next completion on `completions`, whichever comes first: `Events` after posting events or a navigation, `Completed(ticket)`, or `Idle` when the event wait failed and only completions remain. Each wait is a cancellable host request in a scope of its own; the losers are cancelled, and an answer that arrived meanwhile is posted too, so no event is lost.
-- **Web.Host** · [`export const resynchronize = func(root: ui.Root)`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L406)
+- **Web.Host** · [`export const resynchronize = func(root: ui.Root)`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L407)
   Nothing to do: the browser queues the changed inputs after its overflow record.
-- **Web.Host** · [`export const reset = func(root: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L409)
+- **Web.Host** · [`export const reset = func(root: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L410)
   Empties a faulted root by closing it and opening a new one on the same element.
-- **Web.Host** · [`export const close = func(root: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L428)
+- **Web.Host** · [`export const close = func(root: uint64)`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L429)
   Closes the root: the browser empties its element and detaches its listeners.
-- **Web.Host** · [`export const stats = func(root: uint64) -> ui.HostStats`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L439)
+- **Web.Host** · [`export const stats = func(root: uint64) -> ui.HostStats`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L440)
   The browser's counts for the root (`neura.ui.stats`); zeros once it is closed.
-- **Web.Host** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L538)
+- **Web.Host** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L539)
   `WebHost(` the number of roots opened `)`.
-- **Web** · [`export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root>`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L547)
+- **Web** · [`export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root>`](https://github.com/libneura/neura/blob/main/stdlib/std/web.nra#L548)
   Mounts `component` on the first element that `selector` matches and commits its first render. `Err` when no element matches, the element is inside or contains another root, U-9 roots are open, the component is mounted, or the page did not grant the `ui` services (a native `neura run`). Call `run` on the root for its event loop, or `Std.Ui.Commands.run(root)` when its components run commands; either returns when the root is closed. `tasks` is the enclosing scope's handle. The root starts no long-lived task of its own: each wait for events, navigations and completions runs in a scope of its own.
 <!-- END SOURCE API -->
 

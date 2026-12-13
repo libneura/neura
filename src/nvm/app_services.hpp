@@ -20,6 +20,9 @@ namespace neura::nvm {
 
 using HeaderPairs = std::vector<std::pair<std::string, std::string>>;
 
+enum class SessionOperation : std::uint32_t { Validate = 1, Login, Renew, Logout, BeginLogin };
+inline constexpr std::size_t max_session_text = 1024;
+
 // What neura.http.server.next answers.
 struct ServerRequest {
     static constexpr std::uint32_t request = 1;
@@ -55,6 +58,10 @@ public:
     virtual std::uint32_t close_body() = 0;
     // The configuration value of `key`, when the host exposes one.
     virtual std::optional<std::string> config(std::string_view key) = 0;
+    // Validate uses this request's credentials. Mutations take effect only on
+    // a successful response. The returned identity is never a session token.
+    virtual std::uint32_t session(SessionOperation op, std::string_view policy, std::string_view identity,
+                                  std::string& principal) = 0;
     virtual void log(std::uint32_t level, std::string_view message, const HeaderPairs& fields) = 0;
     // Adds `value` to the counter `name` (kind 1) or sets the gauge `name`
     // (kind 2) in the host's metrics.
@@ -73,12 +80,14 @@ inline constexpr std::uint64_t default_response_bytes = 8ull * 1024 * 1024;
 // neura.http.server.body.write(List<uint8> bytes) -> void
 // neura.http.server.body.close() -> void
 // neura.app.config(string key) -> [bool found, string value]
+// neura.app.session(uint32 operation, string policy, string identity) -> string
 // neura.app.log(uint32 level, string message, List<string> fields) -> void
 // neura.app.metric(string name, uint32 kind, int64 value) -> void
 //
 // Header and log fields are flat lists of alternating names and values.
 // All version 1 with a uint32 error. The http.server group needs the
-// http_server capability, the app group the app capability. A call out of
+// http_server capability, the app group the app capability. Session calls
+// require both groups and a current request before its response. A call out of
 // order (a second next, a respond before next or after the head, a body
 // write after the body ended), a status outside 100 through 599, or a header
 // name or value the HTTP wire cannot carry answers invalid_input (4). A

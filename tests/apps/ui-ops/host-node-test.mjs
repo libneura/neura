@@ -71,6 +71,13 @@ for (const item of expandCases(document)) {
 
 // Values the template checker never produces: whatever sends them, the host refuses them.
 const button = [element(1, "button")];
+const click = { op: "handler", id: 1, event: "click", handler: 10, preventDefault: false,
+                stopPropagation: false, capture: true, once: true, passive: true };
+expect(!refused([...button, click]), "refused valid capture, once, passive");
+expect(refused([...button, { ...click, preventDefault: true }]), "passive listener prevented default");
+for (const name of ["capture", "passive", "once"]) {
+    expect(refused([...button, { ...click, [name]: 1 }]), "accepted non-boolean " + name);
+}
 const rect = [element(1, "svg", 0, true), element(2, "rect", 1, true)];
 const long = "x".repeat(1024 * 1024 + 1);
 for (const [operations, label] of [

@@ -1,0 +1,4 @@
+import Std.Ui as ui;
+let view = html(value: ui.Signal<string>, edit: func(ui.InputEvent) -> void) {
+    <input on:input={edit} bind:value={value}>
+};

@@ -11,6 +11,7 @@
 
 #ifdef NEURA_SQL_POSTGRES
 #include "platform/socket.hpp"
+#include "sql/lexical.hpp"
 #include <libpq-fe.h>
 #endif
 
@@ -145,6 +146,49 @@ void forget_postgres_environment() {
 
 
 namespace {
+
+// A simple-query script can contain several statements. Checking the
+// transaction status after the last one is too late: a COMMIT halfway
+// through would leave permanent changes even when a later statement fails.
+Status check_script(std::string_view script, bool backslash_strings) {
+    bool first = true;
+    bool prepare = false;
+    bool begin = false;
+    unsigned atomic = 0;
+    for (std::size_t i = 0; i < script.size();) {
+        const auto tail = script.substr(i);
+        const auto next = lexical::skip_quoted(script, i, true, backslash_strings);
+        if (next == std::string_view::npos)
+            return Status::failure(host_error::invalid_input, "unterminated SQL quote or comment in migration");
+        if (next != i) {
+            i = next;
+            if (tail.starts_with("/*") || tail.starts_with("--")) continue;
+        } else if (std::string_view(" \t\r\n\f\v").find(script[i]) != std::string_view::npos) {
+            ++i;
+            continue;
+        } else if (lexical::identifier_start(script[i])) {
+            const auto start = i++;
+            while (i < script.size() && (lexical::identifier_char(script[i]) || script[i] == '$')) ++i;
+            std::string word(script.substr(start, i - start));
+            for (auto& c : word) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            // SQL-language routines can have a BEGIN ATOMIC ... END
+            // body whose inner statements also end in semicolons.
+            if (begin && word == "atomic") ++atomic;
+            if (first && atomic && word == "end") --atomic;
+            else if ((first && (word == "commit" || word == "end" || word == "begin" ||
+                                word == "abort" || word == "rollback" || word == "start")) ||
+                     (prepare && word == "transaction"))
+                return Status::failure(host_error::invalid_input, "a migration cannot control its own transaction");
+            begin = word == "begin";
+            prepare = first && word == "prepare";
+            first = false;
+            continue;
+        } else ++i;
+        first = tail.front() == ';';
+        prepare = begin = false;
+    }
+    return Status::success();
+}
 
 // A loopback address or a Unix socket directory. An empty entry is not:
 // libpq fills it from PGHOST or a service file, which may name any host.
@@ -478,6 +522,9 @@ public:
     }
 
     Status execute_script(std::string_view sql, const Wait& wait) override {
+        const auto* strings = PQparameterStatus(connection_, "standard_conforming_strings");
+        if (auto status = check_script(sql, strings && std::strcmp(strings, "off") == 0); !status.ok())
+            return status;
         if (!send_simple(std::string(sql))) return lost("cannot send the script");
         Status status;
         while (PGresult* result = next(wait, status)) {

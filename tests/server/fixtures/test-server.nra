@@ -11,6 +11,9 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 import * from Std.Time.Duration;
 
+// This global is intentionally mutated by the worker reset test.
+let previous_request: string = "";
+
 let TestServer = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
@@ -97,6 +100,11 @@ let TestServer = module:program.Entry (
 
     /// @brief The test routes.
     let route = func(context: app.Context, request: app.Request) -> Result<app.Response> {
+        if (request.path == "/isolation") {
+            last prior = previous_request;
+            previous_request = request.query;
+            return Result<app.Response>.Ok(app.text(200, prior + "/" + request.query));
+        }
         if (request.path == "/hello") {
             return Result<app.Response>.Ok(app.text(200, "hello from " + request.scheme + "\n"));
         }
@@ -225,6 +233,7 @@ let TestServer = module:program.Entry (
             return Result<app.Response>.Err(errors.custom("test.fail", "the handler failed on purpose"));
         }
         if (request.path == "/trap") {
+            previous_request = "trapped";
             trap_with_message("the handler trapped on purpose");
         }
         if (request.path == "/status") {

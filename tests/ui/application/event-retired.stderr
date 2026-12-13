@@ -1,0 +1,12 @@
+error[E1018]: dot event modifiers are retired
+ --> $DIR/event-retired.nra:3:13
+  |
+3 |     <button on:click.prevent_default.stop_propagation={click}>Go</button>
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ write event options in parentheses
+  |
+help: use 'on:click(prevent_default, stop_propagation)'
+  |
+3 |     <button on:click(prevent_default, stop_propagation)={click}>Go</button>
+  |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For more information about this error, try `neura explain E1018`.

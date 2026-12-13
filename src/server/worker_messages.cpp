@@ -382,4 +382,27 @@ Channel::Status Channel::greet(const Hello& hello, Clock::time_point deadline) {
     return Status::Ok;
 }
 
+Channel::Status Channel::renew(const Hello& hello, Clock::time_point deadline) {
+    if (status_ != Status::Ok || peer_closed_ || !sequence_.finished()) return status_ = Status::Failed;
+    read_while_sending_ = false;
+    sequence_ = ChannelSequence(hello.identity);
+    // Never discard unread bytes. A worker can have received the new Hello
+    // next to the previous BodyEnd. The host can have nothing pending.
+    if (role_ == PeerRole::Host) {
+        if (offset_ != buffer_.size()) return status_ = Status::Failed;
+        if (greet(hello, deadline) != Status::Ok) return status_;
+    } else {
+        const auto invitation = receive(deadline);
+        if (!invitation) return status_;
+        if (invitation->kind != FrameKind::Hello) return status_ = Status::Failed;
+        const auto encoded = encode_hello(hello);
+        if (encoded.error != ProtocolError::None) return status_ = Status::Failed;
+        if (send(FrameKind::Hello, encoded.bytes, deadline) != Status::Ok) return status_;
+    }
+    if (offset_ != buffer_.size()) return status_ = Status::Failed;
+    buffer_.clear();
+    offset_ = 0;
+    return Status::Ok;
+}
+
 } // namespace neura::server::worker

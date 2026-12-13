@@ -318,7 +318,7 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
         } else {
             source = expr.kind == ExprKind::Collection ? tuple(expr, context, nullptr) : value(expr, context);
         }
-        if (source.type.kind != TypeKind::Tuple || source.type.arguments.size() != places)
+        if (source.type.kind != TypeKind::Tuple || table_type(source.type) || source.type.arguments.size() != places)
             throw Diagnostic(expr.span, "a multiple assignment of " + plural(places, "place") +
                                         " requires " + std::to_string(places) + " values or a tuple of " +
                                         std::to_string(places) + " elements")

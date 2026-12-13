@@ -2,6 +2,6 @@ error[E0249]: malformed template control block
  --> $DIR/template-unknown-control.nra:1:21
   |
 1 | let view = html() { @while (x) { } };
-  |                     ^^^^^^^ use '@if' or '@for'
+  |                     ^^^^^^^ use '@if', '@match' or '@for'
 
 For more information about this error, try `neura explain E0249`.

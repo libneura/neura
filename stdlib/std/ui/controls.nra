@@ -1,3 +1,5 @@
+import Std.Ui.Internal.Build as build;
+import Std.Ui.Internal.Storage as storage;
 import Std.Ui.Forms as forms;
 import Std.Collections.Frozen as frozen;
 import Std.Core.Optional as optional;
@@ -101,7 +103,7 @@ export let Controls = module (
     };
 
     let form_view = html(on_submit: func(ui.SubmitEvent) -> void, content: ui.View) {
-        <form novalidate on:submit.prevent_default={on_submit}>{content}</form>
+        <form novalidate on:submit(prevent_default)={on_submit}>{content}</form>
     };
 
     let list_view = html(indexes: frozen.FrozenList<int32>, keys: List<string>, views: List<ui.View>) {
@@ -224,6 +226,51 @@ export let Controls = module (
                     views.append(item(all.get(i)));
                 }
                 return list_view(frozen.copy_of_list<int32>(indexes), keys, views);
+            });
+
+    // Lowering selects this implementation only for a key and a flat
+    // factory proved to depend exclusively on the immutable item. A
+    // replacement with a different key still needs ordinary validation.
+    .Internal
+    export let projected_list = func<T>(items: ui.State<frozen.FrozenList<T>>, key: func(T) -> string,
+        item: func(T) -> ui.View) -> ui.Component =>
+            ui.component<frozen.FrozenList<T>>(items, new func(all: frozen.FrozenList<T>) -> ui.View {
+                last previous = ui.previous_view();
+                if (previous != nil && all.base != nil) {
+                    last old = (previous.last_slot as storage.Payload<build.Items>).value;
+                    last at = all.changed;
+                    if (old.revision === all.base && old.ordered.length == all.length() && at >= 0 &&
+                        key(all.get(at)) == old.ordered[at].key) {
+                        last keys: List<string> = new;
+                        keys.append(old.ordered[at].key);
+                        last views: List<ui.View> = new;
+                        views.append(item(all.get(at)));
+                        last result = list_view(frozen.of<int32>(0), keys, views);
+                        last patch = (result.last_slot as storage.Payload<build.Items>).value;
+                        last replacement = patch.ordered[0];
+                        last order: List<build.Item> = new;
+                        for (let i = 0; i < old.ordered.length; i++) {
+                            order.append(old.ordered[i]);
+                        }
+                        order[at] = replacement;
+                        patch.ordered = order;
+                        patch.base = all.base;
+                        patch.changed = at;
+                        patch.revision = all.revision;
+                        return result;
+                    }
+                }
+                last indexes: List<int32> = new;
+                last keys: List<string> = new;
+                last views: List<ui.View> = new;
+                for (let i = 0; i < all.length(); i++) {
+                    indexes.append(i as int32);
+                    keys.append(key(all.get(i)));
+                    views.append(item(all.get(i)));
+                }
+                last result = list_view(frozen.copy_of_list<int32>(indexes), keys, views);
+                (result.last_slot as storage.Payload<build.Items>).value.revision = all.revision;
+                return result;
             });
 
     /// @brief A `table` with a caption, a header row of `columns` and one row per `TableRow` of `rows`, keyed

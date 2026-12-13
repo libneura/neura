@@ -1,0 +1,7 @@
+error[E1001]: misplaced named slot
+ --> $DIR/slot-misplaced.nra:1:24
+  |
+1 | let screen = html() { <slot:header>Heading</slot:header> };
+  |                        ^^^^^^^^^^^ write a slot as a direct child of a component
+
+For more information about this error, try `neura explain E1001`.

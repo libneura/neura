@@ -1,0 +1,71 @@
+// Demonstration for a local server. Authorize clients before using this with private data.
+import Std.App as app;
+import Std.App.Jobs as jobs;
+import Std.App.Uploads as uploads;
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> {
+        last pool = context.sql_pool("main")?;
+        return context.serve_streamed(app.streaming_handler_of(
+            new func(request: app.Request, body: app.BodyReader) -> Result<app.Response> =>
+                handle(pool, request, body)));
+    };
+
+    let handle = func(pool: sql.Pool, request: app.Request, body: app.BodyReader) -> Result<app.Response> {
+        if (request.path != "/file") {
+            return Result<app.Response>.Ok(app.empty(404));
+        }
+        last key = request.query;
+        if (key == "") {
+            return Result<app.Response>.Ok(app.empty(400));
+        }
+        if (request.method == "PUT") {
+            last saved = sql.in_transaction<int64>(pool, new func(tx: sql.Transaction) -> Result<int64> {
+                jobs.enqueue(tx, jobs.Job(key, "receipt", key))?;
+                return uploads.store_in(tx, key, body, 100000);
+            });
+            return match (saved) {
+                Result.Ok(size) => Result<app.Response>.Ok(app.text(201, size.to_string())),
+                Result.Err(problem) => failure(problem),
+            };
+        }
+        if (request.method == "GET") {
+            return match (uploads.download(pool, key)) {
+                Result.Ok(response) => Result<app.Response>.Ok(response),
+                Result.Err(problem) => failure(problem),
+            };
+        }
+        return Result<app.Response>.Ok(app.empty(405));
+    };
+
+    let failure = func(problem: errors.Error) -> Result<app.Response> {
+        match (sql.kind_of(problem)) {
+            Optional.Some(kind) => {
+                if (kind == sql.ErrorKind.ConstraintViolation) {
+                    return Result<app.Response>.Ok(app.empty(409));
+                }
+                if (kind == sql.ErrorKind.NotFound) {
+                    return Result<app.Response>.Ok(app.empty(404));
+                }
+            },
+            Optional.None => {},
+        }
+        match (problem) {
+            errors.Error.Custom(detail) => {
+                if (detail.code() == "uploads.too_large") {
+                    return Result<app.Response>.Ok(app.empty(413));
+                }
+            },
+            _ => {},
+        }
+        return Result<app.Response>.Err(problem);
+    };
+);

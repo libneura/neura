@@ -9,7 +9,7 @@ let page_view = html(title: string) {
 };
 
 let shell_view = html(href: ui.Url, on_go: func(ui.ClickEvent) -> void, content: ui.View) {
-    <nav><a href={href} on:click.prevent_default={on_go}>Parts</a></nav>
+    <nav><a href={href} on:click(prevent_default)={on_go}>Parts</a></nav>
     <main>{content}</main>
 };
 

@@ -118,8 +118,8 @@ class Json {
         write(out);
         return out.str();
     }
-    static Json parse(std::string_view text) {
-        Parser parser{text};
+    static Json parse(std::string_view text, unsigned depth_limit = 128) {
+        Parser parser{text, depth_limit > 256 ? 256 : depth_limit};
         auto result = parser.value(0);
         parser.space();
         if (parser.position != text.size())
@@ -195,6 +195,7 @@ class Json {
     }
     struct Parser {
         std::string_view input;
+        unsigned depth_limit;
         std::size_t position{};
         void space() {
             while (position < input.size() && (input[position] == ' ' || input[position] == '\t' ||
@@ -306,7 +307,7 @@ class Json {
             }
         }
         Json value(unsigned depth) {
-            if (depth > 128)
+            if (depth > depth_limit)
                 throw std::runtime_error("JSON nesting limit exceeded");
             space();
             if (position >= input.size())

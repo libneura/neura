@@ -1,0 +1,2 @@
+export const Local = css.module { .row { color: red; } };
+let row = Local.class_name("row");

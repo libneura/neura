@@ -46,7 +46,7 @@ struct ExternalDependency {
     Text digest;
 };
 
-enum class TargetKind { Web, Server, Desktop };
+enum class TargetKind { Web, Server, Desktop, Fullstack };
 enum class Capability { Ui, HttpClient, Bridge, HttpServer, Sql, App, Desktop, Fs, Net, Env };
 
 using Limit = Located<std::uint32_t>;
@@ -115,6 +115,13 @@ struct DesktopSettings {
     std::vector<Text> providers;
 };
 
+// A fullstack target composes two distinct compilation units. Capabilities,
+// limits and entry points stay on the targets that own them.
+struct FullstackSettings {
+    Text web, server;
+    bool render_server = false;
+};
+
 struct Target {
     Span span;
     Located<TargetKind> kind;
@@ -122,7 +129,7 @@ struct Target {
     Text entry;
     std::vector<Located<Capability>> capabilities;
     Named<LimitOverride> limits;
-    std::variant<WebSettings, ServerSettings, DesktopSettings> settings;
+    std::variant<WebSettings, ServerSettings, DesktopSettings, FullstackSettings> settings;
 };
 
 struct Manifest {

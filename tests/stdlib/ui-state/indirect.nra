@@ -1,0 +1,140 @@
+import Std.Collections.Frozen as frozen;
+import Std.Test as test;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
+import Std.Ui.ModelHost as model;
+
+let numbers = ui.signal(frozen.of<int>(7, 8));
+let label = ui.signal(5);
+let factor = 1;
+let setups = 0;
+
+const amount = func -> int => label.get();
+const via_helper = func -> int => amount() + 1;
+const items = func -> frozen.FrozenList<int> => numbers.get();
+
+.Component
+const Counter = func(id: int) -> ui.View {
+    setups += 1;
+    last local = ui.signal(id * 10);
+    last change = new func(event: ui.ClickEvent) {
+        local.set(local.get() + 1);
+    };
+    let counter = html() { <button on:click={change}>{local.get()}</button> };
+    return counter();
+};
+
+// The factory is outside the component. Neither helper's caller spells get().
+let page = html() {
+    <b>{via_helper()}</b>
+    <span>{100 / factor}</span>
+    <ul>
+        @for (const id in items(); key: id) {
+            <li><Counter id={id} /></li>
+        } @empty { <li>None</li> }
+    </ul>
+};
+
+.Component
+const Counters = func() -> ui.View => page();
+
+let Indirect = module (
+    let saw = func(host: model.Host, text: string) -> bool {
+        for (let line in host.log) {
+            if (strings.index_of(line, text) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    export let test_factory_dependencies_and_keyed_setup = func {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", Counters));
+        test.assert(setups == 2 && label.subscriber_count() == 1 && numbers.subscriber_count() == 1);
+        // Any accidental re-evaluation of the unrelated span now traps.
+        factor = 0;
+        host.clear_log();
+        root.post(1, root.component(), false, new func() {
+            label.set(8);
+        });
+        root.run();
+        test.assert(saw(host, "\"value\":\"9\"") && setups == 2);
+        host.clear_log();
+        host.click(1, root.component(), new func(event: ui.ClickEvent) {
+            host.dispatch_click(root, 1, event);
+        });
+        host.end_batch();
+        root.run();
+        test.assert(saw(host, "\"value\":\"71\""));
+        host.clear_log();
+        root.post(2, root.component(), false, new func() {
+            numbers.set(frozen.of<int>(8, 7));
+        });
+        root.run();
+        test.assert(setups == 2 && saw(host, "\"op\":\"move\""));
+        host.clear_log();
+        host.click(1, root.component(), new func(event: ui.ClickEvent) {
+            host.dispatch_click(root, 1, event);
+        });
+        host.end_batch();
+        root.run();
+        test.assert(saw(host, "\"value\":\"72\""));
+        host.clear_log();
+        root.post(3, root.component(), false, new func() {
+            numbers.set(frozen.of<int>());
+        });
+        root.run();
+        test.assert(saw(host, "None") && root.host_stats().listeners == 0);
+        root.close();
+        factor = 1;
+        test.assert(label.subscriber_count() == 0 && numbers.subscriber_count() == 0);
+    };
+);
+
+let first_source = ui.signal("present");
+let second_source = ui.signal("present");
+let source_choice = ui.signal(1);
+let source_mounts = 0;
+
+.Component
+const Reader = func(item: ui.Signal<string>, id: int) -> ui.View {
+    source_mounts += 1;
+    let item_view = html() { <i>{item.get()} {id}</i> };
+    return item_view();
+};
+
+.Component
+const ReaderPanel = func() -> ui.View {
+    let panel = html() {
+        <Reader item={if (source_choice.get() < 3) first_source else second_source} id={source_choice.get() / 4} />
+    };
+    return panel();
+};
+
+let SourceIdentity = module (
+    export let test_same_source_and_changed_arguments = func {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", ReaderPanel));
+        test.assert(source_mounts == 1 && first_source.subscriber_count() == 1);
+        root.post(1, root.component(), false, new func() {
+            source_choice.set(2);
+        });
+        root.run();
+        test.assert(source_mounts == 1 && first_source.subscriber_count() == 1);
+        root.post(2, root.component(), false, new func() {
+            source_choice.set(3);
+        });
+        root.run();
+        test.assert(source_mounts == 2 && first_source.subscriber_count() == 0 && second_source.subscriber_count() == 1);
+        root.post(3, root.component(), false, new func() {
+            source_choice.set(4);
+        });
+        root.run();
+        test.assert(source_mounts == 3 && second_source.subscriber_count() == 1);
+        root.close();
+        test.assert(second_source.subscriber_count() == 0 && source_choice.subscriber_count() == 0);
+    };
+);

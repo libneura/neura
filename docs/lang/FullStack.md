@@ -1,13 +1,13 @@
 # Full-stack applications
 
-*Status: proposal for 0.3.1-rc.2. Nothing on this page is implemented in 0.3.1-rc.1 except where it says "today".*
+*Development status for 0.3.1-rc.2.* The four language phases have compiler, library and host implementations.
+See [update boundaries](#update-boundaries), [endpoint hooks](#endpoint-hooks) and
+[platform milestones](#platform-milestones) for the limits and outstanding qualification.
 
 ## Summary
 
-A Neura application has a browser part, a server part and the types they share. Today they are written as
-separate programs that meet over HTTP: a page calls the server through `Std.Net.Http.Fetch` with paths and
-JSON written by hand, the server dispatches on the request's path, and SQL is text checked when it runs. This page
-proposes the language and compiler contract that lets one typed program hold all three parts:
+A Neura application can share types between a browser page and a server. The compiler checks what crosses
+the boundary and builds a separate image for each target. The language provides the following features.
 
 - a server boundary: a module tagged `.Server` whose functions tagged `.Endpoint` are compiled into the server
   image and appear to the browser as typed calls, with the compiler checking what may cross;
@@ -20,9 +20,9 @@ Every new contract is a tag, and the only new expression is the `sql` island, re
 are. The platform work these constructs need (serving, isolation, rendering on the server)
 is listed as milestones, each with its gate.
 
-## What exists today
+## Background in 0.3.1-rc.1
 
-| Area | Today | Owning page |
+| Area | Before this change | Owning page |
 | --- | --- | --- |
 | Templates | `html(parameters) { ... }` declares a factory that returns a `ui.View`. Holes, `@if`, `@for (... ; key: ...)`, `on:event={handler}` with a dot modifier such as `on:submit.prevent_default`, `prop:` and `var:`. A hole may not have effects ([E1010](../diagnostics/E1010.md)). | [HTML factories](../apps/Html.md) |
 | Stylesheets | `css { ... }` and `css.module { ... }` are the whole initializer of a module-level `const`. A module renames its classes; `Local.class_name("row")` gives a renamed name and is checked ([E1012](../diagnostics/E1012.md)). | [Stylesheets](../apps/Css.md) |
@@ -41,7 +41,19 @@ is no second type parameter for a domain error; a program that needs one returns
 
 The page builds one application: a list of parts in stock, each with a button that adds twelve to its
 quantity, and a page per part. The sections below show its parts.
-The shared types are ordinary declarations of today:
+The [checked parts project](../../examples/server/checked-parts/neura.toml) contains a working variation with
+a [shared record](../../examples/server/checked-parts/contracts/parts.nra), a
+[server](../../examples/server/checked-parts/server/main.nra) returning an affected-row count and
+a [page](../../examples/server/checked-parts/ui/main.nra) with typed links. From its directory, with the
+SDK and browser runtime installed, run these commands.
+
+```sh
+neura contracts --check
+neura build --target fullstack --update-lock
+neura dev --target fullstack
+```
+
+The sketch below uses an enum to distinguish two domain outcomes.
 
 <!-- example: check -->
 ```neura
@@ -56,7 +68,7 @@ export const Restock = enum (Restocked(Part), NotFound);
 A module tagged `.Server(base)` holds endpoints. A function in it tagged `.Endpoint("METHOD path")` is one
 endpoint, served at the module's base followed by its path.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses the shared types above and a project with a parts migration -->
 ```neura
 import Std.App as app;
 import { FrozenList } from Std.Collections.Frozen;
@@ -120,7 +132,7 @@ Pages are an enum. A table tagged `.Route` gives each page its URL pattern. The 
 [`table<K, V>`](ModuleInterfaces.md#tables) of the module interfaces page: total over the enum's
 variants, one arm per variant written without its payload, checked for missing and duplicate arms at the literal.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: check -->
 ```neura
 export const Page = enum (Home, Parts, Part { id: int64 }, PartEdit { id: int64, tab: string? });
 .Route
@@ -132,8 +144,10 @@ export const Pages = table<Page, string> (
 );
 ```
 
-`.Route` applies to a `table<E, string>` whose key is an enum, at most one per enum (a new diagnostic for a
-second). It checks every pattern against its variant when the program is compiled:
+`.Route` applies once per enum to a constant `table<E, string>` literal. A missing or duplicate arm is
+[E1050](../diagnostics/E1050.md). Each arm must name a variant and give a string literal. An invalid route,
+ambiguous pattern or second table for the same enum is [E1051](../diagnostics/E1051.md). The compiler checks
+each pattern against its variant.
 
 - the path is absolute, and its segments follow today's rules for literals and `{name}` holes;
 - every hole names a payload member, and every member that is not optional is a path hole;
@@ -142,16 +156,18 @@ second). It checks every pattern against its variant when the program is compile
 - no two patterns can match the same URL. The check uses the members' types: `/parts/{id}` and `/parts/new`
   do not overlap when `id` is an `int64`, since `new` is no `int64`, and do when `id` is a `string`.
 
-These checks replace today's traps in `router.add`: a program whose routes are wrong does not build. The
-literal-beats-parameter rule of today's router is not needed, because two patterns that can match the same URL
-are an error.
+A typed router gets all its patterns from the table. It has no `add` method. The unparameterized
+`routing.Router()` remains available for existing programs with dynamic routes.
 
 **Link.** A link is a `Page` value. In a template, an `href` hole accepts a value of any enum that has a
 `.Route` table; the router writes it through that table in the host's routing mode when the view is committed
 (`#/parts/7` under hash routing, `/parts/7` under history routing), as `router.link` asks the page today. Outside a
 template, `routing.path(page)` returns the path. `Page.PartEdit { id: 7, tab: "stock" }` is
 `/parts/7/edit?tab=stock`; with `tab: nil` it is `/parts/7/edit`. A `string` member is percent-encoded and an
-integer is written in decimal.
+integer is written in decimal. A path field containing the empty string, `.` or `..` uses `!`, `!.` or `!..`
+respectively, so browser path normalization preserves its value. A literal exclamation mark in a field
+is `%21`. Query fields occur in pattern order, omitting `nil`. An empty string query value keeps its `=`.
+Web projects with a route table preserve the encoded path when following a link or reading the address.
 
 **Parse.** `routing.parse<Page>(path)` returns a `Page?`. `/parts/7/edit?tab=stock` gives
 `Page.PartEdit { id: 7, tab: "stock" }`; `/parts/7/edit` gives `tab: nil`; `/parts/x` and `/parts/007` give
@@ -163,7 +179,7 @@ exhaustive, `parse` and `path` cannot trap.
 the address matches no pattern. A component renders it with an exhaustive `@match`. Adding a page to the enum
 makes the table and every such match incomplete, and both are errors:
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: the page enum, child components and ui import are declared separately -->
 ```neura
 .Component
 export const App = func(page: ui.Signal<Page?>) -> ui.View {
@@ -180,15 +196,22 @@ export const App = func(page: ui.Signal<Page?>) -> ui.View {
 };
 ```
 
-`PartDetail` and `PartEditor` are components like `PartList` below and are not shown. The table replaces the
-string patterns of today's router: `routing.Router<Page>` takes its routes from the `.Route` table of `Page`, and
-adding a route by a pattern string at run time is retired.
+`PartDetail` and `PartEditor` are components like `PartList` below. Construct
+`last router = new routing.Router<Page>();` during a component mount to follow that root's history until
+unmount. Pass `router.page` to the view or read `router.page.get()` in the template.
+`router.navigate(page)` pushes an entry and `router.replace(page)` replaces one. A router created outside a
+mount starts at `/`. Call `router.attach(root)` to follow a host and `router.close()` to unsubscribe.
+[The typed routes example](../../examples/apps/typed-routes.nra) opens an encoded deep link and renders
+an exhaustive match on the model host.
 
 ## Components
 
-A component is a function tagged `.Component` that returns `ui.View`.
+A component is a function tagged `.Component` with a body and one fixed signature returning `ui.View`.
+A generic, overloaded or variadic function is rejected ([E1016](../diagnostics/E1016.md)).
+The [checked parts project](../../examples/server/checked-parts/ui/main.nra) uses the same list with
+an `inventory` query and a detail page.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses the PartsApi endpoints, Page routes and Styles declared on this page -->
 ```neura
 .Component
 export const PartList = func() -> ui.View {
@@ -218,36 +241,67 @@ export const PartList = func() -> ui.View {
 | --- | --- |
 | Mount | The body runs once each time the component is mounted. The signals, effects, queries and actions it creates belong to that mount and are closed when it unmounts, as today's commands are cancelled with their owner. |
 | Updates | A hole or control head that reads a signal is evaluated again when that signal changes, and only that part of the view is committed. The rest of the body does not run again. |
-| Calls | A component is used as an element, `<PartList />`, or given to `mount`. A direct call is a new diagnostic. |
+| Calls | A component is used as an element, `<PartList />`, or given to `mount`. Calling it directly or taking an ordinary function value is [E1017](../diagnostics/E1017.md). |
 | Parameters | The parameters are the element's attributes, checked by name and type; a parameter with a default may be left out. A parameter of type `ui.View` named `children` receives the element's content, and other `ui.View` parameters receive named slots. |
 | Effects | The body may have effects; the template's holes keep the rule of [E1010](../diagnostics/E1010.md). |
 | Task | A component, like today's, stays in the task that mounted it ([E0602](../diagnostics/E0602.md)). |
 
-The tag replaces `ui.component<T>(state, render)`, the `make_...` function that builds a component, and
-`ui.slot(child)`. Each component holds as many signals as it needs instead of one `ui.State<T>`. The library is
-sketched, not specified: `Signal<T>` with `signal`, `computed` and `effect` replaces `ui.State<T>` and keeps its
-rules (deeply immutable values, [E0580](../diagnostics/E0580.md), notification order, the loop limit);
-`use_query`, `use_action` and `use_live` wrap endpoint calls; an in-process test application runs the server
-and the components together on the model host. Replay across browser and server is the observability
-milestone: recording in the browser is still open ([Apps030](../design/Apps030.md)).
+### Update boundaries
+
+`ui.signal(initial)` holds a deeply immutable value ([E0580](../diagnostics/E0580.md)) with the update queue
+and loop limit of `ui.State`. `ui.computed(read)` and `ui.effect(body)` track the signals read on the last run.
+The original `ui.component` and `ui.slot` functions remain available.
+
+A hole or control head tracks the signals read during its evaluation, including through helpers
+and separately declared factories. Reading a signal in setup supplies a snapshot. An observer
+replaces its dependencies as branches change. If the host refuses the commit, the old view and
+its subscriptions survive. See the [indirect read tests](../../tests/stdlib/ui-state/indirect.nra).
+
+When a control head changes, its branch or keyed loop is evaluated again. At the same component
+site under the same key, equal integer, Boolean and string arguments and identical signal or computed sources retain the
+mounted child, its state and listeners. Changed arguments and newly evaluated closures or projected content
+can require a fresh setup. To update a child independently, pass a signal and read it in that
+child. Projected content and live expressions use retained closures. Use a `FrozenList` for an
+escaping collection because a local array cannot outlive its owner ([E0451](../diagnostics/E0451.md)).
+
+The reconciler follows dirty descendants. A fixed-shape leaf at any depth can update its own
+nodes and handlers. For a keyed permutation of retained components it checks membership by
+component and key, keeps a longest increasing subsequence still and moves the other wrappers.
+A change in membership or shape falls back to general reconciliation. A single replacement in
+a `Controls.list` can retain unchanged item views when lowering proves the key and flat factory
+depend only on immutable input. A changed key, an intervening edit or an unproved callback
+takes the general path. The [list tests](../../tests/stdlib/ui-state/projections.nra) cover
+duplicate keys, mutable reads and delivery to the updated closure.
+
+### Endpoint hooks
+
+Pass an endpoint directly, for example `ui.use_query(PartsApi.get, id)`, `ui.use_live(PartsApi.changes, id)`
+or `ui.use_action(PartsApi.restock)`. Supply the action arguments to `run(...)` or `handler(...)`.
+Mounted generated clients run transport as cancellable commands. The latest request owns the visible
+result. An earlier successful action still invalidates its queries. Unmounting cancels pending work
+and closes streams. Cancellation cannot undo an action that reached the server.
+
+GET and HEAD can retry one transient failure. Actions never retry automatically. General callbacks and
+direct calls outside hooks execute on the calling task. See [endpoint hooks](../apps/Components.md#endpoint-hooks)
+for the supported callback form, retries, loading and cancellation states, and live stream behavior.
 
 ## Template additions
 
 | Form | Meaning |
 | --- | --- |
-| `on:submit(prevent_default)={send}` | Event options in parentheses after the event name: `prevent_default`, `stop_propagation`, `capture`, `passive`, `once`. A duplicate, an option the event does not support, and `passive` with `prevent_default` are errors. Replaces today's dot form. |
+| `on:submit(prevent_default)={send}` | Event options in parentheses after the event name: `prevent_default`, `stop_propagation`, `capture`, `passive`, `once`. A duplicate, an option the event does not support, and `passive` with `prevent_default` are errors. `neura check --fix` migrates the old dot form ([E1018](../diagnostics/E1018.md)). |
 | `@match (value) { Pattern => { ... }, ... }` | Exhaustive, with the patterns and coverage of `match`. |
 | `@for (...) { ... } @empty { ... }` | The `@empty` branch renders when the source has no items. |
-| `bind:value={signal}`, `bind:checked={signal}` | Two-way binding of a writable signal of the element's value type, on `input`, `textarea` and `select`. |
+| `bind:value={signal}`, `bind:checked={signal}` | Bind a writable string signal to `value` on an `input`, `textarea` or `select`, or a Boolean signal to `checked` on an `input`. These supply their own `input` and `change` handlers respectively. |
 | `class:name={condition}` | Adds the class `name` while the condition holds. `class:Styles.low` names a member of a `.Scoped` stylesheet. |
 | `<PartList />`, `<Card title="Bolts">...</Card>` | A tag that starts with an upper-case letter is a component in scope. Lower-case tags stay HTML and SVG elements. |
 | `<slot:header>...</slot:header>` | Inside a component element: the content of the component's `ui.View` parameter `header`. |
 
 ## Scoped stylesheets
 
-A `css` stylesheet tagged `.Scoped` is today's CSS module under a tag instead of a dot modifier:
+Tag a stylesheet with `.Scoped` to rename its local selectors.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: check -->
 ```neura
 .Scoped
 const Styles = css {
@@ -259,7 +313,7 @@ Renaming, `:global(...)`, keyframes and the build output follow [Stylesheets](..
 whose name is a Neura identifier is a member: `Styles.low` is the renamed name, a constant string, and a
 misspelt member is an ordinary unknown-member error. `Styles.class_name("part-list")` and
 `Styles.keyframes_name(...)` remain for names that are not identifiers. A `.Scoped` stylesheet may read a file
-with `css from "./parts.css"`. The dot form `css.module` is retired, and `neura check --fix` rewrites it.
+with `css from "./parts.css"`. `neura check --fix` rewrites the retired `css.module` form ([E1019](../diagnostics/E1019.md)).
 
 ## The `sql` island
 
@@ -294,8 +348,8 @@ Inside the body, SQL strings and comments do not end a hole or the body.
 | `.Invalidates(targets: name...)` | action endpoints | Names query endpoints whose cached results a successful call makes stale. |
 | `.Validate(validator: name)` | endpoints | Names a `.Pure` function of the endpoint's parameters, without the context, that returns a `T?` of the endpoint's result type. The server calls it before the body: `nil` lets the body run, and a value is the answer. The browser may call the same function before it sends. |
 | `.Bridge(name: string)` | modules | The same partition for a desktop target: the web side calls through the [desktop bridge](../apps/Desktop.md) instead of HTTP. |
-| `.Sensitive` | as today | Today informational. New: rejected in any endpoint's parameters or result. |
-| `.MaxSteps(steps: integer)` | endpoints | Today reserved. New: the server runs the endpoint's call with that step limit, and the call traps past it; for a function that is not an endpoint it stays reserved. |
+| `.Sensitive` | classes, fields and values | Rejected at any depth in endpoint parameters or results ([E1041](../diagnostics/E1041.md)). |
+| `.MaxSteps(steps: integer)` | endpoints | Caps the steps of the application call, including all tasks running during its scope. Reserved elsewhere. A [budgeted scope](../runtime/NVR.md#scheduler-operations-15) needs a runtime that accepts the extra operand. |
 
 Tag arguments stay literals and qualified names ([Tags](Tags.md#syntax)): a duration is a number of seconds.
 
@@ -310,6 +364,48 @@ Any HTTP client can call an endpoint, so the parameters are validated at the ser
 endpoint's method, path and wire schema; a change that breaks it is an error unless `version` is raised, as in
 the [contract design](../design/Components030.md#contracts). The `.Server` module replaces that design's
 `contracts.toml` and generated files: the declaration is the contract. A binary wire format is deferred.
+
+### Calling an endpoint
+
+Send `Neura-Version` on every request. A missing, repeated or different version yields 409 before validation.
+A GET of the sample inventory uses `/api/parts/` including the trailing slash. A POST to
+`/api/parts/1/restock` takes a JSON object such as `{"amount":12}`. Each named input is required once.
+Invalid parameters give 400. HEAD puts percent-encoded JSON in `Neura-Result`. Streams use
+`application/x-ndjson` and cannot use HEAD. The server host's request deadline and response limits still apply.
+The client escapes the empty string, dot and double dot in a path as `!`, `!.` and `!..` to avoid URL normalization.
+A literal exclamation mark is percent-encoded.
+
+Every endpoint declares `.Public` or declares or inherits `.Auth`. An anonymous public call has an
+empty principal. A protected call requires the policy's principal before its validator and body run.
+For managed sessions configure `sessions.origin` in the host. The application supplies its verifier
+to `context.login_with(policy, verify)`. The host issues and validates opaque HttpOnly cookies,
+rotates them on login and renewal and revokes them on logout. The host checks the origin of cookie
+actions. See [endpoint sessions](../runtime/ServerHost.md#endpoint-sessions) for HTTPS, loopback
+development, storage, expiry, capabilities and the compatible `auth.staff.token` and
+`auth.staff.principal` configuration. Provision credentials outside source control.
+
+A cacheable public query sends `Cache-Control: private, max-age=N` and varies on the contract version,
+query revision, cookie and authorization. Authenticated replies and session changes use
+`private, no-store`. A successful action advances the revision of each named query in this client and
+refreshes mounted observers. A session change refreshes all of them. Other clients keep their own HTTP
+caches until expiry. A failed action can return `http.OutcomeUnknown`. Check application state before
+submitting it again.
+
+A desktop operation named `add` in `.Bridge("stock")` uses the operation id `stock.add`. List that id in
+the desktop registry and grant the web target `bridge`. The compiler generates the native dispatcher and
+sends the named arguments as JSON over the [desktop channel](../apps/Desktop.md#bridge-calls-in-the-child).
+These operations use `.Public` and `Result<T>`. HTTP contexts, policies, caching and streams are unavailable
+on this channel. The host still checks the registry and window origin.
+
+### Checking a contract
+
+`neura contracts --project <directory> --openapi -o api.json` exports OpenAPI 3.1 and updates
+`contracts.lock`. Omit `-o` to print the description. Use `--check` in CI to require an exact lock.
+A project server build checks compatibility with an existing lock. Newly optional record fields are
+compatible. Removing a field or changing an endpoint's method, path, policy, binding or result needs a
+higher module version ([E1042](../diagnostics/E1042.md)). A build of a shared `.nir` retains the
+original declarations. To inspect the projection, use `neura emit-ir --app-target=web --no-optimize`
+with the page file, or `--app-target=server` with the service entry.
 
 ## Grammar delta
 
@@ -337,9 +433,9 @@ the dot form of event modifiers is retired with a fix that rewrites it.
 | C import | Nothing. | |
 | Lexer | Frames an `sql` body as one token, as it frames `html` and `css` bodies, with the brace-inclusive span; SQL strings and comments do not end it. Template directives stay inside the `html` token. | An `SqlIsland` token |
 | Parser | Parses the `sql` form and the holes in its body, and in templates the directive and node forms of the grammar delta, with spans. No schema lookup, typing or name resolution. | Syntax nodes; the SQL text with hole positions |
-| NeuraIR | Validates the new tags and checks routes, endpoints, components, scoped members and `sql` islands against the migration schema. For each target, partitions the linked program: the web target keeps endpoint signatures with call bodies and loses everything reached only from server bodies. The web target's NeuraIR holds no endpoint body, no `sql` island text, and no function, constant or import reached only from them. Lowers islands to `Std.Data.Sql` calls, components and templates to library calls. This is a change of contract: [Project](../Project.md) says that a tag never changes the operations lowering emits, and these tags do. Written as `.nir` with the tags; a `.nir` of a shared package keeps the bodies, and the partition happens when a target is built. | Per-target NeuraIR in which no operation needs a source-level rule |
+| NeuraIR | Validates the new tags and checks routes, endpoints, components, scoped members and `sql` islands against the migration schema. For each target, partitions the linked program: the web target keeps endpoint signatures with call bodies and loses everything reached only from server bodies. The web target's NeuraIR holds no endpoint body, no `sql` island text, and no function, constant or import reached only from them. Lowers islands to `Std.Data.Sql` calls, components and templates to library calls. These tags affect emitted operations as described in [Project](../Project.md). Written as `.nir` with the tags; a `.nir` of a shared package keeps the bodies, and the partition happens when a target is built. | Per-target NeuraIR in which no operation needs a source-level rule |
 | IR optimization | Nothing new. Preserves the call order, effects and traps of the endpoint stubs, the generated row readers and the dispatch. | |
-| IRtoNeuronConversion | Nothing new: every construct is ordinary calls, branches and constants. | Images as today |
+| IRtoNeuronConversion | Calls, branches and constants implement the adapters. A budgeted task scope passes a `uint64` operand to `scope-enter`. | Images as today |
 | Output | The route table, the endpoint dispatch table and the SQL text are constants of the image, executed by the router and the server; they are not optional metadata, and stripping metadata changes nothing. No new NVR version, section or host service. The server bundle records the digest of the migrations its queries were checked against, so the host can refuse different ones at start. | Server and web bundles that run without the source |
 
 The decompiler sees ordinary calls and constants. It can show a route pattern or a statement as the string it
@@ -357,6 +453,17 @@ is otherwise an inference.
 
 ## Platform milestones
 
+The following table keeps the release gates. The [project tools](../apps/Projects.md) implement paired
+builds, development reloads, standalone packaging and opt-in [server rendering](../apps/Projects.md#server-rendering).
+The host runs the public web image up to its first commit. The browser validates a route- and image-bound
+continuation, attaches handlers to matching nodes and resumes after the commit. A DOM mismatch rebuilds
+the nodes from the saved commit. An incompatible continuation starts a fresh client. Unsupported initial
+work, including network requests, falls back to the client. [Worker reuse](../runtime/ServerHost.md)
+is opt-in and creates a fresh VM per assignment. [SQL-backed jobs and streamed uploads](../runtime/Sql.md#jobs-and-streamed-uploads)
+use application transactions. [Browser traces](../runtime/Providers.md#browser-traces) connect permitted
+host calls to server traces, including their SQL calls. Complete replay under concurrent scheduling
+and native Windows deployment qualification remain open.
+
 | Milestone | Scope | Gate |
 | --- | --- | --- |
 | One origin | The server host serves a verified web bundle with history fallback beside the API; a `fullstack` target builds both. | The `fullstack` template's page and API answer on one origin in headless Chromium and Firefox, with no Python on the path. |
@@ -369,6 +476,63 @@ is otherwise an inference.
 | Jobs and storage | Background jobs that a transaction enqueues; uploads streamed to storage. | A job enqueued in a rolled-back transaction never runs. |
 | Observability | Trace context across browser, server and SQL. | One recorded browser action replays with its server request and queries. |
 | Manifest | A `fullstack` target kind in `neura.toml`, with web and server capabilities listed apart. | E1027 checks each image against its own groups. |
+
+### Local verification
+
+The [project browser test](../../tests/project/browser-check.py) runs the compiled parts application
+with a temporary SQLite database. It navigates to both signed 64-bit ID limits, verifies a denied write,
+then supplies a test session and checks that restocking updates the intended row in the page and database.
+The same test exercises the template's page, stylesheet and API reloads on one origin.
+
+The same browsers verified that a server-rendered history route and an empty client page reach the
+same state after input, keyed moves and navigation. A separate probe clicks once before module evaluation
+and once while loading. It checks element identity, stale or truncated continuations and mismatched markup.
+The [session tests](../../tests/server/sessions.py) cover individual principals, renewal races, revocation,
+isolation and cookie restrictions over local HTTP and HTTPS.
+
+### Browser measurements
+
+On December 12, 2026, [bench-web.py](../../tests/apps/web/bench-web.py) ran the pinned Emscripten 7.0.0
+release runtime on a 12-core Apple M2 Pro, macOS 26.3.1 arm64. The browsers were headless Chrome
+158.0.8127.109 and Firefox 162.0. Each workload measures 200 clicks on a 1,000-row list, from click
+dispatch to `neura:commit-end`. The component list also reverses 50 times. Times are in milliseconds.
+The machine was shared. The build's other test workers were paused during the final measurement.
+Load averages ranged from 7 to 39 before and 15 to 21 after. The results depend on contention.
+
+| Browser and run | Row median | Row p95 | List median | List p95 | Reverse median | Reverse p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chrome before | 5.3 | 10.9 | 384.1 | 427.7 | 258.6 | 640.4 |
+| Chrome after | 1.0 | 1.9 | 1.6 | 3.5 | 11.7 | 32.1 |
+| Firefox before | 8 | 30 | 531 | 1,237 | 471 | 1,084 |
+| Firefox after | 2 | 3 | 4 | 11 | 26 | 39 |
+
+Both workloads met B-W5 and the reversals met B-W6 in the final run. Intermediate builds showed
+substantial variance. While the repository suite was running, reversal p95 reached 96 ms in Chrome and
+339 ms in Firefox. A later isolated run before the last move-encoding change measured 36 and 67 ms.
+The budget is sensitive to the time the browser has available to run each slice.
+
+Chrome reported the 80 ms positive control and
+zero long tasks during the measured clicks and reversals. Firefox did not expose long-task entries.
+The separate WebAssembly host test can still exceed 50 ms on an explicit proof of the clock fixture.
+
+[Browser size checks](../../scripts/check-web-size.py) measured 1,367,711 bytes for `nvm.wasm`
+(331,052 at Brotli level 11), 40,933 bytes for `nvm.js` (9,796 compressed), and 467,116 compressed
+bytes across the 12 initial files of the stock web bundle. All three fit B-W1 through B-W3.
+[Cold-load measurements](../../tests/apps/web/bench-load.py) use 30 fresh profiles per configuration.
+The stock page measured just before the last move-encoding change used 467,325 compressed bytes.
+With test workers paused, Chrome measured 243.7 ms median and 298.5 ms p95, or 773.9 and 1,001.3 ms
+at four times CPU throttling. Firefox measured 230 and 274 ms. These met provisional B-W4. Under
+heavy contention a separate Firefox run measured 2,509 and 4,340 ms, exceeding the target.
+Safari and throttled Firefox were not measured.
+
+The model counter at 100 updates used 56,403 steps and peaked at 2,359 heap cells. Its additional
+observer and ownership checks cost 8.6% more steps than the recorded B-W8 baseline. The model list
+at ten updates used 347,533 steps and peaked at 63,153 cells. The [browser soak](../../tests/apps/web/retained.py)
+ran 10,000 mount and unmount cycles and 100,000 clicks per browser. At cycles 100 and 10,000 the
+active root held four nodes, two listeners, one template, one subscriber and no queued events in each
+browser. Both samples had 289 reachable VM handles. Reachable cells went from 3,704 to 3,706, including
+3,033 and 3,035 bytes of text respectively. The displayed count grew from 1000 to 100000. This is
+two additional text cells under the literal B-W9 comparison, with equal non-text storage.
 
 ## Decisions
 

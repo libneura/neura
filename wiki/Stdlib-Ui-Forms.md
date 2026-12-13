@@ -81,7 +81,7 @@ The following public declarations are taken from the module source; each links t
 - **Forms.Form** · [`export const submit = func(action: func() -> void) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L223)
   Validates every field. When all are valid it records a submit and calls `action`; otherwise it records the first invalid field and asks for the focus to move there. Returns whether the form was valid.
 - **Forms.Form** · [`export const on_submit = func(action: func() -> void) -> func(ui.SubmitEvent) -> void`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L247)
-  A handler for the form element's `submit` event, bound with `on:submit.prevent_default`. `action` is retained and runs when the form is valid.
+  A handler for the form element's `submit` event, bound with `on:submit(prevent_default)`. `action` is retained and runs when the form is valid.
 - **Forms.Form** · [`export const reset = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L255)
   Resets every field and the counts.
 - **Forms.Form** · [`export const field_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/forms.nra#L263)

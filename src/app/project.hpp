@@ -55,6 +55,8 @@ struct BuildOptions {
     std::optional<fs::path> web_runtime;
     // The development reload script and endpoint (`neura dev` only).
     std::optional<std::string> dev_reload;
+    // For the embedded web target of a server-rendered fullstack bundle.
+    bool capture_initial = false;
 };
 
 struct BuildResult {

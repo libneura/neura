@@ -116,38 +116,8 @@ private:
                 .label("nesting depth " + std::to_string(depth + 1) + " exceeds " + std::to_string(maximum));
     }
 
-    void relocate(Span& range, std::size_t origin) const {
-        const auto start = origin + range.offset;
-        range = span(start, start + range.length);
-    }
-
-    void relocate(InterpolationPart& part, std::size_t origin) const {
-        relocate(part.span, origin);
-        if (part.specification_span) relocate(*part.specification_span, origin);
-        for (auto& token : part.tokens) relocate(token, origin);
-        for (auto& piece : part.specification) relocate(piece, origin);
-    }
-
-    void relocate(Token& token, std::size_t origin) const {
-        relocate(token.span, origin);
-        if (token.parts) {
-            auto parts = std::make_shared<std::vector<InterpolationPart>>(*token.parts);
-            for (auto& part : *parts) relocate(part, origin);
-            token.parts = std::move(parts);
-        }
-    }
-
     std::vector<Token> neura_tokens(std::size_t begin, std::size_t end) const {
-        std::vector<Token> tokens;
-        try {
-            tokens = lex_template_neura(source_.substr(begin, end - begin), span(begin, begin).file);
-        } catch (const Diagnostic& diagnostic) {
-            auto error = diagnostic;
-            relocate(error.span, begin);
-            throw error;
-        }
-        for (auto& token : tokens) relocate(token, begin);
-        return tokens;
+        return positions_.neura_tokens(source_, begin, end);
     }
 
     TemplateNode hole() {
@@ -263,7 +233,15 @@ private:
         throw Diagnostic(location, "malformed binding directive").with_code("E0250").label(std::move(reason));
     }
 
-    TemplateAttribute attribute(bool svg) {
+    std::string_view element_name() {
+        const auto start = offset_;
+        if (!starts("slot:")) return name();
+        offset_ += 5;
+        if (name().empty()) bad_tag(start, "write a slot name after 'slot:'");
+        return source_.substr(start, offset_ - start);
+    }
+
+    TemplateAttribute attribute(bool svg, bool component) {
         const auto start = offset_;
         if (peek() == '{') {
             const auto end = island::close_neura(source_, offset_, '}').value_or(source_.size() - 1);
@@ -271,7 +249,7 @@ private:
         }
         auto spelling = name(true);
         const auto name_span = span(start, offset_);
-        if (spelling.empty() || !letter(spelling.front()))
+        if (spelling.empty() || (!letter(spelling.front()) && !(component && spelling.front() == '_')))
             throw Diagnostic(here(), "malformed attribute").with_code("E0245").label("expected an attribute name");
         TemplateAttribute result{TemplateAttribute::Kind::Attribute, std::string(spelling), name_span, {}, {}, {}};
         const auto colon = spelling.find(':');
@@ -281,7 +259,9 @@ private:
             if (prefix == "prop") result.kind = TemplateAttribute::Kind::Property;
             else if (prefix == "var") result.kind = TemplateAttribute::Kind::Variable;
             else if (prefix == "on") result.kind = TemplateAttribute::Kind::Event;
-            else bad_directive(name_span, "use one of 'on:', 'prop:', or 'var:'");
+            else if (prefix == "bind") result.kind = TemplateAttribute::Kind::Binding;
+            else if (prefix == "class") result.kind = TemplateAttribute::Kind::Class;
+            else bad_directive(name_span, "use 'on:', 'bind:', 'class:', 'prop:' or 'var:'");
             if (result.kind == TemplateAttribute::Kind::Event) {
                 const auto first_dot = target.find('.');
                 auto modifier_start = start + colon + 1 + (first_dot == std::string_view::npos ? target.size() : first_dot);
@@ -294,13 +274,38 @@ private:
                         bad_directive(name_span, "write a name after every event modifier dot");
                     result.modifiers.push_back({TokenKind::Identifier, std::string(modifier), span(begin, modifier_start)});
                 }
+                if (!result.modifiers.empty()) {
+                    std::string replacement = "on:" + std::string(target) + "(";
+                    for (const auto& modifier : result.modifiers) {
+                        if (replacement.back() != '(') replacement += ", ";
+                        replacement += modifier.text;
+                    }
+                    replacement += ')';
+                    retired_.push_back(Diagnostic(name_span, "dot event modifiers are retired").with_code("E1018")
+                        .label("write event options in parentheses")
+                        .suggest("use '" + replacement + "'", name_span, replacement, Applicability::MachineApplicable));
+                } else if (take('(')) {
+                    do {
+                        whitespace();
+                        const auto begin = offset_;
+                        auto option = name();
+                        if (option.empty()) bad_directive(here(), "expected an event option");
+                        result.modifiers.push_back({TokenKind::Identifier, std::string(option), span(begin, offset_)});
+                        whitespace();
+                    } while (take(','));
+                    if (!take(')')) bad_directive(here(), "close event options with ')'");
+                }
             }
-            if (target.empty() || !std::ranges::all_of(target, name_char) ||
+            const auto dot = target.find('.');
+            const bool member = result.kind == TemplateAttribute::Kind::Class && dot != std::string_view::npos &&
+                dot != 0 && dot + 1 < target.size() && std::ranges::all_of(target.substr(0, dot), name_char) &&
+                std::ranges::all_of(target.substr(dot + 1), name_char);
+            if (target.empty() || (!member && !std::ranges::all_of(target, name_char)) ||
                 (result.kind == TemplateAttribute::Kind::Variable &&
                  (!target.starts_with("--") || target.size() == 2)))
                 bad_directive(name_span, "write a directive name after the ':'");
             result.name = target;
-        } else {
+        } else if (!component) {
             if (spelling.starts_with("on"))
                 forbidden(name_span, "use 'on:event={handler}' for event handlers");
             if (spelling == "style")
@@ -348,7 +353,7 @@ private:
     }
 
     void validate_nesting(const TemplateElement& element) const {
-        if (element.svg) return;
+        if (element.svg || upper(element.name.front())) return;
         const auto* parent = ancestors_.empty() ? nullptr : ancestors_.back();
         const std::string_view parent_name = parent ? parent->name : std::string_view{};
         for (const auto* ancestor : ancestors_) {
@@ -363,6 +368,7 @@ private:
         }
         // A top-level element's parent is wherever the caller places the view,
         // so only an enclosing element of this template constrains it.
+        if (parent && (upper(parent->name.front()) || parent->name.starts_with("slot:"))) return;
         const auto required = parent ? required_parent(element.name, parent_name) : std::string_view{};
         if (!required.empty()) bad_nesting(element.opening, parent, "use " + std::string(required) + " as the parent");
         if (parent && !parent_accepts(parent_name, element.name))
@@ -372,7 +378,7 @@ private:
     std::pair<std::string_view, Span> end_tag() {
         const auto start = offset_;
         offset_ += 2;
-        const auto spelling = name();
+        const auto spelling = element_name();
         whitespace();
         if (spelling.empty() || !take('>')) bad_tag(start, "write a closing tag in the form '</name>'");
         const auto location = span(start, offset_);
@@ -393,11 +399,13 @@ private:
                       "use a static element name or an HTML comment");
         }
         const auto name_start = offset_;
-        const auto spelling = name();
+        const auto spelling = element_name();
         if (spelling.empty() || !letter(spelling.front())) bad_tag(start, "expected an element name after '<'");
         const auto name_span = span(name_start, offset_);
         const bool svg = spelling == "svg" || (!ancestors_.empty() && ancestors_.back()->svg);
-        if (std::ranges::any_of(spelling, upper) && !(svg && svg_cased_name(spelling)))
+        const bool component = !svg && upper(spelling.front());
+        if (!component && !spelling.starts_with("slot:") && std::ranges::any_of(spelling, upper) &&
+            !(svg && svg_cased_name(spelling)))
             bad_tag(start, "write the element name in lowercase");
         if (one_of(spelling, {"script", "style"}))
             forbidden(span(start, offset_), spelling == "style" ? "declare a separate CSS stylesheet" : "bind actions with event handlers");
@@ -417,10 +425,12 @@ private:
             }
             if (take('>')) break;
             if (offset_ == last) bad_tag(start, "separate attributes from the tag name and each other with whitespace");
-            auto item = attribute(svg);
+            auto item = attribute(svg, component);
             const auto same = std::ranges::find_if(result->attributes, [&](const TemplateAttribute& prior) {
                 const bool property = item.kind == TemplateAttribute::Kind::Property ||
-                                      prior.kind == TemplateAttribute::Kind::Property;
+                                      prior.kind == TemplateAttribute::Kind::Property ||
+                                      item.kind == TemplateAttribute::Kind::Binding ||
+                                      prior.kind == TemplateAttribute::Kind::Binding;
                 const bool attribute_property = property &&
                     !one_of_directive(item.kind) && !one_of_directive(prior.kind);
                 return prior.name == item.name && (prior.kind == item.kind || attribute_property);
@@ -433,7 +443,7 @@ private:
         }
         if (offset_ == start || source_[offset_ - 1] != '>') bad_tag(start, "expected '>' to close the start tag");
         result->opening = span(start, offset_);
-        if (self_closing && !svg && !island::html_void_element(spelling))
+        if (self_closing && !component && !svg && !island::html_void_element(spelling))
             throw Diagnostic(result->opening, "malformed template tag").with_code("E0244")
                 .label("write both a start tag and an end tag");
         validate_nesting(*result);
@@ -449,7 +459,8 @@ private:
     }
 
     static bool one_of_directive(TemplateAttribute::Kind kind) {
-        return kind == TemplateAttribute::Kind::Event || kind == TemplateAttribute::Kind::Variable;
+        return kind == TemplateAttribute::Kind::Event || kind == TemplateAttribute::Kind::Variable ||
+               kind == TemplateAttribute::Kind::Class;
     }
 
     [[noreturn]] void bad_control(std::size_t start, std::string reason) const {
@@ -497,9 +508,43 @@ private:
                 }
             }();
             auto children = control_body(start, preserve, depth);
-            return {span(start, offset_), std::make_shared<TemplateFor>(TemplateFor{std::move(head), std::move(children)})};
+            auto loop = std::make_shared<TemplateFor>(TemplateFor{std::move(head), std::move(children)});
+            const auto end = offset_;
+            whitespace();
+            if (starts("@empty") && !name_char(peek(6))) {
+                const auto branch = offset_;
+                offset_ += 6;
+                loop->empty = control_body(branch, preserve, depth);
+            } else offset_ = end;
+            return {span(start, offset_), std::move(loop)};
         }
-        if (word != "if") bad_control(start, word == "else" ? "'@else' must follow an '@if' branch" : "use '@if' or '@for'");
+        if (word == "match") {
+            auto choice = std::make_shared<TemplateMatch>();
+            auto& match = choice->match;
+            match.kind = Statement::Kind::Match;
+            match.expressions.push_back(parse_template_expression(control_header(start), tag_sigils_, &retired_));
+            whitespace();
+            if (!take('{')) bad_control(start, "enclose the match arms in braces");
+            whitespace();
+            while (!done() && peek() != '}') {
+                const auto begin = offset_;
+                const auto arrow = island::match_arrow(source_, begin);
+                if (!arrow) bad_control(begin, "expected '=>' after the pattern");
+                auto arm = parse_template_pattern(neura_tokens(begin, *arrow), tag_sigils_, &retired_);
+                offset_ = *arrow + 2;
+                choice->bodies.push_back(control_body(begin, preserve, depth));
+                arm.span = span(begin, offset_);
+                match.arms.push_back(std::move(arm));
+                whitespace();
+                if (!take(',')) break;
+                whitespace();
+            }
+            if (!take('}')) bad_control(start, "separate arms with ',' and close the match with '}'");
+            match.span = span(start, offset_);
+            return {match.span, std::move(choice)};
+        }
+        if (word != "if") bad_control(start, word == "else" ? "'@else' must follow an '@if' branch" :
+            word == "empty" ? "'@empty' must follow a '@for' block" : "use '@if', '@match' or '@for'");
 
         auto result = std::make_shared<TemplateIf>();
         auto branch = start;

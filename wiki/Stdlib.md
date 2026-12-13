@@ -244,6 +244,7 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | Module | Detailed contracts | Exported declarations |
 | --- | --- | --- |
 | [`Std.Net.AcceptedConnection`](Stdlib-Net-AcceptedConnection) | [Contracts](Stdlib-Net-AcceptedConnection#detailed-contracts) | [Declarations](Stdlib-Net-AcceptedConnection#exported-declarations) |
+| [`Std.Net.Bridge`](Stdlib-Net-Bridge) | [Contracts](Stdlib-Net-Bridge#detailed-contracts) | [Declarations](Stdlib-Net-Bridge#exported-declarations) |
 | [`Std.Net.Connector`](Stdlib-Net-Connector) | [Contracts](Stdlib-Net-Connector#detailed-contracts) | [Declarations](Stdlib-Net-Connector#exported-declarations) |
 | [`Std.Net.Core.ByteRing`](Stdlib-Net-Core-ByteRing) | [Contracts](Stdlib-Net-Core-ByteRing#detailed-contracts) | [Declarations](Stdlib-Net-Core-ByteRing#exported-declarations) |
 | [`Std.Net.Core.CidrBlock`](Stdlib-Net-Core-CidrBlock) | [Contracts](Stdlib-Net-Core-CidrBlock#detailed-contracts) | [Declarations](Stdlib-Net-Core-CidrBlock#exported-declarations) |
@@ -279,6 +280,9 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Dns.UdpDnsTransport`](Stdlib-Net-Dns-UdpDnsTransport) | [Contracts](Stdlib-Net-Dns-UdpDnsTransport#detailed-contracts) | [Declarations](Stdlib-Net-Dns-UdpDnsTransport#exported-declarations) |
 | [`Std.Net.Dns.Wire`](Stdlib-Net-Dns-Wire) | [Contracts](Stdlib-Net-Dns-Wire#detailed-contracts) | [Declarations](Stdlib-Net-Dns-Wire#exported-declarations) |
 | [`Std.Net.Endpoint`](Stdlib-Net-Endpoint) | [Contracts](Stdlib-Net-Endpoint#detailed-contracts) | [Declarations](Stdlib-Net-Endpoint#exported-declarations) |
+| [`Std.Net.EndpointClient`](Stdlib-Net-EndpointClient) | [Contracts](Stdlib-Net-EndpointClient#detailed-contracts) | [Declarations](Stdlib-Net-EndpointClient#exported-declarations) |
+| [`Std.Net.EndpointStreams`](Stdlib-Net-EndpointStreams) | [Contracts](Stdlib-Net-EndpointStreams#detailed-contracts) | [Declarations](Stdlib-Net-EndpointStreams#exported-declarations) |
+| [`Std.Net.EndpointTasks`](Stdlib-Net-EndpointTasks) | [Contracts](Stdlib-Net-EndpointTasks#detailed-contracts) | [Declarations](Stdlib-Net-EndpointTasks#exported-declarations) |
 | [`Std.Net.Filter`](Stdlib-Net-Filter) | [Contracts](Stdlib-Net-Filter#detailed-contracts) | [Declarations](Stdlib-Net-Filter#exported-declarations) |
 | [`Std.Net.FramedTransport`](Stdlib-Net-FramedTransport) | [Contracts](Stdlib-Net-FramedTransport#detailed-contracts) | [Declarations](Stdlib-Net-FramedTransport#exported-declarations) |
 | [`Std.Net.Http`](Stdlib-Net-Http) | [Contracts](Stdlib-Net-Http#detailed-contracts) | [Declarations](Stdlib-Net-Http#exported-declarations) |
@@ -422,6 +426,9 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | Module | Detailed contracts | Exported declarations |
 | --- | --- | --- |
 | [`Std.App`](Stdlib-App) | [Contracts](Stdlib-App#detailed-contracts) | [Declarations](Stdlib-App#exported-declarations) |
+| [`Std.App.Endpoints`](Stdlib-App-Endpoints) | [Contracts](Stdlib-App-Endpoints#detailed-contracts) | [Declarations](Stdlib-App-Endpoints#exported-declarations) |
+| [`Std.App.Jobs`](Stdlib-App-Jobs) | [Contracts](Stdlib-App-Jobs#detailed-contracts) | [Declarations](Stdlib-App-Jobs#exported-declarations) |
+| [`Std.App.Uploads`](Stdlib-App-Uploads) | [Contracts](Stdlib-App-Uploads#detailed-contracts) | [Declarations](Stdlib-App-Uploads#exported-declarations) |
 
 ### `Std.Program`
 
@@ -501,6 +508,7 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Ui.Controls`](Stdlib-Ui-Controls) | [Contracts](Stdlib-Ui-Controls#detailed-contracts) | [Declarations](Stdlib-Ui-Controls#exported-declarations) |
 | [`Std.Ui.Forms`](Stdlib-Ui-Forms) | [Contracts](Stdlib-Ui-Forms#detailed-contracts) | [Declarations](Stdlib-Ui-Forms#exported-declarations) |
 | [`Std.Ui.ModelHost`](Stdlib-Ui-ModelHost) | [Contracts](Stdlib-Ui-ModelHost#detailed-contracts) | [Declarations](Stdlib-Ui-ModelHost#exported-declarations) |
+| [`Std.Ui.RouteCodec`](Stdlib-Ui-RouteCodec) | [Contracts](Stdlib-Ui-RouteCodec#detailed-contracts) | [Declarations](Stdlib-Ui-RouteCodec#exported-declarations) |
 | [`Std.Ui.Routing`](Stdlib-Ui-Routing) | [Contracts](Stdlib-Ui-Routing#detailed-contracts) | [Declarations](Stdlib-Ui-Routing#exported-declarations) |
 
 ### `Std.Web`

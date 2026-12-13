@@ -93,7 +93,8 @@ NEURA_ATTRIBUTE(AccessorVirtual, 20, "accessor.virtual", on_function, false, "b"
 // conformance]. Repeatable.
 NEURA_ATTRIBUTE(StaticImplements, 21, "static.implements", on_function, true, "[s y]")
 // A symbol a generator produced: [the generator, one of "record",
-// "property.adapter" or "derive:json.codec", and the span of the declaration
+// "property.adapter", "derive:json.codec", "route", "endpoint.web",
+// "endpoint.server" or "endpoint.desktop", and the span of the declaration
 // that caused it].
 NEURA_ATTRIBUTE(Generated, 22, "generated", on_function | on_class | symbol_kind_bit(SymbolKind::Module), false, "[t p]")
 // On the `$resume` method of a generator's state class (docs/design/
@@ -110,3 +111,7 @@ NEURA_ATTRIBUTE(FieldDefault, 33, "field.default", on_field, false, "b")
 // NeuraIR 1.23: a `mut` method of a record (Types.md, Records): the borrow
 // box type `&R` through which the method receives the caller's place.
 NEURA_ATTRIBUTE(FunctionMut, 34, "function.mut", on_function, false, "y")
+// The span of a SQL island which writes. Checked through linked call graphs.
+NEURA_ATTRIBUTE(SqlWrite, 35, "sql.write", on_function, false, "p")
+// The pool and digest of migrations used to check this file's SQL.
+NEURA_ATTRIBUTE(SqlSchema, 36, "sql.schema", symbol_kind_bit(SymbolKind::File), true, "[t t]")

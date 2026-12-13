@@ -1,0 +1,2 @@
+import Std.Ui as ui;
+let list = ui.signal<List<int>>(new);

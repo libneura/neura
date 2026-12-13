@@ -572,6 +572,16 @@ private:
                 scan((*loop)->head.key, visit);
                 scan_template((*loop)->children, visit);
                 scopes_.pop_back();
+                if ((*loop)->empty) scan_template(*(*loop)->empty, visit);
+            } else if (const auto* match = std::get_if<std::shared_ptr<TemplateMatch>>(&node.value)) {
+                scan((*match)->match.expressions.front(), visit);
+                std::size_t index = 0;
+                for (const auto& arm : (*match)->match.arms) {
+                    begin_arm(arm);
+                    if (arm.guard) scan(*arm.guard, visit);
+                    scan_template((*match)->bodies[index++], visit);
+                    scopes_.pop_back();
+                }
             }
         }
     }

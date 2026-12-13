@@ -427,6 +427,10 @@ Errors about application forms and their build limits.
 | [E1013](E1013.md) | stylesheet import or asset cannot be resolved |
 | [E1014](E1014.md) | invalid static document structure |
 | [E1015](E1015.md) | template or stylesheet exceeds a limit |
+| [E1016](E1016.md) | invalid component or scoped stylesheet |
+| [E1017](E1017.md) | direct call of a component |
+| [E1018](E1018.md) | retired event modifiers |
+| [E1019](E1019.md) | retired css.module |
 
 ## E10xx: Application projects
 
@@ -448,6 +452,15 @@ Errors about projects and their artifacts.
 | [E1031](E1031.md) | unknown or incompatible provider |
 | [E1032](E1032.md) | dependency not pinned or not found |
 | [E1033](E1033.md) | package cannot be built here |
+| [E1040](E1040.md) | invalid endpoint contract |
+| [E1041](E1041.md) | type has no endpoint wire schema |
+| [E1042](E1042.md) | breaking change to a locked endpoint |
+| [E1043](E1043.md) | query can write through SQL |
+| [E1044](E1044.md) | invalid migration set |
+| [E1045](E1045.md) | invalid SQL island |
+| [E1046](E1046.md) | server declaration in a web target |
+| [E1050](E1050.md) | invalid table |
+| [E1051](E1051.md) | invalid page route |
 
 ## E13xx: Reflection
 

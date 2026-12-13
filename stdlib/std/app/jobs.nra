@@ -1,0 +1,41 @@
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+
+/// @brief A transactional job queue using the neura_jobs table in examples/server/jobs-storage/migrations.
+/// Enqueue in the transaction that makes the business change. A separate consumer calls run_next.
+/// A handler can run again after rollback. Give external side effects their own idempotency key.
+export const Jobs = module (
+    /// @brief A caller-assigned unique ID, a handler name and its text payload.
+    export const Job = record (id: string, kind: string, payload: string);
+
+    /// @brief Adds a job to an open transaction. Duplicate pending IDs fail the insert.
+    .NoDiscard
+    export const enqueue = func(transaction: sql.Transaction, job: Job) -> Result<Unit> {
+        if (job.id == "" || job.kind == "") {
+            return Result<Unit>.Err(errors.custom("jobs.invalid", "a job needs an id and a kind"));
+        }
+        last _ = transaction.execute("INSERT INTO neura_jobs(id, kind, payload) VALUES ($1, $2, $3)",
+            job.id, job.kind, job.payload)?;
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief Claims a committed job in ID order and runs the handler in the same transaction as its removal.
+    /// Ok(false) means no job was claimed. An error rolls back both removal and handler SQL. The handler
+    /// must leave the transaction open so this function can commit or roll back.
+    .NoDiscard
+    export const run_next = func(pool: sql.Pool, perform: func(sql.Transaction, Job) -> Result<Unit>) -> Result<bool> {
+        return sql.in_transaction<bool>(pool, new func(transaction: sql.Transaction) -> Result<bool> {
+            last rows = transaction.query_page("DELETE FROM neura_jobs WHERE id = "
+                + "(SELECT id FROM neura_jobs ORDER BY id LIMIT 1) RETURNING id, kind, payload", 1)?;
+            if (rows.size() == 0) {
+                return Result<bool>.Ok(false);
+            }
+            last row = rows.get(0);
+            last job = Job(row.text("id")?, row.text("kind")?, row.text("payload")?);
+            perform(transaction, job)?;
+            return Result<bool>.Ok(true);
+        });
+    };
+);

@@ -170,7 +170,7 @@ The assembly names are the spellings `disassemble` writes and `assemble` reads. 
 
 | Code | Assembly name | Target | Arguments | Result slot |
 | --- | --- | --- | --- | --- |
-| 0 | `scope-enter` | Zero | None | Optional `uint64`: the new scope's identity, for a `Scope` handle |
+| 0 | `scope-enter` | Zero | Optional `uint64` step budget | Optional `uint64`: the new scope's identity, for a `Scope` handle |
 | 1 | `scope-exit` | Zero | None | Absent |
 | 2 | `spawn` | Function index | One value per parameter of the target, each of a transferable type | Optional `uint64`: the task's identity. Absent: the task has no handle and the scheduler releases it when it finishes |
 | 3 | `join` | Zero | `uint64` task identity | The child's result; absent exactly when the child's result is void |
@@ -206,6 +206,7 @@ A deadline and a timer's time are readings of the monotonic clock in nanoseconds
 
 **What each operation does.**
 
+- An optional step count on `scope-enter` limits the whole execution until that scope closes. The effective ceiling is the minimum of the run limit and each open scope's entry step plus its budget, including work by other tasks. Exceeding it traps with `StepLimit`. The compiler emits this operand for [endpoint budgets](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md#tags). Older loaders reject the extra argument.
 - `scope-enter` starts a scope owned by the running function frame. `scope-exit` waits until every task spawned in the scope since its `scope-enter`, and every descendant of those tasks, has finished; the task is parked while any is live. A function must not return with a scope open.
 - `spawn` creates a task that starts at the target function with the arguments, and appends it to the runnable queue. The parent continues. The task belongs to the innermost open scope of the frame, and its cancellation context is that scope joined with the context the parent inherited.
 - `join` returns the child's result, parking the parent until the child has finished; joining again returns the same value. `is-finished` never waits.
@@ -246,7 +247,7 @@ The loader checks every scheduler exit before the image runs. The scheduler chec
 | Operation | Loader (static) | Scheduler (run time) |
 | --- | --- | --- |
 | Every operation | The operation code is below 31, and below 26 in an image before 1.14; the target is zero unless the operation is `spawn`, `channel-open`, `select`, `parallel-start`, `request-start`, or `request-take`; the number of arguments; the types of arguments and of the result slot; the resume block exists | A violation of the contract below is an *invalid task operation*, status 132 |
-| `scope-enter` | No arguments; the slot, if present, is `uint64` | The heap budget accepts the scope's cell |
+| `scope-enter` | At most one `uint64` argument. An optional slot has type `uint64` | The heap budget accepts the scope's cell |
 | `scope-exit` | No arguments, no slot | The running frame has an open scope; a function returns with none open |
 | `spawn` | The function exists; one argument per parameter, each assignable to its parameter; every argument and parameter type is transferable; the slot, if present, is `uint64` | The frame has an open scope; the live task count is below `--max-tasks` (else the task limit, 137); every object reachable through written fields of an argument has a marked layout; the heap budget accepts the task record and its frame |
 | `join` | One `uint64` argument; a slot that exists, if present | The identity is a live child of the running task (not zero, not released, not another task's); the slot is absent exactly when the child's result is void, and otherwise accepts it |

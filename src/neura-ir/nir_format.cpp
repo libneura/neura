@@ -5,6 +5,7 @@
 #include "attributes.hpp"
 #include "host_binding.hpp"
 #include "integer.hpp"
+#include "table.hpp"
 #include "law_program.hpp"
 #include "verifier.hpp"
 #include "util/diagnostic.hpp"
@@ -134,6 +135,7 @@ bool never_absent_type(const IrType& type) {
 }
 
 std::uint16_t type_minor(const IrType& type) {
+    if (table_type(type)) return nir_minor_version;
     if (type.kind == TypeKind::Char) return nir_char_minor;
     if (type.kind == TypeKind::Record) return nir_value_records_minor;
     if (never_absent_type(type)) return nir_non_null_minor;

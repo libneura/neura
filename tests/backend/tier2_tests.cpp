@@ -216,6 +216,25 @@ nvm::tier2::BlockForm walk_form(const nvr::Image& image, std::uint32_t block) {
 
 } // namespace
 
+NEURA_TEST(tier, early_reads_cross_words_and_back_edges_but_stop_at_state_results) {
+    auto image = walk_image({});
+    auto& fn = image.functions.front();
+    // Move flags across a bitset boundary. The loop reads them on a
+    // later block. The allocation writes them before entry to the loop.
+    fn.frame_types.resize(66, fn.frame_types[1]);
+    fn.blocks[0].exits[0].result_slot = 65;
+    fn.blocks[4].exits[0].arguments[0].index = 65;
+    image = nvr::load(nvr::encode(image));
+    const auto program = nvm::tier2::form_program(image, 0, [&](std::uint32_t b) { return walk_form(image, b); }, false);
+    check(program.region != nullptr, "formed a multi-entry loop");
+    if (!program.region) return;
+    const auto& entries = program.region->entries;
+    check(entries.front().block == 0 && entries.front().reads.empty(), "no early reads before the allocations");
+    const auto head = std::ranges::find_if(entries, [](const auto& entry) { return entry.block == 3; });
+    check(head != entries.end() && head->reads == std::vector<std::uint32_t>({2, 3, 65}),
+          "a state result kills the later use but preserves its own arguments");
+}
+
 NEURA_TEST(tier, regions_are_formed_as_specified_on_a_hand_built_loop) {
     const auto image = walk_image({});
     const auto formed = nvm::tier2::form_region(image, 0, 3, [&](std::uint32_t b) { return walk_form(image, b); });

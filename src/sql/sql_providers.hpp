@@ -6,6 +6,8 @@
 
 namespace neura::sql {
 
+// Must precede any use of SQLite, including the host's session database.
+bool bound_sqlite_memory();
 // Opens a connection of `config` (whose URL starts with sqlite:), or
 // returns a failure.
 Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection);

@@ -1,0 +1,7 @@
+error[E1003]: modifier not valid for this event
+ --> $DIR/event-duplicate.nra:3:28
+  |
+3 |     <button on:click(once, once)={click}>Go</button>
+  |                            ^^^^ use each supported modifier once on 'click'
+
+For more information about this error, try `neura explain E1003`.

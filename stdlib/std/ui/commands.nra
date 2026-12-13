@@ -205,15 +205,12 @@ export let Commands = module (
         }
         scope (tasks) {
             const (done, completions, _) = channels.open<uint64>(1024);
-            while (true) {
+            while (!root.is_stopped()) {
                 let next = root.next_launch();
                 while (next != nil) {
                     last start = next.launch;
                     spawn start(new ui.Launch(next.id), done);
                     next = root.next_launch();
-                }
-                if (root.is_stopped()) {
-                    break;
                 }
                 match (completions.try_receive()) {
                     channels.TryReceived.Value(ticket) => {

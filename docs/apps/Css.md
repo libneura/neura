@@ -11,14 +11,15 @@ const PartStyles = css {
     .part-list .low { color: var(--warning, #a40); }
 };
 
-const Local = css.module {
+.Scoped
+const Local = css {
     .row { animation: fade 1s; }
     :global(.dark) .row { color: white; }
     @keyframes fade { from { opacity: 0; } }
 };
 
 let row = html(name: string) {
-    <div class={ Local.class_name("row") }>{name}</div>
+    <div class={ Local.row }>{name}</div>
 };
 
 let sheet: ui.Stylesheet = PartStyles;
@@ -26,15 +27,17 @@ let sheet: ui.Stylesheet = PartStyles;
 
 ## Forms
 
-`css { ... }` has the type `Std.Ui.Stylesheet` and `css.module { ... }` the type `Std.Ui.StyleModule`. Either form is the whole initializer of a module-level `const`; anywhere else it is `E0255`. `css from "./parts.css"` and `css.module from "./parts.module.css"` read the body from a file, with the rules of [external templates](Html.md#external-templates): a relative path inside the directory of the first source file, at most 1 MiB of UTF-8, with an optional byte-order mark that is ignored (`E1011`).
+`css { ... }` has the type `Std.Ui.Stylesheet` and a stylesheet tagged `.Scoped` has the type `Std.Ui.StyleModule`. Either form is the whole initializer of a module-level `const`; anywhere else it is `E0255`. `css from "./parts.css"` and `.Scoped const Local = css from "./parts.module.css"` read the body from a file, with the rules of [external templates](Html.md#external-templates): a relative path inside the directory of the first source file, at most 1 MiB of UTF-8, with an optional byte-order mark that is ignored (`E1011`).
 
 The text is kept as written. Selectors, custom properties, media and container queries, layers, keyframes, nesting, vendor prefixes and properties the compiler does not know pass through byte for byte. The build reports an unterminated string, comment or `url(`, or an unbalanced delimiter, as `E0253`.
 
 ## Modules
 
-A `css.module` renames its class selectors and its `@keyframes` names, and the references to those names in `animation-name` and `animation`. `:global(...)` keeps its content as written; `:global` without parentheses and `:local` are `E0256`. A renamed name is the original followed by `__` and ten base-32 characters of the SHA-256 of the package name, the stylesheet's key and the local name. A build without a project has an empty package name. The key of a file is its path below the source root; the key of an inline sheet is the path of its source file, a colon, and the constant's name qualified by its enclosing modules, such as `app.nra:Theme.Local`.
+A stylesheet tagged `.Scoped` renames its class selectors and its `@keyframes` names, and the references to those names in `animation-name` and `animation`. `:global(...)` keeps its content as written; `:global` without parentheses and `:local` are `E0256`. A renamed name is the original followed by `__` and ten base-32 characters of the SHA-256 of the package name, the stylesheet's key and the local name. A build without a project has an empty package name. The key of a file is its path below the source root; the key of an inline sheet is the path of its source file, a colon, and the constant's name qualified by its enclosing modules, such as `app.nra:Theme.Local`.
 
-`Local.class_name("row")` and `Local.keyframes_name("fade")` are replaced by the renamed strings at compile time. The receiver is a `css.module` constant declared in source and the argument is a string literal that names a declared class or keyframes rule; anything else is `E1012`.
+When the class name is an identifier, `Local.row` is its renamed string. A template can also toggle the class with `class:Local.row={selected}`. Run `neura check --fix` to migrate a retired `css.module` declaration to `.Scoped`.
+
+`Local.class_name("row")` and `Local.keyframes_name("fade")` are replaced by the renamed strings at compile time. The receiver is a `.Scoped` stylesheet declared in source and the argument is a string literal that names a declared class or keyframes rule; anything else is `E1012`.
 
 ## Imports and assets
 

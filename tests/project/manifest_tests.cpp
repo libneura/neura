@@ -293,6 +293,17 @@ void packages_and_targets() {
     reject(replace(sample, "\"http_client\"", "\"clock\""), "E1020", "\"clock\"", "cannot be listed");
     reject(replace(sample, "\"http_client\"", "\"future\""), "E1020", "\"future\"", "cannot be listed");
     reject(sample + "routing = \"query\"\n", "E1020", "\"query\"", "routing");
+    const auto stack = concatenate({sample, server, "[targets.site]\nkind = \"fullstack\"\n"});
+    reject(stack, "E1023", "site", "requires 'web' and 'server'");
+    reject(stack + "web = \"site\"\nserver = \"server\"\n", "E1023", "\"site\"", "needs a web target");
+    reject(stack + "web = \"server\"\nserver = \"web\"\n", "E1023", "\"server\"", "needs a web target");
+    reject(stack + "web = \"web\"\nserver = \"missing\"\n", "E1023", "\"missing\"", "needs a server target");
+    const auto paired = stack + "web = \"web\"\nserver = \"server\"\n";
+    reject(paired + "render = \"unknown\"\n", "E1023", "\"unknown\"", "render must be");
+    reject(paired + "capabilities = [\"ui\"]\n", "E1020", "capabilities", "unknown manifest key");
+    const auto app = parse_manifest(paired + "render = \"server\"\n", "neura.toml");
+    const auto& links = std::get<FullstackSettings>(app.targets.at("site").settings);
+    check(links.web.value == "web" && links.server.value == "server" && links.render_server, "the fullstack components remain distinct");
     const auto missing_ui = concatenate({sample, desktop});
     reject(missing_ui, "E1023", "desktop", "requires 'ui'", missing_ui.find("[targets.desktop]") + 9);
     reject(concatenate({sample, desktop, "ui = \"missing\"\n"}), "E1023", "\"missing\"", "needs a web target");

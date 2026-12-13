@@ -1,0 +1,8 @@
+import Std.Ui as ui;
+.Component
+const Badge = func() -> ui.View {
+    let view = html() { <span>Ready</span> };
+    return view();
+};
+let alias = Badge;
+let badge = alias();

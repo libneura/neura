@@ -1,0 +1,11 @@
+import Std.Ui as ui;
+const bump = func(count: ui.Signal<int>) -> int {
+    count.set(1);
+    return 0;
+};
+let view = html(count: ui.Signal<int>) {
+    @match (count.get()) {
+        0 => { <p>{bump(count)}</p> },
+        _ => { <p>Ready</p> },
+    }
+};

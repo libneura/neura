@@ -1,0 +1,10 @@
+error[E0407]: missing component parameter 'title'
+ --> $DIR/component-missing.nra:7:23
+  |
+3 | const Badge = func(title: string) -> ui.View {
+  |                    ----- required here
+...
+7 | let screen = html() { <Badge /> };
+  |                       ^^^^^^^^^
+
+For more information about this error, try `neura explain E0407`.

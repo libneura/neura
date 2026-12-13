@@ -1,0 +1,140 @@
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Net.Internal.HttpServer as server;
+import Std.Encoding.Json as json;
+import Std.Encoding.JsonCodecSupport as codecs;
+import Std.Net.Core.PercentEncoding as percent;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+
+/// @brief The HTTP half of compiler-generated endpoint dispatch.
+export const Endpoints = module (
+    export const reply = func(status: int) -> Result<app.Response> =>
+        Result<app.Response>.Ok(app.empty(status));
+
+    export const success = func(request: app.Request, text: string, age: string, head: bool) -> Result<app.Response> {
+        let response = app.json(200, if (head) "" else text);
+        response = response.with_header("Neura-Request-Id", request.request_id);
+        if (age != "") {
+            response = response.with_header("Cache-Control", "private, max-age=" + age);
+        }
+        // A HEAD response has no body. Preserve the typed response in a header.
+        if (head) {
+            response = response.with_header("Neura-Result", percent.encode(text, percent.EncodeSet.Unreserved));
+        }
+        return Result<app.Response>.Ok(response.with_header("Vary", "Neura-Version, Neura-Revision, Cookie, Authorization"));
+    };
+
+    export const matches = func(pattern: string, path: string) -> bool {
+        last parts = strings.split(pattern, "/");
+        last values = strings.split(path, "/");
+        if (parts.length != values.length) {
+            return false;
+        }
+        for (let i = 0; i < parts.length; i++) {
+            if (strings.starts_with(parts[i], "{")) {
+                if (values[i] == "") {
+                    return false;
+                }
+            } else if (parts[i] != values[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    const unique_header = func(request: app.Request, name: string) -> string {
+        let seen = false;
+        let value = "";
+        for (const pair in request.headers) {
+            if (pair[0] == name) {
+                if (seen || pair[1] == "") {
+                    return " ";
+                }
+                seen = true;
+                value = pair[1];
+            }
+        }
+        return value;
+    };
+
+    export const accepts = func(request: app.Request, version: string) -> bool =>
+        unique_header(request, "neura-version") == version;
+
+    export const same_origin = func(request: app.Request) -> bool {
+        last site = unique_header(request, "sec-fetch-site");
+        last origin = unique_header(request, "origin");
+        return (site == "" || site == "same-origin" || site == "none") &&
+            (origin == "" || origin == request.scheme + "://" + unique_header(request, "host"));
+    };
+
+    /// @brief Resolve the principal against the assigned request in the host. Fail closed.
+    export const principal = func(policy: string) -> string {
+        return match (server.session(1 as uint32, policy, "")) {
+            server.SessionOutcome.Ok(identity) => identity,
+            server.SessionOutcome.Error(_) => "",
+        };
+    };
+
+    const bad = func -> errors.Error => errors.custom("endpoint.input", "invalid endpoint parameter");
+
+    export const body = func(request: app.Request) -> Result<json.JsonValue> =>
+        codecs.parse(request.body_text()?);
+
+    export const field = func(value: json.JsonValue, name: string) -> Result<json.JsonValue> {
+        match (value) {
+            json.JsonValue.Object(items) => {
+                let seen = false;
+                let found = json.JsonValue.Null;
+                for (const item in items) {
+                    if (item[0] == name) {
+                        if (seen) {
+                            return Result<json.JsonValue>.Err(bad());
+                        }
+                        found = item[1];
+                        seen = true;
+                    }
+                }
+                if (seen) {
+                    return Result<json.JsonValue>.Ok(found);
+                }
+            },
+            _ => {},
+        }
+        return Result<json.JsonValue>.Err(bad());
+    };
+
+    export const parameter = func(request: app.Request, name: string, index: int, text: bool)
+        -> Result<json.JsonValue> {
+        last raw: string;
+        if (index >= 0) {
+            last parts = strings.split(request.path, "/");
+            if (parts.length <= index) {
+                return Result<json.JsonValue>.Err(bad());
+            }
+            raw = parts[index];
+        } else {
+            let seen = false;
+            let value = "";
+            for (const pair in strings.split(request.query, "&")) {
+                last pieces = strings.split_limit(pair, "=", 2);
+                if (percent.decode(pieces[0])? == name) {
+                    if (seen || pieces.length != 2) {
+                        return Result<json.JsonValue>.Err(bad());
+                    }
+                    value = pieces[1];
+                    seen = true;
+                }
+            }
+            if (!seen) {
+                return Result<json.JsonValue>.Err(bad());
+            }
+            raw = value;
+        }
+        if (text && index >= 0 && (raw == "!" || raw == "!." || raw == "!..")) {
+            return Result<json.JsonValue>.Ok(json.JsonValue.Text(raw.slice(1, raw.byte_length)));
+        }
+        last decoded = percent.decode(raw)?;
+        return if (text) Result<json.JsonValue>.Ok(json.JsonValue.Text(decoded)) else codecs.parse(decoded);
+    };
+);

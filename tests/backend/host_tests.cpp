@@ -21,6 +21,7 @@
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #ifdef NEURA_HAS_SQL
+#include "server/sessions.hpp"
 #include "sql/sql_engine.hpp"
 #include "sql/sql_providers.hpp"
 #include <sqlite3.h>
@@ -112,6 +113,18 @@ auto process_id() {
 class TemporaryDirectory {
 public:
     explicit TemporaryDirectory(std::string_view name) {
+#ifdef __APPLE__
+        // macOS has a 104-byte sun_path and a long per-user TMPDIR.
+        // Leave room for the parent traversal and descriptor path probes.
+        if (name.starts_with("unix")) {
+            auto root = fs::canonical(fs::temp_directory_path());
+            if (root.native().size() > 60) root = "/private/tmp";
+            auto pattern = (root / "nh-XXXXXX").string();
+            check(::mkdtemp(pattern.data()) != nullptr, "create a short Unix socket directory");
+            path_ = pattern;
+            return;
+        }
+#endif
         path_ = fs::temp_directory_path() /
                 ("neura-host-" + std::string(name) + "-" + std::to_string(process_id()));
         fs::remove_all(path_);
@@ -821,11 +834,12 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     expect_error(host.call("neura.net.connect", {text("127.0.0.1"), i32(70000), i64(0)}), host_error::invalid_input,
                  "port out of range");
     expect_error(host.call("neura.net.connect", {text(""), i32(80), i64(0)}), host_error::invalid_input, "no host");
-    // Only inet_pton's forms are numeric addresses; an inet_aton shorthand is
+    // Only strict forms are numeric addresses; an inet_aton shorthand is
     // a host name, which no name service answers, so it never reaches the
     // listener on 127.0.0.1.
     const auto listening_port = host.call("neura.net.local_port", {i64(listener)});
-    for (const char* shorthand : {"127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1"}) {
+    for (const char* shorthand : {"127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1",
+                                  "127.0.00.1", "::ffff:127.0.0.01"}) {
         expect_error(host.call("neura.net.connect", {text(shorthand), listening_port.value, i64(2'000'000'000)}),
                      host_error::not_found, shorthand);
         expect_error(host.call("neura.net.resolve", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
@@ -835,6 +849,7 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     check(!neura::nvm::provider::numeric_shorthand("127.0.0.1"), "dotted quad");
     check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
+    check(!neura::nvm::provider::numeric_shorthand("010.example.net"), "numeric label in a name");
     check(!neura::nvm::provider::numeric_shorthand("localhost"), "a name");
     // A timeout near INT64_MAX is no practical limit: the deadline stops at
     // the clock's last point instead of wrapping into the past.
@@ -1538,6 +1553,8 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
                  "udp receive timeout");
     expect_error(host.call("neura.net.udp.send_to", {a.value, text("example.com"), port.value, bytes("x")}),
                  host_error::invalid_input, "udp send to a name");
+    expect_error(host.call("neura.net.udp.send_to", {a.value, text("127.00.0.1"), port.value, bytes("x")}),
+                 host_error::invalid_input, "udp send to a padded IPv4 address");
     expect_error(host.call("neura.net.udp.bind", {text("127.0.0.1"), i32(70000)}), host_error::invalid_input,
                  "udp port range");
 
@@ -3445,6 +3462,53 @@ NEURA_TEST(secret_memory, secret_memory_is_locked_and_released) {
 }
 
 
+#if defined(NEURA_HAS_SQL) && !defined(__EMSCRIPTEN__)
+// Exercise the production cookie and the host's independent authority
+// checks even on builds without a TLS transport.
+NEURA_TEST(host, endpoint_session_secure_cookie_and_request_binding) {
+    using Sessions = server::SessionHost;
+    const Sessions::Config config{{"sessions.origin", "https://app.example"}};
+    Sessions sessions(config, {});
+    nvm::ServerRequest request;
+    request.method = "POST";
+    request.scheme = "https";
+    request.headers = {{"host", "app.example"}, {"origin", "https://app.example"}, {"neura-version", "1"}};
+    // Worker Call 7, operation 4, login policy staff, identity user.
+    const std::vector<std::uint8_t> login{7, 0, 0, 0, 4, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0,
+                                         's', 't', 'a', 'f', 'f', 'u', 's', 'e', 'r'};
+    const std::vector<std::uint8_t> ok{7, 0, 0, 0, 0, 0, 0, 0};
+    Sessions::Request issue(sessions, request);
+    check(issue.answer(std::span(login).first(15))[4] == host_error::invalid_input, "short session call");
+    check(issue.answer(login) == ok, "login staged");
+    check(issue.answer(login)[4] == host_error::invalid_input, "only one staged mutation");
+    nvm::HeaderPairs fields{{"Cache-Control", "public, max-age=600"}};
+    check(issue.finish(200, fields) == 0, "successful reply");
+    check(issue.answer(login)[4] == host_error::invalid_input, "session closed after response head");
+    std::string cookie;
+    for (const auto& [key, value] : fields) {
+        if (key == "Set-Cookie") cookie = value;
+        if (key == "Cache-Control") check(value == "private, no-store", "session responses cannot be cached");
+    }
+    check(cookie.starts_with("__Host-neura_session=") && cookie.ends_with("; Secure") &&
+          cookie.find("; Path=/; HttpOnly; SameSite=Strict; Max-Age=1800") != cookie.npos,
+          "host-only secure session cookie");
+    request.headers.emplace_back("cookie", cookie.substr(0, cookie.find(';')));
+    request.headers.emplace_back("cookie", "theme=light");
+    const auto assignment = Sessions::assignment(request);
+    check(assignment.headers.size() == 4 && assignment.headers.back().second == "theme=light",
+          "only the application cookie reaches the worker");
+    auto validate = login;
+    validate[8] = 1;
+    validate.resize(validate.size() - 4);
+    auto principal = ok;
+    principal.insert(principal.end(), {'u', 's', 'e', 'r'});
+    check(Sessions::Request(sessions, request).answer(validate) == principal, "assigned principal");
+    request.scheme = "http";
+    check(Sessions::Request(sessions, request).answer(validate)[4] == host_error::permission_denied,
+          "a secure cookie cannot authorize an HTTP request");
+}
+#endif
+
 // A request field or configuration value that is not UTF-8 cannot reach
 // the program as text: the provider answers InvalidInput, and the program's
 // `serve` fails, instead of trapping on the completion. The host refuses
@@ -3461,6 +3525,10 @@ NEURA_TEST(host, application_services_refuse_text_that_is_not_utf8) {
         std::uint32_t write_body(std::string_view) override { return 0; }
         std::uint32_t close_body() override { return 0; }
         std::optional<std::string> config(std::string_view) override { return std::string("caf\xc3\xa9\xff"); }
+        std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string& principal) override {
+            principal = "\xff";
+            return 0;
+        }
         void log(std::uint32_t, std::string_view, const nvm::HeaderPairs&) override {}
         std::uint32_t metric(std::string_view, std::uint32_t, std::int64_t) override { return 0; }
         nvm::ServerRequest request;
@@ -3510,6 +3578,8 @@ NEURA_TEST(host, application_services_refuse_text_that_is_not_utf8) {
     check_equal(request.value.elements.at(4).elements.at(3).bytes, std::string("caf\xc3\xa9"), "value delivered");
     expect_error(registry.find("neura.app.config", 1)->invoke(nvm::HostRequest{0, 0, {text("k")}}),
                  host_error::invalid_input, "a configuration value that is not UTF-8");
+    expect_error(registry.find("neura.app.session", 1)->invoke(nvm::HostRequest{0, 0, {i32(1), text("k"), text("")}}),
+                 host_error::invalid_input, "a principal that is not UTF-8");
 }
 
 // The application services of a server image (src/nvm/app_provider.cpp)
@@ -3555,6 +3625,10 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
             if (key == "k") return std::string("v");
             return std::nullopt;
         }
+        std::uint32_t session(nvm::SessionOperation, std::string_view, std::string_view, std::string& principal) override {
+            principal = "alice";
+            return 0;
+        }
         void log(std::uint32_t, std::string_view message, const nvm::HeaderPairs&) override { logged = message; }
         std::string body = "hello";
         std::uint32_t status = 0;
@@ -3577,7 +3651,13 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
     };
     expect_error(call("neura.http.server.respond", {i32(200), flat({}), bytes(""), boolean(true)}),
                  host_error::invalid_input, "respond before next");
+    const std::vector<HostValue> validate = {i32(1), text("staff"), text("")};
+    expect_error(call("neura.app.session", validate), host_error::invalid_input, "unassigned session");
     const auto request = call("neura.http.server.next", {});
+    check_equal(call("neura.app.session", validate).value.bytes, std::string("alice"), "session principal");
+    expect_error(call("neura.app.session", {i32(0), text("a"), text("")}), host_error::invalid_input, "unknown operation");
+    expect_error(call("neura.app.session", {i32(2), text("a"), text(std::string(1025, 'x'))}),
+                 host_error::invalid_input, "oversized principal");
     expect_ok(request, "next");
     check_equal(request.value.elements.at(2).bytes, std::string("POST"), "method");
     check_equal(request.value.elements.at(4).elements.size(), std::size_t{4}, "flat header fields");
@@ -3601,6 +3681,7 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
     expect_ok(call("neura.http.server.body.write", {bytes("456789")}), "write up to S-7");
     expect_ok(call("neura.http.server.body.write", {bytes("x")}), "a streamed body past S-7");
     expect_ok(call("neura.http.server.body.close", {}), "close");
+    expect_error(call("neura.app.session", validate), host_error::invalid_input, "session after response");
     expect_error(call("neura.http.server.body.write", {bytes("")}), host_error::invalid_input, "write after close");
     check_equal(exchange.status, std::uint32_t{201}, "status sent");
     check_equal(exchange.sent, std::string("0123456789x"), "body sent");
@@ -3635,6 +3716,8 @@ NEURA_TEST(host, application_services_check_order_and_limits) {
     for (const auto* name : {"neura.http.server.next", "neura.http.server.body.close"}) {
         expect_error(other.find(name, 1)->invoke(nvm::HostRequest{}), host_error::capability_denied, name);
     }
+    expect_error(other.find("neura.app.session", 1)->invoke(nvm::HostRequest{0, 0, validate}),
+                 host_error::capability_denied, "session without a grant");
     expect_error(other.find("neura.app.config", 1)->invoke(nvm::HostRequest{0, 0, {text("k")}}),
                  host_error::capability_denied, "config without a host");
 }

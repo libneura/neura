@@ -425,6 +425,8 @@ struct IrProgram {
     // is built by Tuple and read by Project; not part of a .nir file.
     bool records_erased = false;
     std::vector<DerivedCodec> derived_codecs{};
+    // Transient description requested by neura contracts.
+    std::string contracts{};
     // Stylesheets and assets of the program's stylesheet forms and templates,
     // each once, and the stylesheets index.html links, in cascade order. Not
     // part of a .nir file: a build from source writes them.

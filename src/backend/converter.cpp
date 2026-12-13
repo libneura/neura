@@ -2934,9 +2934,11 @@ void FunctionCompiler::statement(const IrNode& node) {
         const auto depth = enter_scope(
             std::ranges::any_of(node.body, [&](const auto& item) { return needs_region(item); }), &node, node.span);
         const auto nothing = c_.scalar(nvr::TypeKind::Void);
+        std::vector<Operand> budget;
+        if (!node.operands.empty()) budget.push_back(expression(node.operands.front()));
         if (node.symbol != no_symbol) {
             // The scope's identity, for its handle.
-            const auto identity = scheduler(nvr::SchedulerOp::ScopeEnter, 0, {},
+            const auto identity = scheduler(nvr::SchedulerOp::ScopeEnter, 0, std::move(budget),
                                             c_.scalar(nvr::TypeKind::Unsigned, 64), node.span);
             auto it = slots_.find(node.symbol);
             if (it == slots_.end()) {
@@ -2944,7 +2946,7 @@ void FunctionCompiler::statement(const IrNode& node) {
             }
             assign(it->second, identity);
         } else {
-            scheduler(nvr::SchedulerOp::ScopeEnter, 0, {}, nothing, node.span);
+            scheduler(nvr::SchedulerOp::ScopeEnter, 0, std::move(budget), nothing, node.span);
         }
         region(node.body);
         end_scope(depth, node.span);

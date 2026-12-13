@@ -225,6 +225,7 @@ if __name__ == "__main__":
     parser.add_argument("--neura", required=True, type=lambda value: str(Path(value).resolve()), help="the neura tool")
     parser.add_argument("--node", type=Path, help="path to the Node executable")
     parser.add_argument("--case", action="append", choices=sorted(CASES))
+    parser.add_argument("--wasm", type=Path, help="include the typed WebAssembly renderer in a full run")
     parser.add_argument("--skip-bridge", action="store_true", help="run only the Electron cases")
     args = parser.parse_args()
     temporary = tempfile.TemporaryDirectory(prefix="Neura child 資-")
@@ -241,6 +242,9 @@ if __name__ == "__main__":
                 sys.exit(status)
         for case in args.case or sorted(CASES):
             failed |= run_case(args.electron, child, case)
+        if args.wasm and not args.case:
+            from run_typed_renderer import run
+            failed |= run(args.electron, args.neura, args.wasm.resolve())
     finally:
         remove_scratch(temporary)
     sys.exit(1 if failed else 0)

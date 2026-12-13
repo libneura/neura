@@ -36,7 +36,7 @@ std::string_view spelling(std::string_view source, const Span& span) {
 void fragments() {
     const std::string source =
         "let view = new html(name, label: string, .Unused handler: func(string) -> void,) {\r\n"
-        "    <p title='{not a hole}' data-note={label} on:click.stop_propagation={handler}>"
+        "    <p title='{not a hole}' data-note={label} on:click(stop_propagation)={handler}>"
         "caf\xc3\xa9 {name /* } */}</p>\r\n"
         "    <!-- ignored { content -->\r\n"
         "    <pre>  first\r\n second </pre><br/><span>&NotEqualTilde; &amp; &#x1F600;</span>\r\n"
@@ -104,6 +104,26 @@ void control_flow() {
     CHECK(row.name == "li");
     CHECK(std::get<TemplateHole>(row.children.at(0).value).expression.kind == Expr::Kind::Lambda);
 
+    constexpr std::string_view panel =
+        "let view = html() {<Panel><slot:header><h1>Parts</h1></slot:header>"
+        "@match (page.get()) { Page.Part { id } if (id > 0) => {"
+        "<button on:click(capture, once)={save} class:Styles.low={small}>{id}</button>},"
+        "_ => {@for (const x in ids; key: x) {<i>{x}</i>} @empty {<input bind:value={name}>}}"
+        "}</Panel>};";
+    const auto page = parse(lex(panel, "panel.nra"));
+    const auto& content = std::get<TemplateSyntax>(initializer(page, 0).html_factory->source);
+    const auto& component = element(content.nodes.at(0));
+    CHECK(component.name == "Panel" && element(component.children.at(0)).name == "slot:header");
+    const auto& match = *std::get<std::shared_ptr<TemplateMatch>>(component.children.at(1).value);
+    CHECK(match.match.arms.size() == 2);
+    CHECK(spelling(panel, match.match.arms[0].guard->span).find("id > 0") != std::string_view::npos);
+    const auto& button = element(match.bodies.at(0).at(0));
+    CHECK(button.attributes[0].modifiers.at(1).text == "once");
+    CHECK(button.attributes[1].kind == TemplateAttribute::Kind::Class);
+    CHECK(button.attributes[1].name == "Styles.low");
+    const auto& fallback = *std::get<std::shared_ptr<TemplateFor>>(match.bodies.at(1).at(0).value);
+    CHECK(element(fallback.empty->at(0)).attributes.at(0).kind == TemplateAttribute::Kind::Binding);
+
     // A top-level row: the caller places it in its list or table body.
     const auto rows = parse(lex("let item = html(name: string) {<li>{name}</li>};\n"
                                 "let line = html() {<tr><td>1</td></tr>};", "rows.nra"));
@@ -116,7 +136,7 @@ void contextual_forms() {
         "let html = func(x: int) -> int { return x; };"
         "let called = html(3); let chosen = html(if (true) first else other);"
         "let view = html(from, key: string) from \"./view.html\";"
-        "const Styles = css.module from \"./view.module.css\";"
+        ".Scoped const Styles = css from \"./view.module.css\";"
         "const Inline = css { .note { color: #a40; } };"
         "let css = 1; let field = theme.css; let read = page.html(3);"
         "let named = html(module: string) { {module} };",

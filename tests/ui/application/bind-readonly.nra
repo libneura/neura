@@ -1,0 +1,2 @@
+import Std.Ui as ui;
+let field = html(label: ui.Computed<string>) { <textarea bind:value={label}></textarea> };

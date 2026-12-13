@@ -1,0 +1,7 @@
+error[E1005]: attribute or property value of the wrong type
+ --> $DIR/bind-wrong-type.nra:2:82
+  |
+2 | let field = html(label: ui.Signal<string>) { <input type="checkbox" bind:checked={label}> };
+  |                                                                                  ^^^^^^^ expected Signal<bool>, got Signal<string>
+
+For more information about this error, try `neura explain E1005`.

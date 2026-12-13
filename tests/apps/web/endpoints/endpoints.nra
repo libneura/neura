@@ -1,0 +1,126 @@
+import Std.Ui as ui;
+import Std.Web as web;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import * from Std.Core.Result;
+import Std.Concurrent.Channel as channels;
+
+.Server("/api")
+export const Api = module (
+    .[Endpoint("GET /items/{id}"), Public]
+    export const items = func(id: int64, filter: string) -> Result<int64> => Result<int64>.Ok(id);
+
+    .[Endpoint("GET /total"), Public]
+    export const total = func -> Result<int64> => Result<int64>.Ok(0);
+
+    .[Endpoint("POST /create"), Public, Invalidates(items)]
+    export const create = func -> Result<int64> => Result<int64>.Ok(1);
+
+    .[Endpoint("PUT /set"), Public, Invalidates(items)]
+    export const change = func(id: int64) -> Result<int64> => Result<int64>.Ok(id);
+
+    .[Endpoint("POST /edit"), Public]
+    export const edit = func(id: int64, n: int) -> Result<int64> => Result<int64>.Ok(id);
+
+    .[Endpoint("POST /send"), Public]
+    export const send = func(id: int64, n: int, label: string) -> Result<int64> => Result<int64>.Ok(id);
+
+    .[Endpoint("GET /feed/{id}"), Public]
+    export const feed = func(id: int) -> channels.Receiver<int64> {
+        const (_, receiver, closer) = channels.open<int64>(0);
+        closer.close();
+        return receiver;
+    };
+);
+
+.Bridge("stock")
+export const Stock = module (
+    .[Endpoint("POST /add"), Public]
+    export const add = func(id: int64) -> Result<int64> => Result<int64>.Ok(id);
+);
+
+const describe = func(value: ui.RemoteState<int64>) -> string => match (value) {
+    ui.RemoteState.Ready(n) => n.to_string(),
+    ui.RemoteState.Loading => "loading",
+    ui.RemoteState.Failed(problem) => match (problem) {
+        error.PortableError.Io { kind, message: _, path: _ } =>
+            if (kind == error.IoErrorKind.Cancelled) "cancelled" else "failed",
+        _ => "failed",
+    },
+};
+
+.Component
+const Panel = func() -> ui.View {
+    last items = ui.use_query(Api.items, 9223372036854775807, "ü");
+    last total = ui.use_query(Api.total);
+    last captured = "hidden";
+    last wrapped = ui.use_query(new func() -> Result<int64> => Api.items(2, captured));
+    last stock = ui.use_action(Stock.add);
+    last create = ui.use_action(Api.create);
+    last change = ui.use_action(Api.change);
+    last edit = ui.use_action(Api.edit);
+    last send = ui.use_action(Api.send);
+    last stream = ui.use_live(Api.feed, 7);
+    last refresh = new func(event: ui.ClickEvent) {
+        items.refresh();
+    };
+    last cancel = new func(event: ui.ClickEvent) {
+        items.cancel();
+    };
+    last stop = new func(event: ui.ClickEvent) {
+        change.cancel();
+    };
+    let view = html() {
+        <div>
+            <span id="items">{describe(items.state.get())}</span>
+            <span id="total">{describe(total.state.get())}</span>
+            <span id="wrapped">{describe(wrapped.state.get())}</span>
+            <span id="feed">{describe(stream.state.get())}</span>
+            <span id="change">{describe(change.state.get())}</span>
+            <span id="edit">{describe(edit.state.get())}</span>
+            <span id="send">{describe(send.state.get())}</span>
+            <button id="refresh" on:click={refresh}>Refresh</button>
+            <button id="cancel" on:click={cancel}>Cancel</button>
+            <span id="stock">{describe(stock.state.get())}</span>
+            <button id="add" on:click={stock.handler(9223372036854775807)}>Add</button>
+            <button id="create" on:click={create.handler()}>Create</button>
+            <button id="stop" on:click={stop}>Stop changes</button>
+            <button id="first" on:click={change.handler(1)}>First</button>
+            <button id="second" on:click={change.handler(2)}>Second</button>
+            <button id="two" on:click={edit.handler(3, 4)}>Two</button>
+            <button id="three" on:click={send.handler(5, 6, "Hello")}>Three</button>
+        </div>
+    };
+    return view();
+};
+
+.Component
+const Screen = func() -> ui.View {
+    last visible = ui.signal(true);
+    last toggle = new func(event: ui.ClickEvent) {
+        visible.set(!visible.get());
+    };
+    let view = html() {
+        <button id="toggle" on:click={toggle}>Toggle</button>
+        @if (visible.get()) { <Panel /> }
+    };
+    return view();
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope (tasks) {
+            match (web.mount("#app", Screen, tasks)) {
+                Result.Ok(root) => {
+                    root.run();
+                },
+                Result.Err(problem) => {
+                    console.print_line(error.message(problem));
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

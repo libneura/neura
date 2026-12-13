@@ -1,0 +1,14 @@
+// status: 134
+// stderr: state update loop
+import Std.Program as program;
+import Std.Ui as ui;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last count = ui.signal(0);
+        ui.effect(new func() {
+            count.set(count.get() + 1);
+        });
+        return program.ExitCode.Ok;
+    };
+);

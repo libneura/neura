@@ -116,6 +116,94 @@ export let Routing = module (
         {page}
     };
 
+    /// @brief The typed router behind `Router<Page>`. The compiler supplies both functions
+    /// from the page enum's checked route table. The initial path is / until attached to a root.
+    .NotThreadSafe
+    export const PageRouter = class<T> (
+        last decode: func(string) -> T?;
+        last encode: func(T) -> string;
+        let history: ui.HistoryHost? = nil;
+        let listening: ui.Subscription? = nil;
+
+        /// @brief The current page, or nil when no pattern matches.
+        export last page: ui.Signal<T?>;
+
+        /// @brief Starts with the page at the root path.
+        export const init = func(parse_page: func(string) -> T?, page_path: func(T) -> string) {
+            decode = parse_page;
+            encode = page_path;
+            page = ui.signal<T?>(parse_page("/"));
+            if (let component = ui.current_mount(); component != nil) {
+                if (let root = component.owner; root != nil) {
+                    attach(root);
+                    last self = instance;
+                    component.cleanups.append(new func() {
+                        self.close();
+                    });
+                }
+            }
+        };
+
+        /// @brief Follows the root's current location and subsequent back and forward events.
+        export const attach = func(root: ui.Root) {
+            close();
+            last parse_page = decode;
+            last current = page;
+            last host = root.history();
+            history = host;
+            if (host != nil) {
+                current.set(parse_page(host.location()));
+            }
+            listening = root.on_navigation(new func(path: string) {
+                current.set(parse_page(path));
+            });
+        };
+
+        /// @brief Unsubscribes from navigation. Repeated calls are harmless.
+        export const close = func {
+            if (let handle = listening; handle != nil) {
+                handle.close();
+                listening = nil;
+            }
+            history = nil;
+        };
+
+        /// @brief Pushes a new history entry and updates the current page.
+        export const navigate = func(next: T) {
+            last page_path = encode;
+            last parse_page = decode;
+            if (let host = history; host != nil) {
+                page.set(parse_page(host.push_location(page_path(next))));
+            } else {
+                page.set(next);
+            }
+        };
+
+        /// @brief Replaces this history entry and updates the current page.
+        export const replace = func(next: T) {
+            last page_path = encode;
+            last parse_page = decode;
+            if (let host = history; host != nil) {
+                page.set(parse_page(host.replace_location(page_path(next))));
+            } else {
+                page.set(next);
+            }
+        };
+
+        /// @brief Returns the link in the attached host's routing mode, defaulting to hash routing.
+        export const link = func(destination: T) -> ui.Url {
+            last page_path = encode;
+            last path = page_path(destination);
+            if (let host = history; host != nil) {
+                return ui.url(host.link(path));
+            }
+            return ui.url("#" + path);
+        };
+
+        /// @brief Names the router.
+        export override const to_string = func -> string => "PageRouter";
+    );
+
     /// @brief Paths to components, and the location that chooses one. Build it, `add` the routes,
     /// and mount `component()` (or embed it with `ui.slot`).
     .[NotThreadSafe]
@@ -221,7 +309,7 @@ export let Routing = module (
             return "#" + path;
         };
 
-        /// @brief A click handler that navigates to `path`; bind it with `on:click.prevent_default`
+        /// @brief A click handler that navigates to `path`; bind it with `on:click(prevent_default)`
         /// on the link whose `href` is `link(path)`.
         export const on_link = func(path: string) -> func(ui.ClickEvent) -> void {
             check_path(path);

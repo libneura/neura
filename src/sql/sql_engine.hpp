@@ -12,6 +12,7 @@
 // mode.
 
 #include "nvm/sql_services.hpp"
+#include "migration_files.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -137,6 +138,7 @@ struct PoolConfig {
     std::size_t max_value_bytes = default_max_value_bytes;
     std::optional<std::filesystem::path> migrations;
     MigrateMode migrate = MigrateMode::Manual;
+    std::optional<std::string> migrations_sha256{};
 
     // The URL with any password replaced by "***", for messages.
     std::string redacted_url() const;
@@ -279,21 +281,6 @@ std::vector<nvm::HostValue> encode_values(const std::vector<Value>& values);
 // Decodes the four lists. Nothing when they do not agree.
 std::optional<std::vector<Value>> decode_values(const nvm::HostValue& kinds, const nvm::HostValue& bits,
                                                 const nvm::HostValue& texts, const nvm::HostValue& blobs);
-
-// Migrations (docs/runtime/Sql.md#migrations): files NNNN_name.sql numbered
-// from 0001 without gaps, applied in order, each in its own transaction,
-// recorded in neura_migrations.
-struct Migration {
-    std::uint32_t version = 0;
-    std::string name;      // The file name without its number and extension.
-    std::string file;      // The file name.
-    std::string sql;
-    std::string checksum;  // SHA-256 of the file, lowercase hexadecimal.
-};
-
-// Reads and checks a migration directory. On an invalid set, returns an
-// E1044 message naming the file.
-std::optional<std::string> read_migrations(const std::filesystem::path& directory, std::vector<Migration>& out);
 
 struct MigrationReport {
     std::vector<std::string> applied;  // Files applied by this call.

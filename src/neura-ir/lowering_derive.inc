@@ -2,11 +2,19 @@
 // before any use of a derived module resolves its generated members.
 
 std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std::string& path,
-                                  std::vector<IrType>& active, std::vector<CodecShape>& shapes) {
+                                  std::vector<IrType>& active, std::vector<CodecShape>& shapes, bool wire) {
     const Nest nest(*this, at);
     const auto invalid = [&](const std::string& reason) {
         return Diagnostic(at, "'Json.Codec' cannot encode " + path + ": " + reason).with_code("E0590");
     };
+    if (wire && active.size() >= 32)
+        throw Diagnostic(at, "endpoint schema exceeds 32 nested types").with_code("E1041");
+    const auto sensitive = [&](SymbolId id) {
+        if (wire && id != no_symbol && has_tag(symbol(id), TagId::Sensitive))
+            throw Diagnostic(*tag_span(symbol(id), TagId::Sensitive), ".Sensitive declaration cannot cross endpoint '" +
+                             path + "'").with_code("E1041");
+    };
+    sensitive(input.symbol);
     const auto contains = [&](const auto& self, const IrType& parent) -> bool {
         return std::ranges::any_of(parent.arguments, [&](const auto& part) { return part == input || self(self, part); });
     };
@@ -24,6 +32,7 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
     // A record field T? or T?? has T's shape: absence is a missing member,
     // and the inner absence of a T?? is null.
     const auto slot = [&](SymbolId symbol, const std::string& name, IrType value, bool field) {
+        sensitive(symbol);
         const auto written = value;
         int layers = 0;
         while (field && library_enum_type(value, "std/core/optional.nra", "Optional")) {
@@ -33,7 +42,7 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
         if (layers > 2)
             throw Diagnostic(at, "'Json.Codec' cannot encode " + path + "." + name + ": " + describe(written) +
                                  " has more than two optional layers, which JSON cannot tell apart").with_code("E0590");
-        CodecSlot result{symbol, name, name, codec_shape(value, at, path + "." + name, active, shapes), layers > 0};
+        CodecSlot result{symbol, name, name, codec_shape(value, at, path + "." + name, active, shapes, wire), layers > 0};
         result.twice = layers == 2;
         return result;
     };
@@ -43,7 +52,14 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
         for (std::size_t i = 0; i < input.arguments.size(); ++i)
             shape.slots.push_back(slot(no_symbol, std::to_string(i), input.arguments[i], false));
         break;
-    case TypeKind::Object: throw invalid(describe(input) + " is not a record");
+    case TypeKind::Object: {
+        const auto file = source_file(program_, input.symbol);
+        if (!wire || file == no_symbol || symbol(file).library_path != "std/collections/frozen.nra" ||
+            symbol(input.symbol).name != "FrozenList" || input.arguments.size() != 1)
+            throw invalid(describe(input) + " is not a record");
+        shape.slots.push_back(slot(no_symbol, "item", input.arguments.front(), false));
+        break;
+    }
     case TypeKind::Record: {
         // A record's components, read and written directly: the codec never
         // holds the record anywhere but in its own words.
@@ -76,7 +92,7 @@ std::size_t Lowering::codec_shape(const IrType& input, const Span& at, const std
             for (std::size_t i = 0; i < variant.payload_types.size(); ++i) {
                 const auto name = entry.named ? variant.payload_names[i] : std::to_string(i);
                 const auto payload = substitute(variant.payload_types[i], arguments);
-                const auto nested = codec_shape(payload, at, path + "." + variant.name + "." + name, active, shapes);
+                const auto nested = codec_shape(payload, at, path + "." + variant.name + "." + name, active, shapes, wire);
                 entry.slots.push_back({id, name, name, nested, false});
             }
             shape.variants.push_back(std::move(entry));

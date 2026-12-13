@@ -27,7 +27,7 @@ enum class TagStatus : std::uint8_t { Implemented, Informational, Reserved };
 
 enum class TagGroup : std::uint8_t {
     Lifecycle, Correctness, Optimization, Concurrency, Testing, Documentation, Interop, Diagnostics, Security,
-    Serialization, Resources, Numerics,
+    Serialization, Resources, Numerics, Applications,
 };
 
 // The kinds of declaration a tag may precede.

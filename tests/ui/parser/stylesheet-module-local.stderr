@@ -1,8 +1,8 @@
 error[E0256]: malformed CSS module construct
- --> $DIR/stylesheet-module-local.nra:1:28
+ --> $DIR/stylesheet-module-local.nra:1:29
   |
-1 | const Local = css.module { :local(.row) { } };
-  |                            ^^^^^^ CSS modules already make class names local
+1 | .Scoped const Local = css { :local(.row) { } };
+  |                             ^^^^^^ CSS modules already make class names local
   |
   = help: write ':global(.name)' to keep a selector's global name
 

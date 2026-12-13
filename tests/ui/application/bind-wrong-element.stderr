@@ -1,0 +1,7 @@
+error[E1002]: unknown attribute, property or event
+ --> $DIR/bind-wrong-element.nra:2:49
+  |
+2 | let field = html(label: ui.Signal<string>) { <p bind:value={label}></p> };
+  |                                                 ^^^^^^^^^^ 'value' cannot bind this element
+
+For more information about this error, try `neura explain E1002`.

@@ -289,8 +289,11 @@ private:
         if (!close) {
             auto opening = span;
             opening.length = 1;
-            report(Diagnostic(opening, "unterminated template or stylesheet").with_code("E0241")
-                .label("this body has no closing '}'"));
+            if (body.kind == TokenKind::SqlIsland)
+                report(Diagnostic(opening, "unterminated SQL island").with_code("E1045"));
+            else
+                report(Diagnostic(opening, "unterminated template or stylesheet").with_code("E0241")
+                    .label("this body has no closing '}'"));
             if (!recovering) throw combined();
             end = island::recover(source_, span.offset, body.declaration);
         }

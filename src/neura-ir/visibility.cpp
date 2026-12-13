@@ -281,11 +281,17 @@ private:
         if (in_module(target, "std/io/internal/close-outcome.nra", "CloseOutcome"))
             return (node.op == IrOp::Reference && symbol(target).kind == SymbolKind::Module) ||
                    ((node.op == IrOp::Call || node.op == IrOp::VirtualCall) && symbol(target).name == "close_outcome");
+        // An input-only list projection selected by template lowering.
+        if (in_module(target, "std/ui/controls.nra", "Controls") && symbol(target).name == "projected_list")
+            return node.op == IrOp::Call || node.op == IrOp::VirtualCall;
         // HTML factories and stylesheets: Std.Ui.Internal.Build.
         if (in_module(target, "std/ui/internal/build.nra", "Build")) {
             if (node.op == IrOp::Reference && symbol(target).kind == SymbolKind::Module) return true;
             static constexpr std::string_view functions[]{"begin", "put", "finish", "stylesheet", "style_module",
-                                                          "begin_items", "add_item"};
+                                                          "begin_order", "append_item", "finish_items", "watch", "mount_component",
+                                                          "mount_keyed", "argument_key", "no_sources", "source_key",
+                                                          "read_value",
+                                                          "read_checked", "bind_value", "bind_checked"};
             return (node.op == IrOp::Call || node.op == IrOp::VirtualCall) &&
                    std::ranges::find(functions, symbol(target).name) != std::end(functions);
         }

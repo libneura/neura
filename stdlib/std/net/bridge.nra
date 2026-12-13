@@ -1,0 +1,78 @@
+import Std.Core.Error as errors;
+import Std.Net.EndpointClient as client;
+import * from Std.Core.Result;
+import Std.Encoding.Json as json;
+import Std.Encoding.JsonCodecSupport as codecs;
+import Std.Text.Strings as strings;
+
+/// @brief Wire adapter for the desktop operation registry. Only the renderer calls the bridge.
+export const Bridge = module (
+    const Outcome = enum (Ok(List<uint8>), Error(uint32));
+    const invoke = func(operation: string, request: List<uint8>) -> Outcome host("neura.bridge.call", 1);
+
+    const text = func(bytes: List<uint8>) -> Result<string> {
+        const (valid, value) = string.from_utf8(bytes);
+        return if (valid) Result<string>.Ok(value) else Result<string>.Err(errors.custom("bridge.utf8", "invalid UTF-8"));
+    };
+
+    // Only immutable text crosses tasks. The desktop pipe carries the original JSON bytes.
+    export const exchange = func(operation: string, body: string) -> client.Reply {
+        match (invoke(operation, strings.to_bytes(body))) {
+            Outcome.Ok(reply) => {
+                return match (text(reply)) {
+                    Result.Ok(data) => client.Reply.Ok(data, false),
+                    Result.Err(problem) => client.Reply.Failed(errors.to_portable(problem)),
+                };
+            },
+            Outcome.Error(code) => {
+                if (code == 15) {
+                    return client.Reply.Failed(errors.PortableError.Io {
+                        kind: errors.IoErrorKind.Cancelled, message: "desktop call cancelled", path: "",
+                    });
+                }
+                // A deadline or channel failure can follow a committed operation.
+                last name = if (code == 12 || code == 100) "bridge.OutcomeUnknown" else "bridge.failure";
+                return client.Reply.Failed(errors.to_portable(errors.custom(name, code.to_string())));
+            },
+        }
+    };
+
+    export const call = func(operation: string, body: json.JsonValue) -> Result<string> =>
+        client.unpack(exchange(operation, json.write(body)));
+
+    export const request = func(bytes: List<uint8>, arity: int) -> Result<json.JsonValue> {
+        last data = codecs.parse(text(bytes)?)?;
+        match (data) {
+            json.JsonValue.Object(fields) => {
+                if (fields.length == arity) {
+                    return Result<json.JsonValue>.Ok(data);
+                }
+            },
+            _ => {},
+        }
+        return Result<json.JsonValue>.Err(errors.custom("bridge.argument", "invalid argument object"));
+    };
+
+    export const argument = func(value: json.JsonValue, name: string) -> Result<json.JsonValue> {
+        match (value) {
+            json.JsonValue.Object(members) => {
+                let count = 0;
+                let item = json.JsonValue.Null;
+                for (const member in members) {
+                    if (member[0] == name) {
+                        count++;
+                        item = member[1];
+                    }
+                }
+                if (count == 1) {
+                    return Result<json.JsonValue>.Ok(item);
+                }
+            },
+            _ => {},
+        }
+        return Result<json.JsonValue>.Err(errors.custom("bridge.argument", name));
+    };
+
+    export const reply = func(data: string) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Ok(strings.to_bytes(data));
+);

@@ -13,6 +13,8 @@
 #include "kernel_signature.hpp"
 #include "scheduler_ops.hpp"
 #include "integer.hpp"
+#include "table.hpp"
+#include "route_patterns.hpp"
 #include "ir-optimization/integer_folding.hpp"
 #include "ir.hpp"
 #include "library_modules.hpp"
@@ -31,6 +33,7 @@
 #include "reference_storage.hpp"
 #include "init_safety.hpp"
 #include "scoped_resources.hpp"
+#include "sql_island.hpp"
 #include "event_guard.hpp"
 #include "comparison.hpp"
 #include "equality_sites.hpp"
@@ -210,6 +213,9 @@ std::string describe(const IrType& type) {
     if (collection(type))
         return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
                                             : "List<" + describe(type.arguments.front()) + ">";
+    if (table_type(type) && !type.arguments.empty())
+        return std::string("table<") + (type.symbol == no_symbol ? "bool" : "enum") + ", " +
+               describe(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
         std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) text += (i ? ", " : "") + describe(type.arguments[i]);
@@ -417,7 +423,7 @@ private:
     std::set<std::pair<SymbolId, SymbolId>> wrapper_imports_;
     std::map<SymbolId, std::vector<IrNode>> template_constants_;
     // Stylesheet forms (Html030.md, Stylesheets): the scoped names of each
-    // css.module constant, and every stylesheet constant with the bundle
+    // .Scoped constant, and every stylesheet constant with the bundle
     // path of its file, to order the links once lowering is done.
     struct StyleModuleNames {
         std::map<std::string, std::string, std::less<>> classes;
@@ -431,6 +437,7 @@ private:
         std::string path;
     };
     std::vector<StylesheetLink> stylesheet_links_;
+    WebAssetUses web_assets_;
     std::deque<Declaration> named_html_;
     const std::vector<ParsedFile>* files_ = nullptr;
     SymbolId root_class_ = no_symbol;
@@ -603,6 +610,8 @@ private:
     class UiLowering;
     IrNode html_factory(const Expr& expr, Context& context);
     IrNode stylesheet(const Expr& expr, Context& context);
+    SqlCatalog sql_catalog_;
+    IrNode sql_island(const Expr& expr, Context& context);
     std::optional<IrNode> style_module_name(const Expr& expr, Context& context);
     void order_stylesheets();
     std::vector<IrNode> html_body(SymbolId id, const Expr& expression, Context& context);
@@ -642,6 +651,20 @@ private:
     IrNode enum_construct(const IrNode& variant, const Expr& expr, Context& context);
     Substitution enum_arguments(const IrType& type) const;
     IrNode tuple(const Expr& expr, Context& context, const IrType* expected);
+    IrType table(const IrType& key, const IrType& entry, const Span& at);
+    IrNode table_literal(const Expr& expr, Context& ctx, const IrType* expected);
+    IrNode table_lookup(IrNode receiver, const Expr& expr, Context& ctx);
+    struct PageRoutes {
+        SymbolId binding;
+        SymbolId path = no_symbol;
+        SymbolId parse = no_symbol;
+    };
+    std::map<SymbolId, PageRoutes> page_routes_;
+    std::vector<SymbolId> generated_routes_;
+    void prepare_routes();
+    const PageRoutes& page_routes(const IrType& page, const Span& at) const;
+    IrNode route_path(IrNode page, const Span& at);
+    std::optional<IrNode> route_call(const Expr& expr, Context& ctx);
     IrNode range(const Expr& expr, Context& context, const IrType* expected, const Statement* each = nullptr);
     IrNode string_chain(const Expr& expr, Context& context, IrNode first);
     void note_string_chain(const Expr& chain, const Span& at, const std::optional<Span>& assignment,
@@ -699,6 +722,7 @@ private:
     std::vector<ChainStatement> chain_statements_;
     // The expected type of the call being lowered (call()).
     const IrType* call_result_ = nullptr;
+    const Expr* component_mount_ = nullptr;
     IrNode conditional(const Expr& expr, Context& context, const IrType* expected, bool call_argument, ValueUse use);
     IrNode update(const Expr& expr, Context& context);
     IrNode number(const Expr& expr, const IrType* expected, const Span* signed_span = nullptr);
@@ -1028,8 +1052,10 @@ private:
     // to ask whether they are an `any`, which made a long chain over an
     // error exponential. Cleared when a guarded lowering succeeds.
     std::unordered_set<const Expr*> failed_guards_;
+    using ArmRenderer = std::function<void(std::size_t, std::vector<IrNode>&)>;
     IrNode general_match(const Statement& stmt, Context& context, bool produces_value, const IrType* expected,
-                         bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject = std::nullopt);
+                         bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject = std::nullopt,
+                         const ArmRenderer& render = {});
     IrNode lower_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted = nullptr,
                     Names* after = nullptr);
     IrNode narrowing_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted = nullptr,
@@ -1199,13 +1225,25 @@ private:
     std::map<SymbolId, std::size_t> header_constructor_lengths_;
     void declare_header_constructor(SymbolId id, const Declaration& decl);
     void lower_header_constructor(SymbolId id, std::vector<IrNode>& initializers);
+    ApplicationOptions application_;
+    std::vector<Endpoint> endpoints_;
+    std::set<SymbolId> endpoint_support_;
+    std::set<SymbolId> endpoint_records_;
+    SymbolId endpoint_codec_owner_ = no_symbol;
+    std::set<SymbolId> client_stubs_;
+    SymbolId endpoint_adapter_ = no_symbol;
+    std::optional<IrNode> endpoint_hook(const Expr& expr, SymbolId target, Context& context);
+    void prepare_hook(IrNode& call);
+    void prepare_endpoints();
+    void lower_endpoints();
+    std::vector<CodecShape> wire_schema(const IrType& type, const Span& at, const std::string& endpoint);
     std::vector<SymbolId> derivations_;
     std::map<SymbolId, std::vector<SymbolId>> derived_members_;
     void expand_derivation(SymbolId id);
     using CodecImports = std::map<SymbolId, std::pair<std::string, std::string>>;
     std::string codec_source_name(SymbolId id, const Context& ctx, const Declaration& decl, CodecImports& imports);
     std::size_t codec_shape(const IrType& type, const Span& at, const std::string& path,
-                            std::vector<IrType>& active, std::vector<CodecShape>& shapes);
+                            std::vector<IrType>& active, std::vector<CodecShape>& shapes, bool wire = false);
     void codec_mappings(std::vector<CodecShape>& shapes, const DeriveSyntax& syntax, const Context& ctx);
 
     void lower_record_members(SymbolId id);
@@ -1776,6 +1814,18 @@ SymbolId Lowering::resolve_import_target(const ResolvedImport& import, const Spa
     auto result = own_member(file, name);
     if (result == no_symbol || symbol(result).kind != SymbolKind::Module)
         throw Diagnostic(span, "imported file must declare module '" + name + "'").with_code("E0705");
+    if (application_.target == ApplicationTarget::Web && !application_.package_roots.empty() &&
+        symbol(file).library_path.empty()) {
+        const auto inside = [&](const std::string& path) {
+            return std::ranges::any_of(application_.package_roots, [&](const auto& root) {
+                return path.starts_with(root + "/") || path.starts_with(root + "\\");
+            });
+        };
+        if (inside(span.file) && !inside(symbol(file).name) && !has_tag(symbol(result), TagId::Server) &&
+            !has_tag(symbol(result), TagId::Bridge))
+            throw Diagnostic(span, "module '" + import.name + "' is outside the web package closure and is not "
+                             "a .Server or .Bridge module").with_code("E1030");
+    }
     return result;
 }
 
@@ -2101,7 +2151,12 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
     }
     if (syntax.name == "[html View]") return html_view_type(syntax.span, context);
     IrType result;
-    if (syntax.name == "[tuple]") {
+    if (syntax.name == "table") {
+        if (syntax.arguments.size() != 2)
+            throw Diagnostic(syntax.span, "a table has two type arguments, its key and value types").with_code("E1050");
+        const auto key = type(syntax.arguments.front(), context);
+        result = table(key, type(syntax.arguments.back(), context), syntax.span);
+    } else if (syntax.name == "[tuple]") {
         result = {TypeKind::Tuple, {}, no_symbol, {}};
         for (const auto& part : syntax.arguments) {
             auto element = type(part, context);
@@ -2138,6 +2193,17 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
             .with_code("E0428");
     } else {
         auto id = qualified(syntax.name, syntax.span, context, true);
+        // The unparameterized Router retains its existing imperative API.
+        // Router<E> uses the checked page codecs instead of runtime patterns.
+        if (symbol(id).name == "Router" && !syntax.arguments.empty()) {
+            const auto file = source_file(program_, id);
+            if (file != no_symbol && symbol(file).library_path == "std/ui/routing.nra") {
+                id = own_member(symbol(id).owner, "PageRouter");
+                if (id == no_symbol)
+                    throw Diagnostic(syntax.span, "Std.Ui.Routing requires PageRouter").with_code("E0899");
+                resolve(id);
+            }
+        }
         auto kind = symbol(id).kind;
         if (!class_or_interface(kind) && kind != SymbolKind::Alias &&
             kind != SymbolKind::Enum && kind != SymbolKind::TypeParameter) {
@@ -2646,6 +2712,17 @@ IrNode Lowering::lambda(const Declaration& declaration, Context& context, const 
 
 IrNode Lowering::bind_function(IrNode callee, Context& context, bool owned) {
     const auto target = callee.symbol;
+    // A component cannot be turned into an ordinary callable and invoked
+    // through an alias. Only the standard mount functions accept its setup.
+    if (has_tag(symbol(target), TagId::Component)) {
+        const auto& span = callee.span;
+        if (!component_mount_ || !std::ranges::any_of(component_mount_->operands, [&](const Expr& argument) {
+                return argument.span.file == span.file && argument.span.offset == span.offset &&
+                       argument.span.length == span.length;
+            }))
+            throw Diagnostic(span, "component used as a function value").with_code("E1017")
+                .label("use '<" + symbol(target).name + " />' in a template or pass the component to 'mount'");
+    }
     if (!entries_[target].overloads.empty())
         throw Diagnostic(callee.span, "an overloaded function must be called directly").with_code("E0433");
     const auto& span = callee.span;
@@ -3764,6 +3841,16 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
             requirement_misuse(expr.span, expr.text, false);
     }
     auto receiver = expression(operand, context);
+    if (receiver.op == IrOp::Load && !for_call) {
+        if (const auto sheet = style_modules_.find(receiver.symbol); sheet != style_modules_.end()) {
+            if (const auto name = sheet->second.classes.find(expr.text); name != sheet->second.classes.end()) {
+                web_assets_.sheets[lexical_owner(context)].insert(receiver.symbol);
+                auto result = node(IrOp::String, expr.span, string_type);
+                result.text = name->second;
+                return result;
+            }
+        }
+    }
     if (auto extension = extension_member(expr, receiver, context, for_call)) return std::move(*extension);
     // `Optional<T>.None` names a variant of the type; only a value may be absent.
     const bool names_type = receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
@@ -4421,6 +4508,7 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     if (callee_expr.kind == ExprKind::OptionalMember) return optional_access(callee_expr, &expr, context);
     if (auto result = primitive_call(expr, context)) return std::move(*result);
     if (auto result = style_module_name(expr, context)) return std::move(*result);
+    if (auto result = route_call(expr, context)) return std::move(*result);
     if (auto result = conformance_call(expr, context)) return std::move(*result);
     // `spawn (f)(x)` parses as a call of a function named spawn. Without one,
     // say what the form requires (Concurrency.md section 4.4).
@@ -4539,6 +4627,11 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     if (symbol(target).kind != SymbolKind::Function)
         throw Diagnostic(expr.span, "expression is not callable").with_code("E0423");
     resolve(target);
+    if (has_tag(symbol(target), TagId::Component))
+        throw Diagnostic(expr.span, "direct call of a component").with_code("E1017")
+            .label("use '<" + symbol(target).name + " />' in a template or pass the component to 'mount'");
+    if (endpoint_adapter_ != no_symbol)
+        if (auto hook = endpoint_hook(expr, target, context)) return std::move(*hook);
     if (const auto bound = scheduler_bindings_.find(target); bound != scheduler_bindings_.end()) {
         // A copy: type() can add symbols.
         auto replacements = call_type_arguments(target, expr, {}, context, expected);
@@ -4647,9 +4740,21 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
     }
     // Only the wrapper module is a dispatch qualifier. The primitive itself
     // is the first ordinary argument and evaluates before the other arguments.
+    struct MountArguments {
+        const Expr*& slot;
+        const Expr* saved;
+        ~MountArguments() { slot = saved; }
+    } mounting{component_mount_, std::exchange(component_mount_, nullptr)};
+    if (symbol(target).name == "mount") {
+        const auto file = source_file(program_, target);
+        if (file != no_symbol && (symbol(file).library_path == "std/ui.nra" ||
+                                  symbol(file).library_path == "std/web.nra"))
+            component_mount_ = &expr;
+    }
     result.symbol = select_overload(target, expr, 1, replacements, context, result,
                                     wrapped_receiver ? &*wrapped_receiver : nullptr);
     result.type = substitute(symbol(result.symbol).type, replacements);
+    if (endpoint_adapter_ != no_symbol) prepare_hook(result);
     if (mut_method(result.symbol) && !result.operands.empty())
         check_mut_receiver(result.operands.front().op == IrOp::ScopedValue && !result.operands.front().body.empty()
                                ? result.operands.front().body.back() : result.operands.front(),
@@ -4712,6 +4817,19 @@ IrNode Lowering::allocate(const Expr& expr, Context& context, const IrType* targ
         require_implicit_constructor(id, expr.span);
     }
     auto result = node(IrOp::Allocate, expr.span, object);
+    if (symbol(id).name == "PageRouter" && object.arguments.size() == 1 && expr.operands.empty()) {
+        const auto file = source_file(program_, id);
+        if (file != no_symbol && symbol(file).library_path == "std/ui/routing.nra") {
+            const auto& routes = page_routes(object.arguments.front(), expr.span);
+            result.symbol = target;
+            for (const auto codec : {routes.parse, routes.path}) {
+                auto fn = node(IrOp::Reference, expr.span, {TypeKind::Callable, symbol(codec).name, codec, {}});
+                fn.symbol = codec;
+                result.operands.push_back(bind_function(std::move(fn), context, true));
+            }
+            return result;
+        }
+    }
     result.symbol = select_overload(target, expr, 0, receiver_arguments(object), context, result);
     return finish_call(std::move(result));
 }
@@ -5504,6 +5622,8 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         if (result.type.kind == TypeKind::String) return concatenate_text(std::move(result.operands), expr.span);
         return result;
     }
+    if (table_type(left.type))
+        throw Diagnostic(expr.span, "a table supports only lookup").with_code("E1050");
     // `==` of two records compares their components (record_equality).
     if (equality && left.type.kind == TypeKind::Record) {
         require_type(right.type, left.type, rhs.span);
@@ -6417,6 +6537,8 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return html_factory(expr, context);
     case ExprKind::Stylesheet:
         return stylesheet(expr, context);
+    case ExprKind::SqlIsland:
+        return sql_island(expr, context);
     case ExprKind::TypeApplication: {
         auto target = expression(expr.operands.front(), context);
         if (target.op != IrOp::Reference || target.symbol == no_symbol ||
@@ -6573,6 +6695,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return call(expr, context, expected);
     case ExprKind::Index: {
         auto receiver = value(expr.operands[0], context);
+        if (table_type(receiver.type)) return table_lookup(std::move(receiver), expr, context);
         if (receiver.type.kind == TypeKind::Tuple) {
             const auto& index = expr.operands[1];
             const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text, true)
@@ -6596,6 +6719,9 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return result;
     }
     case ExprKind::Collection: {
+        if (expr.text == "table") return table_literal(expr, context, expected);
+        if (expected && table_type(*expected))
+            throw Diagnostic(expr.span, "a table requires a table literal").with_code("E1050");
         // A literal in parentheses is always a tuple (Types.md, Tuples); one
         // in brackets is a tuple only where a tuple is expected.
         if (expr.parenthesized_tuple)
@@ -8419,7 +8545,7 @@ void Lowering::destructure(std::vector<IrNode>& instructions, const Statement& s
             .with_code("E0426")
             .label("this is " + describe(tuple_type));
     }
-    if (tuple_type.kind != TypeKind::Tuple || tuple_type.arguments.size() != stmt.bindings.size())
+    if (tuple_type.kind != TypeKind::Tuple || table_type(tuple_type) || tuple_type.arguments.size() != stmt.bindings.size())
         throw Diagnostic(stmt.span, "destructuring requires a tuple with one element per binding").with_code("E0426");
     for (std::size_t index = 0; index < declared.size(); ++index) {
         if (!declared[index]) continue;
@@ -8795,11 +8921,25 @@ void Lowering::check_base_constructor(SymbolId constructor, const Span& span, Sy
 }
 
 void Lowering::lower_declaration(SymbolId id) {
+    if (client_stubs_.contains(id)) return;
     const Nest nest(*this, symbol(id).span);
     const LoweringScope scope;
     const TagScope tag_scope(id);
     resolve(id);
     const auto& declaration = *entries_[id].declaration;
+    if (has_tag(symbol(id), TagId::Scoped) &&
+        (!declaration.initializer || !declaration.initializer->stylesheet || !symbol(id).constant))
+        throw Diagnostic(declaration.name_span.value_or(declaration.span), "invalid scoped stylesheet")
+            .with_code("E1016").label("'.Scoped' requires a stylesheet constant initialized with 'css'");
+    if (has_tag(symbol(id), TagId::Component)) {
+        const auto& type = symbol(id).type;
+        const auto file = type.symbol == no_symbol ? no_symbol : source_file(program_, type.symbol);
+        if (file == no_symbol || symbol(file).library_path != "std/ui.nra" || symbol(type.symbol).name != "View" ||
+            type.kind != TypeKind::Object || !declaration.has_body || !declaration.overloads.empty() ||
+            !declaration.generics.empty() || symbol(id).variadic != VariadicKind::None)
+            throw Diagnostic(declaration.name_span.value_or(declaration.span), "invalid component")
+                .with_code("E1016").label("'.Component' needs one fixed signature returning ui.View and a body");
+    }
     check_override(id, declaration);
     if (declaration.kind == DeclKind::Law) return;
     check_constructor(id, declaration);
@@ -9049,6 +9189,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     files_ = &files;
     const auto* warnings = DiagnosticSink::current();
     const auto warning_mark = warnings ? warnings->size() : 0;
+    application_ = std::move(linked.application);
     seed(std::move(linked));
     const auto linked_symbols = program_.symbols.size();
     const auto linked_bodies = program_.bodies.size();
@@ -9106,6 +9247,12 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         for (const auto& stmt : files[i].statements)
             if (stmt.kind == StmtKind::Binding) check_items(*stmt.declaration, file_ids_[i]);
     for (const auto id : derivations_) expand_derivation(id);
+    prepare_routes();
+    for (const auto id : generated_routes_) lower_declaration(id);
+    prepare_endpoints();
+    if (application_.target == ApplicationTarget::Contracts || application_.target == ApplicationTarget::Server)
+        program_.contracts = endpoint_description(program_, endpoints_);
+    if (!endpoints_.empty()) lower_endpoints();
     for (std::size_t i = 0; i < files.size(); ++i) {
         const auto id = file_ids_[i];
         auto ctx = context(id);
@@ -9220,7 +9367,28 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);
+    select_list_projections(program_);
     check_reserved_names(linked_symbols);
+    if (!endpoints_.empty()) check_query_writes(program_, endpoints_);
+    if (application_.target == ApplicationTarget::Server || application_.target == ApplicationTarget::Desktop) {
+        // Only the application call consumes the endpoint budget. Parameter
+        // decoding, validation and response encoding use the outer budget.
+        for (const auto& ep : endpoints_) {
+            if (ep.max_steps.empty()) continue;
+            const auto site = *tag_span(symbol(ep.function), TagId::MaxSteps);
+            auto scope = node(IrOp::TaskScope, site);
+            auto steps = node(IrOp::Integer, site, uint64_type);
+            steps.text = ep.max_steps;
+            scope.operands.push_back(std::move(steps));
+            for (auto& body : program_.bodies) {
+                if (body.owner != ep.function) continue;
+                scope.body = std::move(body.instructions);
+                body.instructions.clear();
+                body.instructions.push_back(std::move(scope));
+                break;
+            }
+        }
+    }
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
@@ -9237,14 +9405,18 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
             throw error;
         }
     }
+    if (application_.target == ApplicationTarget::Web && !file_ids_.empty())
+        partition_web(program_, endpoints_, file_ids_.front(), endpoint_support_, web_assets_);
     return std::move(program_);
 }
 
 #include "lowering_accessors.inc"
 #include "lowering_records.inc"
+#include "lowering_sql.inc"
 #include "lowering_record_places.inc"
 #include "lowering_equality.inc"
 #include "lowering_derive.inc"
+#include "lowering_endpoints.inc"
 #include "lowering_properties.inc"
 #include "lowering_static.inc"
 #include "lowering_calls.inc"
@@ -9256,6 +9428,8 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
 #include "lowering_lifetime.inc"
 #include "lowering_laws.inc"
 #include "lowering_reserved.inc"
+#include "lowering_tables.inc"
+#include "lowering_routes.inc"
 
 // Anonymous classes and target-typed `new` (Types.md, Anonymous classes;
 // ObjectLifecycle.md, Target-typed new).
@@ -9429,6 +9603,12 @@ void Lowering::check_constructed(SymbolId cls, const Span& span, const Context& 
         throw;
     }
     const auto hidden = unnameable(cls, scope);
+    // The compiler names a checked wire record by its bound symbol. The
+    // adapter can live in a different file, including the synthetic entry
+    // used to project a shared .nir. This name is private to the generated
+    // codecs and never grants construction to application code.
+    if (endpoint_codec_owner_ != no_symbol && inside(scope, endpoint_codec_owner_) &&
+        endpoint_records_.contains(cls)) return;
     if (hidden == no_symbol || aliased(cls, scope)) return;
     const auto name = "'" + symbol(cls).name + "'";
     auto error = Diagnostic(span, "this 'new' would construct " + name + ", which cannot be named here")

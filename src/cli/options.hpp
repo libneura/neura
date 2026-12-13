@@ -56,6 +56,13 @@ neura::nvm::Capabilities granted_capabilities();
 struct Options {
     Command command = Command::Check;
     bool optimize = true;
+    std::string application_target;
+    bool contracts = false;
+    bool contracts_check = false;
+    bool openapi = false;
+    std::optional<fs::path> contracts_project;
+    std::optional<fs::path> contracts_lock;
+    std::vector<std::string> package_roots;
     // emit-ir --equality-sites: print the program's equality sites for the
     // equality migration instead of the listing (neura-ir/equality_sites.hpp).
     bool equality_sites = false;

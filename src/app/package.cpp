@@ -8,6 +8,9 @@
 // the core DLL and run.cmd, and a desktop package is a .zip.
 
 #include "app/project.hpp"
+#include "app/standalone.hpp"
+#include "neura/version.hpp"
+#include "platform/file.hpp"
 #include "cli/tool.hpp"
 #include "project/files.hpp"
 
@@ -16,10 +19,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <map>
 
 #ifdef _WIN32
 #include "platform/environment.hpp"
-#include "platform/file.hpp"
 #include "platform/text.hpp"
 #endif
 
@@ -35,7 +38,8 @@ constexpr std::string_view usage =
     "\n"
     "Wraps the target's built bundle (dist/<name> unless --bundle) for delivery. A server target gives an archive\n"
     "with the bundle, neura-run, neura-server-host, the core library and a run script (.zip on Windows, .tar.gz\n"
-    "elsewhere). A desktop target gives a .tar.gz, .deb or .zip. The default format is zip on Windows and the\n"
+    "elsewhere). With --format standalone a server or fullstack target gives one executable.\n"
+    "A desktop target gives a .tar.gz, .deb or .zip. The default format is zip on Windows and the\n"
     "manifest's first packaging.formats entry elsewhere (tar.gz when none is set). Build the bundle first with\n"
     "`neura build --target <name>`.\n";
 
@@ -250,65 +254,85 @@ private:
     std::string central_;
 };
 
-// The core DLL the running tools load, beside them in bin/ (W04).
-std::vector<fs::path> core_libraries() {
-    std::vector<fs::path> found;
-    std::error_code error;
-    for (fs::directory_iterator it(app::tool_directory(), error), end; !error && it != end; it.increment(error)) {
-        const auto name = project::detail::path_text(it->path().filename());
-        if (it->is_regular_file(error) && name.starts_with("neura-core-") && name.ends_with(".dll"))
-            found.push_back(it->path());
-    }
-    std::ranges::sort(found);
-    return found;
-}
-#else
-// The core library the running tools load: lib/neura beside a build-tree
-// tool, ../lib/neura in an installation.
-std::vector<fs::path> core_libraries() {
-    std::vector<fs::path> found;
-    for (const auto& directory : {app::tool_directory() / "lib/neura", app::install_prefix() / "lib/neura"}) {
-        std::error_code error;
-        if (!fs::is_directory(directory, error)) continue;
-        for (const auto& entry : fs::directory_iterator(directory)) {
-            const auto name = entry.path().filename().string();
-            if (entry.is_regular_file() && name.starts_with("libneura-core")) found.push_back(entry.path());
-        }
-        if (!found.empty()) break;
-    }
-    std::ranges::sort(found);
-    return found;
-}
 #endif
 
-std::vector<fs::path> sorted_files(const fs::path& root) {
-    std::vector<fs::path> files;
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        if (entry.is_regular_file()) files.push_back(entry.path());
+// All server formats carry the same files. Use the active version of the
+// core library even when old builds remain beside it. Enumerate application
+// files from the verified manifest and verify the bytes again as we pack:
+// a second directory walk could include a file added since verification.
+template<class Write>
+void package_files(const Target& target, const VerifiedBundle& bundle, Write write) {
+    const auto tools = app::tool_directory();
+    std::map<std::string, fs::path> entries;
+    for (const auto* name : {"neura-run", "neura-server-host"}) {
+        const auto tool = tool::executable_file(name);
+        entries.emplace("bin/" + tool, tools / tool);
     }
-    std::ranges::sort(files);
-    return files;
+#ifdef _WIN32
+    const auto library = "neura-core-" + std::string(version::full) + ".dll";
+    entries.emplace("bin/" + library, tools / library);
+#else
+#ifdef __APPLE__
+    constexpr auto extension = ".dylib";
+#else
+    constexpr auto extension = ".so";
+#endif
+    const auto library = "lib/neura/libneura-core-" + std::string(version::full) + extension;
+    auto source = tools / library;
+    if (!fs::is_regular_file(source)) source = app::install_prefix() / library;
+    entries.emplace(library, source);
+#endif
+    // Empty paths are verified application files. bundle.json itself
+    // has already been checked for canonical encoding.
+    entries.try_emplace("bundle/bundle.json");
+    for (const auto& [name, file] : bundle.manifest().files)
+        entries.try_emplace("bundle/" + name);
+    for (const auto& [name, path] : entries) {
+        if (!path.empty()) {
+            if (!fs::is_regular_file(path))
+                cannot_package(target.kind.span, "a server package needs " + name + " from the core component");
+            write(name, app::read_file(path));
+        } else if (name == "bundle/bundle.json") {
+            write(name, write_bundle_manifest(bundle.manifest()));
+        } else {
+            const auto bytes = bundle.read_file(std::string_view(name).substr(7));
+            write(name, std::string(bytes.begin(), bytes.end()));
+        }
+    }
+}
+
+fs::path package_standalone(const Target& target, const VerifiedBundle& bundle, const fs::path& output) {
+    const auto tools = app::tool_directory();
+    const auto launcher = tool::executable_file("neura-app-launcher");
+    auto stub = tools / "lib/neura" / launcher;
+    if (!fs::is_regular_file(stub)) stub = app::install_prefix() / "lib/neura" / launcher;
+    if (!fs::is_regular_file(stub))
+        cannot_package(target.kind.span, "the standalone application launcher is missing from this SDK");
+    auto executable = app::read_file(stub);
+    const auto start = executable.size();
+    package_files(target, bundle, [&](const std::string& name, const std::string& contents) {
+        app::standalone::append(executable, name);
+        app::standalone::append(executable, contents);
+    });
+    const auto digest = app::sha256_of(std::string_view(executable).substr(start));
+    app::standalone::append_size(executable, executable.size() - start);
+    executable.append(digest.hex());
+    executable.append(app::standalone::magic);
+    fs::create_directories(output.parent_path());
+    std::error_code error;
+    if (!platform::write_file_atomically(output, executable, error))
+        cannot_package(target.kind.span, "cannot write the standalone executable (" + error.message() + ")");
+#ifndef _WIN32
+    fs::permissions(output, fs::perms::owner_exec, fs::perm_options::add);
+#endif
+    return output;
 }
 
 #ifndef _WIN32
-fs::path package_server(const app::Project& project, const Target& target, const fs::path& bundle,
+fs::path package_server(const app::Project& project, const Target& target, const VerifiedBundle& bundle,
                         const fs::path& output) {
     const auto& identity = project.manifest.project;
     const auto top = identity.name.value + "-" + identity.version.value;
-    const auto run_tool = app::tool_directory() / "neura-run";
-    const auto host = app::tool_directory() / "neura-server-host";
-    const auto libraries = core_libraries();
-    if (!fs::exists(run_tool) || !fs::exists(host) || libraries.empty()) {
-        cannot_package(target.kind.span, "a server package needs neura-run, neura-server-host and the core library "
-                                         "beside this tool; they are part of the core component");
-    }
-    std::vector<std::pair<std::string, fs::path>> entries;
-    for (const auto& file : sorted_files(bundle))
-        entries.emplace_back(top + "/bundle/" + detail::path_text(file.lexically_relative(bundle)), file);
-    entries.emplace_back(top + "/bin/neura-run", run_tool);
-    entries.emplace_back(top + "/bin/neura-server-host", host);
-    for (const auto& library : libraries) entries.emplace_back(top + "/lib/neura/" + library.filename().string(), library);
-    std::ranges::sort(entries);
     Tar tar(source_date_epoch());
     std::vector<std::string> directories;
     const auto ensure = [&](const std::string& path) {
@@ -327,12 +351,13 @@ fs::path package_server(const app::Project& project, const Target& target, const
         "here=$(dirname \"$0\")\n"
         "exec \"$here/bin/neura-run\" run \"$here/bundle\" -- \"$@\"\n";
     ensure(top + "/run");
-    for (const auto& [path, file] : entries) {
+    package_files(target, bundle, [&](const std::string& name, const std::string& contents) {
+        const auto path = top + "/" + name;
         ensure(path);
         const bool executable = path.starts_with(top + "/bin/") ||
                                 (path.starts_with(top + "/bundle/bin/") && !path.ends_with(".json"));
-        tar.file(path, app::read_file(file), executable);
-    }
+        tar.file(path, contents, executable);
+    });
     tar.file(top + "/run", run_script, true);
     app::write_file(output, gzip_stored(tar.finish()));
     return output;
@@ -341,25 +366,10 @@ fs::path package_server(const app::Project& project, const Target& target, const
 // The Windows server package (W32): the same tree as the .tar.gz, with the
 // executables and the core DLL together in bin/, where Windows finds a DLL,
 // and run.cmd in place of the shell script.
-fs::path package_server_zip(const app::Project& project, const Target& target, const fs::path& bundle,
+fs::path package_server_zip(const app::Project& project, const Target& target, const VerifiedBundle& bundle,
                             const fs::path& output) {
     const auto& identity = project.manifest.project;
     const auto top = identity.name.value + "-" + identity.version.value;
-    const auto run_tool = app::tool_directory() / tool::executable_file("neura-run");
-    const auto host = app::tool_directory() / tool::executable_file("neura-server-host");
-    const auto libraries = core_libraries();
-    if (!fs::exists(run_tool) || !fs::exists(host) || libraries.empty()) {
-        cannot_package(target.kind.span, "a server package needs neura-run.exe, neura-server-host.exe and the core "
-                                         "DLL (neura-core-<version>.dll) beside this tool; they are part of the core "
-                                         "component");
-    }
-    std::vector<std::pair<std::string, fs::path>> entries;
-    for (const auto& file : sorted_files(bundle))
-        entries.emplace_back(top + "/bundle/" + detail::path_text(file.lexically_relative(bundle)), file);
-    entries.emplace_back(top + "/bin/" + tool::executable_file("neura-run"), run_tool);
-    entries.emplace_back(top + "/bin/" + tool::executable_file("neura-server-host"), host);
-    for (const auto& library : libraries) entries.emplace_back(top + "/bin/" + detail::path_text(library.filename()), library);
-    std::ranges::sort(entries);
     Zip zip(source_date_epoch());
     std::vector<std::string> directories;
     const auto ensure = [&](const std::string& path) {
@@ -379,10 +389,11 @@ fs::path package_server_zip(const app::Project& project, const Target& target, c
         "\"%~dp0bin\\neura-run.exe\" run \"%~dp0bundle\" -- %*\r\n"
         "exit /b %ERRORLEVEL%\r\n";
     ensure(top + "/run.cmd");
-    for (const auto& [path, file] : entries) {
+    package_files(target, bundle, [&](const std::string& name, const std::string& contents) {
+        const auto path = top + "/" + name;
         ensure(path);
-        zip.file(path, app::read_file(file));
-    }
+        zip.file(path, contents);
+    });
     zip.file(top + "/run.cmd", run_script);
     app::write_file(output, zip.finish());
     return output;
@@ -602,7 +613,13 @@ int package(const std::vector<std::string>& arguments) {
         }
         const auto& identity = loaded.manifest.project;
         fs::path result;
-        if (target.kind.value == TargetKind::Server) {
+        const bool service = target.kind.value == TargetKind::Server || target.kind.value == TargetKind::Fullstack;
+        if (service && format && *format == "standalone") {
+            const auto out = output ? fs::absolute(detail::path_from_text(*output))
+                                    : loaded.resolved.root / "dist" / tool::executable_file(
+                                          identity.name.value + "-" + identity.version.value + "-" + *target_name);
+            result = package_standalone(target, verified, out);
+        } else if (service) {
 #ifdef _WIN32
             if (format && *format != "zip") {
                 cannot_package(target.kind.span, "a server package on Windows is a .zip; --format " + *format +
@@ -611,7 +628,7 @@ int package(const std::vector<std::string>& arguments) {
             const auto out = output ? fs::absolute(detail::path_from_text(*output))
                                     : loaded.resolved.root / "dist" / (identity.name.value + "-" + identity.version.value +
                                                                        "-" + *target_name + ".zip");
-            result = package_server_zip(loaded, target, bundle, out);
+            result = package_server_zip(loaded, target, verified, out);
 #else
             if (format && *format != "tar.gz") {
                 cannot_package(target.kind.span, "a server package is a .tar.gz; --format " + *format + " is not one");
@@ -619,7 +636,7 @@ int package(const std::vector<std::string>& arguments) {
             const auto out = output ? fs::absolute(detail::path_from_text(*output))
                                     : loaded.resolved.root / "dist" / (identity.name.value + "-" + identity.version.value +
                                                                        "-" + *target_name + ".tar.gz");
-            result = package_server(loaded, target, bundle, out);
+            result = package_server(loaded, target, verified, out);
 #endif
         } else {
 #ifdef _WIN32

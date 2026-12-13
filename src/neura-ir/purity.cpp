@@ -1792,7 +1792,18 @@ void check_render_factories(const IrProgram& program, const std::function<bool(S
         }
         return false;
     };
-    const PurityAnalysis analysis(program, specialized ? std::function<bool(SymbolId)>{} : opaque);
+    // Observing reads is runtime bookkeeping. Only the render check treats
+    // these two trusted library calls as opaque. The compiler separately
+    // marks and checks every slot callback as a factory, including captures.
+    const PurityAnalysis analysis(program, [&](SymbolId id) {
+        const auto& item = program.symbols[id];
+        if (item.name == "track_read" || item.name == "watch_slot") {
+            const auto file = source_file(program, id);
+            if (valid(file) && program.symbols[file].library_path == "std/ui.nra" &&
+                valid(item.owner) && program.symbols[item.owner].name == "Ui") return true;
+        }
+        return !specialized && opaque && opaque(id);
+    });
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (!factory(item) || !item.has_body) continue;

@@ -1,0 +1,54 @@
+import Std.Net.EndpointStreams as client;
+import Std.Encoding.Json as json;
+import Std.Concurrent.Channel as channels;
+import Std.Ui as ui;
+import Std.Ui.ModelHost as model;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Text.Strings as strings;
+
+const decode = func(line: string) -> result.Result<string> => result.Result<string>.Ok(line);
+const load = func() -> channels.Receiver<string> =>
+    client.stream<string>("GET", "/api/test", "1", json.JsonValue.Null, "Items.stream", decode);
+
+.Component
+const App = func() -> ui.View {
+    last stream = ui.use_live(load);
+    let view = html() {
+        @match (stream.state.get()) {
+            ui.RemoteState.Ready(value) => { <p>{value}</p> },
+            ui.RemoteState.Loading => { <p>Working</p> },
+            ui.RemoteState.Failed(_) => { <p>Failed</p> },
+        }
+    };
+    return view();
+};
+
+let Stream = module (
+    // A closed root cancels even a read registered during its first setup.
+    export let test_cancel_before_start = func {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", App));
+        test.assert(root.commands_in_flight() == 1);
+        root.close();
+        test.assert(root.commands_in_flight() == 0);
+    };
+
+    // The native runner cannot fetch a browser-relative path. Verify that
+    // the asynchronous failure reaches the mounted hook as data.
+    export let test_stream_failed = func {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", App));
+        root.run();
+        let failed = false;
+        for (const line in host.log) {
+            if (strings.index_of(line, "Failed") >= 0) {
+                failed = true;
+            }
+        }
+        test.assert(failed);
+        root.close();
+    };
+);

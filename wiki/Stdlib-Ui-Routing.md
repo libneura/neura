@@ -44,35 +44,53 @@ The following public declarations are taken from the module source; each links t
   Another location with the same path, query and route.
 - **Routing.Location** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L101)
   Combines the hashes of the path, query and route.
-- **Routing** · [`export const Router = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L122)
+- **Routing** · [`export const PageRouter = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L122)
+  The typed router behind `Router<Page>`. The compiler supplies both functions from the page enum's checked route table. The initial path is / until attached to a root. Tagged `.NotThreadSafe`.
+- **Routing.PageRouter** · [`export last page: ui.Signal<T?>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L129)
+  The current page, or nil when no pattern matches.
+- **Routing.PageRouter** · [`export const init = func(parse_page: func(string) -> T?, page_path: func(T) -> string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L132)
+  Starts with the page at the root path.
+- **Routing.PageRouter** · [`export const attach = func(root: ui.Root)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L148)
+  Follows the root's current location and subsequent back and forward events.
+- **Routing.PageRouter** · [`export const close = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L163)
+  Unsubscribes from navigation. Repeated calls are harmless.
+- **Routing.PageRouter** · [`export const navigate = func(next: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L172)
+  Pushes a new history entry and updates the current page.
+- **Routing.PageRouter** · [`export const replace = func(next: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L183)
+  Replaces this history entry and updates the current page.
+- **Routing.PageRouter** · [`export const link = func(destination: T) -> ui.Url`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L194)
+  Returns the link in the attached host's routing mode, defaulting to hash routing.
+- **Routing.PageRouter** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L204)
+  Names the router.
+- **Routing** · [`export const Router = class`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L210)
   Paths to components, and the location that chooses one. Build it, `add` the routes, and mount `component()` (or embed it with `ui.slot`). Tagged `.NotThreadSafe`.
-- **Routing.Router** · [`export last location: ui.State<Location>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L127)
+- **Routing.Router** · [`export last location: ui.State<Location>`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L215)
   The current location; the router's component renders it.
-- **Routing.Router** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L138)
+- **Routing.Router** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L226)
   A router with no routes, at `/`.
-- **Routing.Router** · [`export const add = func(pattern: string, make: func(Params) -> ui.Component)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L147)
+- **Routing.Router** · [`export const add = func(pattern: string, make: func(Params) -> ui.Component)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L235)
   Adds a route. `pattern` is absolute, with literal segments and `{name}` parameters of distinct names (`/`, `/parts`, `/parts/{id}`). An invalid pattern, or one with the same shape as an earlier route (`/{a}` after `/{b}`), traps. `make` is retained.
-- **Routing.Router** · [`export const otherwise = func(make: func(string) -> ui.Component)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L161)
+- **Routing.Router** · [`export const otherwise = func(make: func(string) -> ui.Component)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L249)
   Sets the component shown when no route matches; it receives the path. The default shows an empty, hidden element. `make` is retained.
-- **Routing.Router** · [`export const component = func -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L168)
+- **Routing.Router** · [`export const component = func -> ui.Component`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L256)
   The router's component, made on the first call. It embeds the component of the current route.
-- **Routing.Router** · [`export const navigate = func(path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L191)
+- **Routing.Router** · [`export const navigate = func(path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L279)
   Goes to `path`: adds a history entry when the router is mounted on a host that keeps history, and sets the location. `path` is absolute and may end with a query; an invalid path traps.
-- **Routing.Router** · [`export const replace = func(path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L201)
+- **Routing.Router** · [`export const replace = func(path: string)`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L289)
   As `navigate`, but replaces the current history entry.
-- **Routing.Router** · [`export const link = func(path: string) -> ui.Url`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L212)
+- **Routing.Router** · [`export const link = func(path: string) -> ui.Url`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L300)
   The `href` of a link to `path`: the host's form when mounted on a host that keeps history (`#/parts/7` for hash routing), and the hash form otherwise.
-- **Routing.Router** · [`export const href = func(path: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L215)
+- **Routing.Router** · [`export const href = func(path: string) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L303)
   The text of `link(path)`.
-- **Routing.Router** · [`export const on_link = func(path: string) -> func(ui.ClickEvent) -> void`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L226)
-  A click handler that navigates to `path`; bind it with `on:click.prevent_default` on the link whose `href` is `link(path)`.
-- **Routing.Router** · [`export const resolve = func(path: string) -> Location`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L236)
+- **Routing.Router** · [`export const on_link = func(path: string) -> func(ui.ClickEvent) -> void`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L314)
+  A click handler that navigates to `path`; bind it with `on:click(prevent_default)` on the link whose `href` is `link(path)`.
+- **Routing.Router** · [`export const resolve = func(path: string) -> Location`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L324)
   The location `path` resolves to with the current routes: the route that matches it, a literal segment winning over a parameter, and its parameters.
-- **Routing.Router** · [`export const route_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L275)
+- **Routing.Router** · [`export const route_count = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L363)
   The number of routes.
-- **Routing.Router** · [`export const current_page = func -> ui.Component?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L278)
+- **Routing.Router** · [`export const current_page = func -> ui.Component?`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L366)
   The component of the current route as last rendered, or nil before the first render.
-- **Routing.Router** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L341)
+- **Routing.Router** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/ui/routing.nra#L429)
   `Router(` the number of routes `, at ` the location `)`.
 <!-- END SOURCE API -->
 

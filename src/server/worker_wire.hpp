@@ -183,6 +183,10 @@ public:
     ProtocolFailure failure() const { return failure_; }
     bool ready() const;
     bool response_done() const { return response_ == Response::Done; }
+    bool finished() const {
+        return failure_.error == ProtocolError::None && response_done() && request_body_ended_ &&
+               !cancelled_ && outstanding_calls_ == 0;
+    }
 
 private:
     enum class Response { AwaitingHead, Body, BodyEnded, Done };

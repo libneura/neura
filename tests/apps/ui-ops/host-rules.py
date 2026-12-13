@@ -160,7 +160,7 @@ def checker_rules(root):
     # The spelling of an attribute name: a letter, then letters, digits, '_', '-' and, kept by the name, '.'.
     for anchor in ("bool name_char(char c) { return letter(c) || digit(c) || c == '_' || c == '-'; }",
                    "while (name_char(peek()) || (attribute && (peek() == ':' || peek() == '.'))) ++offset_;",
-                   "if (spelling.empty() || !letter(spelling.front()))"):
+                   "if (spelling.empty() || (!letter(spelling.front()) && !(component && spelling.front() == '_')))"):
         if anchor not in parser:
             raise Missing(f"html_template.cpp: the attribute name rule changed; cannot find {anchor!r}")
     return rules
@@ -178,7 +178,7 @@ CODE = [
     ("src/parser/html_template.cpp", "bool lower(char c)", "bool word_char(", "a47c364c367ea599", "allowedAttribute in dom.mjs"),
     ("src/parser/html_template.cpp", "std::string_view name(bool attribute = false)", None, "03c293668ece1f5e",
      "allowedAttribute in dom.mjs"),
-    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg)", None, "5a106bb43842bf70", "allowedAttribute in dom.mjs"),
+    ("src/parser/html_template.cpp", "TemplateAttribute attribute(bool svg, bool component)", None, "7e6f141d1b5273e9", "allowedAttribute in dom.mjs"),
     ("src/parser/html_template.cpp", "std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(", None, "c39c55fc3d18f522",
      "srcsetUrls in dom.mjs"),
     ("src/parser/html_tables.inc", "std::string_view svg_cased_spelling(", None, "a5433ed5a1e001b6", "allowedAttribute in dom.mjs"),
@@ -186,7 +186,7 @@ CODE = [
     ("src/neura-ir/lowering_ui.inc", "static bool starts_with_name(", None, "2a4246ffebf10b0a", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void require_attribute(", None, "1ec61e3b5e5b5a3a", "allowedAttribute in dom.mjs"),
     ("src/neura-ir/lowering_ui.inc", "void static_attribute(", None, "e378a5d6b4ea702a", "allowedAttributeValue in dom.mjs"),
-    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "1cc9f6104c2c1d46",
+    ("src/neura-ir/lowering_ui.inc", "Json bind_attribute(", None, "831ff17dc9c6cf58",
      "allowedAttribute and allowedAttributeValue in dom.mjs"),
     ("stdlib/std/ui.nra", "export let url = func(", None, "6e4e5f269630d5c9", "allowedUrl in dom.mjs"),
     ("hosts/web/dom.mjs", "function allowedUrl(", None, "1aceb2cf058c713e", "allowed_url in html_bindings.inc and url in stdlib/std/ui.nra"),
@@ -195,7 +195,7 @@ CODE = [
      "require_attribute in lowering_ui.inc and attribute in html_template.cpp"),
     ("hosts/web/dom.mjs", "function allowedAttributeValue(", None, "17191fcb8974004f", "static_attribute in lowering_ui.inc"),
     ("hosts/web/dom.mjs", "function srcsetUrls(", None, "342703c597a3086d", "srcset_urls in html_template.cpp"),
-    ("hosts/web/dom.mjs", "    write(op) {", None, "63634d57c1f7e36e", "bind_attribute in lowering_ui.inc"),
+    ("hosts/web/dom.mjs", "    write(op) {", None, "1360d0babaee6765", "bind_attribute in lowering_ui.inc"),
 ]
 # The calls that the host's write() makes for every attribute operation; the digests alone would let a change
 # that drops one of them pass once its digest is updated.

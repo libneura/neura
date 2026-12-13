@@ -256,6 +256,20 @@ void encoding() {
     bundle.ui = pin(manifest_pin);
     const auto desktop = parse_bundle_manifest(write_bundle_manifest(bundle));
     check(desktop.ui == pin(manifest_pin), "desktop UI digest metadata");
+
+    bundle.kind = TargetKind::Fullstack;
+    bundle.capabilities = {Capability::HttpServer, Capability::App};
+    reject([&] { write_bundle_manifest(bundle); }, "E1029", "pin web/bundle.json");
+    bundle.files.emplace("web/bundle.json", BundleFile{pin(manifest_pin), 10, "application/json", true});
+    reject([&] { write_bundle_manifest(bundle); }, "E1029", "requires server.json");
+    bundle.files.emplace("server.json", BundleFile{pin(empty_pin), 0, "application/json", true});
+    const auto paired = parse_bundle_manifest(write_bundle_manifest(bundle));
+    check(paired.kind == TargetKind::Fullstack && paired.ui == pin(manifest_pin), "the fullstack bundle pins its page");
+    bundle.ui = pin(image_pin);
+    reject([&] { write_bundle_manifest(bundle); }, "E1029", "pin web/bundle.json");
+    bundle.ui = pin(manifest_pin);
+    bundle.capabilities.emplace_back(Capability::Ui);
+    reject([&] { write_bundle_manifest(bundle); }, "E1029", "invalid or repeated bundle capability");
 }
 
 void directory() {

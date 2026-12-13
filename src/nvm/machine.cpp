@@ -446,6 +446,10 @@ public:
     void setup_tier() {
         // Setting up an execution is part of loading for --tier-stats.
         time_as(TierTimes::Category::Load);
+#ifndef NEURA_WASM_RUNTIME
+        if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1")
+            heap_.prefetch_handle_pages(limits_.max_handles);
+#endif
 #ifdef NEURA_WASM_RUNTIME
         limits_.parallel_workers = 1;
 #endif

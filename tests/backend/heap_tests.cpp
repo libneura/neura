@@ -1126,6 +1126,27 @@ NEURA_TEST(heap, walks_do_not_grow_with_the_handles_ever_assigned) {
     check_equal(many.pages, few.pages, "pages a sweep visits after 10^5 cycles");
 }
 
+NEURA_TEST(heap, reserved_handle_pages_are_not_live_or_swept_early) {
+    Heap heap;
+    heap.prefetch_handle_pages(4608);
+    for (std::uint64_t handle = 1; handle <= 4096; ++handle) {
+        check_equal(heap.create_object(0, 2), handle, "handles remain consecutive");
+    }
+    check_equal(heap.handle_table()->count, std::uint64_t{19}, "reserve does not pass the handle limit's page");
+    check(heap.last_handle() == 4096 && !heap.find(4097) && heap.next_live(4096) == 0, "future handles stay invalid");
+    check(heap.mark(live(heap, 4096)), "mark the first object in the last live page");
+    std::uint64_t swept = 0;
+    heap.sweep([&](std::uint64_t handle, std::uint64_t cells) {
+        check(handle <= 4095 && cells == 3, "only assigned, unmarked entries release cells");
+        ++swept;
+    });
+    check(swept == 4095 && heap.last_sweep_pages() == 17 && heap.next_live(0) == 4096, "skip the reserved tail");
+    for (std::uint64_t handle = 4097; handle <= 4608; ++handle) {
+        check_equal(heap.create_object(0, 0), handle, "allocate through the preserved reserve");
+    }
+    check(heap.check().empty() && !heap.find(4609), "heap and cap stay consistent");
+}
+
 NEURA_TEST(heap, walks_skip_released_pages_between_live_ones) {
     // Ten full pages (handles 1 to 2560, pages 0 to 10); live entries are
     // left in the first, a middle, and the last page, freed one by one.

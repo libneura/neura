@@ -164,6 +164,10 @@ public:
     // The executor's handle limit counts it.
     std::uint64_t last_handle() const { return blocks_.native.last; }
 
+    // Opt in for the allocator experiment. The limit is checked by the VM
+    // before assigning a handle; a reserved slot conveys no reference.
+    void prefetch_handle_pages(std::uint64_t limit) { prefetch_handle_limit_ = limit; }
+
 #ifdef NEURA_WASM_RUNTIME
     // Inspection between steps. Clear the collector's marks without a
     // sweep, visiting each reachable handle but counting aliased storage
@@ -203,6 +207,7 @@ public:
         const auto first = static_cast<std::size_t>(from >> page_bits);
         for (auto at = std::lower_bound(live_pages_.begin(), live_pages_.end(), first); at != live_pages_.end(); ++at) {
             const auto page = *at;
+            if (page > (blocks_.native.last >> page_bits)) break;
             const auto& stored = pages_[page];
             if (!stored) continue;
             for (auto index = page == first ? static_cast<std::size_t>(from & page_mask) : 0; index < page_size; ++index) {
@@ -217,6 +222,7 @@ public:
     template <typename Visit>
     void for_each(Visit&& visit) const {
         for (const auto page : live_pages_) {
+            if (page > (blocks_.native.last >> page_bits)) break;
             if (!pages_[page]) continue;
             for (std::size_t index = 0; index < page_size; ++index) {
                 if (auto* item = pages_[page]->entries[index]) {
@@ -824,6 +830,10 @@ private:
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
             if (!stored) continue;
+            if (page > (blocks_.native.last >> page_bits)) {
+                live_pages_[kept++] = page;
+                continue;
+            }
             ++swept_pages_;
             for (std::size_t index = 0; index < page_size; ++index) {
                 auto& item = stored->entries[index];
@@ -1577,6 +1587,31 @@ private:
                 live_pages_.pop_back();
                 throw;
             }
+            if (prefetch_handle_limit_ != 0 && blocks_.native.last >= 4'095)
+                reserve_future_handle_pages(static_cast<std::size_t>(page));
+        }
+    }
+
+    // Reduces exits from a native allocation loop when it reaches the next
+    // handle page. At most three zeroed pages ahead; failure to reserve any
+    // of them must not affect the required current allocation.
+    void reserve_future_handle_pages(std::size_t current) {
+        const auto max_page = std::min<std::uint64_t>(prefetch_handle_limit_ >> page_bits,
+                                                      pages_.max_size() - 1);
+        if (current >= max_page) return;
+        const auto spare = static_cast<std::size_t>(std::min<std::uint64_t>(3, max_page - current));
+        if (live_pages_.size() > live_pages_.max_size() - spare) return;
+        try {
+            if (current + 1 + spare > pages_.size()) pages_.resize(current + 1 + spare);
+            handle_table_ = {pages_.data(), pages_.size()};
+            for (std::size_t page = current + 1; page <= current + spare; ++page) {
+                if (pages_[page]) break;
+                auto entry = std::make_unique<Page>();
+                live_pages_.push_back(page);
+                pages_[page] = entry.release();
+            }
+        } catch (const std::bad_alloc&) {
+            // The page for the requested handle has already been made.
         }
     }
 
@@ -1681,8 +1716,8 @@ private:
     }
 
     // Handles index a two-level table of pages directly: a page is allocated
-    // when its first handle is assigned and released once every handle it
-    // can hold has been assigned and freed. An entry's header keeps its
+    // on first use (or in the opt-in reserve) and released once every
+    // handle it can hold has been assigned and freed. An entry's header keeps its
     // address while the entry is live.
     static constexpr unsigned page_bits = 8;
     static constexpr std::size_t page_size = std::size_t{1} << page_bits;
@@ -1722,6 +1757,7 @@ private:
     std::size_t released_pages_ = 0;
     std::size_t swept_pages_ = 0;
     std::uint64_t last_identity_ = 0;
+    std::uint64_t prefetch_handle_limit_ = 0;
     TextCounters text_counters_{};
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::SweepReclaimer> sweep_reclaimer_;

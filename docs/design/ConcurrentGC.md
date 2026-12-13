@@ -32,6 +32,19 @@ The fast allocator already uses size-class free lists and bump ranges backed by 
 - For escaping objects, try one bounded reserve of untouched or pre-touched chunks per native execution rather than predicting exact object lifetimes. Refill on a helper when the reserve is low; at an empty reserve either allocate synchronously or honor the deterministic resource limit. The helper prepares backing memory, while the mutator still initializes entries, publishes handles, and charges cells. A high watermark, RSS and CPU budgets, small-run controls, and idle reclamation are necessary to avoid trading pauses for runaway memory.
 - Keep this in the worker/SDK runtime. The daemon supervisor can manage process admission and cache immutable artifacts, but should not own, page in, or publish application heap memory. An SDK execution without a daemon needs the same fast path, and a tiny or single-core run may be better off with no helper.
 
+### Handle-table reserve experiment
+
+`NEURA_EXPERIMENT_PREFETCH_PAGES=1` on this branch preallocates at most three future handle-table pages after the first 4,095 handles, capped by the configured handle limit. Reserve pages carry no live entries, do not become roots, are not scanned by collection before their first handle is assigned, and never change logical cells or handles. This tests a bounded reserve in the mutator, not an off-thread allocator.
+
+Eleven alternating single-core-pinned Release samples used each same precompiled image in both modes. Runtime metrics and stdout agreed. The binary-tree case took substantially fewer native slow exits but regressed on elapsed and CPU time, so the experiment remains off by default and out of RC2.
+
+| Case | No reserve, median ms | Reserve, median ms | Native allocation slow exits before → after |
+| --- | ---: | ---: | ---: |
+| Binary trees, 16 | 2141.7 | 2423.9 | 59,317 → 15,425 |
+| Object churn, 1000 | 313.6 | 262.1 | 1,632 → 642 |
+| Hash map, 200000 | 307.1 | 296.4 | 0 → 0 |
+| Collatz, 100000 | 90.5 | 91.9 | 0 → 0 |
+
 ## Acceptance
 
 - Exact collector as oracle in deterministic paired tests. Check acyclic objects, cycles, nil, stale aliases, initialized flags, aggregates, reference lists, widened backing buffers, soft pointers with and without owners, explicit releases, region/stack aliasing, monotonic handles and one-cell-below-limit failures.

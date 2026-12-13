@@ -13,13 +13,13 @@ const calculate = func(seed: int) -> int {
     return value;
 };
 
-const sleeper = func(out: channels.Sender<int>, seed: int, expected: int) -> void {
+const sleeper = func(out: channels.Sender<int>, seed: int, expected: int, seconds: int) -> void {
     let checksum = calculate(seed);
     if (checksum != expected) {
         out.send(5);
         return;
     }
-    match (clock.create().sleep(duration.of_seconds(3))) {
+    match (clock.create().sleep(duration.of_seconds(seconds as int64))) {
         result.Result.Ok(_) => {
             out.send(2);
         },
@@ -39,11 +39,20 @@ const sleeper = func(out: channels.Sender<int>, seed: int, expected: int) -> voi
 export let ReferenceSleep = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         let statuses = channels.open<int>(2);
+        let first_alternate = args.length == 3 && args[0] == "1";
+        let second_alternate = args.length == 3 && args[1] == "1";
+        let late = args.length == 3 && args[2] == "1";
+        let first_seed = if (first_alternate) 13 else 7;
+        let second_seed = if (second_alternate) 37 else 31;
+        let first_expected = if (first_alternate) 2862 else 2472;
+        let second_expected = if (second_alternate) 4422 else 4032;
+        let first_duration = if (first_alternate) 7 else 3;
+        let second_duration = if (second_alternate) 9 else 3;
         scope (deadline) {
-            match (deadline.cancel_after(duration.of_millis(5))) {
+            match (deadline.cancel_after(duration.of_millis((if (late) 17 else 5) as int64))) {
                 result.Result.Ok(_) => {
-                    spawn sleeper(statuses[0], 7, 2472);
-                    spawn sleeper(statuses[0], 31, 4032);
+                    spawn sleeper(statuses[0], first_seed, first_expected, first_duration);
+                    spawn sleeper(statuses[0], second_seed, second_expected, second_duration);
                 },
                 result.Result.Err(_) => {},
             }

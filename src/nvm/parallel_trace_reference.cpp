@@ -19,6 +19,10 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
     if (profile.max_steps == 0 || profile.max_steps > max_step_profile || profile.max_events > max_event_profile) {
         throw Error(Failure::unsupported, "unsupported reference trace budget");
     }
+    if (profile.overlap_quantum == 0 || profile.overlap_quantum > 16 || profile.overlap_variant > 7 ||
+        (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0))) {
+        throw Error(Failure::unsupported, "unsupported overlap fixture variation");
+    }
     nvr::LoadLimits load_limits;
     load_limits.max_image_bytes = max_image;
     auto image = nvr::load(bytes, load_limits);
@@ -55,6 +59,15 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
                          "NVM reference trace profile: clock-v1 FIFO tier0 quantum16 tasks16 steps=");
     hash.update(std::to_string(profile.max_steps));
     hash.update("\n");
+    // The default profile retains its original manifest domain. Bind
+    // every non-default scheduling or input choice before hashing the image.
+    if (overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0)) {
+        hash.update("variant=");
+        hash.update(std::to_string(profile.overlap_variant));
+        hash.update(";quantum=");
+        hash.update(std::to_string(profile.overlap_quantum));
+        hash.update("\n");
+    }
     hash.update(bytes);
     return hash.finish();
 }
@@ -224,14 +237,20 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
     SchedulerObserver observer;
     auto run_limits = limits(profile);
     run_limits.max_pending_requests = 2;
-    run_limits.task_quantum = 1;
+    run_limits.task_quantum = profile.overlap_quantum;
     run_limits.jit = jit::Mode::Off;
     run_limits.observer = &observer;
     run_limits.scalar_pair_evidence = pairs;
     std::vector<std::uint8_t> modes;
     for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
     run_limits.host_modes = &modes;
-    Execution run(image, std::span<const std::string>{}, run_limits);
+    const std::array<std::string, 3> arguments{
+        profile.overlap_variant & 1U ? "1" : "0",
+        profile.overlap_variant & 2U ? "1" : "0",
+        profile.overlap_variant & 4U ? "1" : "0",
+    };
+    const auto args = std::span(arguments).first(profile.overlap_variant ? arguments.size() : 0);
+    Execution run(image, args, run_limits);
     std::array<Sleep, 2> sleeps{};
     unsigned submitted = 0, delivered = 0;
     std::uint64_t sequence = 0;

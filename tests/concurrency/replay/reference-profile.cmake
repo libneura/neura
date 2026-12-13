@@ -13,3 +13,12 @@ foreach(fixture IN ITEMS reference-clock reference-sleep)
 endforeach()
 execute_process(COMMAND "${REPLAY_TEST}" ${images}
     WORKING_DIRECTORY "${TEST_DIR}" TIMEOUT 30 COMMAND_ERROR_IS_FATAL ANY)
+
+# The normal CTest lane checks each profile repeatedly. Dedicated runs may
+# raise repetition count (up to the test binary's explicit cap) without
+# renaming this evidence to the general-parallel qualification corpus.
+if(NOT DEFINED CORPUS_REPEATS)
+    set(CORPUS_REPEATS 4)
+endif()
+execute_process(COMMAND "${REPLAY_TEST}" ${images} "${CORPUS_REPEATS}"
+    WORKING_DIRECTORY "${TEST_DIR}" TIMEOUT 90 COMMAND_ERROR_IS_FATAL ANY)

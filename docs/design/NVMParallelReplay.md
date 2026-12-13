@@ -357,3 +357,33 @@ the same run accounting and two Cancelled results on a one-caller,
 workerless replay of the scalar-worker recording. This connects speculative
 multicore computation to the reference host protocol. It does not replay
 an arbitrary schedule of shared tasks or qualify M6.
+
+### Bounded installed-SDK corpus
+
+The installed-SDK `reference-profile.cmake` runner compiles the actual
+Neura source fixture and exercises 32 configurations: quanta 1, 2, 3 and
+7, crossed with eight deterministic input variants. Each child chooses
+between two arithmetic checksums and virtual sleep payloads. The scope
+deadline is 5 ms or 17 ms after the zero virtual epoch. Both sleeps must
+still be pending when the scheduler reaches it. The fixture arguments and
+quantum are bound in the manifest; replay explicitly rejects either
+changing. No new record kind or encoding is required.
+
+Test configurations each establish a serial capture, then require four
+scalar-worker captures and workerless replays by default. Every repetition
+must have both worker candidates committed for at least one actual pair,
+both worker threads joined, matched scheduler event counts and digests,
+and byte-for-byte host intent and outcome agreement. The runner enforces
+32 distinct archives, both deadline values, all three sleep durations,
+and distinct cancellation tick pairs. It reports executed captures,
+replays, worker starts/joins, pair commits, logical events and complete
+virtual cancellation lifecycles separately. There is no live provider
+dispatch path.
+
+Pass `-DCORPUS_REPEATS=32` to the same CMake runner for 1,024 recorded
+and replayed runs; the test caps repetitions at 64. Repeating known cases
+does not increase the number of configurations or qualify the 1,000-run
+M6 gate. This corpus uses conservative reference ordering and native
+scalar lookahead with one workerless replay target. General parallel
+scheduling, multi-worker replay, real provider virtualization, and
+persistent service state are not qualified.

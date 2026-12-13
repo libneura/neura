@@ -3,6 +3,7 @@
 // Link with neura_nvm and neura_hash. No live provider.
 #include "nvm/parallel_trace_reference.hpp"
 #include "nvr/format.hpp"
+#include "util/sha256.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,8 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <set>
+#include <charconv>
 
 namespace trace = neura::nvm::parallel_trace;
 namespace ref = trace::reference;
@@ -96,8 +99,126 @@ void check_overlap(const char* path) {
               << cancels << " cancellation notices, status " << recorded.report.outcome << '\n';
 }
 
+void check_overlap_corpus(const char* path, unsigned repeats) {
+    const auto image = read_image(path);
+    constexpr unsigned variants = 8;
+    constexpr std::array<unsigned, 4> quanta{1, 2, 3, 7};
+    unsigned captures = 0, replayed = 0, joined_workers = 0, evaluated_pairs = 0, committed_pairs = 0;
+    unsigned deadlines = 0, notices = 0, completions = 0;
+    std::uint64_t logical_events = 0;
+    std::set<trace::Manifest> shapes, archive_digests;
+    std::set<std::uint64_t> deadline_values, sleep_inputs;
+    std::set<std::pair<std::uint64_t, std::uint64_t>> cancel_tick_order;
+    for (const auto quantum : quanta) {
+        for (unsigned variant = 0; variant < variants; ++variant) {
+            const ref::Profile profile{100'000, 9, quantum, variant};
+            const auto serial = ref::record_overlap(image, profile);
+            trace::Manifest manifest;
+            std::copy_n(serial.bytes.begin() + 8, manifest.size(), manifest.begin());
+            const auto archive = trace::decode(serial.bytes, manifest, profile.max_events);
+            std::array<std::uint64_t, 2> cancel_ticks{};
+            unsigned cancel_count = 0, deadline_count = 0, answer_count = 0;
+            for (const auto& event : archive.events) {
+                const auto& op = event.operation;
+                if (op.kind == trace::Kind::shared && op.site == 3) {
+                    deadline_values.insert(op.result);
+                    ++deadline_count;
+                }
+                if (op.kind == trace::Kind::intent && op.site == 2) sleep_inputs.insert(op.input);
+                if (op.kind == trace::Kind::resolve && op.site == 2) cancel_ticks.at(cancel_count++) = op.input;
+                if (op.kind == trace::Kind::answer && op.site == 2) {
+                    check(op.result == 15, "invalid sleep cancellation code");
+                    ++answer_count;
+                }
+            }
+            check(cancel_count == 2 && answer_count == 2 && deadline_count == 1 && archive.events.size() == 9,
+                  "wrong virtual deadline, cancellation or completion count");
+            cancel_tick_order.emplace(cancel_ticks[0], cancel_ticks[1]);
+            neura::util::Sha256 digest;
+            digest.update(serial.bytes);
+            archive_digests.insert(digest.finish());
+            try {
+                for (unsigned repetition = 0; repetition < repeats; ++repetition) {
+                    const auto actual = ref::record_overlap_scalar_pairs(image, profile);
+                    const auto replay = ref::replay_overlap(image, profile, actual.capture.bytes);
+                    check(actual.capture.bytes == serial.bytes && serial.report == actual.capture.report &&
+                          replay == serial.report, "workerless replay or observable semantics changed");
+                    check(replay.outcome == 11 && replay.peak_pending == 2 && replay.requests == 3,
+                          "both cancelled child results reach the application");
+                    check(actual.committed_both > 0 && actual.workers_started == 2 && actual.workers_stopped == 2,
+                          "a required corpus case fell back to serial");
+                    shapes.insert(replay.scheduler_digest);
+                    evaluated_pairs += actual.pairs;
+                    committed_pairs += actual.committed_both;
+                    joined_workers += actual.workers_started;
+                    logical_events += replay.scheduler_events;
+                    deadlines += deadline_count;
+                    notices += cancel_count;
+                    completions += answer_count;
+                    ++captures;
+                    ++replayed;
+                }
+            } catch (const std::exception& error) {
+                throw std::runtime_error("corpus quantum=" + std::to_string(quantum) + ", variant=" +
+                                         std::to_string(variant) + ": " + error.what());
+            }
+
+            // Quantum and input fixture choices are profile identity, not
+            // arbitrary extra run/replay configuration.
+            auto wrong = profile;
+            wrong.overlap_variant ^= 1U;
+            try {
+                (void)ref::replay_overlap(image, wrong, serial.bytes);
+                check(false, "wrong fixture variant was accepted");
+            } catch (const trace::InvalidCapture&) {}
+            wrong = profile;
+            wrong.overlap_quantum = quantum == 1 ? 2 : 1;
+            try {
+                (void)ref::replay_overlap(image, wrong, serial.bytes);
+                check(false, "wrong scheduler quantum was accepted");
+            } catch (const trace::InvalidCapture&) {}
+        }
+    }
+    const auto configs = quanta.size() * variants;
+    check(captures == configs * repeats && captures == replayed && archive_digests.size() == configs &&
+          committed_pairs >= captures && joined_workers == 2 * captures && notices == 2 * captures,
+          "partial corpus qualification counters");
+    check(shapes.size() > 1 && deadline_values == std::set<std::uint64_t>{5'000'000, 17'000'000} &&
+          sleep_inputs == std::set<std::uint64_t>{3'000'000'000, 7'000'000'000, 9'000'000'000} &&
+          cancel_tick_order.size() > 1, "required timing/ordering diversity not exercised");
+    std::cout << "internal_scalar_replay_corpus"
+              << " configurations=" << configs
+              << " quanta=" << quanta.size()
+              << " input_variants=" << variants
+              << " repeats_per_configuration=" << repeats
+              << " captures=" << captures
+              << " workerless_replays=" << replayed
+              << " worker_starts_and_joins=" << joined_workers
+              << " evaluated_pairs=" << evaluated_pairs
+              << " both_committed_pairs=" << committed_pairs
+              << " logical_events=" << logical_events
+              << " distinct_event_digests=" << shapes.size()
+              << " distinct_archives=" << archive_digests.size()
+              << " virtual_deadlines=" << deadlines
+              << " distinct_deadline_values=" << deadline_values.size()
+              << " distinct_sleep_inputs=" << sleep_inputs.size()
+              << " cancellation_notices=" << notices
+              << " cancellation_outcomes=" << completions
+              << " distinct_cancel_tick_pairs=" << cancel_tick_order.size()
+              << " live_provider_dispatches=0 general_parallel_qualification=not_run\n";
+}
+
 int main(int argc, char** argv) {
-    check(argc == 2 || argc == 3, "pass the compiled scoped clock and optional sleep fixtures");
+    check(argc >= 2 && argc <= 4, "pass scoped clock, optional sleep and optional corpus repetitions");
+    if (argc == 4) {
+        unsigned repeats = 0;
+        const std::string_view argument(argv[3]);
+        const auto parsed = std::from_chars(argument.data(), argument.data() + argument.size(), repeats);
+        check(parsed.ec == std::errc{} && parsed.ptr == argument.data() + argument.size() &&
+              repeats >= 1 && repeats <= 64, "corpus repetitions must be between 1 and 64");
+        check_overlap_corpus(argv[2], repeats);
+        return 0;
+    }
     const auto bytes = read_image(argv[1]);
     check(!bytes.empty(), "fixture image");
     const ref::Profile profile{100'000, 6};

@@ -12,6 +12,9 @@ namespace neura::nvm::parallel_trace::reference {
 struct Profile {
     std::uint64_t max_steps = 100'000;
     std::size_t max_events = 64;
+    // Bounded overlap-fixture variation; synchronous observations require defaults.
+    unsigned overlap_quantum = 1;
+    unsigned overlap_variant = 0;
 };
 
 struct Report {

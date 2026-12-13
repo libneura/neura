@@ -1723,6 +1723,20 @@ if(BUILD_TESTING AND NEURA_SDK)
             neura_target_defaults(neura_worker_mux_loop_tests)
             add_test(NAME server-worker-mux-loop COMMAND neura_worker_mux_loop_tests)
             set_tests_properties(server-worker-mux-loop PROPERTIES TIMEOUT 30)
+
+            add_executable(neura_service_replay_tests src/server/service_replay.cpp
+                src/nvm/parallel_trace.cpp tests/server/service_replay_tests.cpp)
+            target_link_libraries(neura_service_replay_tests PRIVATE neura_server_worker
+                neura_nvm neura_hash Threads::Threads)
+            target_include_directories(neura_service_replay_tests PRIVATE src)
+            neura_target_defaults(neura_service_replay_tests)
+            add_test(NAME server-mux-service-replay COMMAND ${CMAKE_COMMAND}
+                "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DREPLAY_TEST=$<TARGET_FILE:neura_service_replay_tests>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
+                "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/server-mux-service-replay"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/service_replay.cmake")
+            set_tests_properties(server-mux-service-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
         endif()
 
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
@@ -3850,7 +3864,7 @@ if(BUILD_TESTING)
         nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring nvm-stepped-host-reactor
         server-request-dispatcher server-runner-diagnostics server-request-execution
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
-        server-worker-mux-loop server-mux-bodyless-app
+        server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit
         nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract

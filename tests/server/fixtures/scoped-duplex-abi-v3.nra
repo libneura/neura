@@ -1,0 +1,10 @@
+// Private SDK test overlay only; never copied into the installed SDK.
+export let ScopedDuplex = module (
+    export const Assigned = enum (Ok((uint64, string, List<uint8>)), Error(uint32));
+    export const Done = enum (Ok, Error(uint32));
+    export let receive = func() -> Assigned host("neura.service.scoped.duplex.receive", 3);
+    export let permit = func(ticket: uint64) -> Done host("neura.service.scoped.duplex.permit", 3);
+    export let open = func(ticket: uint64, status: uint32) -> Done host("neura.service.scoped.duplex.open", 3);
+    export let chunk = func(ticket: uint64, body: string) -> Done host("neura.service.scoped.duplex.chunk", 3);
+    export let close = func(ticket: uint64) -> Done host("neura.service.scoped.duplex.close", 3);
+);

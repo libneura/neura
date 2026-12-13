@@ -5,6 +5,8 @@
 #include "server/http_connection.hpp"
 #include "server/prepared_mux_worker.hpp"
 
+#include <array>
+
 namespace neura::server {
 
 class PreparedScopedStreamImage {
@@ -32,6 +34,7 @@ public:
     // Separately authenticated relative-clock role. Startup includes the
     // initial bounded handshake; only an explicit owner renews it.
     static std::unique_ptr<PreparedScopedStreamSupervisor> prepare_leased(const PreparedScopedStreamImage&);
+    static std::unique_ptr<PreparedScopedStreamSupervisor> prepare_duplex(const PreparedScopedStreamImage&);
     bool renew_lifecycle(Clock::time_point until);
     // Replaces only the bounded scoped execution sub-ceiling. This cannot
     // charge an idle token into an active HTTP request or reset lifetime usage.
@@ -44,6 +47,24 @@ public:
     // actual peer, Host, parser limits and plain loopback listener policy.
     Result serve_loopback(const http::RequestHead&, http::ResponseWriter&, std::string_view peer,
                           Clock::time_point deadline, const std::function<bool()>& disconnected = {});
+    // Private V3 staged known-length input plus existing scoped output.
+    // The actual HTTP/1 connection owner supplies a wakeable body source.
+    Result serve_duplex_loopback(const http::RequestHead&, http::RequestBody&, http::ResponseWriter&,
+                                 std::string_view peer, Clock::time_point deadline,
+                                 const std::function<bool()>& disconnected = {});
+    struct DuplexSnapshot {
+        struct Route {
+            enum class Phase { Free, Queued, Staging, AwaitingVm, Delivered, Retired };
+            std::uint64_t generation = 0; // numeric process-local route, not HTTP identity
+            Phase phase = Phase::Free;
+            std::size_t staged_bytes = 0;
+            bool writer = false;
+        };
+        std::size_t owned, uploading, unconfirmed, confirmed_active, writers;
+        std::size_t confirmed_total, retired_before_vm, lost, staged_bytes, staged_input_peak, chunk_peak;
+        std::array<Route, 2> routes{};
+    };
+    DuplexSnapshot duplex_snapshot() const;
     void begin_drain(Clock::time_point);
     Phase phase() const;
     std::size_t retained_requests() const;
@@ -52,7 +73,7 @@ public:
 
 private:
     PreparedScopedStreamSupervisor(worker::PreparedMuxProcess, Clock::time_point started, Clock::time_point ready_by,
-                                   bool leased);
+                                   bool leased, bool duplex = false);
     struct State;
     std::unique_ptr<State> state_;
 };

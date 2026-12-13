@@ -2633,6 +2633,14 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_prepared_scoped_stream>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-stream-test")
             set_tests_properties(server-prepared-scoped-stream PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+            add_test(NAME server-prepared-scoped-duplex COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --scoped-duplex-v3
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_prepared_scoped_stream>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-duplex-test")
+            set_tests_properties(server-prepared-scoped-duplex PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77)
         endif()
         if(TARGET neura_scoped_stream_loopback AND TARGET neurac)
             add_test(NAME server-scoped-stream-loopback COMMAND "${Python3_EXECUTABLE}"
@@ -4363,7 +4371,7 @@ if(BUILD_TESTING)
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         server-native-app-response-fixture server-versioned-app-root server-initialized-app-seed server-scoped-heap-app
-        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-embedding server-prepared-scoped-replay server-prepared-outbound-stream server-scoped-stream-loopback server-prepared-scoped-stream
+        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-embedding server-prepared-scoped-replay server-prepared-outbound-stream server-scoped-stream-loopback server-prepared-scoped-stream server-prepared-scoped-duplex
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-reference-pair-reservation-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-bounded-replay-qualification nvm-reference-root-audit

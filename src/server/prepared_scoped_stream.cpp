@@ -27,10 +27,10 @@ public:
     using Control = transport::Control;
 
     PreparedScopedStreamRelay(PreparedMuxProcess launched, Clock::time_point started, Clock::time_point ready_by,
-                              bool leased)
+                              bool leased, bool duplex)
         : process_(std::move(launched)), pid(process_.pid()), tokens_(process_.receive_anchors(ready_by)),
           received_(MuxClock::now().value()), admit_until_(started + 4s),
-          leased_(leased), lease_until_(ready_by),
+          leased_(leased), duplex_(duplex), lease_until_(ready_by),
           wire_(process_.release_socket(), PeerRole::Host, transport::limits, 1024, 57),
           signal_(wake_.subscribe().value()), watch_(wake_.watch()) {
         if (!transport::consecutive(tokens_)) throw std::runtime_error("invalid initial scoped stream clock bank");
@@ -98,14 +98,53 @@ public:
         return std::ranges::count_if(slots_, [](const Lane& lane) { return bool(lane.job); });
     }
 
+    bool duplex() const { return duplex_; }
+
+    PreparedScopedStreamSupervisor::DuplexSnapshot duplex_snapshot() {
+        const std::lock_guard lock(owner_);
+        PreparedScopedStreamSupervisor::DuplexSnapshot stats{};
+        stats.confirmed_total = confirmed_total_;
+        stats.retired_before_vm = retired_before_vm_;
+        stats.lost = lost_;
+        stats.staged_input_peak = staged_input_peak_;
+        stats.chunk_peak = chunk_peak_;
+        using Route = PreparedScopedStreamSupervisor::DuplexSnapshot::Route;
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            const auto& lane = slots_[i];
+            if (!lane.job) continue;
+            auto& route = stats.routes.at(i);
+            route.generation = lane.generation;
+            ++stats.owned;
+            route.writer = bool(lane.job->writer);
+            if (route.writer) ++stats.writers;
+            if (lane.job->upload && !lane.job->cancelled && !lane.sent_end) {
+                route.staged_bytes = lane.body_sent + lane.job->upload->chunk.size();
+                stats.staged_bytes += route.staged_bytes;
+            }
+            if (lane.job->done) route.phase = Route::Phase::Retired;
+            else if (lane.admission) {
+                route.phase = Route::Phase::Delivered;
+                ++stats.confirmed_active;
+            } else if (lane.input_committed) {
+                route.phase = Route::Phase::AwaitingVm;
+                ++stats.unconfirmed;
+            } else {
+                route.phase = lane.key ? Route::Phase::Staging : Route::Phase::Queued;
+                ++stats.uploading;
+            }
+        }
+        return stats;
+    }
+
     Phase join() {
         if (reactor_.joinable()) reactor_.join();
         return phase();
     }
 
     Result serve(nvm::ServerRequest request, http::ResponseWriter& writer, Clock::time_point deadline,
-                 const std::function<bool()>& disconnected) {
-        auto job = admit(std::move(request), deadline);
+                 const std::function<bool()>& disconnected, http::RequestBody* input = nullptr, std::size_t expected = 0) {
+        if (disconnected && disconnected()) return Result::Truncated;
+        auto job = admit(std::move(request), deadline, expected);
         if (!job) {
             if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
             return Result::Unavailable;
@@ -114,9 +153,16 @@ public:
             PreparedScopedStreamRelay& relay;
             std::shared_ptr<Job> job;
             http::ResponseWriter& writer;
-            ~Leave() { writer.on_cancel({}); relay.cancel(job, /*detach=*/true); }
-        } leave{*this, job, writer};
+            http::RequestBody* input;
+            ~Leave() {
+                if (input) input->wake_on(http::no_wake);
+                writer.on_cancel({});
+                relay.cancel(job, /*detach=*/true);
+            }
+        } leave{*this, job, writer, input};
         writer.on_cancel([this, job] { cancel(job, false); });
+        if (input) input->wake_on(job->upload->notice.watch().descriptor());
+        UploadCursor cursor{};
         bool claimed = false, started = false;
         while (Clock::now() < deadline) {
             if (disconnected && disconnected()) { cancel(job, false); return Result::Truncated; }
@@ -133,6 +179,15 @@ public:
                 if (started) return stream && stream->terminal() == Lease::Terminal::Complete ? Result::Complete : Result::Truncated;
                 if (writer.start(static_cast<int>(status), {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
                 return Result::Unavailable;
+            }
+            if (input && !cursor.done) {
+                const auto upload_failure = read_upload(*job, cursor, *input);
+                if (upload_failure) {
+                    cancel(job, false);
+                    if (*upload_failure > 0 && (!disconnected || !disconnected()) &&
+                        writer.start(*upload_failure, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+                    return *upload_failure > 0 ? Result::Unavailable : Result::Truncated;
+                }
             }
             if (stream) {
                 if (!claimed) {
@@ -173,10 +228,27 @@ public:
     const pid_t pid;
 
 private:
+    struct Upload {
+        explicit Upload(std::size_t length) : expected(length), notify(notice.subscribe().value()) {}
+        const std::size_t expected;
+        nvm::ReactorWakeup notice{1};
+        const nvm::ReactorWakeup::Publisher notify;
+        std::optional<std::size_t> grant{};
+        std::vector<std::uint8_t> chunk{};
+        bool complete = false;
+    };
+
+    struct UploadCursor {
+        std::string_view borrowed{};
+        std::size_t consumed = 0;
+        bool done = false;
+    };
+
     struct Job {
         nvm::ServerRequest request;
         Clock::time_point deadline;
         std::shared_ptr<Lease> writer{};
+        std::unique_ptr<Upload> upload{};
         unsigned status = 502;
         bool attached = true, cancelled = false, done = false;
     };
@@ -188,12 +260,79 @@ private:
         std::optional<std::string> chunk{};
         std::vector<std::uint8_t> request{};
         std::optional<MuxDeadline> grant{};
+        std::optional<bounded_ingress::Credit> input_credit{};
+        std::optional<transport::Admission> admission{};
+        std::size_t body_sent = 0;
+        bool credit_returned = false, marker_returned = false, input_committed = false;
         std::uint64_t generation = 0, sequence = 0;
         std::uint32_t calls = 0;
         bool sent_end = false, sent_cancel = false, headed = false, streaming = false;
         bool ended = false, finish_seen = false, done = false, ack_ready = false;
         bool ack_success = false;
     };
+
+    // Connection-owner-only IO. The reactor never borrows from the
+    // parser or writer; it receives only one bounded copy under the exact
+    // granted byte range. This work occurs before any V3 output can begin.
+    std::optional<int> read_upload(Job& job, UploadCursor& cursor, http::RequestBody& body) {
+        auto& upload = *job.upload;
+        std::optional<std::size_t> limit;
+        {
+            const std::lock_guard lock(owner_);
+            if (job.cancelled || job.done) return std::nullopt;
+            limit = std::exchange(upload.grant, {});
+        }
+        if (!limit) return std::nullopt;
+        const auto active = [&] {
+            const std::lock_guard lock(owner_);
+            return !job.cancelled && !job.done && Clock::now() < job.deadline;
+        };
+        const auto drain_notice = [&] {
+            std::array<nvm::ReactorWakeup::Key, 1> events;
+            (void)upload.notice.drain(events);
+        };
+        while (cursor.borrowed.empty()) {
+            const auto piece = body.read();
+            if (piece.status == http::RequestBody::Status::Woken) {
+                drain_notice();
+                if (!active()) return std::nullopt;
+                continue;
+            }
+            if (piece.status != http::RequestBody::Status::Data || piece.data.empty() ||
+                piece.data.size() > upload.expected - cursor.consumed) {
+                if (piece.status == http::RequestBody::Status::Failed) return -1;
+                if (piece.status == http::RequestBody::Status::Rejected) return piece.status_code;
+                if (piece.status == http::RequestBody::Status::TimedOut) return 504;
+                if (piece.status == http::RequestBody::Status::Stalled) return 408;
+                return 400;
+            }
+            cursor.borrowed = piece.data;
+        }
+        const auto amount = std::min(*limit, cursor.borrowed.size());
+        std::vector<std::uint8_t> data(cursor.borrowed.begin(), cursor.borrowed.begin() + amount);
+        cursor.borrowed.remove_prefix(amount);
+        cursor.consumed += amount;
+        cursor.done = cursor.consumed == upload.expected;
+        if (cursor.done) {
+            for (;;) {
+                const auto piece = body.read();
+                if (piece.status == http::RequestBody::Status::End) break;
+                if (piece.status != http::RequestBody::Status::Woken) return -1;
+                drain_notice();
+                if (!active()) return std::nullopt;
+            }
+        }
+        {
+            const std::lock_guard lock(owner_);
+            if (job.cancelled || job.done || Clock::now() >= job.deadline) return std::nullopt;
+            if (!upload.chunk.empty()) throw std::logic_error("duplicate scoped input byte credit");
+            upload.chunk = std::move(data);
+            upload.complete = cursor.done;
+            account_staged();
+            wake();
+        }
+        return std::nullopt;
+    }
 
     struct LeaseStamp {
         Clock::time_point until;
@@ -231,13 +370,14 @@ private:
 
     void wake() { (void)signal_.notify(); }
 
-    std::shared_ptr<Job> admit(nvm::ServerRequest request, Clock::time_point deadline) {
-        auto job = std::make_shared<Job>(Job{std::move(request), deadline});
+    std::shared_ptr<Job> admit(nvm::ServerRequest request, Clock::time_point deadline, std::size_t expected) {
         const std::lock_guard lock(owner_);
         const auto now = Clock::now();
         if (phase_ != Phase::Ready || deadline <= now || now >= active_cutoff() ||
             (leased_ && !committed_lease_) || credit_request_) return {};
         for (auto& lane : slots_) if (!lane.job) {
+            auto job = std::make_shared<Job>(Job{std::move(request), deadline});
+            if (duplex_) job->upload = std::make_unique<Upload>(expected);
             lane.job = job;
             wake();
             return job;
@@ -248,11 +388,19 @@ private:
     void cancel(const std::shared_ptr<Job>& job, bool detach) {
         const std::lock_guard lock(owner_);
         if (detach) job->attached = false;
-        if (!job->done) {
-            job->cancelled = true;
-            if (job->writer) job->writer->disconnect();
-        }
+        if (!job->done) cancel_job(*job);
         wake();
+    }
+
+    static void cancel_job(Job& job) {
+        if (job.cancelled) return;
+        job.cancelled = true;
+        if (job.writer) job.writer->disconnect();
+        if (job.upload) {
+            job.upload->grant.reset();
+            job.upload->chunk.clear();
+            (void)job.upload->notify.notify();
+        }
     }
 
     bool terminal() const { return phase_ == Phase::Graceful || phase_ == Phase::Forced || phase_ == Phase::Lost; }
@@ -265,6 +413,8 @@ private:
         if (lane.key && lane.done && wire_.retire(*lane.key)) {
             lane.key.reset();
             lane.job->done = true;
+            if (duplex_ && !lane.input_committed) ++retired_before_vm_;
+            if (lane.job->upload) (void)lane.job->upload->notify.notify();
             if (lane.job->writer && lane.job->writer->terminal() != Lease::Terminal::Complete) lane.job->writer->disconnect();
         }
         if (lane.job && lane.job->done && !lane.job->attached && !lane.key)
@@ -397,10 +547,34 @@ private:
             lane.chunk.emplace(frame.body.begin(), frame.body.end());
             return true;
         case FrameKind::Call: {
-            const auto msg = transport::decode(frame.body);
+            if (duplex_) {
+                if (const auto authority = bounded_ingress::decode_credit(frame.body)) {
+                    if (lane.input_credit || lane.credit_returned || lane.admission || lane.headed || !job.upload ||
+                        (lane.sent_end && !job.cancelled) || authority->call != lane.calls + 1 ||
+                        lane.body_sent >= job.upload->expected || authority->offset != lane.body_sent ||
+                        authority->maximum != std::min(bounded_ingress::chunk_limit, job.upload->expected - lane.body_sent))
+                        return false;
+                    lane.input_credit = authority;
+                    lane.calls = authority->call;
+                    if (!job.cancelled) job.upload->grant = authority->maximum;
+                    return true;
+                }
+                if (const auto marker = transport::decode_admission(frame.body)) {
+                    if (!lane.input_committed || lane.admission || lane.input_credit || lane.headed || marker->call != lane.calls + 1)
+                        return false;
+                    lane.admission = marker;
+                    lane.calls = marker->call;
+                    ++confirmed_total_;
+                    return true;
+                }
+            }
+            const auto msg = transport::decode(frame.body, duplex_);
             if (!msg || !msg->success || lane.pending || !lane.streaming || msg->call != lane.calls + 1) return false;
             const auto& identity = msg->receipt;
             const auto kind = identity.kind;
+            if (duplex_ && (!lane.admission || !lane.marker_returned || identity.request != lane.admission->request ||
+                           identity.scope != lane.admission->owner))
+                return false;
             if (!lane.prior) {
                 if (kind != Lease::Kind::Open || lane.chunk || lane.ended) return false;
                 job.writer = std::shared_ptr<Lease>(new Lease(identity.request, job.deadline));
@@ -447,13 +621,14 @@ private:
         if (!lane.job || lane.job->done) return false;
         auto& job = *lane.job;
         if (Clock::now() >= job.deadline) {
-            job.cancelled = true;
-            if (job.writer) job.writer->disconnect();
+            cancel_job(job);
         }
         if (!lane.key) {
             if (phase_ != Phase::Ready || job.cancelled || Clock::now() >= active_cutoff()) {
                 job.status = Clock::now() >= job.deadline ? 504 : 503;
                 job.done = true;
+                if (duplex_) ++retired_before_vm_;
+                if (job.upload) (void)job.upload->notify.notify();
                 return true;
             }
             if (control_.key || needs_bank()) return false;
@@ -474,7 +649,12 @@ private:
         }
         if (lane.done) return false;
         if (job.cancelled && !lane.sent_cancel) return lane.sent_cancel = send(*lane.key, lane.sequence, FrameKind::Cancel);
-        if (!lane.sent_end) return lane.sent_end = send(*lane.key, lane.sequence, FrameKind::BodyEnd);
+        if (duplex_) {
+            if (lane.admission && !lane.marker_returned)
+                return lane.marker_returned = send(*lane.key, lane.sequence, FrameKind::Return,
+                                                    transport::encode_admission(*lane.admission));
+            if (lane.input_credit || !lane.sent_end) return next_input(lane, job);
+        } else if (!lane.sent_end) return lane.sent_end = send(*lane.key, lane.sequence, FrameKind::BodyEnd);
         if (!lane.pending) return false;
         auto& writer = *job.writer;
         if (const auto ack = writer.collect()) {
@@ -492,6 +672,47 @@ private:
         lane.pending.reset();
         lane.ack_ready = false;
         return true;
+    }
+
+    void account_staged() {
+        std::size_t staged = 0;
+        for (const auto& row : slots_) if (row.job && !row.job->cancelled && !row.sent_end)
+            staged += row.body_sent + row.job->upload->chunk.size();
+        staged_input_peak_ = std::max(staged_input_peak_, staged);
+    }
+
+    bool next_input(Lane& lane, Job& job) {
+        auto& upload = *job.upload;
+        if (job.cancelled && lane.credit_returned) {
+            lane.input_credit.reset();
+            lane.credit_returned = false;
+        }
+        if (lane.input_credit && !lane.credit_returned && (job.cancelled || !upload.chunk.empty())) {
+            if (!send(*lane.key, lane.sequence, FrameKind::Return, bounded_ingress::encode_credit(*lane.input_credit)))
+                return false;
+            lane.credit_returned = true;
+            if (job.cancelled) { lane.input_credit.reset(); lane.credit_returned = false; }
+            return true;
+        }
+        if (!job.cancelled && lane.input_credit && lane.credit_returned && !upload.chunk.empty()) {
+            if (upload.chunk.size() > lane.input_credit->maximum)
+                throw std::logic_error("scoped duplex body credit overrun");
+            if (!send(*lane.key, lane.sequence, FrameKind::BodyChunk, upload.chunk)) return false;
+            lane.body_sent += upload.chunk.size();
+            chunk_peak_ = std::max(chunk_peak_, upload.chunk.size());
+            upload.chunk.clear();
+            lane.input_credit.reset();
+            lane.credit_returned = false;
+            account_staged();
+            return true;
+        }
+        if (!lane.sent_end && (job.cancelled || (upload.complete && lane.body_sent == upload.expected && !lane.input_credit))) {
+            if (!send(*lane.key, lane.sequence, FrameKind::BodyEnd)) return false;
+            lane.sent_end = true;
+            lane.input_committed = !job.cancelled;
+            return true;
+        }
+        return false;
     }
 
     bool output() {
@@ -585,9 +806,17 @@ private:
         }
         process_.terminate(); // Fail physical assignments only after exact reap.
         const std::lock_guard lock(owner_);
-        for (auto& lane : slots_) if (lane.job && !lane.job->done) {
-            if (lane.job->writer) lane.job->writer->disconnect();
-            lane.job->done = true;
+        for (auto& lane : slots_) {
+            if (lane.job && !lane.job->done) {
+                if (lane.job->writer) lane.job->writer->disconnect();
+                lane.job->done = true;
+                if (duplex_) {
+                    ++lost_;
+                    if (!lane.input_committed) ++retired_before_vm_;
+                    (void)lane.job->upload->notify.notify();
+                }
+            }
+            if (duplex_) lane = Lane{.generation = lane.generation};
         }
         phase_ = outcome;
     }
@@ -595,7 +824,7 @@ private:
     MuxClock::Anchors tokens_;
     std::uint64_t received_;
     const Clock::time_point admit_until_;
-    const bool leased_;
+    const bool leased_, duplex_;
     Clock::time_point lease_until_;
     std::uint64_t committed_lease_ = 0, next_lease_ = 0, last_challenge_ = 0;
     std::optional<LeaseRequest> lease_request_{};
@@ -613,7 +842,8 @@ private:
     Phase phase_ = Phase::Ready;
     std::optional<Clock::time_point> cutoff_{};
     ControlSlot control_{};
-    std::size_t cursor_ = 0, token_ = 0;
+    std::size_t cursor_ = 0, token_ = 0, confirmed_total_ = 0, retired_before_vm_ = 0;
+    std::size_t lost_ = 0, staged_input_peak_ = 0, chunk_peak_ = 0;
     bool drain_ack_ = false, transmit_closed_ = false;
     std::jthread reactor_;
 };
@@ -641,6 +871,15 @@ std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::
     return service;
 }
 
+std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::prepare_duplex(const PreparedScopedStreamImage& image) {
+    const auto started = Clock::now(), ready_by = started + transport::lease_startup;
+    auto service = std::unique_ptr<PreparedScopedStreamSupervisor>(new PreparedScopedStreamSupervisor(
+        PreparedMuxProcess::start_leased_scoped_duplex(image.image_, ready_by), started, ready_by, true, true));
+    if (!service->renew_lifecycle(Clock::now() + transport::lease_window))
+        throw std::runtime_error("leased scoped duplex did not authenticate its initial bounded supervisor lease");
+    return service;
+}
+
 bool PreparedScopedStreamSupervisor::renew_lifecycle(Clock::time_point until) { return state_->renew_lifecycle(until); }
 std::optional<nvm::Execution::ScopedAppCredit> PreparedScopedStreamSupervisor::grant_execution_credit(std::uint64_t steps) {
     return state_->grant_execution_credit(steps);
@@ -648,8 +887,8 @@ std::optional<nvm::Execution::ScopedAppCredit> PreparedScopedStreamSupervisor::g
 
 PreparedScopedStreamSupervisor::PreparedScopedStreamSupervisor(PreparedMuxProcess process, Clock::time_point started,
                                                                Clock::time_point ready_by,
-                                                               bool leased)
-    : state_(std::make_unique<State>(std::move(process), started, ready_by, leased)) {}
+                                                               bool leased, bool duplex)
+    : state_(std::make_unique<State>(std::move(process), started, ready_by, leased, duplex)) {}
 
 PreparedScopedStreamSupervisor::~PreparedScopedStreamSupervisor() = default;
 
@@ -665,12 +904,53 @@ PreparedScopedStreamSupervisor::Result PreparedScopedStreamSupervisor::serve_loo
     request.scheme = "http";
     request.peer = peer;
     for (const auto& header : head.headers) request.headers.emplace_back(header.name, header.value);
-    if (head.framing != http::BodyFraming::None || head.expect_continue ||
+    if (state_->duplex() || head.framing != http::BodyFraming::None || head.expect_continue ||
         !BodylessAppExchange::supported(request, true)) {
         if (writer.start(501, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
         return Result::Unavailable;
     }
     return state_->serve(std::move(request), writer, std::max(now, deadline) - http::host_deadline_margin, disconnected);
+}
+
+PreparedScopedStreamSupervisor::Result PreparedScopedStreamSupervisor::serve_duplex_loopback(
+        const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer, std::string_view peer,
+        Clock::time_point deadline, const std::function<bool()>& disconnected) {
+    const auto now = Clock::now();
+    if (peer != "127.0.0.1" || deadline > now + 4s)
+        throw std::invalid_argument("compiled scoped duplex needs a bounded IPv4 loopback request");
+    // Keep the private wire metadata comfortably below its fixed frame cap
+    // before copying any variable HTTP input or assigning a worker lane.
+    std::size_t budget = 800;
+    const auto charge = [&](std::size_t bytes) {
+        if (bytes > budget) return false;
+        budget -= bytes;
+        return true;
+    };
+    bool fits = charge(head.target.size()) && charge(8 + peer.size());
+    for (const auto& header : head.headers)
+        fits = fits && charge(8) && charge(header.name.size()) && charge(header.value.size());
+    nvm::ServerRequest request;
+    if (fits) {
+        request.method = head.method;
+        request.target = head.target;
+        request.scheme = "http";
+        request.peer = peer;
+        request.body_length = -1;
+        for (const auto& header : head.headers) request.headers.emplace_back(header.name, header.value);
+    }
+    const auto expected = BodylessAppExchange::bounded_ingress_size(request);
+    if (!fits || !state_->duplex() || !expected || head.framing != http::BodyFraming::ContentLength ||
+        head.expect_continue || head.content_length != *expected) {
+        const auto status = !fits ? 431 : head.content_length > ScopedAppRegistry::max_body ? 413 : 501;
+        if (writer.start(status, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+        return Result::Unavailable;
+    }
+    return state_->serve(std::move(request), writer, std::max(now, deadline) - http::host_deadline_margin,
+                         disconnected, &body, *expected);
+}
+
+PreparedScopedStreamSupervisor::DuplexSnapshot PreparedScopedStreamSupervisor::duplex_snapshot() const {
+    return state_->duplex_snapshot();
 }
 
 void PreparedScopedStreamSupervisor::begin_drain(Clock::time_point until) {

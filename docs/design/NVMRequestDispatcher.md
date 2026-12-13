@@ -794,3 +794,42 @@ independent. A denied renewal does not resume a request, roll back state,
 or resurrect a worker. No request deadlines or installed defaults change. This only proves bounded operator-managed
 credit while the leased child still fits its unchanged 2,000,000-step
 lifetime cap.
+
+### Private leased staged-input and scoped-output V3
+
+The distinct sealed V3 role composes known-length input and scoped output
+in one supervised private process. The connection owner may receive a
+body incrementally, in one authenticated credit of at most 64 bytes at a
+time. The fixed body cap is 256 bytes. The child stages the body on that
+transport generation and publishes a typed Receive containing the token,
+target and byte list only after checking the exact complete body. The App
+does not read its body live, and a route cannot produce output before
+complete input. A partial upload can hold one transport lane without
+creating a guest work scope or preventing the other admitted request from
+running.
+
+There are two physical lanes, not two input lanes plus two VM/output
+lanes. From the first granted chunk through the last writer
+acknowledgment the same lane owns the staged input, scope budget and the
+single bounded writer offer. Snapshots expose only route generation and
+numeric state/credit information. A route with incomplete input cannot
+have reached the VM. One with complete input and no authenticated
+admission acknowledgment is explicitly unconfirmed, not presumed to have
+started or never started. A confirmed route reached the exact structured
+Receive and its later writer offers must name that same scope and
+request. The cumulative 2,000,000-step cap, per-scope 4,096-step cap and
+cleanup reserve are unchanged. Process lease renewal cannot extend an
+already admitted request or reset its counters.
+
+The test uses real HTTP sockets and a compiled SDK App. One request
+finishes while the other is still sending input, a partial TCP reset
+retires without guest evaluation, and later work sees the same retained
+state and PID beyond the ten-second finite profile. Old-generation
+upload bytes and credits are rejected on a new route; the actual VM
+confirms fresh input and the matching writer. Forced worker loss after
+an HTTP body prefix truncates output, fails the unrelated partial input
+only after exact reaping, and does not retry or restart the worker.
+Explicit graceful drain admits no new work while an already owned
+upload and response remain eligible to finish. This is staged known-
+length input with scoped output, not full-duplex HTTP, installed
+service support, a scheduler benchmark, or production qualification.

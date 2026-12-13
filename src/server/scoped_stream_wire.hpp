@@ -2,7 +2,9 @@
 
 #ifdef __linux__
 #include "server/prepared_scoped_wire.hpp"
+#include "server/bounded_ingress_wire.hpp"
 #include "server/scoped_stream_lease.hpp"
+#include "server/scoped_stream_profile.hpp"
 
 namespace neura::server::scoped_stream_wire {
 
@@ -14,7 +16,11 @@ inline constexpr std::string_view media = "text/plain; charset=utf-8";
 inline constexpr std::uint32_t open_code = 0x4e535501;
 inline constexpr std::uint32_t chunk_code = 0x4e535502;
 inline constexpr std::uint32_t finish_code = 0x4e535503;
+inline constexpr std::uint32_t admission_code = 0x4e535504;
+inline constexpr std::size_t duplex_call_limit = bounded_ingress::body_limit + Lease::chunks_limit + 3;
 static_assert(lanes <= scoped_wire::app_slots);
+static_assert(lanes == ScopedStreamProfileV2::lanes);
+static_assert(bounded_ingress::body_limit == ScopedAppRegistry::max_body);
 static_assert(MuxClock::anchor_size <= limits.body_bytes);
 
 // Distinct process authority and request-deadline grants share only
@@ -93,11 +99,11 @@ inline std::vector<std::uint8_t> encode(const Message& value) {
     return output;
 }
 
-inline std::optional<Message> decode(std::span<const std::uint8_t> input) {
+inline std::optional<Message> decode(std::span<const std::uint8_t> input, bool duplex = false) {
     if (input.size() != 56) return {};
     const auto call = static_cast<std::uint32_t>(mux::read_le(input.first(4)));
     const auto phase = mux::read_le(input.subspan(4, 4));
-    if (!call || call > Lease::chunks_limit + 2 ||
+    if (!call || call > (duplex ? duplex_call_limit : Lease::chunks_limit + 2) ||
         (phase != open_code && phase != chunk_code && phase != finish_code)) return {};
     const auto domain = mux::read_le(input.subspan(8, 8)), generation = mux::read_le(input.subspan(16, 8));
     const auto slot = static_cast<std::uint32_t>(mux::read_le(input.subspan(24, 4)));
@@ -107,6 +113,35 @@ inline std::optional<Message> decode(std::span<const std::uint8_t> input) {
     return Message{call, {{domain, generation, slot}, {task, scope}, sequence,
                           phase == open_code ? Lease::Kind::Open : phase == chunk_code ? Lease::Kind::Chunk : Lease::Kind::Finish},
                    ok == 1};
+}
+
+struct Admission {
+    std::uint32_t call;
+    ScopedAppRegistry::Key request;
+    ScopedAppRegistry::Origin owner;
+    bool operator==(const Admission&) const = default;
+};
+
+inline std::vector<std::uint8_t> encode_admission(const Admission& marker) {
+    std::vector<std::uint8_t> output;
+    mux::append_le(output, marker.call, 4);
+    mux::append_le(output, admission_code, 4);
+    mux::append_le(output, marker.request.domain, 8);
+    mux::append_le(output, marker.request.generation, 8);
+    mux::append_le(output, marker.request.slot, 4);
+    mux::append_le(output, marker.owner.task, 8);
+    mux::append_le(output, marker.owner.scope, 8);
+    return output;
+}
+
+inline std::optional<Admission> decode_admission(std::span<const std::uint8_t> input) {
+    if (input.size() != 44 || mux::read_le(input.subspan(4, 4)) != admission_code) return {};
+    const auto call = static_cast<std::uint32_t>(mux::read_le(input.first(4)));
+    const auto domain = mux::read_le(input.subspan(8, 8)), generation = mux::read_le(input.subspan(16, 8));
+    const auto slot = static_cast<std::uint32_t>(mux::read_le(input.subspan(24, 4)));
+    const auto task = mux::read_le(input.subspan(28, 8)), scope = mux::read_le(input.subspan(36, 8));
+    if (!call || call > duplex_call_limit || !domain || !generation || slot >= lanes || !task || !scope) return {};
+    return Admission{call, {domain, generation, slot}, {task, scope}};
 }
 
 inline bool bad(MuxIo event) {

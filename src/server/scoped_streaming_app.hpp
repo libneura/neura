@@ -13,8 +13,9 @@ public:
     using Admission = ScopedAppStreams::Admission;
     using Key = ScopedAppRegistry::Key;
 
-    explicit ScopedStreamingAppV2(std::shared_ptr<const nvr::Image> image, bool supervised_credits = false)
-        : profile_(ScopedStreamProfileV2::verify(std::move(image))), modes_(profile_.imports(), 2),
+    explicit ScopedStreamingAppV2(std::shared_ptr<const nvr::Image> image, bool supervised_credits = false, bool duplex = false)
+        : profile_(duplex ? ScopedStreamProfileV2::verify_duplex(std::move(image)) : ScopedStreamProfileV2::verify(std::move(image))),
+          modes_(profile_.imports(), 2),
           vm_(profile_.image(), std::span<const std::string>{}, limits(supervised_credits)),
           routes_(vm_, ScopedStreamProfileV2::lanes), streams_(routes_, profile_) {
         receiving_.reserve(ScopedStreamProfileV2::lanes);
@@ -27,13 +28,14 @@ public:
     bool completed() const { return completed_; }
     bool failed() const { return failed_; }
 
-    std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline) {
+    std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline, std::optional<std::string> body = {}) {
         if (!ready()) return {};
-        return streams_.enqueue(target, deadline);
+        return streams_.enqueue(target, deadline, std::move(body));
     }
 
     std::optional<ScopedStreamLease::Terminal> take(Key key) { return streams_.take(key); }
     bool cancel(Key key) { return streams_.cancel(key); }
+    std::optional<ScopedAppRegistry::Origin> delivered_owner(Key key) const { return routes_.delivered_owner(key); }
 
     std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t credit) {
         if (generation <= credit_generation_ || !credit || credit > nvm::Execution::max_scoped_app_credit) return {};
@@ -113,7 +115,7 @@ private:
         nvm::RunLimits limits;
         limits.jit = jit::Mode::Off;
         limits.tier = 0;
-        limits.tier_check_off = "internal private scoped stream v2";
+        limits.tier_check_off = profile_.duplex() ? "internal private scoped duplex v3" : "internal private scoped stream v2";
         limits.host_scope_tracking = true;
         limits.host_modes = &modes_;
         limits.max_steps = ScopedStreamProfileV2::lifetime_steps;

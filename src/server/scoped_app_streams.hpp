@@ -16,9 +16,11 @@ public:
     using Operation = ScopedStreamProfileV2::Operation;
     struct Admission { Registry::Key key; std::shared_ptr<Lease> writer; };
 
-    std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline) {
+    std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline,
+                                     std::optional<std::string> body = {}) {
         routes_.require_owner();
-        const auto key = routes_.enqueue(target, deadline);
+        if (body.has_value() != profile_.duplex()) return {};
+        const auto key = routes_.enqueue(target, deadline, std::move(body));
         if (!key) return {};
         auto& slot = slots_.at(key->slot);
         if (slot.writer) throw std::logic_error("scoped stream route retained a prior writer");

@@ -73,10 +73,13 @@ public:
         });
     }
 
-    std::optional<Key> enqueue(std::string_view target, Clock::time_point deadline) {
+    static constexpr std::size_t max_body = 256;
+    std::optional<Key> enqueue(std::string_view target, Clock::time_point deadline,
+                               std::optional<std::string> body = {}) {
         require_owner();
         const auto now = sample_now();
-        if (draining_ || vm_.scoped_host_run_failed() || deadline <= now || deadline - now > std::chrono::seconds(5) || target.empty() ||
+        if ((body && (!uses_live_clock() || body->empty() || body->size() > max_body)) ||
+            draining_ || vm_.scoped_host_run_failed() || deadline <= now || deadline - now > std::chrono::seconds(5) || target.empty() ||
             target.size() > max_target || target.front() != '/' || !std::ranges::all_of(target, [](unsigned char c) {
                 return c >= 0x21 && c <= 0x7e && c != '#';
             })) return {};
@@ -85,6 +88,7 @@ public:
             if (slot.state != State::Free || slot.generation == UINT64_MAX) continue;
             const auto order = next_order();
             slot.target = target;
+            slot.body = std::move(body);
             ++slot.generation;
             slot.state = State::Queued;
             slot.order = order;
@@ -92,6 +96,13 @@ public:
             return Key{domain_, slot.generation, index};
         }
         return {};
+    }
+
+    std::optional<Origin> delivered_owner(Key request) const {
+        require_owner();
+        const auto* slot = find(request);
+        if (!slot || slot->state == State::Queued || slot->state == State::Assigned) return {};
+        return slot->owner;
     }
 
     // Only trusted driver code chooses which exact import calls assign,
@@ -172,7 +183,12 @@ public:
             // Stage the bounded host payload first. Mint immediately
             // before retiring this authoritative receipt and delivering
             // it; the scope must already own its allowance if it wakes.
-            completion = nvm::HostCompletion::ok({0, {}, {{slot->order, {}, {}}, {0, slot->target, {}}}});
+            {
+                nvm::HostValue payload{0, {}, {{slot->order, {}, {}}, {0, slot->target, {}}}};
+                if (slot->body) payload.elements.push_back({0, std::move(*slot->body), {}});
+                slot->body.reset();
+                completion = nvm::HostCompletion::ok(std::move(payload));
+            }
             if (!vm_.start_scoped_app_request_budget(receipt.owner.task, receipt.sequence))
                 throw std::runtime_error("scoped App request could not reserve its exact execution allowance");
             slot->state = State::Delivered;
@@ -205,6 +221,7 @@ private:
         } else if (slot->pending) return false;
         slot->stop = reason;
         slot->reply.reset();
+        slot->body.reset();
         return true;
     }
 
@@ -256,6 +273,7 @@ public:
         slot->reply.reset();
         slot->stop.reset();
         std::string{}.swap(slot->target);
+        slot->body.reset();
         slot->state = State::Free;
         return result;
     }
@@ -272,6 +290,7 @@ private:
         std::optional<Result> stop{};
         Clock::time_point deadline{};
         std::string target{};
+        std::optional<std::string> body{};
     };
 
     static constexpr std::size_t max_target = 256, max_reply = 512;

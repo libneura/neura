@@ -27,7 +27,11 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
         std::optional<MuxKey> route{};
         std::optional<ScopedStreamingAppV2::Admission> admitted{};
         std::optional<Write> write{};
-        std::string target{};
+        std::optional<bounded_ingress::Credit> input_credit{};
+        std::optional<transport::Admission> admission{};
+        std::string target{}, body{};
+        std::size_t expected = 0;
+        bool input_sent = false, input_accepted = false, admission_sent = false, admission_notified = false;
         Clock::time_point deadline{};
         std::uint64_t sequence = 0;
         std::uint32_t call = 0;
@@ -46,9 +50,9 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
     };
 
 public:
-    ScopedStreamWorker(int descriptor, std::shared_ptr<const nvr::Image> image, std::size_t count, bool leased = false)
+    ScopedStreamWorker(int descriptor, std::shared_ptr<const nvr::Image> image, std::size_t count, bool leased = false, bool duplex = false)
         : stream_(descriptor, PeerRole::Worker, transport::limits, 1024, 113),
-          leased_(leased), app_(std::move(image), leased) {
+          leased_(leased), duplex_(duplex), app_(std::move(image), leased, duplex) {
         if (count != MuxClock::anchor_count) throw std::invalid_argument("invalid scoped stream anchor capacity");
     }
 
@@ -84,7 +88,14 @@ public:
             if (app_.failed()) return false;
             if (app_.completed() && eof_) return true;
             for (auto& slot : slots_) {
-                if (slot.admitted && !slot.write && !slot.resolved) {
+                if (duplex_ && slot.admitted && !slot.admission_notified) {
+                    if (const auto origin = app_.delivered_owner(slot.admitted->key)) {
+                        slot.admission = transport::Admission{++slot.call, slot.admitted->key, *origin};
+                        slot.admission_notified = true;
+                        progress = true;
+                    }
+                }
+                if (slot.admitted && !slot.write && !slot.admission && !slot.resolved) {
                     if (auto offer = slot.admitted->writer->take()) {
                         if (!slot.admitted->writer->authorize(offer->receipt)) continue;
                         const transport::Message message{++slot.call, offer->receipt, true};
@@ -166,6 +177,13 @@ private:
         return sent == data.size();
     }
 
+    void offer_input(Slot& slot) {
+        if (!duplex_ || slot.cancelled || slot.input_credit || Clock::now() >= slot.deadline ||
+            slot.body.size() >= slot.expected) return;
+        slot.input_credit = bounded_ingress::Credit{++slot.call, static_cast<std::uint32_t>(slot.body.size()),
+            static_cast<std::uint32_t>(std::min(bounded_ingress::chunk_limit, slot.expected - slot.body.size()))};
+    }
+
     bool input(MuxKey key, Frame frame, std::optional<MuxDeadline> grant) {
         if (key.slot == transport::control_slot) {
             auto& slot = control_.transport;
@@ -213,17 +231,38 @@ private:
             const auto before = Clock::now();
             const auto at = MuxClock::now();
             const auto due = at ? MuxClock::anchored_due(anchor_, *at, tokens_, *grant) : std::nullopt;
-            if (!request || !BodylessAppExchange::supported(*request, true) || !due ||
-                (*due > *at && *due - *at > 5'000'000'000ULL)) return false;
+            if (!request || !due || (*due > *at && *due - *at > 5'000'000'000ULL)) return false;
+            if (duplex_) {
+                const auto size = BodylessAppExchange::bounded_ingress_size(*request);
+                if (!size || *size > ScopedAppRegistry::max_body) return false;
+                slot.expected = *size;
+            } else if (!BodylessAppExchange::supported(*request, true)) return false;
             slot.route = key;
             slot.target = request->target;
             slot.deadline = *due > *at ? before + std::chrono::nanoseconds(*due - *at) : before;
+            offer_input(slot);
             return true;
         }
+        case FrameKind::BodyChunk:
+            if (!duplex_ || slot.route != key || slot.body_received || !slot.input_credit || !slot.input_accepted ||
+                frame.body.empty() || frame.body.size() > slot.input_credit->maximum) return false;
+            if (!slot.cancelled && Clock::now() < slot.deadline)
+                slot.body.append(frame.body.begin(), frame.body.end());
+            slot.input_credit.reset();
+            slot.input_sent = slot.input_accepted = false;
+            offer_input(slot);
+            return true;
         case FrameKind::BodyEnd:
             if (slot.route != key || slot.body_received) return false;
             slot.body_received = true;
-            if (!slot.cancelled) slot.admitted = app_.enqueue(slot.target, slot.deadline);
+            if (duplex_) {
+                if (!slot.cancelled && Clock::now() < slot.deadline) {
+                    if (slot.input_credit || slot.body.size() != slot.expected) return false;
+                    slot.admitted = app_.enqueue(slot.target, slot.deadline, std::move(slot.body));
+                }
+                slot.body.clear();
+                if (slot.input_accepted || !slot.input_sent) slot.input_credit.reset();
+            } else if (!slot.cancelled) slot.admitted = app_.enqueue(slot.target, slot.deadline);
             if (slot.admitted && !slot.admitted->writer->claim_writer()) return false;
             if (!slot.admitted) {
                 slot.resolved = true;
@@ -233,11 +272,29 @@ private:
         case FrameKind::Cancel:
             if (slot.route != key || slot.cancelled) return false;
             slot.cancelled = true;
+            if (duplex_) {
+                slot.body.clear();
+                if (!slot.input_sent || slot.input_accepted) slot.input_credit.reset();
+            }
             if (slot.admitted && !slot.resolved) (void)app_.cancel(slot.admitted->key);
             return true;
         case FrameKind::Return: {
-            if (slot.route != key || !slot.admitted || !slot.write || !slot.write->called) return false;
-            const auto ack = transport::decode(frame.body);
+            if (slot.route != key) return false;
+            if (duplex_ && slot.input_credit) {
+                const auto ack = bounded_ingress::decode_credit(frame.body);
+                if (!ack || !slot.input_sent || slot.input_accepted || *ack != *slot.input_credit) return false;
+                slot.input_accepted = true;
+                if (slot.cancelled || slot.body_received) slot.input_credit.reset();
+                return true;
+            }
+            if (duplex_ && slot.admission) {
+                const auto marker = transport::decode_admission(frame.body);
+                if (!marker || !slot.admission_sent || *marker != *slot.admission) return false;
+                slot.admission.reset();
+                return true;
+            }
+            if (!slot.admitted || !slot.write || !slot.write->called) return false;
+            const auto ack = transport::decode(frame.body, duplex_);
             if (!ack || ack->call != slot.write->message.call || ack->receipt != slot.write->message.receipt ||
                 !slot.admitted->writer->complete(ack->receipt, ack->success))
                 return false;
@@ -257,7 +314,18 @@ private:
     }
 
     bool next(Slot& slot) {
-        if (!slot.route || !slot.body_received || slot.done) return false;
+        if (!slot.route || slot.done) return false;
+        if (duplex_ && slot.input_credit) {
+            if (!slot.input_sent && !slot.cancelled && Clock::now() < slot.deadline)
+                return slot.input_sent = deliver(slot, FrameKind::Call, bounded_ingress::encode_credit(*slot.input_credit));
+            return false;
+        }
+        if (!slot.body_received) return false;
+        if (duplex_ && slot.admission) {
+            if (!slot.admission_sent)
+                return slot.admission_sent = deliver(slot, FrameKind::Call, transport::encode_admission(*slot.admission));
+            return false;
+        }
         if (slot.write && !slot.write->called) {
             auto& w = *slot.write;
             if (!w.data_sent) {
@@ -329,7 +397,7 @@ private:
     }
 
     WorkerMuxSocket stream_;
-    const bool leased_;
+    const bool leased_, duplex_;
     ScopedStreamingAppV2 app_;
     nvm::ReactorWakeup wake_{1};
     std::array<Slot, transport::lanes> slots_{};
@@ -343,6 +411,13 @@ private:
 } // namespace
 
 int run_prepared_scoped_stream_child(int argc, char** argv) {
+    if (argc == 6 && std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_duplex_role) {
+        return worker::run_prepared_leased_scoped_duplex(argc, argv, [](
+                   int channel, std::shared_ptr<const nvr::Image> image,
+                   std::size_t count) -> std::unique_ptr<PreparedScopedFixture> {
+            return std::make_unique<ScopedStreamWorker>(channel, std::move(image), count, true, true);
+        });
+    }
     if (argc == 6 && std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_stream_role) {
         return worker::run_prepared_leased_scoped_stream(argc, argv, [](
                    int channel, std::shared_ptr<const nvr::Image> image,

@@ -447,6 +447,8 @@ void fault_after_close(const PreparedScopedStreamImage& image) {
     reaped(child);
 }
 
+#include "prepared_scoped_duplex_fixture.hpp"
+
 ImageDigest digest(const char* file) {
     std::ifstream input(file, std::ios::binary);
     check(bool(input), "missing SDK image");
@@ -647,13 +649,33 @@ int main(int argc, char** argv) {
     try {
         if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
             (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_stream_role ||
-             std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_stream_role)) {
+             std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_stream_role ||
+             std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_duplex_role)) {
             check(refuses([&] { (void)run_prepared_mux_worker(argc, argv); }) &&
                   refuses([&] { (void)run_prepared_stream_supervisor_child(argc, argv); }) &&
                   refuses([&] { (void)run_prepared_reviewed_scoped_app(argc, argv,
                       [](int, ScopedAppProfileV1, std::size_t) -> std::unique_ptr<PreparedScopedFixture> { return nullptr; }); }),
                   "existing role accepted exact new v2 stream child arguments");
             return run_prepared_scoped_stream_child(argc, argv);
+        }
+        if (argc == 5 && std::string_view(argv[1]) == "--verify-scoped-duplex") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            for (int i = 3; i < argc; ++i) {
+                bool refused = false;
+                try { (void)Supervisor::prepare_duplex(PreparedScopedStreamImage::pin(argv[i], digest(argv[i]))); }
+                catch (const std::runtime_error& e) { refused = contains(e.what(), "authenticate"); }
+                check(refused, "bodyless or foreign provider reached private V3 readiness");
+            }
+            const auto approved = PreparedScopedStreamImage::pin(argv[2], digest(argv[2]));
+            bool old_refused = false;
+            try { (void)Supervisor::prepare_leased(approved); }
+            catch (const std::runtime_error& e) { old_refused = contains(e.what(), "authenticate"); }
+            check(old_refused, "leased V2 accepted the new typed scoped body ABI");
+            duplex_end_to_end(approved);
+            duplex_graceful(approved);
+            duplex_stale_frame(argv[2]);
+            std::cout << "private staged V3: same retained heap beyond 10s, slow/reset input, typed output, exact abrupt/drained reap\n";
+            return 0;
         }
         check(argc == 4, "expected actual v2 stream, v1 buffered, and unsupported-provider SDK images");
         if (!PreparedMuxProcess::spawn_supported()) return 77;

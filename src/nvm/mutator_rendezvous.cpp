@@ -3,6 +3,7 @@
 #include <atomic>
 #include <limits>
 #include <stdexcept>
+#include <exception>
 #include <utility>
 
 namespace neura::nvm {
@@ -20,113 +21,124 @@ std::optional<MutatorRendezvous::Epoch> next_epoch() {
 
 } // namespace
 
-MutatorRendezvous::MutatorRendezvous(std::size_t workers) : workers_(workers) {
+MutatorRendezvous::MutatorRendezvous(std::size_t workers) : state_(std::make_shared<SharedState>(workers)) {
     if (workers == 0) throw std::invalid_argument("mutator worker count must be positive");
 }
 
+MutatorRendezvous::~MutatorRendezvous() {
+    stop();
+}
+
 MutatorRendezvous::Collection::Collection(Collection&& other) noexcept
-    : owner_(std::exchange(other.owner_, nullptr)), epoch_(other.epoch_) {}
+    : state_(std::move(other.state_)), epoch_(other.epoch_) {}
 
 MutatorRendezvous::Collection::~Collection() {
-    if (owner_) owner_->release(epoch_);
+    if (state_) MutatorRendezvous::release(*state_, epoch_);
 }
 
 bool MutatorRendezvous::enter(std::size_t index) {
-    std::unique_lock lock(mutex_);
-    auto& worker = workers_.at(index);
+    auto& state = *state_;
+    std::unique_lock lock(state.mutex);
+    auto& worker = state.workers.at(index);
     if (worker.state != WorkerState::Idle) throw std::logic_error("mutator worker already registered");
     const auto self = std::this_thread::get_id();
-    for (const auto& existing : workers_) {
+    for (const auto& existing : state.workers) {
         if (existing.owner == self) throw std::logic_error("thread already owns a mutator worker");
     }
     worker = {WorkerState::Entering, self};
-    changed_.wait(lock, [&] { return phase_ == Phase::Idle || stopped_; });
-    if (stopped_) {
+    state.changed.wait(lock, [&] { return state.phase == Phase::Idle || state.stopped; });
+    if (state.stopped) {
         worker = {};
         return false;
     }
     worker.state = WorkerState::Active;
-    ++active_;
+    ++state.active;
     return true;
 }
 
-MutatorRendezvous::Worker& MutatorRendezvous::owned_active(std::size_t index) {
-    auto& worker = workers_.at(index);
+MutatorRendezvous::Worker& MutatorRendezvous::owned_active(SharedState& state, std::size_t index) {
+    auto& worker = state.workers.at(index);
     if (worker.state != WorkerState::Active || worker.owner != std::this_thread::get_id())
         throw std::logic_error("mutator worker is not active on this thread");
     return worker;
 }
 
 void MutatorRendezvous::leave(std::size_t index) {
-    std::lock_guard lock(mutex_);
-    auto& worker = owned_active(index);
+    auto& state = *state_;
+    std::lock_guard lock(state.mutex);
+    auto& worker = owned_active(state, index);
     worker = {};
-    if (--active_ == 0) changed_.notify_all();
+    if (--state.active == 0) state.changed.notify_all();
 }
 
 bool MutatorRendezvous::poll(std::size_t index) {
-    std::unique_lock lock(mutex_);
-    auto& worker = owned_active(index);
-    if (phase_ == Phase::Idle && !stopped_) return true;
+    auto& state = *state_;
+    std::unique_lock lock(state.mutex);
+    auto& worker = owned_active(state, index);
+    if (state.phase == Phase::Idle && !state.stopped) return true;
     worker.state = WorkerState::AtSafepoint;
-    if (--active_ == 0) changed_.notify_all();
+    if (--state.active == 0) state.changed.notify_all();
     // Even shutdown does not release workers to teardown managed state while
     // the collector holds a lease. stop() cancels only pending collection.
-    changed_.wait(lock, [&] { return phase_ == Phase::Idle; });
-    if (stopped_) {
+    state.changed.wait(lock, [&] { return state.phase == Phase::Idle; });
+    if (state.stopped) {
         worker = {};
         return false;
     }
     worker.state = WorkerState::Active;
-    ++active_;
+    ++state.active;
     return true;
 }
 
 std::optional<MutatorRendezvous::Epoch> MutatorRendezvous::request() {
-    std::lock_guard lock(mutex_);
-    if (stopped_ || phase_ != Phase::Idle) return std::nullopt;
+    auto& state = *state_;
+    std::lock_guard lock(state.mutex);
+    if (state.stopped || state.phase != Phase::Idle) return std::nullopt;
     const auto epoch = next_epoch();
     if (epoch) {
-        epoch_ = *epoch;
-        phase_ = Phase::Pending;
+        state.epoch = *epoch;
+        state.phase = Phase::Pending;
     }
     return epoch;
 }
 
 std::optional<MutatorRendezvous::Collection> MutatorRendezvous::acquire(Epoch epoch) {
-    std::unique_lock lock(mutex_);
-    if (epoch != epoch_ || phase_ != Phase::Pending) return std::nullopt;
+    auto& state = *state_;
+    std::unique_lock lock(state.mutex);
+    if (epoch != state.epoch || state.phase != Phase::Pending) return std::nullopt;
     const auto self = std::this_thread::get_id();
-    for (const auto& worker : workers_) {
+    for (const auto& worker : state.workers) {
         if (worker.state == WorkerState::Active && worker.owner == self)
             throw std::logic_error("active mutator cannot wait as collector");
     }
-    changed_.wait(lock, [&] { return epoch != epoch_ || phase_ != Phase::Pending || active_ == 0; });
-    if (epoch != epoch_ || phase_ != Phase::Pending) return std::nullopt;
-    phase_ = Phase::Collecting;
-    return Collection(*this, epoch);
+    state.changed.wait(lock, [&] { return epoch != state.epoch || state.phase != Phase::Pending || state.active == 0; });
+    if (epoch != state.epoch || state.phase != Phase::Pending) return std::nullopt;
+    state.phase = Phase::Collecting;
+    return Collection(state_, epoch);
 }
 
 bool MutatorRendezvous::cancel(Epoch epoch) {
-    std::lock_guard lock(mutex_);
-    if (phase_ != Phase::Pending || epoch_ != epoch) return false;
-    phase_ = Phase::Idle;
-    changed_.notify_all();
+    auto& state = *state_;
+    std::lock_guard lock(state.mutex);
+    if (state.phase != Phase::Pending || state.epoch != epoch) return false;
+    state.phase = Phase::Idle;
+    state.changed.notify_all();
     return true;
 }
 
 void MutatorRendezvous::stop() {
-    std::lock_guard lock(mutex_);
-    stopped_ = true;
-    if (phase_ == Phase::Pending) phase_ = Phase::Idle;
-    changed_.notify_all();
+    auto& state = *state_;
+    std::lock_guard lock(state.mutex);
+    state.stopped = true;
+    if (state.phase == Phase::Pending) state.phase = Phase::Idle;
+    state.changed.notify_all();
 }
 
-void MutatorRendezvous::release(Epoch epoch) {
-    std::lock_guard lock(mutex_);
-    if (phase_ != Phase::Collecting || epoch != epoch_) std::terminate();
-    phase_ = Phase::Idle;
-    changed_.notify_all();
+void MutatorRendezvous::release(SharedState& state, Epoch epoch) {
+    std::lock_guard lock(state.mutex);
+    if (state.phase != Phase::Collecting || epoch != state.epoch) std::terminate();
+    state.phase = Phase::Idle;
+    state.changed.notify_all();
 }
 
 } // namespace neura::nvm

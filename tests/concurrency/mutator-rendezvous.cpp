@@ -120,6 +120,42 @@ void shutdown_does_not_revoke_lease() {
     mutator.join();
 }
 
+void moved_collection_outlives_wrapper() {
+    auto world = std::make_unique<MutatorRendezvous>(1);
+    // Publish and park before the collector. No wrapper API call survives
+    // retirement; the caller still owns the published root.
+    CHECK(world->enter(0));
+    int root = 37;
+    world->leave(0);
+    auto acquired = world->acquire(world->request().value());
+    CHECK(acquired);
+    std::latch retired(1);
+    std::thread collector([lease = std::move(*acquired), &retired, &root] {
+        retired.wait();
+        CHECK(root == 37);
+        root = 73;
+        // Final lease release dereferences only stable shared state.
+    });
+    world->stop();
+    world.reset();
+    retired.count_down();
+    collector.join();
+    CHECK(root == 73);
+}
+
+void wrapper_and_lease_release_can_race() {
+    auto world = std::make_unique<MutatorRendezvous>(1);
+    auto acquired = world->acquire(world->request().value());
+    CHECK(acquired);
+    std::latch race(2);
+    std::thread collector([lease = std::move(*acquired), &race] {
+        race.arrive_and_wait();
+    });
+    race.arrive_and_wait();
+    world.reset();
+    collector.join();
+}
+
 void collection_has_one_owner() {
     MutatorRendezvous world(1);
     const auto epoch = world.request().value();
@@ -138,8 +174,10 @@ void collection_has_one_owner() {
 int main() {
     cancelled_and_stale_epochs();
     shutdown_does_not_revoke_lease();
+    moved_collection_outlives_wrapper();
     for (unsigned i = 0; i < 100; ++i) {
         roots_from_safepoint_and_leave();
         collection_has_one_owner();
+        wrapper_and_lease_release_can_race();
     }
 }

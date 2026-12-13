@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -17,9 +18,13 @@ namespace neura::nvm {
 // separate concerns; reactors/providers may not retain or access managed
 // references through this protocol.
 //
-// Fixed worker indices; the caller joins/quiesces every user and releases any
-// collector lease before destruction. This is not integrated into NVM.
+// Fixed worker indices. Before destroying the wrapper, the caller must
+// quiesce/join every entrant, mutator and collector API call. A previously
+// acquired Collection may outlive the wrapper; the caller must still retain
+// the heap and published roots until it is done. This is not integrated into NVM.
 class MutatorRendezvous {
+    struct SharedState;
+
 public:
     using Epoch = std::uint64_t;
 
@@ -33,12 +38,16 @@ public:
 
     private:
         friend class MutatorRendezvous;
-        explicit Collection(MutatorRendezvous& owner, Epoch epoch) : owner_(&owner), epoch_(epoch) {}
-        MutatorRendezvous* owner_;
+        explicit Collection(const std::shared_ptr<SharedState>& state, Epoch epoch)
+            : state_(state), epoch_(epoch) {}
+        std::shared_ptr<SharedState> state_;
         Epoch epoch_;
     };
 
     explicit MutatorRendezvous(std::size_t workers);
+    MutatorRendezvous(const MutatorRendezvous&) = delete;
+    MutatorRendezvous& operator=(const MutatorRendezvous&) = delete;
+    ~MutatorRendezvous();
 
     // Admission waits through collection without counting the worker active.
     // False means shutdown; neither that caller nor a parked worker may mutate.
@@ -70,16 +79,21 @@ private:
     };
     enum class Phase { Idle, Pending, Collecting };
 
-    std::mutex mutex_;
-    std::condition_variable changed_;
-    std::vector<Worker> workers_;
-    std::size_t active_ = 0;
-    Phase phase_ = Phase::Idle;
-    Epoch epoch_ = 0;
-    bool stopped_ = false;
+    struct SharedState {
+        explicit SharedState(std::size_t count) : workers(count) {}
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::vector<Worker> workers;
+        std::size_t active = 0;
+        Phase phase = Phase::Idle;
+        Epoch epoch = 0;
+        bool stopped = false;
+    };
 
-    Worker& owned_active(std::size_t worker);
-    void release(Epoch epoch);
+    const std::shared_ptr<SharedState> state_;
+
+    static Worker& owned_active(SharedState& state, std::size_t worker);
+    static void release(SharedState& state, Epoch epoch);
 };
 
 } // namespace neura::nvm

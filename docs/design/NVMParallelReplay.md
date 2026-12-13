@@ -425,3 +425,37 @@ records, a missing spawn, premature virtual delivery, invalid typed
 envelope fields, insufficient capacity and the wrong profile. No real
 provider is available. This does not integrate a long-lived service
 (NWM2) or qualify general parallel replay.
+
+### Isolated SDK App service adapter
+
+The test-only `server/service_replay` adapter composes the real NWM2
+Assign/BodyEnd codec and stream validation with a fresh bounded
+`RequestExecution` and the installed SDK's bodyless App image. Its
+manifest binds the exact NVR image, protocol-version domain, checked
+request frames (including slot generation and request identity), and
+fixed execution profile. The capture opens and retires one dispatcher
+request scope; this is a serial isolated service context, not a
+long-lived service or a new NVM task scheduling mode.
+
+The allowlist is one request projection, one empty body read, and one
+buffered 200 response intent. Capture uses only the real App provider
+against an in-memory exchange. Replay re-runs the exact image on one
+caller with no provider delegate and no physical response sink. It
+recomputes each typed intent digest, applies bounded archived completion
+values, and verifies the projected request against NWM2 Assign and the
+other two completions against empty success. Response content is
+validated as an intent, not sent; replay does not invoke the in-memory
+exchange's providers either. The adapter reserves capture space before
+effect invocation and does not seal partial captures. The archive is
+not a cryptographic signature and this fixture assumes trusted synthetic
+inputs, not authorization to record real traffic.
+
+The test compiles the existing SDK App fixture and runs two distinct
+NWM2 requests. It verifies isolated application globals, six provider
+boundaries (zero exchange invocations during replay), exact regenerated
+response intent, and rejection of mismatched identity, stream, capture
+capacity, truncation and a typed request projection altered in a valid
+envelope. The adapter does not record socket/worker-process scheduling,
+transport output, deadline/cancel races, streaming bodies, HTTP
+authentication or arbitrary hosts. The live WorkerMuxLoop fixture
+and this replay adapter share contracts, not transport execution.

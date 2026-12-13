@@ -5290,6 +5290,38 @@ let Main = module : program.Entry (
     }
 }
 
+NEURA_TEST(host, callback_argument_collection_keeps_only_references) {
+    auto image = hello_model();
+    auto callback = image.functions[0];
+    callback.parameter_count = 3;
+    callback.frame_types = {2, 3, 3}; // int32, text, text
+    callback.result_type = 3;
+    callback.blocks = {image.functions[0].blocks[1]};
+    callback.blocks[0].exits[0].arguments[0] = {nvr::ValueKind::Slot, 3, 1};
+    image.functions.push_back(std::move(callback));
+    image.callbacks = {{"neura.test.callback", 1, 1}};
+    image = nvr::load(nvr::encode(image));
+
+    nvm::RunLimits limits;
+    // Four cells for "hi" and the entry's argument array, six for the
+    // second callback's two texts. Its last argument forces collection.
+    limits.max_heap_cells = 10;
+    const std::vector<std::string> arguments;
+    nvm::Execution execution(image, arguments, limits);
+    check(execution.advance().kind == nvm::Event::Kind::HostRequest, "the caller waits for the host");
+    const auto answer = [](const nvm::HostRequest&) { return HostCompletion::ok(); };
+    const auto first = execution.invoke_callback("neura.test.callback", 1, {{}, {0, "a"}, {0, "b"}}, answer);
+    check(first && first->bytes == "a", "the first callback returns its first text");
+    // The integer happens to equal a now-dead text handle. Only "c"
+    // should survive while the next text is copied into the heap.
+    const auto number = execution.heap_entry_widths().back().handle;
+    const auto second = execution.invoke_callback("neura.test.callback", 1, {{number, {}}, {0, "c"}, {0, "def"}}, answer);
+    check(second && second->bytes == "c", "the second callback preserves text but not an integer alias");
+    check(execution.collections() > 0, "copying the callback arguments collected");
+    execution.complete(HostCompletion::ok());
+    check(execution.advance().kind == nvm::Event::Kind::Completed, "the caller resumes after both callbacks");
+}
+
 // A host that passes a step budget to invoke_callback limits the callback
 // only: once it returns, the outer run's limit is the one it had before. The
 // budget is exactly the callback's steps, so the outer run's next step would

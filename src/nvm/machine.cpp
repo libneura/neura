@@ -738,8 +738,9 @@ public:
             std::vector<std::uint64_t> temporary_roots;
             auto remaining = limits_.max_heap_cells;
             for (std::size_t i = 0; i < arguments.size(); ++i) {
-                values.push_back(host_to_value(arguments[i], function.frame_types[i], temporary_roots, remaining, 0));
-                temporary_roots.push_back(values.back());
+                const auto parameter = function.frame_types[i];
+                values.push_back(host_to_value(arguments[i], parameter, temporary_roots, remaining, 0));
+                if (nvr::is_reference(type(parameter).kind)) temporary_roots.push_back(values.back());
             }
             pending_.reset();
             push_frame(found->function, values, nvr::absent, 0);

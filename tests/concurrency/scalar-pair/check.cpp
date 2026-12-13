@@ -36,6 +36,13 @@ private:
     std::int64_t now_ = 0;
 };
 
+class AlternatingChooser final : public nvm::ScheduleChooser {
+public:
+    std::size_t choose(std::uint64_t tick, std::size_t count) override {
+        return tick % 3 == 0 ? count - 1 : 0;
+    }
+};
+
 using EventKey = std::tuple<nvm::TaskEvent::Kind, std::uint64_t, std::uint64_t, std::uint64_t, std::string, std::string>;
 class Observer final : public nvm::TaskObserver {
 public:
@@ -55,7 +62,8 @@ struct Observation {
 
 Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_t steps,
                     bool experimental, bool deadline, bool overflow = false, unsigned fail_after = ~0U,
-                    unsigned queued_workers = 0, unsigned probe = 0, bool many = false, bool call_budget = false) {
+                    unsigned queued_workers = 0, unsigned probe = 0, bool many = false, bool call_budget = false,
+                    bool alternate = false) {
     Observation out;
     out.evidence.simulate_startup_failure_after = fail_after;
     out.evidence.queued_workers = queued_workers;
@@ -63,8 +71,10 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.verify_wait_for_result = probe == 1;
     out.evidence.verify_late_result = probe == 2;
     out.evidence.verify_reject_first_transition = probe == 3;
-    out.evidence.exclusive_scalar_lease = probe == 4 || probe == 5;
+    out.evidence.exclusive_scalar_lease = probe >= 4;
     out.evidence.dual_scalar_escrow = probe == 5;
+    out.evidence.overlapping_scalar_escrows = probe >= 6;
+    out.evidence.verify_escrow_overlap = probe == 6;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -77,7 +87,9 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     services.register_all(providers);
     providers.add(console);
     Observer observer;
+    AlternatingChooser chooser;
     nvm::RunLimits limits;
+    if (alternate) limits.chooser = &chooser;
     limits.tier = 0;
     limits.task_quantum = quantum;
     limits.max_steps = steps;
@@ -85,15 +97,16 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     limits.observer = &observer;
     limits.schedule = &out.schedule;
     if (experimental) limits.scalar_pair_evidence = &out.evidence;
-    const std::array<std::string, 4> args{"deadline", "overflow", "many", "call-budget"};
+    const std::array<std::string, 5> args{"deadline", "overflow", "many", "call-budget", "many-with-deadline"};
     out.result = nvm::run(image, nvm::bind(image, providers),
-                          std::span(args).first(call_budget ? 4 : many ? 3 : overflow ? 2 : deadline ? 1 : 0), limits, &clock);
+                          std::span(args).first(call_budget ? 4 : many && deadline ? 5 : many ? 3 : overflow ? 2 : deadline ? 1 : 0),
+                          limits, &clock);
     out.events = std::move(observer.events);
     out.output = sink.contents();
     return out;
 }
 
-nvm::Trace recorded(const nvr::Image& image, nvm::RunLimits limits) {
+nvm::Trace recorded(const nvr::Image& image, nvm::RunLimits limits, std::span<const std::string> args = {}) {
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -105,7 +118,7 @@ nvm::Trace recorded(const nvr::Image& image, nvm::RunLimits limits) {
     nvm::HostRegistry providers;
     services.register_all(providers);
     providers.add(console);
-    return nvm::record(image, nvm::bind(image, providers), {}, limits, &clock);
+    return nvm::record(image, nvm::bind(image, providers), args, limits, &clock);
 }
 
 void legacy_trace(const nvr::Image& image) {
@@ -147,13 +160,15 @@ void same(const Observation& reference, const Observation& candidate) {
     const auto& evidence = candidate.evidence;
     check(evidence.worker_transitions + evidence.rejected_transitions <= evidence.blocks_committed &&
           evidence.worker_writes <= 128 * evidence.worker_transitions, "invalid worker delta accounting");
-    const auto wanted = evidence.exclusive_scalar_lease && !evidence.dual_scalar_escrow ? 1 :
+    const auto wanted = evidence.exclusive_scalar_lease && !evidence.dual_scalar_escrow &&
+        !evidence.overlapping_scalar_escrows ? 1 :
         evidence.queued_workers ? evidence.queued_workers : 2;
     check(evidence.workers_started <= wanted && evidence.workers_started == evidence.workers_stopped &&
           (!evidence.pairs || evidence.workers_started == wanted),
           "run used an unbounded pool or did not join it");
     if (evidence.exclusive_scalar_lease) {
         check(evidence.pairs == 0 && evidence.queued_jobs == 0 &&
+              evidence.escrow_packets_registered == evidence.escrow_packets_unpinned &&
               evidence.leases_issued == evidence.leases_settled && evidence.leases_issued <= 16 &&
               evidence.steps_reserved <= 4 * evidence.leases_issued &&
               evidence.steps_reserved == evidence.steps_retired + evidence.steps_returned &&
@@ -345,6 +360,85 @@ void verify_dual_escrow(const nvr::Image& image) {
               << writes << " scalar writes installed\n";
 }
 
+
+void verify_overlapping_escrows(const nvr::Image& image) {
+    unsigned independent = 0, witnessed = 0, dispatched = 0, retired = 0, refunded = 0, revoked = 0;
+    for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
+        for (bool deadline : {false, true}) {
+            for (auto limit : {50, 120, 150, 151, 170, 1'000'000}) {
+                const auto base = execute(image, quantum, limit, false, deadline, false, ~0U, 0, 0, true);
+                for (unsigned probe : {6, 7}) {
+                    const auto opt = execute(image, quantum, limit, true, deadline, false, ~0U, 0, probe, true);
+                    same(base, opt);
+                    independent += opt.evidence.independent_turns;
+                    witnessed += opt.evidence.overlap_verified;
+                    dispatched += opt.evidence.overlap_frames_dispatched;
+                    retired += opt.evidence.steps_retired;
+                    refunded += opt.evidence.steps_returned;
+                    revoked += opt.evidence.overlap_budget_revocations;
+                    check(opt.evidence.overlap_verified <= opt.evidence.independent_turns &&
+                          opt.evidence.overlap_frames_dispatched <= opt.evidence.leases_issued,
+                          "overlap instrumentation or lease generations were not bounded");
+                }
+            }
+        }
+    }
+    const auto base = execute(image, 1, 1'000'000, false, false, false, ~0U, 0, 0, true);
+    const auto failed = execute(image, 1, 1'000'000, true, false, false, 1, 0, 6, true);
+    same(base, failed);
+    check(failed.evidence.workers_started == 1 && failed.evidence.workers_stopped == 1 &&
+          !failed.evidence.leases_issued, "partial overlap worker startup left an owned frame");
+    unsigned chosen_leases = 0;
+    for (auto quantum : {1, 2, 3, 7}) {
+        for (bool deadline : {false, true}) {
+            const auto reordered = execute(image, quantum, 1'000'000, false, deadline, false, ~0U, 0, 0, true, false, true);
+            const auto chosen = execute(image, quantum, 1'000'000, true, deadline, false, ~0U, 0, 6, true, false, true);
+            same(reordered, chosen);
+            if (chosen.evidence.overlap_verified) chosen_leases += chosen.evidence.overlap_frames_dispatched;
+        }
+    }
+    check(chosen_leases, "non-FIFO chooser did not exercise an actual frame lease");
+    const auto call = execute(image, 1, 1'000'000, false, false, false, ~0U, 0, 0, false, true);
+    same(call, execute(image, 1, 1'000'000, true, false, false, ~0U, 0, 6, false, true));
+    check(independent && witnessed && dispatched && retired && refunded && revoked,
+          "overlap, authoritative retirement, or hard budget revocation was vacuous");
+
+    const std::array<std::string, 3> args{"a", "b", "c"};
+    nvm::RunLimits normal, probe;
+    normal.tier = probe.tier = 0;
+    normal.task_quantum = probe.task_quantum = 1;
+    nvm::ScalarPairEvidence evidence;
+    evidence.exclusive_scalar_lease = evidence.overlapping_scalar_escrows = evidence.verify_escrow_overlap = true;
+    probe.scalar_pair_evidence = &evidence;
+    const auto original = recorded(image, normal, args);
+    const auto leased = recorded(image, probe, args);
+    const auto witnessed_at_record = evidence.overlap_verified;
+    check(nvm::write_trace(original) == nvm::write_trace(leased) && witnessed_at_record &&
+          nvm::replay(image, original, args, probe).matches && nvm::replay(image, leased, args, normal).matches &&
+          evidence.overlap_verified > witnessed_at_record, "overlapping escrows changed reference recording or replay");
+
+    nvm::ScalarPairEvidence paused;
+    paused.exclusive_scalar_lease = paused.overlapping_scalar_escrows = paused.verify_escrow_overlap = true;
+    probe.scalar_pair_evidence = &paused;
+    {
+        nvm::Execution exec(image, args, probe);
+        for (unsigned i = 0; i < 400 && !paused.overlap_verified; ++i) {
+            const auto start = exec.steps();
+            check(!exec.advance_slice(1), "overlap abandonment reached a host effect too early");
+            check(exec.steps() - start <= 1, "scalar escrow overshot an externally visible slice");
+        }
+        check(paused.overlap_verified && paused.leases_issued == 2 && !paused.leases_settled,
+              "test did not pause with two unsettled frame leases");
+        check(exec.dump_tasks(nvm::TaskDumpFormat::Text).find("runnable") != std::string::npos,
+              "paused escrow tasks disappeared from diagnostics");
+    }
+    check(paused.workers_stopped == 2 && paused.leases_issued == paused.leases_settled &&
+          paused.steps_reserved == paused.steps_returned, "paused destruction leaked worker leases or credits");
+    std::cout << independent << " unrelated reference steps, " << witnessed << " two-graph checkpoints, "
+              << dispatched << " later authoritative dispatches, " << retired << " retired steps, "
+              << refunded << " returned credits, " << revoked << " hard-budget revocations\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -358,6 +452,7 @@ int main(int argc, char** argv) {
         verify_queued(image);
         verify_exclusive_lease(image);
         verify_dual_escrow(image);
+        verify_overlapping_escrows(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {

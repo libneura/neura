@@ -131,7 +131,7 @@ public:
 // Bounds a run enforces. Exhaustion traps at the operation that would exceed
 // the bound, before the allocation, frame, or block it would start.
 // Internal evidence for the native Tier 0 scalar-pair experiment. Only the
-// reference dispatcher writes this; both evaluation workers are joined first.
+// reference dispatcher writes this; evaluator workers own detached packets.
 struct ScalarPairEvidence {
     unsigned pairs = 0;
     unsigned commits = 0;
@@ -201,6 +201,14 @@ struct ScalarPairEvidence {
     unsigned escrow_packet_collections = 0;
     unsigned escrow_pairs_with_live_roots = 0;
     unsigned escrow_packet_roots = 0;
+    // Separate native Tier 0 proof: two *other* runnable tasks can remain
+    // leased while the reference authority executes the current task.
+    bool overlapping_scalar_escrows = false;
+    bool verify_escrow_overlap = false;
+    unsigned independent_turns = 0;
+    unsigned overlap_verified = 0;
+    unsigned overlap_frames_dispatched = 0;
+    unsigned overlap_budget_revocations = 0;
 };
 
 struct RunLimits {

@@ -432,7 +432,10 @@ struct ScalarSliceJob {
                                    [target](const auto& block) { return block.block == target; });
     }
 
-    void evaluate() {
+    void evaluate() { evaluate([] {}); }
+
+    template<class FirstGraph>
+    void evaluate(FirstGraph&& first_graph) {
         std::array<bool, max_blocks> visited{};
         while (evaluated < prepared) {
             std::size_t index = 0;
@@ -461,6 +464,7 @@ struct ScalarSliceJob {
             }
             block.failed = evaluate_nodes(*block.graph, block.wires);
             execution_order[evaluated++] = index;
+            if (evaluated == 1) first_graph();
             visited[index] = true;
             if (block.failed) return;
 
@@ -593,10 +597,11 @@ public:
     using Ticket = ParallelWorkers::Task;
     static constexpr std::size_t max_workers = 8;
 
-    explicit QueuedScalarPool(const ScalarPairEvidence& options)
+    explicit QueuedScalarPool(const ScalarPairEvidence& options, bool overlap_probe = false)
         : workers_domain_(options.queued_workers, options.queued_workers),
           count_(options.queued_workers), hold_(options.verify_initial_worker_barrier),
-          late_(options.verify_late_result), wait_(options.verify_wait_for_result) {}
+          late_(options.verify_late_result), wait_(options.verify_wait_for_result),
+          overlap_probe_(overlap_probe) {}
     ~QueuedScalarPool() { stop(); }
 
     bool start(unsigned fail_after) {
@@ -630,6 +635,12 @@ public:
             return ticket;
         }
         return std::nullopt;
+    }
+
+    bool await_first_graphs() {
+        std::unique_lock lock(mutex_);
+        ready_.wait(lock, [&] { return checkpoints_ == count_; });
+        return actual_graphs_ == count_;
     }
 
     void release_initial_wave() {
@@ -706,11 +717,28 @@ private:
                 peak_ = std::max(peak_, ++active_);
                 ready_.notify_all();
                 ready_.wait(lock, [&] {
-                    return stopping_ || (!hold_ && (!slot.force_late || slot.revoked));
+                    return stopping_ || ((!hold_ || overlap_probe_) && (!slot.force_late || slot.revoked));
                 });
                 if (!stopping_ && (!slot.revoked || slot.force_late)) job = slot.job.get();
             }
-            if (job) job->evaluate();
+            if (job) {
+                if (overlap_probe_) {
+                    bool probed = false;
+                    const auto checkpoint = [&](bool graph_ran) {
+                        probed = true;
+                        std::unique_lock lock(mutex_);
+                        if (!hold_) return;
+                        ++checkpoints_;
+                        if (graph_ran) ++actual_graphs_;
+                        ready_.notify_all();
+                        ready_.wait(lock, [&] { return !hold_ || stopping_; });
+                    };
+                    job->evaluate([&] { checkpoint(true); });
+                    if (!probed) checkpoint(false);  // Malformed candidate cannot stall a proof.
+                } else {
+                    job->evaluate();
+                }
+            }
             workers_domain_.complete(worker, *ticket);
             {
                 std::lock_guard lock(mutex_);
@@ -736,6 +764,9 @@ private:
     bool hold_;
     const bool late_;
     const bool wait_;
+    const bool overlap_probe_;
+    unsigned checkpoints_ = 0;
+    unsigned actual_graphs_ = 0;
     bool stopping_ = false;
     unsigned active_ = 0;
     unsigned jobs_ = 0;
@@ -791,6 +822,7 @@ class Execution::State {
     struct ParallelItem;
 #ifndef NEURA_WASM_RUNTIME
     struct ScalarCandidate;
+    struct OverlappingEscrowSlot;
 #endif
 
 public:
@@ -998,8 +1030,10 @@ public:
 #else
             const auto& evidence = *limits_.scalar_pair_evidence;
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
-                (evidence.dual_scalar_escrow && !evidence.exclusive_scalar_lease) ||
                 (evidence.verify_dual_escrow_roots && !evidence.dual_scalar_escrow) ||
+                ((evidence.dual_scalar_escrow || evidence.overlapping_scalar_escrows) && !evidence.exclusive_scalar_lease) ||
+                (evidence.dual_scalar_escrow && evidence.overlapping_scalar_escrows) ||
+                (evidence.verify_escrow_overlap && !evidence.overlapping_scalar_escrows) ||
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
                 ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes) &&
                  !evidence.verify_task_heap_permits) ||
@@ -3665,6 +3699,7 @@ private:
             if (limits_.scalar_pair_evidence->queued_workers != 0) prepare_queued_scalars(position);
             else prepare_scalar_pair(position);
         }
+        if (overlapping_escrows_) restore_dispatched_escrow(scheduler.current, scheduler.ticks + 1);
 #endif
         scheduler.runnable.erase(scheduler.runnable.begin() + static_cast<std::ptrdiff_t>(position));
         scheduler.polls = 0;
@@ -4367,6 +4402,11 @@ private:
 #endif
 
     std::uint64_t start_parallel_item(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
+#ifndef NEURA_WASM_RUNTIME
+        // A nested map admits work from the same run budget. Settle any
+        // detached reservations before its existing clamp is evaluated.
+        if (overlapping_escrows_ && overlapping_escrows_->reserved != 0) stop_overlapping_escrows();
+#endif
         const auto max_steps = static_cast<std::int64_t>(arguments[1]);
         const auto max_cells = static_cast<std::int64_t>(arguments[2]);
         if (max_steps <= 0 || max_cells <= 0) {
@@ -4461,6 +4501,9 @@ private:
     // and totals grow in the same order under any number of workers.
     std::uint64_t finish_parallel_item(std::uint64_t id, std::uint32_t slot_type,
                                        std::span<const std::uint64_t> roots) {
+#ifndef NEURA_WASM_RUNTIME
+        if (overlapping_escrows_ && overlapping_escrows_->reserved != 0) stop_overlapping_escrows();
+#endif
         if (!parallel_) fault(TrapKind::InvalidTaskOperation, "no such parallel item");
 #ifndef NEURA_WASM_RUNTIME
         std::unique_lock lock(parallel_->mutex);
@@ -6383,6 +6426,7 @@ private:
     }
 
     void stop_exclusive_scalar_pool() {
+        if (overlapping_escrows_) stop_overlapping_escrows();
         auto* evidence = limits_.scalar_pair_evidence;
         if (dual_escrow_) {
             if (dual_escrow_->pool) {
@@ -6810,7 +6854,185 @@ private:
         // reference boundaries, with both real stacks back in custody.
         return settle_exclusive_prefix(first, first.job, scratch, allowance, progressed);
     }
+
+    void restore_escrow_frames(OverlappingEscrowSlot& slot) {
+        auto& task = scheduler_->tasks.at(slot.task);
+        auto& suspended = task.continuation.suspended();
+        if (!suspended.empty() || task.state != TaskState::Runnable) std::terminate();
+        suspended = std::move(slot.held);
+        if (slot.roots) unregister_escrow_roots(*slot.roots);
+        slot.roots.reset();
+    }
+
+    void stop_overlapping_escrows() {
+        auto& state = *overlapping_escrows_;
+        auto& observed = *limits_.scalar_pair_evidence;
+        if (state.pool) {
+            state.pool->stop();
+            observed.workers_stopped += state.pool->stops();
+        }
+        for (auto& slot : state.slots) {
+            if (slot.generation == 0) continue;
+            restore_escrow_frames(slot);
+            ++observed.leases_settled;
+            observed.steps_returned += slot.credits;
+        }
+        if (state.ready) {
+            ++observed.leases_settled;
+            observed.steps_returned += static_cast<unsigned>(state.ready->candidate.job.prepared);
+        }
+        overlapping_escrows_.reset();
+        exclusive_scalar_retired_ = true;
+    }
+
+    void restore_dispatched_escrow(std::uint64_t id, std::uint64_t dispatch_tick) {
+        auto& state = *overlapping_escrows_;
+        for (auto& slot : state.slots) {
+            if (slot.task != id || slot.generation == 0) continue;
+            if (!slot.ticket || state.ready || slot.origin_tick >= dispatch_tick ||
+                slot.result->generation != slot.generation || slot.result->candidate.task != id)
+                std::terminate();
+            // This task has already been chosen by the reference scheduler.
+            // Do not substitute a ready worker or skip to a later FIFO entry.
+            std::unique_ptr<ScalarSliceJob> job;
+            try {
+                job = state.pool->claim(*slot.ticket, true);
+            } catch (const std::system_error&) {
+                stop_overlapping_escrows();
+                return;
+            }
+            if (!job) {
+                stop_overlapping_escrows();
+                return;
+            }
+            restore_escrow_frames(slot);
+            state.reserved -= slot.credits;
+            slot.result->candidate.job = std::move(*job);
+            slot.result->candidate.tick = dispatch_tick;
+            state.ready = std::move(slot.result);
+            slot = {};
+            ++limits_.scalar_pair_evidence->overlap_frames_dispatched;
+            return;
+        }
+    }
+
+    std::optional<Event> run_overlapping_escrows(std::vector<std::int64_t>& scratch,
+                                               std::uint64_t allowance, bool& progressed) {
+        constexpr unsigned max_leases = 16, max_attempts = 64;
+        if (exclusive_scalar_retired_ || !scheduler_ || frames_.empty() || steps_ >= limits_.max_steps)
+            return std::nullopt;
+        if (overlapping_escrows_) {
+            auto& state = *overlapping_escrows_;
+            if (auto ready = std::move(state.ready)) {
+                const auto remaining = limits_.max_steps - steps_;
+                if (remaining < state.reserved) std::terminate();
+                return settle_exclusive_prefix(ready->candidate, ready->candidate.job, scratch,
+                                               std::min(allowance, remaining - state.reserved), progressed, true);
+            }
+            if (state.reserved != 0) {
+                state.independent_mark = true;
+                return std::nullopt;
+            }
+        }
+        const auto& runnable = scheduler_->runnable;
+        if (runnable.size() < 2 || exclusive_leases_ == max_leases || exclusive_attempts_ == max_attempts ||
+            limits_.max_steps - steps_ < 3) return std::nullopt;
+        ++exclusive_attempts_;
+        auto& observed = *limits_.scalar_pair_evidence;
+        std::array<std::unique_ptr<DualEscrowReturn>, 2> returned;
+        std::array<std::unique_ptr<ScalarSliceJob>, 2> jobs;
+        std::array<FrameStack*, 2> sources{};
+        std::array<std::optional<EscrowRootKey>, 2> roots;
+        const auto release_unmoved_roots = [&] {
+            for (auto& entry : roots) {
+                if (entry) unregister_escrow_roots(*entry);
+                entry.reset();
+            }
+        };
+        // Leave a nonleased credit for the currently running unrelated task.
+        // Subsequent reference turns may revoke the bounded remaining credits.
+        const auto grant = (limits_.max_steps - steps_ - 1) / 2;
+        try {
+            for (std::size_t i = 0, ready = 0; i < std::min<std::size_t>(runnable.size(), 8) && ready < 2; ++i) {
+                auto& task = scheduler_->tasks.at(runnable[i]);
+                if (task.state != TaskState::Runnable || task.close_on_wake || task.deferred_fault) continue;
+                if (!returned[ready]) returned[ready] = std::make_unique<DualEscrowReturn>();
+                auto& result = *returned[ready];
+                result.candidate = {};
+                auto& frames = task.continuation.suspended();
+                if (!capture_scalar_lease(runnable[i], frames, result.candidate, grant)) continue;
+                sources[ready++] = &frames;
+            }
+            if (!sources[1]) return std::nullopt;
+            if (!overlapping_escrows_) overlapping_escrows_ = std::make_unique<OverlappingEscrowState>();
+            auto& state = *overlapping_escrows_;
+            if (!state.pool) {
+                ScalarPairEvidence options;
+                options.queued_workers = 2;
+                options.verify_wait_for_result = true;
+                options.verify_initial_worker_barrier = observed.verify_escrow_overlap;
+                state.pool_held = options.verify_initial_worker_barrier;
+                state.pool = std::make_unique<QueuedScalarPool>(options, state.pool_held);
+                const auto ok = state.pool->start(observed.simulate_startup_failure_after);
+                observed.workers_started += state.pool->starts();
+                if (!ok) {
+                    stop_overlapping_escrows();
+                    return std::nullopt;
+                }
+            }
+            for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                auto& result = *returned[i];
+                result.generation = ++overlapping_generation_;
+                result.origin_tick = scheduler_->ticks;
+                jobs[i] = std::make_unique<ScalarSliceJob>(std::move(result.candidate.job));
+                roots[i] = register_escrow_roots(result.candidate.task, result.generation, *sources[i]);
+                if (!roots[i]) {
+                    release_unmoved_roots();
+                    return std::nullopt;
+                }
+            }
+            for (std::size_t i = 0; i < state.slots.size(); ++i) {
+                auto& slot = state.slots[i];
+                slot.held = std::move(*sources[i]);
+                slot.task = returned[i]->candidate.task;
+                slot.generation = returned[i]->generation;
+                slot.origin_tick = returned[i]->origin_tick;
+                slot.credits = static_cast<unsigned>(jobs[i]->prepared);
+                slot.roots = std::exchange(roots[i], std::nullopt);
+                slot.result = std::move(returned[i]);
+                ++exclusive_leases_;
+                ++observed.leases_issued;
+                observed.steps_reserved += slot.credits;
+                state.reserved += slot.credits;
+                slot.ticket = state.pool->submit(std::move(jobs[i]));
+                if (!slot.ticket) {
+                    release_unmoved_roots();
+                    stop_overlapping_escrows();
+                    return std::nullopt;
+                }
+            }
+            if (state.pool_held) state.proved_two_graphs = state.pool->await_first_graphs();
+            state.independent_mark = true;
+        } catch (const std::bad_alloc&) {
+            release_unmoved_roots();
+            if (overlapping_escrows_) stop_overlapping_escrows();
+        } catch (const std::system_error&) {
+            release_unmoved_roots();
+            if (overlapping_escrows_) stop_overlapping_escrows();
+        }
+        return std::nullopt;
+    }
+
 #endif
+
+    const FrameStack& visible_suspended_frames([[maybe_unused]] std::uint64_t id, const Task& task) const {
+#ifndef NEURA_WASM_RUNTIME
+        if (overlapping_escrows_)
+            for (const auto& slot : overlapping_escrows_->slots)
+                if (slot.task == id && slot.generation != 0) return slot.held;
+#endif
+        return task.continuation.suspended();
+    }
 
     std::optional<Event> finish_reference_step(std::vector<std::int64_t>& scratch, bool deferred_inputs) {
         const auto& graph = image_.graphs[active_block_->graph];
@@ -6868,6 +7090,19 @@ private:
         return finish_active_step();
     }
 
+    std::optional<Event> reference_step(std::vector<std::int64_t>& scratch) {
+        GraphStep current;
+        if (auto event = begin_step(current)) return event;
+        time_as(TierTimes::Category::Tier0);
+        const auto& graph = image_.graphs[current.graph];
+        if (limits_.graph_device && !graph.nodes.empty()) {
+            GraphJob job{current.graph, current.inputs, lanes(outputs_, current.output_count)};
+            limits_.graph_device->evaluate(std::span{&job, 1});
+            if (job.evaluated) return finish_active_step();
+        }
+        return finish_reference_step(scratch, false);
+    }
+
     std::optional<Event> step(std::vector<std::int64_t>& scratch,
                               [[maybe_unused]] std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max()) {
         if (tier_) return tier_step(scratch);
@@ -6882,23 +7117,37 @@ private:
                 return trap(failure);
             }
             bool progressed = false;
-            const auto event = limits_.scalar_pair_evidence->dual_scalar_escrow
-                ? run_dual_scalar_escrow(scratch, allowance, progressed)
-                : run_exclusive_scalar_lease(scratch, allowance, progressed);
+            const auto& evidence = *limits_.scalar_pair_evidence;
+            const auto event = evidence.overlapping_scalar_escrows
+                ? run_overlapping_escrows(scratch, allowance, progressed)
+                : evidence.dual_scalar_escrow
+                    ? run_dual_scalar_escrow(scratch, allowance, progressed)
+                    : run_exclusive_scalar_lease(scratch, allowance, progressed);
             if (event) return event;
             if (progressed) return std::nullopt;
+            if (overlapping_escrows_ && overlapping_escrows_->reserved != 0 &&
+                limits_.max_steps - steps_ <= overlapping_escrows_->reserved) {
+                ++limits_.scalar_pair_evidence->overlap_budget_revocations;
+                stop_overlapping_escrows();
+            }
+            if (overlapping_escrows_ && overlapping_escrows_->independent_mark) {
+                const auto start = steps_;
+                auto event = reference_step(scratch);
+                if (overlapping_escrows_ && steps_ != start) {
+                    ++limits_.scalar_pair_evidence->independent_turns;
+                    if (overlapping_escrows_->pool_held) {
+                        overlapping_escrows_->pool->release_initial_wave();
+                        overlapping_escrows_->pool_held = false;
+                        if (overlapping_escrows_->proved_two_graphs)
+                            ++limits_.scalar_pair_evidence->overlap_verified;
+                    }
+                    overlapping_escrows_->independent_mark = false;
+                }
+                return event;
+            }
         }
 #endif
-        GraphStep current;
-        if (auto event = begin_step(current)) return event;
-        time_as(TierTimes::Category::Tier0);
-        const auto& graph = image_.graphs[current.graph];
-        if (limits_.graph_device && !graph.nodes.empty()) {
-            GraphJob job{current.graph, current.inputs, lanes(outputs_, current.output_count)};
-            limits_.graph_device->evaluate(std::span{&job, 1});
-            if (job.evaluated) return finish_active_step();
-        }
-        return finish_reference_step(scratch, false);
+        return reference_step(scratch);
     }
 
 #include "tier1_steps.inc"
@@ -7933,9 +8182,16 @@ private:
     // of a block step, to the running task and, under --profile, to the
     // calling function.
     void charge_kernel_steps(std::uint64_t cost) {
-        if (cost > limits_.max_steps - std::min(steps_, limits_.max_steps)) {
+        const auto left = limits_.max_steps - std::min(steps_, limits_.max_steps);
+        if (cost > left) {
             fault(TrapKind::StepLimit, step_limit_detail());
         }
+#ifndef NEURA_WASM_RUNTIME
+        if (overlapping_escrows_ && overlapping_escrows_->reserved > left - cost) {
+            ++limits_.scalar_pair_evidence->overlap_budget_revocations;
+            stop_overlapping_escrows();
+        }
+#endif
         charge_auxiliary_steps(cost);
         tier_steps_.kernel += cost;
     }
@@ -8288,6 +8544,29 @@ private:
     std::unique_ptr<EscrowRootTable> escrow_root_table_;
     std::uint64_t escrow_root_serial_ = 0;
     std::unique_ptr<DualEscrowState> dual_escrow_;
+    struct OverlappingEscrowSlot {
+        // Only the VM authority owns these real frames. Workers see no
+        // frame pointer or managed value, only the detached job.
+        FrameStack held;
+        std::optional<QueuedScalarPool::Ticket> ticket;
+        std::optional<EscrowRootKey> roots;
+        std::unique_ptr<DualEscrowReturn> result;
+        std::uint64_t task = 0;
+        std::uint64_t generation = 0;
+        std::uint64_t origin_tick = 0;
+        unsigned credits = 0;
+    };
+    struct OverlappingEscrowState {
+        std::array<OverlappingEscrowSlot, 2> slots;
+        std::unique_ptr<DualEscrowReturn> ready;
+        std::unique_ptr<QueuedScalarPool> pool;
+        unsigned reserved = 0;
+        bool pool_held = false;
+        bool proved_two_graphs = false;
+        bool independent_mark = false;
+    };
+    std::unique_ptr<OverlappingEscrowState> overlapping_escrows_;
+    std::uint64_t overlapping_generation_ = 0;
     std::unique_ptr<QueuedScalarPool> exclusive_scalar_pool_;
     unsigned exclusive_attempts_ = 0;
     unsigned exclusive_leases_ = 0;
@@ -8704,7 +8983,8 @@ DebugSnapshot Execution::State::debug_snapshot() const {
     if (scheduler_) {
         for (const auto& [id, task] : scheduler_->tasks) {
             if (task.state == TaskState::Finished) continue;
-            const auto& stack = id == scheduler_->current && task.state == TaskState::Running ? frames_ : task.continuation.suspended();
+            const auto& stack = id == scheduler_->current && task.state == TaskState::Running
+                ? frames_ : visible_suspended_frames(id, task);
             snapshot.threads.push_back(DebugThread{id, wait_text(id, task), copy_frames(stack)});
         }
     } else {
@@ -8722,7 +9002,8 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
         if (id != 0) children[task.parent].push_back(id);
     }
     const auto stack_of = [&](std::uint64_t id, const Task& task) -> const FrameStack& {
-        return id == scheduler_->current && task.state == TaskState::Running ? frames_ : task.continuation.suspended();
+        return id == scheduler_->current && task.state == TaskState::Running
+            ? frames_ : visible_suspended_frames(id, task);
     };
     if (format == TaskDumpFormat::Json) {
         const auto quoted = [](const std::string& text) {

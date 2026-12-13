@@ -29,14 +29,14 @@ export let Main = module : program.Entry (
             return program.ExitCode.Ok;
         }
         scope (group) {
-            if (args.length == 1) {
+            if (args.length == 1 || args.length == 5) {
                 let _ = group.cancel_after(durations.of_seconds(1));
             }
             let seed = 7;
             if (args.length == 2) { seed = 2147483647; }
             let a = spawn calculate(seed);
             let b = spawn calculate(31);
-            if (args.length == 3) {
+            if (args.length == 3 || args.length == 5) {
                 for (let i = 0; i < 12; i++) { spawn calculate(i + 70); }
             }
             console.print_line(a.join().to_string());

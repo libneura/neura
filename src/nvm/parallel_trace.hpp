@@ -1,0 +1,119 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace neura::nvm::parallel_trace {
+
+// Experimental internal v5 envelope. No CLI support, scheduler integration,
+// provider dispatch, or semantic replay. A compatible caller supplies stable
+// identities and validates operations before committing.
+enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit };
+enum class State { open, complete, incomplete };
+
+// The caller computes this identity from the canonical execution manifest
+// (image, runtime, libraries and providers, initial state, effective limits,
+// recording policy and ABI). Worker count is provenance, not compatibility.
+using Manifest = std::array<std::uint8_t, 32>;
+
+struct Operation {
+    std::uint64_t task;        // Stable logical ID, not task slot or worker.
+    std::uint64_t site;
+    std::uint64_t occurrence;  // Preserved by the migrating continuation.
+    std::uint64_t object;
+    std::uint64_t input;
+    std::uint64_t result;
+    Kind kind;
+    std::uint8_t phase;
+    bool operator==(const Operation&) const = default;
+};
+
+struct Event {
+    std::uint64_t sequence;    // Depends on every earlier committed event.
+    Operation operation;
+    bool operator==(const Event&) const = default;
+};
+
+struct Capture {
+    Manifest manifest;
+    std::vector<Event> events;
+    std::uint64_t outcome;
+};
+
+class InvalidCapture : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// In-memory only. Limits include outstanding reservations. On saturation,
+// reserve() returns nullopt and the caller may retry outside scheduler locks
+// or irrevocably mark the capture incomplete. Never run unrecorded operations
+// and then present the trace as complete. Tickets must not outlive the journal.
+class Journal {
+public:
+    class Ticket {
+    public:
+        Ticket(Ticket&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+        Ticket& operator=(Ticket&&) = delete;
+        Ticket(const Ticket&) = delete;
+        ~Ticket();
+
+        // Caller already holds run -> affected objects -> affected queues.
+        // This takes only the leaf journal mutex; publish must not acquire
+        // further locks, allocate, block or perform external effects. It
+        // publishes an already prepared transition and returns its record.
+        // A rejected commit never invokes publish.
+        template<typename Publish>
+            requires std::is_nothrow_invocable_r_v<Operation, Publish>
+        bool commit(Publish&& publish) {
+            if (!owner_) return false;
+            auto& journal = *owner_;
+            const std::lock_guard lock(journal.mutex_);
+            owner_ = nullptr;
+            --journal.reserved_;
+            if (journal.state_ != State::open) return false;
+            const auto sequence = journal.committed_;
+            journal.events_[sequence] = {sequence, std::invoke(std::forward<Publish>(publish))};
+            ++journal.committed_;
+            return true;
+        }
+
+    private:
+        friend class Journal;
+        explicit Ticket(Journal& owner) noexcept : owner_(&owner) {}
+        Journal* owner_;
+    };
+
+    Journal(Manifest manifest, std::size_t capacity);
+    std::optional<Ticket> reserve();
+    [[nodiscard]] bool finish(std::uint64_t outcome);
+    void mark_incomplete();
+    [[nodiscard]] State state() const;
+
+    // Call outside scheduler locks. Only completed captures are exportable.
+    [[nodiscard]] std::vector<std::uint8_t> encode() const;
+
+private:
+    Manifest manifest_;
+    std::vector<Event> events_;
+    mutable std::mutex mutex_;
+    std::size_t reserved_ = 0;
+    std::size_t committed_ = 0;
+    std::uint64_t outcome_ = 0;
+    State state_ = State::open;
+};
+
+// Decode bounded, complete, contiguous fixed-size records. This checks the
+// envelope, not the legality of any operation. No services are available here.
+Capture decode(std::span<const std::uint8_t> bytes, const Manifest& expected, std::size_t max_events);
+
+} // namespace neura::nvm::parallel_trace

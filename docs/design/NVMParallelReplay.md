@@ -180,3 +180,38 @@ This is neither a concurrency stress test nor the M6 corpus. Qualification
 requires at least 1,000 varied **real parallel** captures replayed with one
 and the original number of workers, including races, provider failures,
 limits, tiers and persistent state, with no unexplained divergence.
+
+### Internal journal prototype
+
+`src/nvm/parallel_trace.*` implements an in-process, fixed-capacity journal
+and a test-only v5 envelope. This is **not** a public format or an accepted
+input to `neura run --replay`. A manifest identifier is supplied by the
+caller; constructing it from the actual verified runtime configuration and
+allocating stable logical IDs remain integration work.
+
+The caller reserves an entry before taking scheduler locks. It revalidates
+under the run transition, object and queue locks in that order. An accepted
+ticket acquires the leaf journal mutex, publishes an already prepared,
+non-throwing in-memory transition and records it at the next sequence
+number before unlocking. The callback cannot call a provider, perform I/O,
+block or acquire additional locks. Abandoning the ticket rolls back the
+reservation. If capacity is unavailable, retry outside scheduler locks or
+mark the capture incomplete before permitting any operation without a
+reservation. Completion is explicit and cannot race past an unresolved
+ticket. Incomplete captures are not exportable. A complete trace can use
+every entry it reserved; terminal metadata does not need a spare entry.
+
+The bounded envelope has an internal magic/version marker, 32-byte opaque
+manifest identifier, little-endian entry count, fixed-size entries,
+completion marker, scalar terminal outcome and checksum. It rejects
+truncation, corruption, invalid kinds, incompatible manifests, inconsistent
+lengths and noncontiguous sequences. The checksum detects accidental
+corruption only, not tampering. A validated envelope does not establish
+legal execution or authorize repeating an effect. The decoder cannot
+invoke a provider; intent and answer are just records. This prototype does
+not handle variable-sized results, chunk streaming or durability,
+multi-object dependencies, trace redaction, real parallel execution or
+runtime replay eligibility.
+
+Build the standalone test with the command in
+`tests/backend/parallel_trace_tests.cpp`.

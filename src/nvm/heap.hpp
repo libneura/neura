@@ -1772,8 +1772,15 @@ public:
     void push_byte(unsigned char byte) { bytes_.push_back(static_cast<char>(byte)); }
     // The low byte of every element of array or list `source` of `heap`.
     void append_elements(const Heap& heap, Ref source) {
-        const auto count = heap.length(source);
-        bytes_.reserve(detail::add_elements(bytes_.size(), count, bytes_.max_size()));
+        const auto view = heap.elements(source);
+        const auto count = view.length;
+        if (count == 0) return;
+        const auto end = detail::add_elements(bytes_.size(), count, bytes_.max_size());
+        if (view.width == ElementWidth::W1) {
+            bytes_.append(reinterpret_cast<const char*>(view.data), count);
+            return;
+        }
+        bytes_.reserve(end);
         for (std::size_t i = 0; i < count; ++i) {
             bytes_.push_back(static_cast<char>(static_cast<unsigned char>(heap.element(source, i))));
         }

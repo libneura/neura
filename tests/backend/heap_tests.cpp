@@ -437,6 +437,17 @@ NEURA_TEST(heap, builders_create_what_they_hold) {
     const auto t = live(heap, heap.create(std::move(text)));
     check(heap.kind(t) == EntryKind::Bytes && heap.type(t) == 5 && heap.text(t).size() == 7, "bytes entry");
 
+    const std::array<std::uint64_t, 3> narrow_values{0, 0x80, 0xff};
+    const auto narrow = live(heap, heap.create_collection(EntryKind::List, 8, ElementWidth::W1, narrow_values));
+    const auto empty = live(heap, heap.create_collection(EntryKind::Array, 8, ElementWidth::W1, {}));
+    auto narrow_text = Heap::Builder::text(EntryKind::Bytes, 5);
+    narrow_text.append("x");
+    narrow_text.append_elements(heap, empty);
+    narrow_text.append_elements(heap, narrow);
+    check_equal(std::string(narrow_text.bytes()), std::string("x\0\x80\xff", 4), "packed bytes append in order");
+    check(heap.elements(narrow).width == ElementWidth::W1 && heap.version(narrow) == 0,
+          "appending does not widen or mutate the source list");
+
     auto cleared = Heap::Builder::text(EntryKind::Text, 5);
     cleared.append("xyz");
     cleared.clear_bytes();

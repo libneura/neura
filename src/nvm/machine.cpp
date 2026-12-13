@@ -5146,9 +5146,17 @@ private:
             if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
             const auto cells = Heap::text_cells(static_cast<std::size_t>(total));
             ensure_heap_cells(cells, "allocation of ", args);
-            std::vector<std::string_view> parts;
-            parts.reserve(args.size());
-            for (std::size_t i = 0; i < args.size(); ++i) parts.push_back(heap_.text(typed_entry(args[i], types[i].type)));
+            std::array<std::string_view, 8> local;
+            std::vector<std::string_view> extended;
+            std::span<std::string_view> parts;
+            if (args.size() <= local.size()) {
+                parts = std::span(local).first(args.size());
+            } else {
+                extended.resize(args.size());
+                parts = extended;
+            }
+            for (std::size_t i = 0; i < args.size(); ++i)
+                parts[i] = heap_.text(typed_entry(args[i], types[i].type));
             const auto result_type = image_.functions[frames_.back().function].frame_types[exit.result_slot];
             return insert_allocation(heap_.create_text_parts(result_type, static_cast<std::size_t>(total), parts), cells);
         }
@@ -5359,9 +5367,15 @@ private:
             if (!boundary(start) || !boundary(end)) {
                 fault(TrapKind::InvalidText, "text slice endpoints must be on UTF-8 boundaries");
             }
-            // Copied before the allocation, which may collect the source.
+            const auto bytes = source.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start));
+            // If this fits before the next collection, copy straight into
+            // the result. Otherwise keep the original collector roots and
+            // accounting: the source need not survive this exit.
+            const auto cells = Heap::text_cells(bytes.size());
+            if (live_cells_ <= next_collection_ && cells <= next_collection_ - live_cells_)
+                return allocate_text(EntryKind::Text, types[0].type, bytes);
             auto text = Heap::Builder::text(EntryKind::Text, types[0].type);
-            text.append(source.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start)));
+            text.append(bytes);
             return allocate(std::move(text));
         }
         case nvr::StateOp::TextFromUtf8: {

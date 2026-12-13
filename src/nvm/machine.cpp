@@ -1420,7 +1420,8 @@ public:
                 std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
                 limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
                 limits_.reference_pair_reservation || limits_.background_heap_release ||
-                limits_.verify_background_mark || limits_.host_scope_tracking || limits_.scoped_app_request_steps)
+                limits_.verify_background_mark || limits_.verify_concurrent_object_mark || limits_.observable_stream ||
+                limits_.host_scope_tracking || limits_.scoped_app_request_steps || limits_.scoped_app_credit_lanes)
                 throw std::invalid_argument("prepared spawn proof requires an isolated tier-0 task run");
 #endif
         }

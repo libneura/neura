@@ -1234,6 +1234,17 @@ void verify_prepared_spawn(const nvr::Image& compiled, const nvr::Image& managed
     check(proof.scalar_refusals == 16 && !proof.prepared && !proof.committed,
           "managed channel operands entered the scalar Spawn preparation");
 
+    auto incompatible = opt;
+    incompatible.verify_concurrent_object_mark = true;
+    proof = {};
+    bool refused_mixed = false;
+    try { (void)execute(compiled, incompatible); }
+    catch (const std::invalid_argument& error) {
+        refused_mixed = std::string_view(error.what()) == "prepared spawn proof requires an isolated tier-0 task run";
+    }
+    check(refused_mixed && !proof.prepared && !proof.committed,
+          "prepared Spawn mixed with concurrent GC shadow verification");
+
     plain.max_tasks = opt.max_tasks = 1;
     proof = {};
     const auto cap_plain = execute(compiled, plain), cap_prepared = execute(compiled, opt);

@@ -471,7 +471,7 @@ struct ScalarSliceJob {
                 std::array<std::uint64_t, WorkerArrayArena::max_cells> words;
                 for (std::size_t word = 0; word < build.size; ++word) {
                     const auto value = read(build.words[word], block);
-                    if (!value) return;
+                    if (!value) return false;
                     words[word] = *value;
                 }
                 try {
@@ -480,7 +480,7 @@ struct ScalarSliceJob {
                     // Optional staging must not become a language-level failure.
                 }
                 execution_order[evaluated++] = index;
-                return;
+                return false;
             }
             if (block.copied_read) {
                 auto& array = *block.copied_read;

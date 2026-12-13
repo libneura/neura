@@ -155,3 +155,76 @@ acknowledgement while borrowing the heap, or a stale epoch. It is an
 executable specification of the handoff, not VM, memory-ordering or
 production-GC evidence. Detached scalar proposals and worker-local array
 parcels likewise do not establish general shared-heap execution.
+
+### Read-only entry cut for the first two live workers
+
+Use this narrower gate before the restartable allocation step above. It tests
+actual interpreted scratch/frame ownership and the shared `Heap` access
+boundary without permitting a write. Two units of detached scalar arithmetic
+or a worker reading a copied array do not meet this gate.
+
+| Admit first | Keep on the authority or reject from the worker profile |
+| --- | --- |
+| A bounded Tier-0 slice holding one real, strictly claimed child continuation. Graph inputs and destinations may contain only previously verified integer scalars; the sole reference operand is the array receiver slot below. Scalar assignments must not change any reference initialization bit. | Enter/release regions, any allocation or call, global access, pointer/storage aliases, host or scheduler effects, record commits, tier callbacks, hooks, and native frame execution. Spawn and ordinary join remain on the authority. |
+| The actual `StateOp::ReadElement` on a previously created, exact `Array` of one non-reference integer type, initially 64-bit elements. Require a direct initialized receiver slot, no aggregate component interpretation, and one bounded scalar index from a slot, constant or proven identity lanes. Use a scalar result slot and a defined resume block. | `ReadField`, `ReadLength` on aggregate types, reference-valued loads, variable layout/type dispatch, lists and mutations. In particular, do not treat an element view or linked const binding as a lifetime proof. |
+| Task-private ownership proven for both receiver handles and their backing storage by the authority before either continuation leaves. The complete typed frame/region roots stay immutable across the worker slice. | No application thread, including the authority, releases one of these regions or writes to the heap while reader claims are admitted, except the collector under a completed stop. Only allow additional heap work once its own gate and root protocol are covered. |
+
+**Effect boundary.** The canonical sequence is `read`/`require_initialized`,
+`typed_entry`/ `entry`, `checked_index`, then `Heap::element`. All lookup and
+dereference, including the released-storage tombstone check, occur inside
+one exclusive heap gate. A copied name is not enough to keep the object
+live. Workers must not return `Heap::Ref`, `ElementView`, backing addresses or
+foreign views, or call `State::fault` with ambient run-global frames. Return
+only the scalar result or a typed failure with sufficient block/operand
+provenance for the authority to deliver the existing diagnostic. For an
+eligible array, invalid/released handle, reference type and bounds failures
+must retain their reference ordering. If pre-admission cannot prove a
+supported live layout, decline before moving the frames. Do not replace
+invalid values with zero or weaken the bounds check. This gate does not
+verify the order of arbitrary parallel traps; it commits a bounded receipt
+once in the authorized reference turn.
+
+**Root custody.** Snapshot the full initialized reference slots of the
+entire continuation with `visit_frame_roots` and include every
+`FrameStack::regions[*].handles` entry. The array receiver is rooted by its
+trusted physical typed identity, not by a scalar scratch word that happens
+to equal the handle. The frame packet is invariant here because slices
+cannot alter managed slots or region membership. Publish a generation-tagged
+packet before changing custody; a registered parked packet stays pinned
+until restoration is confirmed, and a returned scalar receipt does not
+extend the receiver's lifetime. Do not rely on rescanning only
+`TaskContinuation::suspended()` after the frame has moved. The current
+`task_heap_permit` inbound scan also assumes the authority sees all the
+current frames; reuse it only before dispatch or extend it for every active
+worker. A stale region handle cannot be accepted as a valid pin. Preserve
+the reference tracer's treatment of known expired aliases elsewhere; an
+inert expired name is not a replacement for a required live root.
+
+The collector still needs the non-worker sources in `visit_roots`: the
+initialized globals and constants, static storage, suspended frame/region
+roots, retained task results, wait targets and typed send payloads, select
+arms, stashed outcomes, timers, and any registered escrow packets. Use
+`visit_scheduler_edges` for reachable channel buffers and guarded objects,
+and the ordinary heap edge walk for initialized object fields and
+reference-bearing collections. The first slice has **no** new Builder,
+pending result allocation or provider callback; reject these paths here
+rather than omitting their existing roots. Root plans, profile caches and
+interpreter wiring scratch are separate from the array gate: avoid sharing
+lazy `TracePlans`, `BlockPlan` caches or graph probe counters unsafely.
+
+**Collection check.** Close new borrow admission when an epoch is requested.
+A reader already inside the gate may finish its bounded load, release
+its raw borrow, and acknowledge only after publishing the matching epoch's
+complete root view. A fresh reader must poll or wait outside the heap,
+queue and registry locks. Only a collector holding the world lease and the
+gate may call the production tracer and sweep; verify every still-owning
+worker or parked task is represented, and reject a stale or incomplete
+packet before marking. No force-free or region teardown may race with a
+reader that has not handed back its claim. Verify both directions: request
+collection while one worker is deliberately between lookup and dereference,
+and request it while the other continuation is rooted but between workers.
+The first collection must wait for raw-borrow release, and the moved task's
+receiver must survive both. Compare a real compiled load's value, bounds
+failure, scheduling charge, and replay against the serial oracle; include
+a stale packet and revocation case. Keep this gate explicitly experimental
+until the actual VM path, not just the models, passes.

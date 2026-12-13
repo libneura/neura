@@ -66,9 +66,41 @@ const parked_receive = func(left: channels.Receiver<int>, right: channels.Receiv
     }
 };
 
+const long_arithmetic = func(seed: int) -> int {
+    let sum = seed;
+    for (let i = 0; i < 256; i++) { sum += seed + i; }
+    return sum;
+};
+
+const rooted_scalar_owner = func(seed: int) -> int {
+    let cells: int[] = [seed + 7, seed + 33, seed + 200];
+    let total = long_arithmetic(seed);
+    return total + cells[0] + cells[2];
+};
+
+const ordinary_authority_pressure = func -> int {
+    let count = 0;
+    for (let i = 0; i < 96; i++) {
+        let text = "temporary ordinary authority allocation discarded after this turn " + i.to_string();
+        count += text.byte_length;
+    }
+    return count;
+};
+
 export let ReferenceSleep = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
-        if (args.length >= 4 && args[3] == "wide") {
+        if (args.length == 8 && args[7] == "gc-pressure") {
+            scope {
+                let a = spawn rooted_scalar_owner(3);
+                let b = spawn rooted_scalar_owner(5);
+                for (let i = 0; i < 10; i++) { spawn rooted_scalar_owner(i + 7); }
+                let pressure = ordinary_authority_pressure();
+                if (a.join() + b.join() != 67766 || pressure == 0) {
+                    return program.ExitCode.Status(90);
+                }
+            }
+        }
+        if (args.length >= 4 && args.length < 8 && args[3] == "wide") {
             scope {
                 let first = spawn calculate(7);
                 let second = spawn calculate(31);
@@ -122,7 +154,7 @@ export let ReferenceSleep = module:program.Entry (
                 return program.ExitCode.Status(93);
             }
         }
-        let traced_park = args.length == 7 && args[6] == "parked";
+        let traced_park = args.length >= 7 && args[6] == "parked";
         let parked_delivery = traced_park && args[0] == "1";
         let parked_cancel = traced_park && !parked_delivery;
         let parked_a = channels.open<int>(1);

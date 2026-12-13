@@ -24,6 +24,8 @@ struct Profile {
     bool archive_channel_commits = false;
     bool archive_select_commits = false;
     bool archive_parked_selects = false;
+    // Adds synthetic authority allocation pressure and a fixed heap limit.
+    bool authority_gc_fixture = false;
 };
 
 struct Report {

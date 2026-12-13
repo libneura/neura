@@ -654,3 +654,25 @@ distinct one-worker native lease proof as well. Overlapped width 1
 is rejected: the native overlapped mode only supports 2/4/8, while
 the separate single-lease mode retains its own semantics. No worker
 count, migration, or refill order enters the archive identity.
+
+### Ordinary authority collection with rooted leases
+
+A separate synthetic pressure profile binds a 2,400-cell heap limit in
+the manifest. It adds task-private arrays retained across pure scalar
+prefixes, and ordinary authority-side allocation of temporary strings.
+After their reference dispatch, tasks use the original arrays in checked
+scalar results; workers are never handed arrays or mutable heap access.
+The adapter rejects images that register soft cells under this profile:
+collector-visible soft-reference behavior is not represented here. A
+heap trap, malformed outcome or omitted typed effect cannot be accepted
+as a complete capture.
+
+At each native width 2/4/8 the test requires an ordinary allocation-
+triggered collection to validate live typed root packets at that full
+width, with nonzero surviving roots, both in capture and original-width
+replay. A workerless and a separate native single-lease replay verify the
+same logical records and scalar results at the same heap limit. Physical
+collection positions and root validation counters are evidence, not
+replayed effects. The supported fixture exposes no weak references,
+finalizers, wall clock, direct host output or other collector-observable
+behavior; the typed virtual host and scheduler events must be identical.

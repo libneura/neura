@@ -566,6 +566,38 @@ void check_overlapped_escrow_archive(const char* path) {
     }
 }
 
+void check_escrow_gc_archive(const char* path) {
+    const auto image = read_image(path);
+    const ref::Profile profile{100'000, 8192, 7, 2, true, true, true, true, true, true};
+    const auto oracle = ref::record_overlap(image, profile);
+    check(oracle.report.outcome == 11 && oracle.report.requests == 3,
+          "root values and later virtual select did not survive");
+    for (const auto width : {2U, 4U, 8U}) {
+        const auto record = ref::record_overlap_escrow(image, profile, ref::EscrowMode::Overlapped, width);
+        check(record.capture.bytes == oracle.bytes && record.capture.report == oracle.report &&
+              record.evidence.ordinary_collections > 0 && record.evidence.surviving_roots > 0 &&
+              record.evidence.max_rooted_packets == width, "ordinary authority GC did not preserve full-width packet roots");
+        const auto same = ref::replay_overlap_escrow(image, profile, record.capture.bytes, ref::EscrowMode::Overlapped, width);
+        const auto one = ref::replay_overlap_escrow(image, profile, record.capture.bytes, ref::EscrowMode::Single);
+        check(ref::replay_overlap(image, profile, record.capture.bytes) == oracle.report &&
+              same.report == oracle.report && one.report == oracle.report &&
+              same.evidence.ordinary_collections > 0 && same.evidence.max_rooted_packets == width &&
+              same.evidence.surviving_roots > 0 && one.evidence.workers == 1,
+              "GC pressure changed a typed archive outcome or failed to witness rooted escrow replay");
+        std::cout << "typed ordinary authority GC width=" << width << " capture/replay sweeps "
+                  << record.evidence.ordinary_collections << '/' << same.evidence.ordinary_collections
+                  << ", validated root appearances " << record.evidence.surviving_roots << '/'
+                  << same.evidence.surviving_roots << ", peak rooted packets " << width
+                  << "; workerless and separate single-lease replay matched\n";
+    }
+    auto wrong = profile;
+    wrong.authority_gc_fixture = false;
+    try {
+        (void)ref::replay_overlap(image, wrong, oracle.bytes);
+        check(false, "different heap-limit profile accepted GC fixture archive");
+    } catch (const trace::InvalidCapture&) {}
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -747,5 +779,6 @@ int main(int argc, char** argv) {
         check_parked_select_archive(argv[2]);
         check_escrow_archive(argv[2]);
         check_overlapped_escrow_archive(argv[2]);
+        check_escrow_gc_archive(argv[2]);
     }
 }

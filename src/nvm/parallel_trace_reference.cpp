@@ -19,12 +19,13 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
     if (profile.max_steps == 0 || profile.max_steps > max_step_profile || profile.max_events > max_event_profile) {
         throw Error(Failure::unsupported, "unsupported reference trace budget");
     }
-    if (profile.overlap_quantum == 0 || profile.overlap_quantum > 16 || profile.overlap_variant > 7 ||
+    if (profile.overlap_quantum == 0 || profile.overlap_quantum > (profile.authority_gc_fixture ? 32U : 16U) || profile.overlap_variant > 7 ||
         (!overlap && (profile.overlap_quantum != 1 || profile.overlap_variant != 0 || profile.archive_task_events)) ||
         (profile.wide_scalar_fixture && !profile.archive_task_events) ||
         (profile.archive_channel_commits && (!overlap || !profile.wide_scalar_fixture)) ||
         (profile.archive_select_commits && !profile.archive_channel_commits) ||
-        (profile.archive_parked_selects && !profile.archive_select_commits)) {
+        (profile.archive_parked_selects && !profile.archive_select_commits) ||
+        (profile.authority_gc_fixture && !profile.archive_parked_selects)) {
         throw Error(Failure::unsupported, "unsupported overlap fixture variation");
     }
     nvr::LoadLimits load_limits;
@@ -52,6 +53,13 @@ nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overl
         }
     }
     if (!monotonic || overlap != sleep) throw Error(Failure::unsupported, "missing clock or sleep interface");
+    if (profile.authority_gc_fixture) {
+        for (const auto& function : image.functions)
+            for (const auto& block : function.blocks)
+                for (const auto& exit : block.exits)
+                    if (exit.operation == nvr::StateOp::RegisterSoftCell)
+                        throw Error(Failure::unsupported, "observable soft-reference collection is not virtualized");
+    }
     return image;
 }
 
@@ -77,6 +85,7 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
     if (profile.archive_channel_commits) hash.update("scalar-channel-commits-v1\n");
     if (profile.archive_select_commits) hash.update("immediate-buffered-select-v1\n");
     if (profile.archive_parked_selects) hash.update("ordinary-parked-select-v1\n");
+    if (profile.authority_gc_fixture) hash.update("ordinary-authority-gc-v1; max-heap-cells=2400\n");
     hash.update(bytes);
     return hash.finish();
 }
@@ -342,6 +351,7 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
     ScalarChannelObserver channels(observe, profile.archive_select_commits, profile.archive_parked_selects);
     auto run_limits = limits(profile);
     run_limits.max_pending_requests = 2;
+    if (profile.authority_gc_fixture) run_limits.max_heap_cells = 2400;
     run_limits.task_quantum = profile.overlap_quantum;
     run_limits.jit = jit::Mode::Off;
     run_limits.observer = &observer;
@@ -350,7 +360,7 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
     std::vector<std::uint8_t> modes;
     for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
     run_limits.host_modes = &modes;
-    const std::array<std::string, 7> arguments{
+    const std::array<std::string, 8> arguments{
         profile.overlap_variant & 1U ? "1" : "0",
         profile.overlap_variant & 2U ? "1" : "0",
         profile.overlap_variant & 4U ? "1" : "0",
@@ -358,8 +368,9 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
         "channels",
         "select",
         "parked",
+        "gc-pressure",
     };
-    const auto args = std::span(arguments).first(profile.archive_parked_selects ? 7 : profile.archive_select_commits ? 6 : profile.archive_channel_commits ? 5 :
+    const auto args = std::span(arguments).first(profile.authority_gc_fixture ? 8 : profile.archive_parked_selects ? 7 : profile.archive_select_commits ? 6 : profile.archive_channel_commits ? 5 :
         profile.wide_scalar_fixture ? 4 : profile.overlap_variant ? 3 : 0);
     Execution run(image, args, run_limits);
     std::array<Sleep, 2> sleeps{};
@@ -446,7 +457,10 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
         case nvm::Event::Kind::Trapped:
         case nvm::Event::Kind::Completed:
             if (!expired || submitted != sleeps.size() || delivered != submitted) {
-                throw Error(Failure::incomplete, "execution ended before both virtual outcomes were delivered");
+                const std::string outcome = event.kind == nvm::Event::Kind::Trapped
+                    ? std::string(describe(event.trap.kind)) : std::to_string(event.status);
+                throw Error(Failure::incomplete, "execution ended before both virtual outcomes were delivered: " +
+                    outcome + " at step " + std::to_string(run.steps()));
             }
             if (profile.archive_parked_selects && (channels.registrations != 1 || channels.selections != 1)) {
                 throw Error(Failure::incomplete, "run ended without a completed parked select");

@@ -116,9 +116,12 @@ verify_signature() (
     keyring=$(mktemp -d "${TMPDIR:-/tmp}/neura-signatures.XXXXXXXX")
     trap 'rm -rf "$keyring"' 0
 
-    gpg --no-options --homedir "$keyring" --batch --no-autostart --quiet --import "$key" ||
-        die "$1: cannot import release key $key"
+    # Only verification is needed; use the public packet file directly so
+    # the build does not need an agent or a persistent GnuPG key database.
+    gpg --no-options --homedir "$keyring" --batch --no-autostart --dearmor \
+        --output "$keyring/vendor.gpg" "$key" || die "$1: cannot read release key $key"
     if ! status=$(gpg --no-options --homedir "$keyring" --batch --no-autostart \
+        --no-default-keyring --keyring "$keyring/vendor.gpg" \
         --no-auto-key-retrieve --trust-model always --status-fd 1 --verify "$2" "$3"); then
         die "$1: signature verification failed for $(basename "$3")"
     fi
@@ -165,10 +168,10 @@ fetch() (
         cached_signature=$downloads/$name
         if [ -f "$cached_signature" ]; then
             cp "$cached_signature" "$signature"
-            verify_signature "$1" "$signature" "$archive"
+            verify_signature "$1" "$signature" "$archive" || die "$1: refusing an unverified archive"
         else
             download "$1" "$signature_url" "$signature"
-            verify_signature "$1" "$signature" "$archive"
+            verify_signature "$1" "$signature" "$archive" || die "$1: refusing an unverified archive"
             cache_file "$signature" "$cached_signature"
         fi
         ;;

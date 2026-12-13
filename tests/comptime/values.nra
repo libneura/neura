@@ -1,0 +1,75 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+comptime factorial = func(n: int) -> int => if (n == 0) 1 else n * factorial(n - 1);
+comptime index_type = func(n: uint64) -> type => if (n <= 255) uint8 else uint16;
+comptime Index = index_type(256);
+comptime Answer = factorial(5);
+comptime Numbers: int[2] = [10, 20];
+comptime Pair = (3, "text");
+comptime Half: float32 = 0.25 + 0.25;
+
+const Point = record (x: int, y: int);
+const describe = func<T>(value: T) -> string {
+    let text = "";
+    comptime for (let field in types.of<T>().fields) {
+        text += $"{field.name}={value.(field)} ";
+    }
+    return text;
+};
+
+const power = func(base: int64, comptime exponent: int) -> int64 {
+    comptime if (exponent == 0) {
+        return 1;
+    } else comptime if (exponent % 2 == 0) {
+        last half = power(base, exponent / 2);
+        return half * half;
+    } else {
+        return base * power(base, exponent - 1);
+    }
+};
+
+const sum = func<comptime Size: int32>(block: int[Size]) -> int {
+    let total = 0;
+    comptime for (let i in 0 .. Size) {
+        total += block[i];
+    }
+    return total;
+};
+
+const Mode = enum (Small, Large);
+comptime Choice = Mode.Large;
+const choose = func<T>(value: T) -> int {
+    comptime match (T) {
+        int => { return value + 1; },
+        _ => { return 0; },
+    }
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        const index: Index = 256;
+        let first = Numbers;
+        first[0] = 99;
+        const second: int[] = Numbers;
+        const total = sum(second as int[2]);
+        console.print_line($"{Answer} {index} {Pair.(1)} {Half == 0.5}");
+        console.print_line($"{first[0]} {total} {sum(Numbers)} {power(2, 10)}");
+        console.print_line(describe(Point(3, 4)));
+        comptime name = types.of<Point>().fields[0].name;
+        comptime variant = types.of<Mode>().variants[1].name;
+        comptime words = types.of<(int, string)>().layout.words;
+        const field_name = types.of<Point>().fields[0].name;
+        const variant_name = types.of<Mode>().variants[1].name;
+        const layout_words = types.of<(int, string)>().layout.words;
+        console.print_line($"{name} {field_name} {variant} {variant_name} {words} {layout_words}");
+        last chosen: int;
+        comptime match (Choice) {
+            Mode.Small => { chosen = 1; },
+            Mode.Large => { chosen = choose(41); },
+        }
+        console.print_line($"{chosen} {choose(false)}");
+        return program.ExitCode.Ok;
+    };
+);

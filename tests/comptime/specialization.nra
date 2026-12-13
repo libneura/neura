@@ -1,0 +1,59 @@
+import Std.Comptime as ct;
+
+comptime require = func(holds: bool) {
+    if (!holds) {
+        ct.error("incorrect specialization or pattern");
+    }
+};
+
+const Packet = record<T, comptime N: int> (value: T);
+
+.Pure
+const dimension = func<T, comptime N: int>(packet: Packet<T, N>) -> int => N;
+
+.Pure
+const wrapped = func<T>(value: T) -> int => dimension(value);
+
+.Pure
+const dimensions = func<T, comptime N: int, comptime M: int>(data: T[N][M]) -> int => 10 * N + M;
+
+.Pure
+const pair = func(comptime n: int = 3, x: int = n) -> int => x + n;
+
+comptime require(dimensions([[1, 2], [3, 4], [5, 6]]) == 23);
+comptime require(wrapped(Packet<int, 3>(9)) == 3);
+comptime require(pair() == 6 && pair(x: 4, n: 8) == 12);
+
+comptime select_type = func<T>() -> int {
+    comptime match (T) {
+        (int, bool) => { return 1; },
+        int[3] => { return 2; },
+        item: int if true => {
+            let x: item = 3;
+            return x;
+        },
+        _ => { return 0; },
+    }
+};
+
+comptime require(select_type<(int, bool)>() == 1 && select_type<int[3]>() == 2 && select_type<int>() == 3);
+
+const Item = enum (Value { name: string, x: int }, Other);
+comptime Selected = Item.Value { name: "yes", x: 42 };
+comptime Matches = comptime match ((2, Selected)) {
+    (2, Item.Value { x: x, name: "yes" }) if x == 42 => true,
+    _ => false,
+};
+comptime require(Matches);
+
+comptime Index: type = comptime match (true) {
+    true => uint8,
+    false => uint16,
+};
+const IndexValue: Index = 255;
+
+comptime Dynamic: any = 42;
+comptime require(comptime match (Dynamic) {
+    n: int => n == 42,
+    _ => false,
+});

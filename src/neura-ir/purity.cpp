@@ -1,4 +1,5 @@
 #include "purity.hpp"
+#include "reflect.hpp"
 #include "value_record.hpp"
 #include "pointer_safety.hpp"
 #include "frozen.hpp"
@@ -508,6 +509,8 @@ private:
         if (item.kind == SymbolKind::Local || item.kind == SymbolKind::Parameter) {
             return typed(node.type, locals_[node.symbol]);
         }
+        if (has_attribute(item, AttributeId::ComptimeSnapshot) ||
+            has_attribute(item, AttributeId::ComptimeValue)) return typed(node.type, global());
         if (auto start = static_start(node.symbol)) {
             impure(Reason{*start, node.span}, true);
         } else if (!item.constant) {
@@ -1185,7 +1188,9 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         if (!is_opaque(id)) continue;
         Summary summary;
-        if (has_tag(symbol(id), TagId::Pure)) {
+        const auto file = source_file(program_, id);
+        const bool diagnostic = file != no_symbol && symbol(file).library_path == "std/comptime.nra";
+        if (diagnostic || descriptor_operation(program_, id) || has_tag(symbol(id), TagId::Pure) || has_attribute(symbol(id), AttributeId::ComptimeOnly)) {
             summary.result.fresh = true;
             for (std::size_t k = 0; k <= symbol(id).parameters.size(); ++k) {
                 summary.result.slots.insert(k);

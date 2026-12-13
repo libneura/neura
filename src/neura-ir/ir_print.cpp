@@ -183,6 +183,11 @@ void print_type_arguments(std::ostream& output, const std::vector<IrType>& argum
 }
 
 void print_type(std::ostream& output, const IrType& type) {
+    if (type.kind == TypeKind::Array && !type.name.empty() && type.arguments.size() == 1) {
+        print_type(output, type.arguments.front());
+        output << '[' << type.name << ']';
+        return;
+    }
     if (type.name.empty()) {
         output << spelling(type.kind);
     } else {

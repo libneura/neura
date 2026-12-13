@@ -251,7 +251,7 @@ IrNode Lowering::multiple_assignment(const Statement& stmt, Context& context) {
             destinations[index] = std::move(destination);
             continue;
         }
-        if (!deferred_assignments_.contains(&target)) place(destination, &context);
+        if (!selected_assignment(target, destination, context)) place(destination, &context);
         if (destination.op == IrOp::Load && !destination.operands.empty() &&
             destination.operands.front().type.kind != TypeKind::Module) {
             auto discard = node(IrOp::Discard, destination.operands.front().span);

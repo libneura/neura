@@ -140,7 +140,7 @@ private:
         case TypeKind::List: {
             // `T[]` and `List<T>`, as the source writes them.
             const auto element = type.arguments.empty() ? Parts{} : describe(type.arguments.front());
-            if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[]", element.qualified + "[]"};
+            if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[" + type.name + "]", element.qualified + "[" + type.name + "]"};
             return {Kind::List, "List<" + element.name + ">", "List<" + element.qualified + ">"};
         }
         case TypeKind::Table: {

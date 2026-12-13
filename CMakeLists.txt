@@ -517,6 +517,8 @@ add_library(neura_compiler STATIC
     src/parser/html_template.cpp
     src/parser/parser.cpp
     src/neura-ir/lowering.cpp
+    src/neura-ir/reference/evaluator.cpp
+    src/neura-ir/reference/float_reference.cpp
     src/neura-ir/derive_json.cpp
     src/neura-ir/ir_print.cpp
     src/neura-ir/integer.cpp
@@ -1551,6 +1553,17 @@ if(BUILD_TESTING AND NEURA_SDK)
     # Project builds end to end: every target kind, two paths compared, the refusals of
     # docs/design/Projects030.md and `neura run` of a bundle (tests/project/build.py).
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # Compile-time evaluation (docs/lang/Comptime.md): check.py through the
+    # public tools, and differential.py comparing compile-time results and
+    # trap messages with the built image's.
+    add_test(NAME comptime COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/comptime/check.py"
+             "$<TARGET_FILE:neura>")
+    add_test(NAME comptime-differential COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/comptime/differential.py" "$<TARGET_FILE:neura>")
+    # Compile-time evaluation with module interfaces and finite tables.
+    add_test(NAME comptime-modules COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/comptime/modules.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(comptime comptime-differential comptime-modules PROPERTIES TIMEOUT 600)
     add_test(NAME project-build COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/project/build.py"
         "$<TARGET_FILE:neura>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/project-build-tests")
     set_tests_properties(project-build PROPERTIES TIMEOUT 900)
@@ -2522,8 +2535,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/ir-optimization/containment_tests.cpp
         tests/ir-optimization/storage_tests.cpp
         tests/ir-optimization/summaries_tests.cpp
-        tests/ir-optimization/evaluator.cpp
-        tests/ir-optimization/float_reference.cpp
         tests/ir-optimization/main.cpp
         tests/ir-optimization/pass_tests.cpp
         tests/ir-optimization/structure_tests.cpp
@@ -2615,8 +2626,6 @@ if(BUILD_TESTING AND NEURA_SDK)
         tests/jit/jit_tests.cpp
         tests/jit/tier3_native_tests.cpp
         tests/ir-optimization/concurrency_support.cpp
-        tests/ir-optimization/evaluator.cpp
-        tests/ir-optimization/float_reference.cpp
         tests/ir-optimization/main.cpp
         tests/ir-optimization/support.cpp
     )

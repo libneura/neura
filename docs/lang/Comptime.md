@@ -1,29 +1,27 @@
 # Compile-time evaluation
 
-*Status: proposal for 0.3.1-rc.2. Nothing on this page is implemented in 0.3.1-rc.1 except where it says "today".*
+*Development feature. See [feature status](Status.md#compile-time-evaluation) for coverage.*
 
 ## Summary
 
 The word `comptime` says that a value is computed by the compiler. It has four uses: a binding, a prefix on an expression or a statement, a prefix on `if`, `match` and `for`, and a modifier on a parameter. A compile-time value is fixed before the program runs: it can size an array, be the argument of a generic declaration, choose which branch of a function is compiled, or reject a build whose constants are wrong.
 
-The proposal adds the reserved word `comptime`, fixed-size arrays `T[N]`, static projection `value.(field)`, the built-in type name `type`, and two library modules, `Std.Build` and `Std.Comptime`.
+The language includes the reserved word `comptime`, fixed-size arrays `T[N]`, static projection `value.(field)`, the built-in type name `type`, and two library modules, `Std.Build` and `Std.Comptime`.
 
 What may run at compile time is what [`.Pure`](Tags.md#pure) already allows, with the additions stated below. Everything `comptime` computes is gone before IR optimization: circuit conversion and the image see constants and ordinary specialized code.
 
 [Module interfaces](ModuleInterfaces.md) uses `comptime` for required compile-time values and `type` for associated types. [Full-stack applications](FullStack.md) checks its `.Route` tables and `sql` queries when the program is compiled; those are checks of the compiler and need no `comptime` code.
 
-## What exists today
+## Running example
 
-- `comptime` and `type` are ordinary identifiers.
-- `const` closes a binding but does not make it a compile-time value ([closed and open declarations](CoreLanguage.md#closed-and-open-declarations)). Its initializer may call any function. A file-level `const` with a literal initializer is set before any initializer runs. Every other `const` is computed by the program when it runs. `const Id = int64;` binds a type alias.
-- The tag `.CompileTime` is reserved and rejected. Its "instead" text points to a `const` with a literal initializer ([Tags](Tags.md#optimization)).
-- `.Pure` is checked. A pure function writes no state it did not allocate, reads no reassignable binding and no `const` of a mutable type, makes no host request, uses no scheduler operation and no object identity, calls no function value, and calls only functions pure for its arguments. It may allocate, loop and trap. Most standard library functions carry no `.Pure` tag. A generic function is checked per specialization. A function of a prebuilt `.nir` module counts as pure only when it carries the tag.
-- Generic functions and types take type parameters only, and every instance is specialized when the program is built, within the [limits](CoreLanguage.md#limits) of the language.
-- An array's length is a property of the value, not of its type ([Arrays and lists](Collections.md#construction-and-length)). A tuple is indexed only with an integer literal ([Tuples](Types.md#tuples)).
-- [`Std.Reflect`](Stdlib.md#22-stdreflect) describes types at run time. The compiler emits descriptors as image constants, and the library parses and caches them when the program runs ([design](../design/Reflect030.md)). A `.Pure` function that calls `TypeDescriptor.of<T>()` is rejected today.
-- The proof checker of [laws](Laws.md) already evaluates pure functions on closed terms (`decide`), within a proof fuel budget and over the domains of Laws Phase 1.
+The [CRC-32 program](../../examples/comptime/comptime.nra) computes its lookup table at compile time and shares it at run time. It checks the same three bytes in both stages. Build and run it from the source tree.
 
-The running example of this page is a CRC-32 table. Today it is computed by the program when it starts:
+```sh
+neura build examples/comptime/comptime.nra -o crc.nvr
+neura run crc.nvr
+```
+
+Both checksums are `891568578`. To move construction back to startup, change the two `comptime` bindings to `const`. This is the shared code with the startup form of the table.
 
 <!-- example: check -->
 ```neura
@@ -79,10 +77,36 @@ const crc32 = func(data: uint8[]) -> uint32 {
 - Bindings are evaluated once per build, each after the bindings it reads. A cycle between them is an error.
 - A binding whose value is a function, `comptime crc32_table = func() -> ... { ... };`, declares a compile-time-only function (see [What runs at compile time](#what-runs-at-compile-time)).
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 comptime Crc32Table = crc32_table();
 comptime Crc32OfAbc: uint32 = crc32([97, 98, 99]);
+```
+
+## Module requirements
+
+An open module can require an exported compile-time value, an associated type or a [table](Collections.md#finite-tables), as [Module interfaces](ModuleInterfaces.md#member-roles) defines. A closed provider supplies each requirement with a plain export, without `override`: a `comptime` requirement with a `comptime` binding, and a `const` requirement with a `const` binding; the other kind is E0502. A `comptime` fulfilment is an ordinary compile-time value, so its initializer follows every rule of this page. Default functions read the provider's bindings at run time and use its associated types in parameter and result types. An imported contract keeps these declarations in its `.nir`.
+
+Only a provider has a value for a `comptime` requirement. The open module that declares it has none, so it cannot use the requirement in a compile-time context of its own, such as an array length: `func(data: Item[Width])` in the open module is E1500, `'Width' is a comptime requirement, whose value each provider supplies`. Code outside reads the provider's value at compile time, as `Bytes.Width` below.
+
+<!-- example: check -->
+```neura
+let Contract = module (
+    export comptime Width: int;
+    export const Item: type;
+    export const Labels: table<bool, string>;
+    export let first = func(data: Item[]) -> Item => data[0];
+    export let label = func(key: bool) -> string => Labels[key];
+);
+
+const Bytes = module:Contract (
+    export comptime Width = 2;
+    export const Item = uint8;
+    export const Labels = table (true => "yes", false => "no");
+);
+
+const First = Bytes.first([42, 0]);
+comptime Buffer: uint8[Bytes.Width] = [0, 0];
 ```
 
 ## Compile-time contexts and `const`
@@ -91,7 +115,7 @@ A compile-time context is an array length, an argument for a value parameter of 
 
 `const` is unchanged: it may still be initialized at run time, and `const Id = int64;` stays the alias form. The rule that separates the two is one sentence: **a `const` is never a compile-time value.** A `const` in a compile-time context is a new diagnostic, whose fix writes `comptime` as the binding's introducer when its initializer is itself a compile-time expression.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 const Id = int64;                 // a type alias, as today
 const Retries = 3;                // a run-time constant, as today
@@ -113,10 +137,11 @@ A compile-time-only function is a function bound with `comptime`. Its body is ch
 | Reading a `const` of an immutable type, whatever its initializer: a `.Pure` function may read a `const` that the program computed at run time | A read of a file, module or static binding that is not `comptime` is a new diagnostic at the read, with the chain of calls that reached it |
 | Loops and recursion with no bound | Evaluation is bounded by fuel (below) |
 | Traps | A trap is a compile error (below) |
-| Calling a [kernel](../runtime/Kernels.md) on lists it owns | The evaluator runs the kernel with the runtime's own implementation at the kernel's ABI version, charging its declared steps. Until it does, a kernel call is a new diagnostic |
+| Calling a [kernel](../runtime/Kernels.md) on lists it owns | The evaluator runs the runtime implementation at the kernel ABI version and charges its declared steps |
 | A generic function, checked per specialization only in a whole-program build | The evaluator runs the specialization it calls and checks it as `.Pure` first |
 | Floating-point arithmetic, which the optimizer does not fold today ([Numbers](Numbers.md)) | The evaluator computes it as the IR reference evaluator does, which the backend tests compare with the circuits ([Backend](../Backend.md)) |
-| `Std.Reflect`, which is not `.Pure` today | Compile-time reflection needs entry points of `Std.Reflect` that pass the check (Phase 3) |
+| `Std.Reflect`, which is not `.Pure` today | The compiler recognizes the standard library structural descriptor operations in pure code |
+| A call of a function tagged [`.MaxSteps(steps: N)`](Tags.md#catalogue) | The call is E1501, directly or through any chain of calls, and also after dynamic dispatch: the limit counts machine steps of the built image, which the evaluator does not count, so a compile-time result could differ from the run-time trap. Evaluation stays bounded by fuel. Call the function at run time, or call an untagged `.Pure` function at compile time |
 
 ### Determinism
 
@@ -137,14 +162,15 @@ A compile-time value used by run-time code becomes part of the program:
 | `bool`, numbers, `char`, `string` | a constant |
 | tuples, enums and records whose parts cross | a constant of their words |
 | arrays and `List<T>` whose elements cross | a new array or list at each evaluation of the use, as a literal is |
-| `FrozenList<T>`, and `table<K, V>` of [Module interfaces](ModuleInterfaces.md), whose elements cross | one value, built once by the program's initialization from constant elements, as a `const` global is today; every use shares it, since nothing can change it ([FrozenList](Collections.md#frozenlist)) |
+| `FrozenList<T>` whose elements cross | one value, built once by the program's initialization from constant elements, as a `const` global is today; every use shares it, since nothing can change it ([FrozenList](Collections.md#frozenlist)) |
+| `table<K, V>` of [Module interfaces](ModuleInterfaces.md#tables) whose values cross | a constant of its words, as a tuple: a table is an inline aggregate ([Collections](Collections.md#finite-tables)), and a lookup at run time is the same balanced comparison of the key's ordinal as for a `const` table. Its rules are those of a table everywhere: a missing key is E0410, an unreachable arm E0491, an assignment through it E0402 |
 | class instances, function values, `any`, `type` | does not cross: a new diagnostic at the use |
 
 A read of a `comptime` binding is a constant expression, not a read of storage, so `.Pure` accepts it whatever its type.
 
 ### Fuel and traps
 
-The evaluator charges each operation against a step budget and each heap cell against a cell budget. Both budgets are fixed numbers that do not depend on the host. A project may raise them, and the [limits](CoreLanguage.md#limits) will record their defaults. Exhausting either stops the build with a new diagnostic that shows the evaluation stack. Frame depth and specialization keep the limits of the language. A trap during evaluation, such as an overflow, an index out of range, a failed cast or `trap_with_message`, is a compile error. It carries the trap's message and the evaluation stack, and its primary span is the compile-time context that started the evaluation.
+The evaluator charges each operation against a step budget and each heap cell against a cell budget. The [defaults](CoreLanguage.md#limits) are one million steps and one million heap cells per evaluation. A [project](../apps/Projects.md#compile-time-inputs) may set either limit. Exhausting either stops the build with a new diagnostic that shows the evaluation stack. Frame depth and specialization keep the limits of the language. A trap during evaluation, such as an overflow, an index out of range, a failed cast or `trap_with_message`, is a compile error. It carries the trap's message and the evaluation stack, and its primary span is the compile-time context that started the evaluation.
 
 ## Expressions and statements
 
@@ -152,7 +178,7 @@ The evaluator charges each operation against a step budget and each heap cell ag
 
 A check is `comptime` before an ordinary call that traps. With a `.Pure` helper over [`Failure.trap`](Stdlib.md#51-failure-model), the same check runs at compile time or at run time:
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 import Std.Core.Failure as failure;
 
@@ -177,7 +203,7 @@ comptime require(PageSize % HeaderBytes == 0, "the page size must be a multiple 
 | `comptime for (let x in c) { ... }` | `c` is a compile-time range, array or list. The body is compiled once per element, in order, with `x` a compile-time value in each copy. `break` and `continue` are new diagnostics. The number of copies counts against the fuel. |
 | Untaken branches | Always parsed, with their names resolved. A branch is type-checked unless its condition depends on a type parameter or a `comptime` parameter. In that case it is checked in each specialization that takes it. An untaken branch is not compiled, so a call in it is not specialized. Return and definite-assignment analysis see the selected code. |
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 const Checksum = enum (Crc32, Adler32);
 comptime Algorithm = Checksum.Crc32;
@@ -198,7 +224,7 @@ const checksum = func(data: uint8[]) -> uint32 {
 
 A parameter written `comptime n: T` takes a compile-time argument. The function is specialized for each distinct value, as a generic function is for each type argument. The specializations count against the same limits. In a generic parameter list, `<T, comptime N: int32>` gives a function, class, record, interface or enum a value parameter. A type argument for it is a literal, a name, or a parenthesized expression: `Block<16>`, `Block<Size>`, `Block<(Size * 2)>`. Inference matches it as it matches a type: `uint8[Size]` against `uint8[4]` gives `Size = 4`. A function with a `comptime` parameter is not a function value.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 const power = func(base: int64, comptime exponent: int32) -> int64 {
     comptime require(exponent >= 0, "the exponent must not be negative");
@@ -217,7 +243,7 @@ const power = func(base: int64, comptime exponent: int32) -> int64 {
 
 `T[N]` is new. `N` is a compile-time `int32` that is not negative. A `T[N]` is an array of length `N`, with the representation, lifetime and region rules of `T[]` ([Arrays and lists](Collections.md)). A `T[N]` converts to `T[]` implicitly. A `T[]` becomes a `T[N]` only with `as`, which traps on another length as a failed cast does. A literal or range of `N` elements has the type `T[N]` where one is expected. An index that is a compile-time value is checked at compile time against `N`. `T[N][M]` reads left to right, as `T[][]` does.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 const byte_sum = func<comptime Size: int32>(block: uint8[Size]) -> uint32 {
     let sum: uint32 = 0;
@@ -232,22 +258,30 @@ const byte_sum = func<comptime Size: int32>(block: uint8[Size]) -> uint32 {
 
 `type` becomes a [built-in type name](Types.md#built-in-type-names), as `int` is, and not a keyword. It is the type of types, and it is usable only at compile time. A `type` value never crosses to run time. Run-time code keeps `typeof(...)` and `Std.Reflect`. In Phase 1 it is only an annotation, where [Module interfaces](ModuleInterfaces.md) declares an associated type, `export const Position: type;`. In Phase 3 a compile-time-only function may return a type, a `comptime` binding may hold one and be used as a type, and `comptime match` may select on a type parameter. Type parameters stay `<T>`: a `comptime T: type` parameter is not a form.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 comptime smallest_unsigned = func(largest: uint64) -> type {
     return if (largest <= 255) uint8 else if (largest <= 65'535) uint16 else if (largest <= 4'294'967'295) uint32 else uint64;
 };
 
 comptime PaletteIndex = smallest_unsigned(255);
+comptime TextureIndex: type = comptime match (PaletteIndex) {
+    uint8 => uint16,
+    _ => uint32,
+};
 ```
 
 ## Reflection and static projection
 
 Compile-time reflection is `Std.Reflect` evaluated at compile time, with its own names: `TypeDescriptor.of<T>()`, `fields`, `variants`, `FieldInfo.name`, `MemoryLayout`, `Attributes`. A descriptor obtained at compile time is a compile-time value, and it puts nothing into the image. Inside generic code it is evaluated per specialization, where `T` is concrete.
 
+The compiler uses the same descriptor builder for field, variant, method, constructor, parameter, attribute and layout information. Descriptor ordinals are local to the current type universe. Carry a descriptor or member across a module boundary to preserve its association with the linked type. The evaluator's restrictions on object identity, host effects and function values still apply.
+
+Compile-time code sees an [`.Opaque`](ModuleInterfaces.md#member-roles) associated type as code at run time does. Inside its module the type is its representation, so `types.of<Piece>()` describes it. Outside, the uses that would reveal the representation are E0403 before anything is evaluated: a descriptor, a type argument, text conversion and operators. A `comptime match` on the type outside its module matches it as a distinct type, so an arm for the representation does not apply.
+
 Static projection `value.(p)` is the one new operator. `p` is a compile-time `FieldInfo` of the static type of `value`, or a compile-time integer index into a tuple. The result has that field's or element's static type, so it may differ in each copy of a `comptime for`. It reads, and assigns where a field read could, exactly as `value.name` or `t[0]` would. A descriptor of another type, or an index out of range, is a new diagnostic.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 import Std.Reflect.Type.TypeDescriptor as types;
 
@@ -271,7 +305,7 @@ const describe = func<T>(value: T) -> string {
 | `Std.Comptime.embed_text(path)`, `embed_bytes(path)` | A file's text (checked UTF-8) as a `string`, or its bytes as a `FrozenList<uint8>`. The path is relative to the declaring file and stays inside its project or source root. The file is a build input. Each is evaluated in the build that compiles the declaring file, and only outside generic code and functions with `comptime` parameters, so a `.nir` carries the bytes, never a path. |
 | `Std.Comptime.error(message)`, `warning(message)`, `note(message)` | A diagnostic at the compile-time context that reached the call, with the evaluation stack. `error` stops the build; the others continue. |
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: fragment: uses declarations from the surrounding discussion -->
 ```neura
 import Std.Build as build;
 import Std.Comptime as ct;
@@ -308,7 +342,7 @@ postfix          += postfix "." "(" expression ")"
 | Lexer | None. `comptime` stays an identifier token, as `scope` and `defer` do; reserving it is a rule of the parser and of name resolution. | Tokens |
 | Parser | Reads `comptime` in the positions of the grammar delta, `T[N]` in types, and `.(` after an expression, with spans for the word and each form. Evaluates nothing and resolves no name. | Syntax nodes for the four uses, the array length and the projection |
 | NeuraIR | Resolves names. Checks compile-time contexts, the `const` rule and the call rule. Runs the evaluator: during lowering for code that depends on no type or `comptime` parameter, and during specialization for code that does. Specializes `comptime` parameters and value parameters with type parameters. Keeps the selected branches and repeats `comptime for` bodies. Replaces each compile-time value by its run-time form. Reports traps, fuel exhaustion and values that cannot cross. | NeuraIR with no `comptime` construct after specialization |
-| NeuraIR, written to `.nir` | Before specialization, as for generics today. An importer that specializes a function with a `comptime` parameter needs: its body with the parameter marked compile-time, value parameters and `T[N]` lengths that name them, dependent branches unselected, `comptime for` bodies not yet repeated and `.(p)` projections not yet resolved; the values of the exported `comptime` bindings it reads, marked as compile-time values; and the bodies of the `.Pure` functions it calls, which `.nir` already carries, and of the compile-time-only functions, marked as such. The marks need a NeuraIR revision. A `.nir` holds values computed with its own build's options and embedded files; code specialized by the importer reads the importer's target and options. | A versioned `.nir` |
+| NeuraIR, written to `.nir` | Before specialization, as for generics today. An importer that specializes a function with a `comptime` parameter needs: its body with the parameter marked compile-time, value parameters and `T[N]` lengths that name them, dependent branches unselected, `comptime for` bodies not yet repeated and `.(p)` projections not yet resolved; the values of the exported `comptime` bindings it reads, marked as compile-time values; and the bodies of the `.Pure` functions it calls, which `.nir` already carries, and of the compile-time-only functions, marked as such. The [NeuraIR 1.26 format](../NirFormat.md#revision-126-compile-time-evaluation) records those marks. A `.nir` holds values computed with its own build's options and embedded files; code specialized by the importer reads the importer's target and options. | A versioned `.nir` |
 | IR optimization | None. It receives constants and specialized functions and folds them by its existing rules. | Unchanged |
 | IRtoNeuronConversion | None. | Unchanged |
 | Output | Nothing new reaches `.nvr`: no version, section, exit or trap reason. An image of a program that uses no `comptime` keeps its bytes. | An image a compatible runtime runs without source |

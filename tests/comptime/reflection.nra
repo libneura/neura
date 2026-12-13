@@ -1,0 +1,58 @@
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Type.TypeKind as kinds;
+import Std.Reflect.Core.MemoryLayout as layouts;
+import Std.Comptime as ct;
+import Std.Reflect.Attribute.Attributes as attrs;
+import Std.Text.Strings as strings;
+
+comptime FirstScalar = types.of_ordinal(1).name;
+comptime FoundInt = types.of_info(typeof(int)) != nil;
+
+const Entry = enum (First(int), Second(int, string));
+const Point = record (x: int, y: bool);
+comptime Layout = types.of<Point>().layout;
+comptime Kind = types.of<Point>().kind;
+comptime Variant = types.of<Entry>().variants[1];
+comptime require = func(holds: bool) {
+    if (!holds) {
+        ct.error("incorrect compile-time result");
+    }
+};
+
+comptime field_count = func<T>() -> int => types.of<T>().fields.length;
+comptime require(FirstScalar == "bool" && FoundInt);
+comptime require(field_count<Point>() == 2);
+comptime require(strings.hash("abc") == 96354);
+comptime require(types.of<(int, bool)>().layout.form == layouts.Form.Tuple);
+comptime require(Kind == kinds.TypeKind.Record);
+comptime require(Layout.words == 2 && Layout.plain && Layout.form == layouts.Form.Tuple);
+comptime require(Variant.name == "Second" && Variant.payloads.length == 2);
+
+const Box = record<T> (data: T);
+comptime Description = types.of<Point>();
+comptime require(Description.fields[0].type_name() == "int32");
+comptime require(Description.constructors[0].parameters[1].type_name() == "bool");
+comptime require(Description.field("x") != nil && Description.field("z") == nil);
+comptime require(attrs.written(Description.fields[0]));
+comptime require(types.of<Box<int>>().fields[0].type_name() == "int32");
+comptime require(types.of<(int, bool)>().elements.length == 2);
+comptime require(types.of_ordinal(Description.ordinal).name == Description.name);
+comptime require(Variant.payloads[0].type_name() == "int32" && Variant.payloads[1].name == "1");
+comptime require(typeof(int).name == "int32");
+
+.Pure
+const type_name = func<T>() -> string => types.of<T>().name;
+
+comptime require(type_name<int>() == "int32");
+comptime require(type_name<int[2]>() == "int32[2]");
+
+const Holder = class<T> (
+    .Pure
+    export const describe = func() -> string => types.of<T>().name;
+
+    .Pure
+    export const show = func<U>() -> string => types.of<U>().name;
+);
+
+comptime Instance: Holder<int> = new;
+comptime require(Instance.describe() == "int32" && Instance.show<uint8>() == "uint8");

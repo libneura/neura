@@ -31,12 +31,14 @@ export let Frozen = module (
         };
 
         /// @brief Returns the number of elements.
+        .Pure
         export const length = func -> int => storage.length;
 
         /// @brief Returns true when there are no elements.
         export const is_empty = func -> bool => storage.length == 0;
 
         /// @brief Returns the element at zero-based `index`. An index out of range traps as a list index does.
+        .Pure
         export const get = func(index: int) -> T => storage[index];
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
@@ -214,6 +216,7 @@ export let Frozen = module (
     };
 
     /// @brief Copies the elements of the list `source` into a new FrozenList; later changes to `source` are not seen.
+    .Pure
     export let copy_of_list = func<T>(source: List<T>) -> FrozenList<T> => new FrozenList<T>(source);
 
     /// @brief Returns a FrozenList with no elements.

@@ -1,10 +1,12 @@
 #include "reflect.hpp"
+#include "specialize.hpp"
 #include "ownership.hpp"
 
 #include "frozen.hpp"
 #include "pointer_safety.hpp"
 
 #include "aggregate.hpp"
+#include "nominal.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
 #include "optional_layout.hpp"
@@ -86,6 +88,77 @@ class Reflection {
 public:
     explicit Reflection(IrProgram& program, const InstantiationOrigins* origins = nullptr)
         : program_(program), origins_(origins) {}
+
+    StaticDescriptor static_view(const IrType& type) {
+        find_intrinsics();
+        visibility_.emplace(program_);
+        const auto parts = describe(type);
+        StaticDescriptor view{parts.name, parts.qualified, identity(type), static_cast<int>(parts.kind),
+                              static_cast<int>(policy_of(type)), {}, {}};
+        if (type.kind == TypeKind::Enum) view.variants = variants(type.symbol);
+        if ((type.kind == TypeKind::Record || type.kind == TypeKind::Object) && policy_of(type) != Policy::Strip)
+            for (const auto& field : fields(type.symbol)) view.fields.push_back(field.symbol);
+        return view;
+    }
+
+    int describe_static(DescriptorTable& table, const IrType& type, const Span& at) {
+        find_intrinsics();
+        visibility_.emplace(program_);
+        chains_.emplace(program_);
+        span_ = at;
+        static_ = true;
+        if (table.types.empty()) {
+            setup_scalars();
+        } else {
+            types_ = table.types;
+            index_ = table.ordinals;
+        }
+        const auto index = ordinal(type);
+        if (index < 0) throw Diagnostic(at, "this type has no compile-time descriptor").with_code("E1505");
+        close();
+        ValueLayouts layouts(program_);
+        for (int i = 0; i < static_cast<int>(types_.size()); ++i) {
+            if (table.descriptions.contains(i)) continue;
+            if (i && layouts.value_words(types_[i]) > 65536)
+                throw Diagnostic(at, "layout is too large").with_code("E1503");
+            table.descriptions.emplace(i, descriptor(i, layouts));
+        }
+        table.types = std::move(types_);
+        table.ordinals = std::move(index_);
+        return index;
+    }
+
+    static DescriptorLayout layout_of(const IrType& type, ValueLayouts& layouts, const Span& at) {
+        DescriptorLayout result;
+        auto& [words, form, plain, bits] = result;
+        words = layouts.value_words(type);
+        const auto& layout = layouts.layout(type, at);
+        switch (layout.form) {
+        case ValueLayout::Form::Word: form = "word"; break;
+        case ValueLayout::Form::Tuple: form = "tuple"; break;
+        case ValueLayout::Form::Enum: form = "enum"; break;
+        case ValueLayout::Form::Any: form = "any"; break;
+        }
+        for (const auto& word : layout.words)
+            if (word.kind == TypeKind::String || word.kind == TypeKind::Object || word.kind == TypeKind::Any ||
+                word.kind == TypeKind::Array || word.kind == TypeKind::List)
+                plain = false;
+        if (type.kind == TypeKind::Object) {
+            form = "reference";
+            plain = false;
+        }
+        if (type.kind == TypeKind::Bool) bits = "1";
+        if (type.kind == TypeKind::Char) bits = "32";
+        if (type.kind == TypeKind::Integer || type.kind == TypeKind::Float) {
+            std::string digits;
+            for (const char c : type.name)
+                if (c >= '0' && c <= '9') digits += c;
+            bits = digits.empty() ? "0" : digits;
+        }
+        return result;
+    }
+
+    std::string argument(const IrAttributeValue& value) const { return attribute_text_of(value); }
 
     bool prepare() {
         find_intrinsics();
@@ -205,6 +278,7 @@ private:
     SymbolId strip_ = no_symbol;
     SymbolId layout_ = no_symbol;
     Span span_{};
+    bool static_ = false;
     std::vector<IrType> types_;
     std::map<std::string, int> index_;
     std::deque<int> pending_;
@@ -385,23 +459,38 @@ private:
     bool exported(SymbolId id) const { return symbol(id).exported && !library_internal(id); }
 
 
+    IrType member_type(const IrType& owner, const IrType& member) const {
+        if (!static_ || !valid(owner.symbol)) return member;
+        return substitute_type(member, symbol(owner.symbol).generics, owner.arguments);
+    }
+
     bool reflectable(const IrType& type) const {
         if (!concrete(type) || scope_bound(type) || hidden(type)) return false;
         switch (type.kind) {
         case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Char: case TypeKind::Float:
         case TypeKind::String: case TypeKind::Array: case TypeKind::List: case TypeKind::Tuple:
             return std::ranges::all_of(type.arguments, [&](const IrType& part) { return reflectable(part); });
-        case TypeKind::Enum: return valid(type.symbol) && symbol(type.symbol).generics.empty();
+        case TypeKind::Enum: return valid(type.symbol) && (symbol(type.symbol).generics.empty() || static_);
         // A value record: an instance of a generic record is its own symbol.
-        case TypeKind::Record: return valid(type.symbol) && symbol(type.symbol).generics.empty();
+        case TypeKind::Record: return valid(type.symbol) && (symbol(type.symbol).generics.empty() || static_);
         case TypeKind::Object:
-            return valid(type.symbol) && !is_primitive_reference(type) && symbol(type.symbol).generics.empty() &&
+            return valid(type.symbol) && !is_primitive_reference(type) && (symbol(type.symbol).generics.empty() || static_) &&
                    !symbol(type.symbol).name.starts_with('&');
         default: return false;
         }
     }
 
     int ordinal(const IrType& type) {
+        if (static_) {
+            const SpecializationLimits limits;
+            std::size_t count = 0;
+            const auto check = [&](auto&& self, const IrType& part, std::size_t depth) -> void {
+                if (depth > limits.max_depth || ++count > limits.max_type_size)
+                    throw Diagnostic(span_, "compile-time descriptor type limit exceeded").with_code("E1503");
+                for (const auto& arg : part.arguments) self(self, arg, depth + 1);
+            };
+            check(check, type, 0);
+        }
         if (type.kind == TypeKind::Any) return -1;
         if (!reflectable(type)) return -1;
         // A character's ordinal is not its tag: the table holds it, after
@@ -422,7 +511,7 @@ private:
         return result;
     }
 
-    void setup() {
+    void setup_scalars() {
         types_.clear();
         index_.clear();
         // 0 is nil; 1 to 14 are the scalar and string tags of any.hpp.
@@ -435,6 +524,10 @@ private:
                               : tag <= 13 ? TypeKind::Float : TypeKind::String;
             types_.push_back(IrType{kind, name, no_symbol, {}});
         }
+    }
+
+    void setup() {
+        setup_scalars();
         // `class` is always described: a live object of a class outside the
         // universe answers as it, never as nil.
         if (valid(root_)) ordinal(symbol(root_).type);
@@ -766,10 +859,12 @@ private:
             const int at = pending_.front();
             pending_.pop_front();
             const auto type = types_[at];
+            if (static_ && types_.size() > 4096)
+                throw Diagnostic(span_, "compile-time descriptor limit exceeded").with_code("E1503");
             for (const auto& argument : type.arguments) ordinal(argument);
             if (type.kind == TypeKind::Enum && valid(type.symbol)) {
                 for (const auto variant : variants(type.symbol))
-                    for (const auto& payload : symbol(variant).payload_types) ordinal(payload);
+                    for (const auto& payload : symbol(variant).payload_types) ordinal(member_type(type, payload));
             }
             if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
                 const auto id = type.symbol;
@@ -778,15 +873,15 @@ private:
                 // ones, which the descriptor skips.
                 for (auto above = symbol(id).base; valid(above) && above != root_; above = symbol(above).base)
                     if (ordinal(symbol(above).type) >= 0) break;
-                for (const auto& face : symbol(id).interfaces) ordinal(face);
+                for (const auto& face : symbol(id).interfaces) ordinal(member_type(type, face));
                 if (policy_of(type) == Policy::Strip) continue;
-                for (const auto& field : fields(id)) ordinal(field.type);
+                for (const auto& field : fields(id)) ordinal(member_type(type, field.type));
                 for (const auto init : constructors(id))
-                    for (const auto parameter : symbol(init).parameters) ordinal(symbol(parameter).type);
+                    for (const auto parameter : symbol(init).parameters) ordinal(member_type(type, symbol(parameter).type));
                 if (policy_of(type) == Policy::Full)
                     for (const auto method : methods(id)) {
-                        for (const auto parameter : symbol(method).parameters) ordinal(symbol(parameter).type);
-                        ordinal(symbol(method).type);
+                        for (const auto parameter : symbol(method).parameters) ordinal(member_type(type, symbol(parameter).type));
+                        ordinal(member_type(type, symbol(method).type));
                     }
             }
         }
@@ -807,7 +902,7 @@ private:
         const auto k = ord_or_any(type);
         if (k == -2) return true;
         if (k < 0) return false;
-        return !boxed(type) || boxes_.contains(k);
+        return !boxed(type) || boxes_.contains(k) || (static_ && !region_value(type));
     }
 
     // A function type: an object of a `$signature` class (Kind::Function).
@@ -888,6 +983,22 @@ private:
     }
 
     Parts describe(const IrType& type) const {
+        if (static_ && valid(type.symbol) && !type.arguments.empty() &&
+            !symbol(type.symbol).generics.empty()) {
+            if (type.kind == TypeKind::Enum && library_optional_payload(program_, type.symbol)) {
+                const auto inner = describe(type.arguments.front());
+                return {Kind::Enum, inner.name + "?", inner.qualified + "?"};
+            }
+            auto bare = type;
+            bare.arguments.clear();
+            auto result = describe(bare);
+            std::string suffix = "<";
+            for (std::size_t i = 0; i < type.arguments.size(); ++i)
+                suffix += (i ? ", " : "") + describe(type.arguments[i]).name;
+            result.name += suffix + ">";
+            result.qualified += suffix + ">";
+            return result;
+        }
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
         case TypeKind::Integer: return {Kind::Integer, type.name, type.name};
@@ -900,8 +1011,18 @@ private:
         case TypeKind::List: {
             // `T[]` and `List<T>`, as the source writes them.
             const auto element = type.arguments.empty() ? Parts{} : describe(type.arguments.front());
-            if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[]", element.qualified + "[]"};
+            if (type.kind == TypeKind::Array) {
+                const auto suffix = "[" + type.name + "]";
+                return {Kind::Array, element.name + suffix, element.qualified + suffix};
+            }
             return {Kind::List, "List<" + element.name + ">", "List<" + element.qualified + ">"};
+        }
+        case TypeKind::Table: {
+            // As type_of.cpp names it: `table<K, V>`.
+            const auto key = describe(type.arguments.front());
+            const auto value = describe(type.arguments.back());
+            return {Kind::Other, "table<" + key.name + ", " + value.name + ">",
+                    "table<" + key.qualified + ", " + value.qualified + ">"};
         }
         case TypeKind::Tuple: {
             // As the source spells it: `(A, B)`, and `(A,)` for one element.
@@ -1066,11 +1187,11 @@ private:
         return payload ? lift(std::move(result)) : result;
     }
 
-    std::string params(SymbolId function) const {
+    std::string params(SymbolId function, const IrType& type) const {
         std::string result;
         for (const auto parameter : symbol(function).parameters) {
             // Flag d: a call may leave it out, and gets its constant default (default_argument).
-            result += "P\t" + escape(symbol(parameter).name) + "\t" + std::to_string(ord_or_any(symbol(parameter).type)) +
+            result += "P\t" + escape(symbol(parameter).name) + "\t" + std::to_string(ord_or_any(member_type(type, symbol(parameter).type))) +
                       "\t" + (parameter_default(parameter) ? "d" : "") + "\n" + tags(symbol(parameter));
         }
         return result;
@@ -1079,38 +1200,7 @@ private:
     std::string descriptor(int k, ValueLayouts& layouts) {
         const auto& type = types_[k];
         const auto parts = describe(type);
-        std::size_t words = 1;
-        std::string form = "word";
-        bool plain = true;
-        std::string bits = "0";
-        if (k == 0) {
-            words = 0;
-        } else {
-            words = layouts.value_words(type);
-            const auto& layout = layouts.layout(type, span_);
-            switch (layout.form) {
-            case ValueLayout::Form::Word: form = "word"; break;
-            case ValueLayout::Form::Tuple: form = "tuple"; break;
-            case ValueLayout::Form::Enum: form = "enum"; break;
-            case ValueLayout::Form::Any: form = "any"; break;
-            }
-            for (const auto& word : layout.words)
-                if (word.kind == TypeKind::String || word.kind == TypeKind::Object || word.kind == TypeKind::Any ||
-                    word.kind == TypeKind::Array || word.kind == TypeKind::List)
-                    plain = false;
-            if (type.kind == TypeKind::Object) {
-                form = "reference";
-                plain = false;
-            }
-            if (type.kind == TypeKind::Bool) bits = "1";
-            if (type.kind == TypeKind::Char) bits = "32";
-            if (type.kind == TypeKind::Integer || type.kind == TypeKind::Float) {
-                std::string digits;
-                for (const char c : type.name)
-                    if (c >= '0' && c <= '9') digits += c;
-                bits = digits.empty() ? "0" : digits;
-            }
-        }
+        const auto [words, form, plain, bits] = k == 0 ? DescriptorLayout{} : layout_of(type, layouts, span_);
         const auto pol = policy_of(type);
         std::string result = "T\t" + std::to_string(static_cast<int>(parts.kind)) + "\t" + escape(parts.name) + "\t" +
                              escape(parts.qualified) + "\t" + escape(identity(type)) + "\t" + std::to_string(words) +
@@ -1138,6 +1228,8 @@ private:
         // program's enum of the same name and shape is never taken for it.
         const bool optional =
             type.kind == TypeKind::Enum && valid(type.symbol) && library_optional_payload(program_, type.symbol);
+        const bool generic = static_ && valid(type.symbol) && !symbol(type.symbol).generics.empty();
+        if (generic) origin = symbol(type.symbol).name;
         result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\t" + (optional ? "o" : "-") + "\n";
         if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || value_record(type)) {
             // A type's own tags are kept under every policy: the codec reads #Sensitive
@@ -1145,7 +1237,9 @@ private:
             if (valid(type.symbol)) result += tags(symbol(type.symbol));
         }
         const auto* instance = origin.empty() ? nullptr : instance_of(type.symbol);
-        if (instance) {
+        if (generic) {
+            for (const auto& arg : type.arguments) result += "G\t" + escape(describe(arg).name) + "\n";
+        } else if (instance) {
             // The written type arguments of a generic instance, each named
             // as a descriptor names it, so that an optional is `T?`.
             for (const auto& argument : instance->arguments)
@@ -1176,14 +1270,14 @@ private:
                 result += "V\t" + escape(item.name) + "\n" + tags(item);
                 for (std::size_t i = 0; i < item.payload_types.size(); ++i) {
                     const auto name = i < item.payload_names.size() ? item.payload_names[i] : std::to_string(i);
-                    result += "P\t" + escape(name) + "\t" + std::to_string(ord_or_any(item.payload_types[i])) + "\n";
+                    result += "P\t" + escape(name) + "\t" + std::to_string(ord_or_any(member_type(type, item.payload_types[i]))) + "\n";
                 }
             }
         }
         if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
             const auto id = type.symbol;
             for (const auto& face : symbol(id).interfaces)
-                if (const auto at = ord_or_any(face); at >= 0) result += "I\t" + std::to_string(at) + "\n";
+                if (const auto at = ord_or_any(member_type(type, face)); at >= 0) result += "I\t" + std::to_string(at) + "\n";
             if (pol != Policy::Strip && !symbol(id).name.starts_with("$signature")) {
                 for (const auto& field : fields(id)) {
                     std::string flags;
@@ -1193,21 +1287,21 @@ private:
                     if (field.getter != no_symbol) flags += 'g';
                     if (field.setter != no_symbol) flags += 's';
                     // The dynamic layer can read and write it (an any, or a type it can hold).
-                    if (usable(field.type)) flags += 'd';
+                    if (usable(member_type(type, field.type))) flags += 'd';
                     // It has a value at its declaration: a field initializer or a header component's default.
                     if (const auto* declared = find_attribute(symbol(field.symbol), AttributeId::FieldDefault)) {
                         flags += 'i';
                         // That value is not nil (field.default's bool; true in a file before 0.3.1).
                         if (declared->value.integer != 0) flags += 'n';
                     }
-                    result += "F\t" + escape(field.name) + "\t" + std::to_string(ord_or_any(field.type)) + "\t" + flags +
+                    result += "F\t" + escape(field.name) + "\t" + std::to_string(ord_or_any(member_type(type, field.type))) + "\t" + flags +
                               "\n" + tags(symbol(field.symbol));
                 }
                 if (symbol(id).kind == SymbolKind::Class && !abstract(id)) {
                     const auto inits = constructors(id);
                     for (std::size_t j = 0; j < inits.size(); ++j)
                         result += "C\t" + std::to_string(j) + "\t" + (exported(inits[j]) ? "e" : "") + "\n" +
-                                  params(inits[j]);
+                                  params(inits[j], type);
                     if (inits.empty()) result += std::string("C\t0\t") + (constructorless(id) ? "e" : "") + "\n";
                 }
                 if (pol == Policy::Full) {
@@ -1216,8 +1310,8 @@ private:
                         std::string flags;
                         if (exported(method)) flags += 'e';
                         if (exported(method) && invocable(method)) flags += 'v';
-                        result += "M\t" + escape(written(method)) + "\t" + std::to_string(ord_or_any(item.type)) + "\t" +
-                                  flags + "\n" + tags(item) + params(method);
+                        result += "M\t" + escape(written(method)) + "\t" + std::to_string(ord_or_any(member_type(type, item.type))) + "\t" +
+                                  flags + "\n" + tags(item) + params(method, type);
                     }
                 }
             }
@@ -2418,6 +2512,40 @@ private:
 };
 
 } // namespace
+
+int describe_static_type(IrProgram& program, DescriptorTable& table, const IrType& type, const Span& at) {
+    return Reflection(program).describe_static(table, type, at);
+}
+
+bool descriptor_operation(const IrProgram& program, SymbolId id) {
+    if (id >= program.symbols.size()) return false;
+    const auto file = source_file(program, id);
+    if (file == no_symbol) return false;
+    const auto& path = program.symbols[file].library_path;
+    if (path == "std/reflect/type/type-descriptor.nra" || path == "std/reflect/attribute/attributes.nra" ||
+        path == "std/reflect/core/type-id.nra" || path == "std/reflect/core/memory-layout.nra" ||
+        path == "std/reflect/type/type-kind.nra" || path == "std/reflect/core/reflect-policy.nra" ||
+        path == "std/reflect/member/members.nra") return true;
+    if (path != "std/reflect/internal/model.nra") return false;
+    const auto owner = program.symbols[id].owner;
+    return owner < program.symbols.size() && program.symbols[owner].kind == SymbolKind::Class &&
+           program.symbols[owner].name != "Variant";
+}
+
+StaticDescriptor static_descriptor(IrProgram& program, const IrType& type) {
+    return Reflection(program).static_view(type);
+}
+
+DescriptorLayout descriptor_layout(IrProgram& program, const IrType& type, const Span& at) {
+    ValueLayouts layouts(program);
+    if (layouts.value_words(type) > 65536)
+        throw Diagnostic(at, "layout is too large").with_code("E1503");
+    return Reflection::layout_of(type, layouts, at);
+}
+
+std::string descriptor_argument(IrProgram& program, const IrAttributeValue& value) {
+    return Reflection(program).argument(value);
+}
 
 bool prepare_reflection(IrProgram& program) { return Reflection(program).prepare(); }
 

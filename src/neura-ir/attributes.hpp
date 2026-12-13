@@ -84,6 +84,10 @@ std::int64_t attribute_signed_value(const IrAttributeValue& value);
 const IrAttribute* find_attribute(const IrSymbol& symbol, AttributeId id);
 std::vector<const IrAttribute*> find_attributes(const IrSymbol& symbol, AttributeId id);
 bool has_attribute(const IrSymbol& symbol, AttributeId id);
+// Whether a module member is comptime (Comptime.md, Module requirements):
+// a comptime requirement (module.comptime), a comptime binding with a value
+// (comptime.value or comptime.snapshot) or a compile-time-only function.
+bool comptime_member(const IrSymbol& symbol);
 // Appends, for a repeated attribute or the first of any attribute.
 void add_attribute(IrSymbol& symbol, AttributeId id, IrAttributeValue value);
 // Replaces the first attribute with `id`, or appends one.

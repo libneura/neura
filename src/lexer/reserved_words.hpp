@@ -17,7 +17,7 @@ namespace neura {
 // links that stage alone (scripts/check-core-closure.py).
 inline constexpr auto reserved_words = std::to_array<std::string_view>({
     "record", "last", "virtual", "extension", "defer", "using", "scope", "spawn", "select", "iterator",
-    "loop", "unless", "with", "mut", "sealed", "synchronized", "table",
+    "comptime", "loop", "unless", "with", "mut", "sealed", "synchronized", "table",
 });
 
 // Whether the spelling is a word that the language reserves although the

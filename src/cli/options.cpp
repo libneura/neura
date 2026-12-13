@@ -384,6 +384,31 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("expected a positive integer after --max-errors");
             neura::error_limit() = limit;
             options.max_errors_set = true;
+        } else if (arg == "--comptime-steps" || arg == "--comptime-cells") {
+            const std::string digits(next());
+            std::size_t limit = 0;
+            const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), limit);
+            if (!limit || parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size())
+                throw std::runtime_error("expected a positive compile-time budget");
+            (arg == "--comptime-steps" ? options.build_inputs.steps : options.build_inputs.cells) = limit;
+        } else if (arg == "--build-target") {
+            options.build_inputs.name = next();
+            options.build_inputs.kind = next();
+            options.build_inputs.roots.emplace_back(next());
+        } else if (arg == "--build-option") {
+            const std::string name(next());
+            const std::string type(next());
+            std::string text(next());
+            if (type == "int64") {
+                std::int64_t number = 0;
+                const auto parsed = std::from_chars(text.data(), text.data() + text.size(), number);
+                if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
+                    throw std::runtime_error("expected an int64 for build option " + name);
+                text = std::to_string(number);
+            } else if (type != "string" && !(type == "bool" && (text == "true" || text == "false"))) {
+                throw std::runtime_error("invalid build option " + name);
+            }
+            options.build_inputs.options[name] = {type, text};
         } else if (arg == "--proof-fuel" || arg.starts_with("--proof-fuel=")) {
             if (!proving) throw std::runtime_error("--proof-fuel applies only to prove");
             const std::string_view digits = arg == "--proof-fuel" ? std::string_view(next()) : arg.substr(13);

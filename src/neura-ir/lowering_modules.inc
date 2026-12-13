@@ -194,7 +194,7 @@ SymbolId Lowering::hidden_opaque(const IrType& type) const {
 // argument only of a built-in container (an array, a list, a tuple, an
 // optional or a table) or of a generic declared inside its own module; the
 // text, hash and equality of such a container read the opaque values too.
-void Lowering::check_opaque_uses() const {
+void Lowering::check_opaque_uses(const IrNode* only, SymbolId only_scope) const {
     if (!opaque_aliases_) return;
     const auto qualified = [&](SymbolId alias) { return symbol(symbol(alias).owner).name + "." + symbol(alias).name; };
     const auto refuse = [&](const Span& at, SymbolId alias, const std::string& what) {
@@ -294,6 +294,10 @@ void Lowering::check_opaque_uses() const {
         for (const auto* region : {&node.operands, &node.body, &node.alternative})
             for (const auto& child : *region) self(self, child, scope);
     };
+    if (only) {
+        walk(walk, *only, only_scope);
+        return;
+    }
     for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
         const auto& item = symbol(id);
         if (item.kind == SymbolKind::Field || item.kind == SymbolKind::Global || item.kind == SymbolKind::Local ||
@@ -331,26 +335,6 @@ void Lowering::erase_opaque_types() {
         }
     };
     for (auto& body : program_.bodies) erase(erase, body.instructions);
-}
-
-void Lowering::fold_comptime(IrNode& value) {
-    switch (value.op) {
-    case IrOp::Integer: case IrOp::Float: case IrOp::Boolean: case IrOp::String: return;
-    case IrOp::Load:
-        if (const auto found = comptime_values_.find(value.symbol); found != comptime_values_.end()) {
-            const auto at = value.span;
-            value = found->second;
-            value.span = at;
-            return;
-        }
-        break;
-    case IrOp::Unary: case IrOp::Binary: case IrOp::Convert:
-        for (auto& operand : value.operands) fold_comptime(operand);
-        if (optimization::fold_scalar_literals(value)) return;
-        break;
-    default: break;
-    }
-    throw Diagnostic(value.span, "a comptime module value must be computable at compile time").with_code("E0404");
 }
 
 void Lowering::finalize_contracts() {

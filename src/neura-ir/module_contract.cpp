@@ -108,7 +108,7 @@ std::string module_contract_digest(const IrProgram& program, SymbolId module) {
             if (!requirement(item) && !item.constant && item.kind != SymbolKind::Law) continue;
             write(name);
             number(item.kind);
-            number(has_attribute(item, AttributeId::Comptime));
+            number(comptime_member(item));
             number(item.variadic);
             tags(item);
             if (item.kind == SymbolKind::Law && !item.generics.empty()) {

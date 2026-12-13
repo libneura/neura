@@ -52,7 +52,9 @@ with tempfile.TemporaryDirectory() as tmp:
     run("check", "partial.nra")
     reject("const FileValue: int;", "E0404")
     reject("const Closed = module (export const Value: int;);", "E0404")
-    reject("let M = module (let value = 1; export comptime Size = value;);", "E0404", "compile time")
+    # A comptime module value is an ordinary compile-time value (Comptime.md):
+    # reading a run-time binding is E1500, not a module rule of its own.
+    reject("let M = module (let value = 1; export comptime Size = value;);", "E1500", "run-time binding")
     reject('.RequiresCapability("unlisted") let Bad = module ();', "E0905")
     reject('.Injectable(id: "sample@1") let Sample = module ();'
            '.RequiresCapability("fs") const Extra = module:Sample ();', "E0905", "undeclared capability")

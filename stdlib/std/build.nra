@@ -1,0 +1,10 @@
+/// Inputs explicitly declared by the project being compiled.
+export let Build = module (
+    export const Target = record (name: string, kind: string);
+
+    /// Returns this build's declared target.
+    export let target = func() -> Target;
+
+    /// Looks up a declared bool, int64 or string option.
+    export let option = func<T>(name: string) -> T;
+);

@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace neura::testing::floats {
+namespace neura::reference::floats {
 namespace {
 
 std::uint64_t sign_bit(Format format) {
@@ -294,4 +294,4 @@ std::uint64_t exact_binary(Op op, std::uint64_t a, std::uint64_t b, Format forma
     return with_sign(negative, best);
 }
 
-} // namespace neura::testing::floats
+} // namespace neura::reference::floats

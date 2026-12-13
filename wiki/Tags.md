@@ -373,7 +373,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | `.Specialize(types: name...?)` | classes, functions, methods | reserved, repeatable | Compile separate copies for the named type arguments. Instead: every generic is already specialized for each instantiation; omit the tag. |
 | `.TailCall` | functions, methods | reserved | Require that the self-calls in tail position reuse the frame. Instead: rewrite the recursion as a loop. |
 | `.Flatten` | functions, methods | reserved | Inline every call made by the function. Instead: mark the callees .Inline(always: true). |
-| `.CompileTime` | functions, methods, fields, file and module bindings | reserved | Evaluate during compilation. Instead: a const binding with a literal initializer is already folded; use const. |
+| `.CompileTime` | functions, methods, fields, file and module bindings | reserved | Evaluate during compilation. Use [`comptime`](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md) to evaluate a binding or expression during compilation. |
 
 ### Concurrency
 

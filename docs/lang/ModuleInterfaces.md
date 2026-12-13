@@ -118,7 +118,7 @@ let App = module:program.Entry (
 | final operation | `export const` with a body or value | inherits it |
 | law | `export let Name = law (...);` | supplies `proof let`, or relies on `decide` |
 
-Only an open module may declare an uninitialized `const` or `comptime` requirement. Elsewhere an initializer is required (E0404). The provider binds a `comptime` requirement with a compile-time scalar expression. Literals, earlier compile-time bindings and foldable operations on them are supported. The wider [Comptime](Comptime.md) proposal is separate. In a type requirement, `type` is contextual.
+Only an open module may declare an uninitialized `const` or `comptime` requirement. Elsewhere a `const` needs an initializer (E0404) and a `comptime` binding a value (E1500). The provider binds a `comptime` requirement with a `comptime` binding, evaluated as any other [compile-time value](Comptime.md#module-requirements), and a `const` requirement with a `const` binding; the other kind is E0502. The open module itself has no value for a `comptime` requirement, so it cannot use one where a compile-time value is needed, such as an array length (E1500). `type` is a reserved word, used as the type of a type requirement.
 
 The provider below represents both a position and a move with an integer. Only the position is interchangeable with a plain integer outside the module.
 
@@ -443,4 +443,4 @@ The proposal decided the following. The last two rows mark where the implementat
 
 ## Deferred
 
-Bounds on associated types, escaping dependent pairs, compile-time tables, saved session state and optimizer use of proven facts have no implementation in this version. See [Comptime](Comptime.md) and the [laws design](../design/Laws031.md) for the related work.
+Bounds on associated types, escaping dependent pairs, saved session state and optimizer use of proven facts have no implementation in this version. See [Comptime](Comptime.md) and the [laws design](../design/Laws031.md) for the related work.

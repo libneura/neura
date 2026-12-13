@@ -1152,7 +1152,7 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
 }
 
 IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<ArtifactInput> artifacts,
-                                const fs::path& library, std::size_t proof_fuel) {
+                                const fs::path& library, std::size_t proof_fuel, const BuildInputs& build) {
     auto linked = link_artifacts(parsed, artifacts, library, proof_fuel);
     std::set<std::string_view> embedded;
     for (const auto& symbol : linked.program.symbols) {
@@ -1164,7 +1164,7 @@ IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<Artif
                 .with_code("E0707");
     }
     std::erase_if(parsed, [](const ParsedFile& source) { return !source.library_path.empty(); });
-    return lower(parsed, std::move(linked), proof_fuel);
+    return lower(parsed, std::move(linked), proof_fuel, build);
 }
 
 } // namespace
@@ -1242,15 +1242,15 @@ namespace {
 // One load and lowering of `inputs`. A use of a C declaration that the
 // importer could not map gets a note that names the reason.
 IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::path>& roots,
-                     const fs::path& trusted, std::size_t proof_fuel) {
+                     const fs::path& trusted, std::size_t proof_fuel, const BuildInputs& build) {
     CImports c_imports;
     try {
         std::vector<ArtifactInput> artifacts;
         auto parsed = read_sources_impl(inputs, roots, trusted, &artifacts, &c_imports, proof_fuel);
         progress::report(progress::Stage::NeuraIR, "Resolve declarations and imports");
         auto program = artifacts.empty()
-            ? lower(parsed, {}, proof_fuel)
-            : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted, proof_fuel);
+            ? lower(parsed, {}, proof_fuel, build)
+            : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted, proof_fuel, build);
         for (auto& unit : c_imports.units) program.native_units.push_back(std::move(unit));
         return program;
     } catch (const MissingPrimitiveWrapper&) {
@@ -1289,7 +1289,11 @@ IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::
 } // namespace
 
 IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs::path>& roots,
-                        const fs::path& library, std::size_t proof_fuel) {
+                        const fs::path& library, std::size_t proof_fuel, BuildInputs build) {
+    if (build.roots.empty()) {
+        for (const auto& root : roots) if (!root.empty()) build.roots.push_back(root.string());
+        for (const auto& file : files) build.roots.push_back(fs::absolute(file).parent_path().string());
+    }
     auto inputs = files;
     const auto trusted = library.empty() ? fs::path{} : fs::canonical(library);
     std::set<std::string> wrappers;
@@ -1299,7 +1303,7 @@ IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs
         // next attempt lowers and resolves everything again.
         SpeculativeDiagnostics attempt(SpeculativeDiagnostics::Discard::All);
         try {
-            auto program = lower_once(inputs, roots, trusted, proof_fuel);
+            auto program = lower_once(inputs, roots, trusted, proof_fuel, build);
             progress::report(progress::Stage::NeuraIR, "Check lowered storage");
             check_storage(program, StorageStage::Lowered);
             attempt.commit();

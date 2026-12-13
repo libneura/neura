@@ -71,14 +71,26 @@ def segment_hash():
 
 
 
-def newest_nir_minor():
-    """The newest NeuraIR minor version this reader accepts, from src/neura-ir/nir_format.hpp."""
+def nir_minor(name='nir_minor_version'):
+    """A NeuraIR minor version constant of src/neura-ir/nir_format.hpp."""
     header = (pathlib.Path(__file__).resolve().parents[2] / 'src' / 'neura-ir' / 'nir_format.hpp').read_text()
     constants = dict(re.findall(r'constexpr std::uint16_t (\w+) = (\w+);', header))
-    value = constants['nir_minor_version']
+    value = constants[name]
     while not value.isdigit():
         value = constants[value]
     return int(value)
+
+
+def newest_nir_minor():
+    """The newest NeuraIR minor version this reader accepts."""
+    return nir_minor()
+
+
+def development_nir_minor():
+    """The version a writer rounds the 0.3.1 development revisions 1.16 to 1.23 up to: 1.24, the
+    revision of `char` (docs/NirFormat.md, Released versions). A program without compile-time
+    features is written as it, not as the newest minor."""
+    return nir_minor('nir_char_minor')
 
 class RecordBoundaryTests(unittest.TestCase):
     def setUp(self):
@@ -242,9 +254,9 @@ export let Envelope = module (
         result = run('emit-ir', library, '-o', module, cwd=self.directory)
         self.assertEqual(result.returncode, 0, result.stderr)
         # The module links library code that names class types, which needs 1.21, so it is
-        # written as the newest minor, above the 1.13 of records (docs/NirFormat.md, Released
+        # written as 1.24, above the 1.13 of records (docs/NirFormat.md, Released
         # versions).
-        self.assertEqual(module.read_bytes()[6:8], newest_nir_minor().to_bytes(2, 'little'))
+        self.assertEqual(module.read_bytes()[6:8], development_nir_minor().to_bytes(2, 'little'))
         app = self.directory / 'wrapper-app.nra'
         app.write_text("""import "envelope.nir".Envelope as wrap;
 import Std.Io.Console as console;
@@ -269,10 +281,9 @@ let Main = module:program.Entry (
         # Only the init of each of the two records; equality, hash and text
         # are generated where they are used.
         self.assertEqual(len(generated), 2)
-        # A module that contains a record type needs NeuraIR 1.23 and is written as the newest
-        # minor.
+        # A module that contains a record type needs NeuraIR 1.23 and is written as 1.24.
         self.assertEqual((self.directory / 'shapes.nir').read_bytes()[4:8],
-                         bytes([1, 0]) + newest_nir_minor().to_bytes(2, 'little'))
+                         bytes([1, 0]) + development_nir_minor().to_bytes(2, 'little'))
 
 
 PROPERTIES = '''
@@ -458,10 +469,10 @@ class StaticRequirementTests(unittest.TestCase):
             (directory / 'numbers.nra').write_text(STATIC)
             result = run('emit-ir', 'numbers.nra', '-o', 'numbers.nir', cwd=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
-            # The library names class types, which needs 1.21, so it is written as the newest
-            # minor, above the 1.13 of static conformance (docs/NirFormat.md, Released versions).
+            # The library's class types need 1.21, written as 1.24, above the
+            # 1.13 of static conformance (docs/NirFormat.md, Released versions).
             data = (directory / 'numbers.nir').read_bytes()
-            self.assertEqual(data[4:8], bytes([1, 0]) + newest_nir_minor().to_bytes(2, 'little'))
+            self.assertEqual(data[4:8], bytes([1, 0]) + development_nir_minor().to_bytes(2, 'little'))
             # No nil summaries: 1.22 and later carry none (docs/NirFormat.md, Revision 1.22).
             self.assertNotIn(b'NILS', data)
             images = []
@@ -539,8 +550,8 @@ export let Main = module : program.Entry (
             result = run('emit-ir', 'newer.nir', cwd=directory)
             self.assertNotEqual(result.returncode, 0)
             # 0.3.0 released 1.0 to 1.15 (docs/NirFormat.md, Released versions).
-            self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.15 '
-                          f'and 1.{newest}',
+            self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.15, 1.24, '
+                          f'1.{nir_minor("nir_modules_minor")} and 1.{newest}',
                           result.stderr)
 
     def test_images_from_source_and_through_nir_are_the_same(self):

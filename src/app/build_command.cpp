@@ -25,7 +25,7 @@ bool is_project_build(const std::vector<std::string>& arguments) {
         target |= arg == "--target" || arg.starts_with("--target=");
         native |= arg == "--native";
         static constexpr std::string_view takes_value[] = {
-            "--project", "--target", "--out", "--web-runtime", "-o", "-I", "--launcher", "--max-errors",
+            "--project", "--target", "--option", "--out", "--web-runtime", "-o", "-I", "--launcher", "--max-errors",
             "--max-tasks", "--task-quantum", "--max-queued-messages", "--max-pending-requests", "--parallel-workers"};
         if (std::ranges::find(takes_value, std::string_view(arg)) != std::end(takes_value)) {
             ++i;
@@ -39,7 +39,7 @@ bool is_project_build(const std::vector<std::string>& arguments) {
 namespace {
 
 constexpr std::string_view usage =
-    "usage: neura build --project <manifest> --target <name> [--out <directory>] [--update-lock]\n"
+    "usage: neura build --project <manifest> --target <name> [--option name=value] [--out <directory>] [--update-lock]\n"
     "                   [--no-optimize] [--no-nil-check-elision] [--no-lift-hints] [--web-runtime <directory>]\n"
     "                   [--verbose] [--progress=auto|plain|never]\n"
     "\n"
@@ -76,6 +76,15 @@ int project_build_main(const std::vector<std::string>& arguments) {
             const auto v = value("--target");
             if (!v) return 1;
             options.target = *v;
+        } else if (is("--option")) {
+            const auto v = value("--option");
+            if (!v) return 1;
+            const auto split = v->find('=');
+            if (split == std::string::npos || split == 0) {
+                std::cerr << "neura build: --option requires name=value\n";
+                return 1;
+            }
+            options.overrides[v->substr(0, split)] = v->substr(split + 1);
         } else if (is("--out")) {
             const auto v = value("--out");
             if (!v) return 1;
@@ -117,6 +126,12 @@ int project_build_main(const std::vector<std::string>& arguments) {
         options.neura = tool_directory() / tool::executable_file("neura");
         auto loaded = load_project(*manifest);
         check_target(loaded, options.target);
+        for (const auto& [key, value] : options.overrides) {
+            if (!loaded.manifest.options.contains(key)) {
+                std::cerr << "neura build: undeclared build option '" << key << "'\n";
+                return 1;
+            }
+        }
         check_lock(loaded, options.update_lock);
         const auto result = build_target(loaded, options);
         std::cout << display_path(result.directory) << ": bundle " << result.digest.hex() << '\n';

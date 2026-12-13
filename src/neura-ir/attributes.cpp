@@ -313,6 +313,11 @@ bool has_attribute(const IrSymbol& symbol, AttributeId id) {
     return find_attribute(symbol, id) != nullptr;
 }
 
+bool comptime_member(const IrSymbol& symbol) {
+    return has_attribute(symbol, AttributeId::Comptime) || has_attribute(symbol, AttributeId::ComptimeValue) ||
+           has_attribute(symbol, AttributeId::ComptimeSnapshot) || has_attribute(symbol, AttributeId::ComptimeOnly);
+}
+
 void add_attribute(IrSymbol& symbol, AttributeId id, IrAttributeValue value) {
     symbol.attributes.push_back({id, std::move(value)});
 }

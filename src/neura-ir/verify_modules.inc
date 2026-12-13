@@ -162,7 +162,7 @@
             (required && base.kind != SymbolKind::Function && !item.constant) ||
             (has_tag(base, TagId::Pure) && !has_tag(item, TagId::Pure)) ||
             (required && fulfilment_tag_mismatch(base, item)) ||
-            has_attribute(item, AttributeId::Comptime) != has_attribute(base, AttributeId::Comptime) ||
+            comptime_member(item) != comptime_member(base) ||
             (base.kind != SymbolKind::Alias && !matches(implementation, inherited)) ||
             !std::ranges::equal(item.parameters, base.parameters, matches))
             report(item.span, "module member " + name(implementation) + " does not match " + name(inherited));
@@ -229,8 +229,9 @@
                     report(item.span, "invalid module requirement " + name(id));
             }
             if (const auto* comptime = find_attribute(item, AttributeId::Comptime)) {
-                if (!comptime->value.integer || !module_scope(item.owner) || !item.constant)
-                    report(item.span, "a comptime declaration must be a constant module binding");
+                if (!comptime->value.integer || !module_scope(item.owner) || !item.constant ||
+                    !has_attribute(item, AttributeId::ModuleRequirement))
+                    report(item.span, "module.comptime must mark a module requirement");
             }
             const auto* digest = find_attribute(item, AttributeId::ContractDigest);
             if (has_tag(item, TagId::Injectable) || digest) {

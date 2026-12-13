@@ -74,6 +74,8 @@ inline bool nominal_assignable(const IrProgram& program, const IrType& actual, c
     if (actual == expected) return true;
     if (expected.kind == TypeKind::ModuleHandle && actual.kind == TypeKind::ModuleHandle)
         return module_derives(program, actual.symbol, expected.symbol);
+    if (actual.kind == TypeKind::Array && expected.kind == TypeKind::Array &&
+        expected.name.empty() && actual.arguments == expected.arguments) return true;
     if (expected.kind != TypeKind::Object ||
         (actual.kind != TypeKind::Object && actual.kind != TypeKind::TypeParameter)) return false;
     const auto views = nominal_views(program, actual);

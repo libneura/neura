@@ -793,6 +793,29 @@ private:
     }
 
     void check_statement(const Statement& stmt, Flow& flow) {
+        if (stmt.comptime && options_.selected) {
+            if (stmt.kind == StmtKind::If) {
+                check_body(options_.selected(stmt) ? stmt.body : stmt.alternative, flow);
+                return;
+            }
+            if (stmt.kind == StmtKind::Match) {
+                const auto& arm = stmt.arms.at(options_.selected(stmt));
+                begin_arm(arm);
+                check_body(arm.body, flow);
+                scopes_.pop_back();
+                return;
+            }
+            if (stmt.kind == StmtKind::ForEach) {
+                const auto count = options_.selected(stmt);
+                for (std::size_t i = 0; i < count; ++i) {
+                    scopes_.emplace_back();
+                    hide(stmt.declaration->name);
+                    check_body(stmt.body, flow);
+                    scopes_.pop_back();
+                }
+                return;
+            }
+        }
         switch (stmt.kind) {
         case StmtKind::Assignment:
             assignment(stmt, flow);

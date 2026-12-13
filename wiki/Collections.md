@@ -3,11 +3,14 @@
 
 [Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
+A [fixed array](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md#fixed-size-arrays) `T[N]` has a compile-time length. It has the same storage rules as `T[]` and can be used wherever `T[]` is expected. An explicit cast from `T[]` checks the length once and traps on a mismatch.
+
 Arrays and lists are built-in, homogeneous collections. An array type adds the suffix `[]` to its element type; the growable list is `List<T>`:
 
 | Type | Meaning |
 | --- | --- |
 | `string[]` | Array of strings. |
+| `string[3]` | Array of exactly three strings. |
 | `List<string>` | List of strings. |
 | `string[][]` | Array of arrays of strings. |
 | `List<List<string>>` | List of lists of strings. |
@@ -17,6 +20,17 @@ Arrays and lists are built-in, homogeneous collections. An array type adds the s
 Read array suffixes from left to right: each `[]` wraps the type to its left. Nested collections are collections of collections, not necessarily rectangular matrices. Each inner collection has its own length; rows can have different lengths.
 
 `List` is a [built-in type name](Types#built-in-type-names), as `string` is: `List<T>` is always the built-in list, and no class, record, interface, tagged union, type alias, type parameter or import of a type in any scope may be named `List` ([E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md)). A C struct named `List` is imported as `List_`. `List` takes exactly one type argument, its element type (`E0417` otherwise), and the element cannot be a primitive reference (`E0428`). A built-in list is not an instance of an interface: where a `Std.Collections` interface such as `ListView<T>` is expected, adopt it without copying with `ArrayList.wrap(list)`. Messages, `typeof` and reflection names write the type as `List<T>`, and the debugger writes `List<T>` with the element type the image names (a class element shows as `List<tuple>` or `List<object>`). The suffix spelling `T[list]` of 0.3.0 is retired: it is [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md), and `neura check --fix` writes `List<T>`. Written as a type, the suffix is reported with the file's syntax errors, all at once, and the file's name and type errors wait until none remains; inside `typeof(...)`, where the parser reads `int[list]` as an index, it is reported only when the checking of names and types reaches it, which another error in the file can prevent.
+
+## Tables
+
+A [table](Module-Interfaces#tables) has one value for each `bool` or non-generic enum key. Lookup by an enum uses only its variant. The compiler checks coverage and rejects duplicates. A final `_` arm covers the remaining keys. Each arm value is evaluated once in written order, including a default shared by multiple keys. The table supports lookup only. A [compile-time table](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md#values-that-cross-to-run-time) whose values can cross to run time becomes a constant of its words, and a lookup at compile time and at run time give the same value.
+
+<!-- example: check -->
+```neura
+const Page = enum (Home, Part(int), Info);
+comptime Labels = table<Page, string> (Page.Part => "part", _ => "other");
+comptime PartName = Labels[Page.Part(3)];
+```
 
 ## Construction and length
 
@@ -30,7 +44,7 @@ let empty: List<string> = new;
 let rows: string[][] = [["a", "b"], ["c"]];
 ```
 
-An array's length is fixed when it is created, including when that length is determined at runtime. The length is a property of the value, not part of the type: arrays of different lengths can both have type `string[]`. Elements can be replaced, but an array cannot be extended, shortened, or resized. Assigning a different array to a variable replaces its value; it does not resize the original array.
+An array's length is fixed when it is created, including when that length is determined at runtime. An unsized array type leaves the length open, so arrays of different lengths can both have type `string[]`. Elements can be replaced, but an array cannot be extended, shortened, or resized. Assigning a different array to a variable replaces its value; it does not resize the original array.
 
 ### Ranges
 

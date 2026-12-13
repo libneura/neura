@@ -66,7 +66,7 @@ constexpr std::uint8_t poll_bit = 0x80;
 constexpr std::uint16_t task_minor = 9;
 // NeuraIR 1.10 adds symbol attributes and deferred initialization.
 constexpr std::uint16_t attribute_minor = 10;
-constexpr std::uint16_t newest_node_minor = nir_modules_minor;
+constexpr std::uint16_t newest_node_minor = nir_comptime_minor;
 // NeuraIR 1.20: a starting host binding sets this bit of its version word.
 constexpr std::uint32_t started_binding_bit = 0x80000000U;
 
@@ -162,6 +162,8 @@ bool module_metadata(const IrSymbol& item) {
 }
 
 std::uint16_t type_minor(const IrType& type) {
+    // A fixed-size array T[N] keeps its length in the name (NeuraIR 1.26).
+    if (type.kind == TypeKind::Array && !type.name.empty()) return nir_comptime_minor;
     if (type.kind == TypeKind::Table || type.kind == TypeKind::ModuleHandle ||
         (type.kind == TypeKind::Module && !type.arguments.empty())) return nir_modules_minor;
     if (type.kind == TypeKind::Char) return nir_char_minor;
@@ -439,6 +441,10 @@ public:
             if (is_static_scope(item)) version = std::max<std::uint16_t>(version, 4);
             if (host_callback(item)) version = std::max<std::uint16_t>(version, 8);
             if (item.host_binding && item.host_binding->started) version = std::max(version, nir_started_minor);
+            if (has_attribute(item, AttributeId::ComptimeTemplate) || has_attribute(item, AttributeId::ComptimeOnly) ||
+                has_attribute(item, AttributeId::ComptimeValue) || has_attribute(item, AttributeId::ComptimeTypes) ||
+                has_attribute(item, AttributeId::ComptimeSnapshot) ||
+                has_attribute(item, AttributeId::ComptimeInstance)) version = std::max(version, nir_comptime_minor);
             if (!item.attributes.empty()) version = std::max(version, attribute_minor);
             if (module_metadata(item) || (item.kind == SymbolKind::Law && !item.generics.empty()))
                 version = std::max(version, nir_modules_minor);
@@ -838,7 +844,8 @@ public:
         if (major != nir_major_version || minor_ > nir_minor_version) {
             fail("NeuraIR format " + std::to_string(major) + "." + std::to_string(minor_) +
                  " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) +
-                 ", 1.24 and 1." + std::to_string(nir_minor_version));
+                 ", 1." + std::to_string(nir_char_minor) + ", 1." + std::to_string(nir_modules_minor) +
+                 " and 1." + std::to_string(nir_comptime_minor));
         }
         if (!nir_minor_readable(minor_)) {
             fail("NeuraIR format 1." + std::to_string(minor_) +
@@ -851,7 +858,7 @@ public:
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
             max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft,
-            max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
+            max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -1309,6 +1316,12 @@ private:
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
+                if (minor_ < nir_comptime_minor && (has_attribute(value, AttributeId::ComptimeTemplate) ||
+                    has_attribute(value, AttributeId::ComptimeOnly) || has_attribute(value, AttributeId::ComptimeValue) ||
+                    has_attribute(value, AttributeId::ComptimeTypes) || has_attribute(value, AttributeId::ComptimeSnapshot) ||
+                    has_attribute(value, AttributeId::ComptimeInstance)))
+                    fail("symbol '" + value.name + "': compile-time metadata requires NeuraIR format 1." +
+                         std::to_string(nir_comptime_minor));
                 if (has_attribute(value, AttributeId::FunctionMut) && minor_ < nir_value_records_minor)
                     fail("symbol '" + value.name + "': function.mut requires NeuraIR format 1." +
                          std::to_string(nir_value_records_minor));

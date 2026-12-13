@@ -1060,8 +1060,8 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
 
     // The minor after the newest is newer than this reader, which accepts
     // the minors 0.3.0 released and its own.
-    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) + ", 1.24 and 1." +
-                          std::to_string(nir_minor_version);
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) + ", 1.24, 1." +
+                          std::to_string(nir_modules_minor) + " and 1." + std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
     expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
@@ -1649,6 +1649,14 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
         {AttributeId::ModuleRequirement, 35, "module.requirement",
          symbol_kind_bit(SymbolKind::Global) | symbol_kind_bit(SymbolKind::Alias), false, "b"},
         {AttributeId::PublicType, 36, "module.public_type", on_declarations, false, "y"},
+        {AttributeId::ComptimeValue, 37, "comptime.value", symbol_kind_bit(SymbolKind::Global), false, "s"},
+        {AttributeId::ComptimeOnly, 38, "comptime.only", on_function, false, "b"},
+        {AttributeId::ComptimeTemplate, 39, "comptime.template", on_declarations, false, "t"},
+        {AttributeId::ComptimeTypes, 40, "comptime.types", on_function, false, "*y"},
+        {AttributeId::ComptimeSnapshot, 41, "comptime.snapshot", symbol_kind_bit(SymbolKind::Global), false,
+         "*[t y *s *y u]"},
+        {AttributeId::ComptimeInstance, 42, "comptime.instance",
+         on_class | symbol_kind_bit(SymbolKind::Interface) | symbol_kind_bit(SymbolKind::Enum), false, "[s *[y *s]]"},
         {AttributeId::Comptime, 50, "module.comptime", symbol_kind_bit(SymbolKind::Global), false, "b"},
         {AttributeId::ContractDigest, 51, "module.digest", symbol_kind_bit(SymbolKind::Module), false, "t"},
         {AttributeId::PublicPayload, 52, "module.public_payload", symbol_kind_bit(SymbolKind::Variant), false, "*y"},

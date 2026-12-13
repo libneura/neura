@@ -58,13 +58,18 @@ The browser runtime runs an image in a page under Node, headless Chromium and he
 | Finite tables | A `table<K, V>` is an inline aggregate, limited to 64 value words in all (E0449): at most 64 keys for a one-word value, and fewer for a wider value type. A lookup selects the entry by the key's ordinal with a balanced comparison tree, at most ⌈log₂ n⌉ comparisons, not by an indexed read. An out-of-line representation that would lift the limit and index the entries needs a table representation outside the inline value words, or an NVR operation that reads an inline word at a computed position; neither exists in 0.3.1 ([Collections](Collections.md#finite-tables)). |
 | Tags | The reserved tags of the [catalogue](Tags.md#catalogue), among them `Isolated` and `Atomic`, which the compiler rejects until it can check them. The opt-in warning for a synchronized method that waits while it holds its guard. Tags before statements such as loops, and on destructuring declarations. `.Hot`, `.Cold`, `.Likely`, and `.Unlikely` have no effect. |
 
+## Compile-time evaluation
+
+The development compiler supports [compile-time evaluation](Comptime.md) in bindings, expressions, statements and control flow, value parameters, fixed arrays, type selection, static field and tuple projections, and the build and embedding libraries. [The compiler tests](../../tests/comptime/check.py) compare optimized and unoptimized execution and exercise separate compilation. A module that uses compile-time metadata is written as NeuraIR 1.26, which a reader of 1.25 refuses ([NeuraIR format](../NirFormat.md)).
+
+[Structural reflection](Comptime.md#reflection-and-static-projection) uses the runtime descriptor builder. The evaluator supports member and parameter metadata, attributes, nested types and layouts. The ordinary match checker handles nested value patterns and guards. Specialization infers arguments through nested fixed arrays and nominal instances. An open module may require a compile-time value, which each provider binds with `comptime` ([Module requirements](Comptime.md#module-requirements)), and a `comptime` binding may hold a [finite table](Collections.md#finite-tables).
+
 ## Proposed for 0.3.1-rc.2
 
-The two proposals below describe work beyond the current implementation. Module requirements already support compile-time scalars and the associated type spelling.
+The proposal below describes work beyond the current implementation.
 
 | Proposal | Scope |
 | --- | --- |
-| [Compile-time evaluation](Comptime.md) | The reserved word `comptime` (bindings, a prefix on expressions and statements, `comptime if`, `match` and `for`, compile-time parameters), fixed-size arrays `T[N]`, the type name `type`, static projection `value.(field)`, `Std.Build` and `Std.Comptime`. |
 | [Full-stack applications](FullStack.md) | A `.Server` module with `.Endpoint` functions compiled apart for the server and the browser; pages as an enum with a `.Route` table; `.Component` functions; `.Scoped` stylesheets; additions to `html`; the `sql` island. |
 
 ## Open language decisions

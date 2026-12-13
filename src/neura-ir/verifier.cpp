@@ -63,7 +63,7 @@ std::string_view kind_name(TypeKind kind) {
 
 std::string describe(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[" + type.name + "]"
                                             : "List<" + describe(type.arguments.front()) + ">";
     }
     if (is_function_value(type)) {
@@ -492,6 +492,11 @@ private:
                     report(span, "a table must hold a value type");
             }
         }
+        if (type.kind == TypeKind::Array && !type.name.empty() &&
+            (type.name.find_first_not_of("0123456789") != std::string::npos ||
+             (type.name.size() > 1 && type.name.front() == '0') || type.name.size() > 10 ||
+             (type.name.size() == 10 && type.name > "2147483647")))
+            report(span, "invalid fixed array length");
         if (type.kind == TypeKind::Tuple &&
             (type.symbol != no_symbol || !type.name.empty() || type.arguments.empty() ||
              std::ranges::any_of(type.arguments, [](const IrType& element) {
@@ -785,6 +790,41 @@ private:
                 for (const auto& part : attribute.value.items) check_type_references(part.type, entry.span, true);
         }
         if (!references) return;
+        if (const auto* instance = find_attribute(entry, AttributeId::ComptimeInstance)) {
+            const auto& inputs = instance->value.items;
+            const auto& origin = symbol(inputs[0].symbol);
+            if (origin.kind != SymbolKind::Alias || !has_attribute(origin, AttributeId::ComptimeTemplate) ||
+                origin.owner != entry.owner)
+                report(entry.span, "invalid compile-time instance origin");
+            for (const auto& input : inputs[1].items) {
+                check_type_references(input.items[0].type, entry.span);
+                if (input.items[1].items.size() > 1)
+                    report(entry.span, "multiple values for a compile-time instance argument");
+            }
+        }
+        if (const auto* descriptor = find_attribute(entry, AttributeId::ComptimeSnapshot)) {
+            for (const auto& row : descriptor->value.items) {
+                check_type_references(row.items[1].type, entry.span);
+                for (const auto& part : row.items[3].items) check_type_references(part.type, entry.span);
+            }
+            if (!entry.constant || has_attribute(entry, AttributeId::ComptimeValue))
+                report(entry.span, "invalid compile-time snapshot");
+        }
+        if (const auto* table = find_attribute(entry, AttributeId::ComptimeTypes)) {
+            if (!has_attribute(entry, AttributeId::ComptimeOnly))
+                report(entry.span, "a type result requires a compile-time function");
+            for (const auto& cell : table->value.items) check_type_references(cell.type, entry.span);
+        }
+        if (const auto* value = find_attribute(entry, AttributeId::ComptimeValue)) {
+            const auto& helper = symbol(value->value.symbol);
+            if (!entry.constant || helper.kind != SymbolKind::Function || !helper.has_body ||
+                helper.name != "$comptime_" + entry.name || helper.owner != entry.owner || helper.exported ||
+                !helper.parameters.empty() || !helper.generics.empty() || helper.type != entry.type)
+                report(entry.span, "invalid compile-time value helper");
+        }
+        if (has_attribute(entry, AttributeId::ComptimeTemplate) &&
+            entry.kind != SymbolKind::Alias && entry.kind != SymbolKind::Function)
+            report(entry.span, "a compile-time template must name a function or type");
         // A field and its hidden accessor function name each other.
         const auto accessor_of = [&](SymbolId function) -> std::optional<std::pair<SymbolId, std::uint64_t>> {
             const auto* link = find_attribute(symbol(function), AttributeId::AccessorOf);
@@ -2373,6 +2413,9 @@ private:
                 report(node.span, "collection literal has type " + describe(node.type));
                 break;
             }
+            if (node.type.kind == TypeKind::Array && !node.type.name.empty() &&
+                node.type.name != std::to_string(node.operands.size()))
+                report(node.span, "collection literal length differs from its fixed array type");
             for (const auto& element : node.operands) {
                 require_assignable(element.type, node.type.arguments.front(), element.span, "element");
             }
@@ -3157,7 +3200,24 @@ private:
         }
         check_expression(node.body.back(), nested, allow_void);
         enum_tags_.resize(facts);
-        require_assignable(node.body.back().type, node.type, node.span, "scoped value result");
+        // A fixed-array cast is a saved array, a length guard and the
+        // same saved value. The guard is ordinary executable IR.
+        const auto& saved = node.body.back();
+        const bool length_cast = node.type.kind == TypeKind::Array && !node.type.name.empty() &&
+            saved.type.kind == TypeKind::Array && saved.type.arguments == node.type.arguments &&
+            node.body.size() == 3 && node.body[0].op == IrOp::Initialize && saved.op == IrOp::Load &&
+            saved.symbol == node.body[0].symbol && node.body[1].op == IrOp::Branch &&
+            node.body[1].body.size() == 1 && node.body[1].body[0].op == IrOp::TrapMessage &&
+            node.body[1].alternative.empty() && node.body[1].operands.size() == 1 && [&] {
+                const auto& guard = node.body[1].operands.front();
+                if (guard.op != IrOp::Binary || guard.text != "!=" || guard.operands.size() != 2) return false;
+                const auto& length = guard.operands[0];
+                const auto& size = guard.operands[1];
+                return size.op == IrOp::Integer && size.text == node.type.name &&
+                       length.op == IrOp::Length && length.operands.size() == 1 &&
+                       length.operands.front().op == IrOp::Load && length.operands.front().symbol == saved.symbol;
+            }();
+        if (!length_cast) require_assignable(saved.type, node.type, node.span, "scoped value result");
         scopes_.pop_back();
     }
 

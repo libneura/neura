@@ -17,6 +17,8 @@ RELEASE = re.compile(rb"VM H1 host conversion released: task=(\d+) sequence=(\d+
 
 PUBLISHED = re.compile(rb"VM H1 persistent HostWait publish: task=(\d+) sequence=(\d+) roots=(\d+)")
 PARKED = re.compile(rb"VM H1 persistent HostWait collect: packets=(\d+) exclusive=(\d+) survivors=(\d+)")
+CAPACITY = re.compile(rb"VM H1 persistent HostWait capacity: task=(\d+) sequence=(\d+) canonical=1")
+REUSED = re.compile(rb"VM H1 persistent HostWait reuse: slot=(\d+) previous=(\d+) current=(\d+) old_rejected=1")
 RETIRED = re.compile(rb"VM H1 persistent HostWait retire: task=(\d+) sequence=(\d+) terminal=(\d+) stale_rejected=1")
 
 
@@ -85,6 +87,26 @@ def main(neura, neurac, stdlib, fixture):
                      int(published[3]) > 0 and int(retired[3]) == terminal and
                      all(int(cut[1]) == 1 and min(int(cut[2]), int(cut[3])) > 0 for cut in cuts), proof.stderr)
                 print(name, case, "parked cuts", len(cuts), retired.groups(), proof.stdout.strip())
+
+            bounded_image = build(HERE / "persistent-capacity.nra", name + "-capacity", flags)
+            base_run = run(bounded_image, "persistent-capacity", clean)
+            proof = run(bounded_image, "persistent-capacity", detached)
+            need(base_run.returncode == proof.returncode == 0 and base_run.stdout == proof.stdout and
+                 b"exact provider order: 4 3 2 1 0 5" in proof.stdout, (proof.stderr, base_run.stderr))
+            published = PUBLISHED.findall(proof.stderr)
+            retired = RETIRED.findall(proof.stderr)
+            capacity = CAPACITY.findall(proof.stderr)
+            reused = REUSED.findall(proof.stderr)
+            collected = PARKED.findall(proof.stderr)
+            need([int(seq) for _, seq, _ in published] == [0, 1, 2, 3, 5] and
+                 [int(seq) for _, seq, _ in retired] == [3, 2, 1, 0, 5] and
+                 set((task, seq) for task, seq, _ in published) == set((task, seq) for task, seq, _ in retired) and
+                 all(int(roots) > 0 for _, _, roots in published) and all(flag == b"0" for _, _, flag in retired) and
+                 len(capacity) == 1 and capacity[0][1] == b"4" and len(reused) == 1 and
+                 int(reused[0][1]) in range(4) and reused[0][2] == b"5" and
+                 {b"1", b"4"}.issubset(packets for packets, _, _ in collected) and
+                 all(min(int(exclusive), int(survivors)) > 0 for _, exclusive, survivors in collected), proof.stderr)
+            print(name, "persistent-capacity", reused, proof.stdout.strip())
 
         persistent_only = run(persistent_image, "persistent-good", clean | {"NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"})
         need(persistent_only.returncode and b"persistent HostWait custody requires the H1 root audit" in

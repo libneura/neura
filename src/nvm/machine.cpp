@@ -3391,8 +3391,13 @@ private:
             RendezvousRoots::ContinuationKey ticket;
             FrameStack frames;
         };
+        struct Retired {
+            std::uint64_t request;
+            RendezvousRoots::ContinuationKey ticket;
+        };
         RendezvousRoots world{1, max_roots, max_packets};
         std::array<std::optional<Held>, max_packets> held;
+        std::array<std::optional<Retired>, max_packets> retired;
         std::size_t active = 0;
     };
     struct PersistentHostPacket {
@@ -3421,7 +3426,13 @@ private:
     void park_persistent_host(std::uint64_t id, std::uint64_t sequence, Task& task) {
         auto& owner = *persistent_host_frames_;
         auto slot = std::ranges::find_if(owner.held, [](const auto& entry) { return !entry; });
-        if (slot == owner.held.end()) return; // The canonical parked continuation keeps custody.
+        if (slot == owner.held.end()) {
+            // Do not displace an earlier parked frame or publish a truncated
+            // packet. This request's canonical continuation keeps custody.
+            std::fprintf(stderr, "VM H1 persistent HostWait capacity: task=%llu sequence=%llu canonical=1\n",
+                static_cast<unsigned long long>(id), static_cast<unsigned long long>(sequence));
+            return;
+        }
         const auto request = scheduler_->requests.find(sequence);
         if (request == scheduler_->requests.end() || request->second != id ||
             task.state != TaskState::HostWait || task.waiting_for != sequence ||
@@ -3433,6 +3444,13 @@ private:
         const auto task_key = owner.world.bind_task(0);
         const auto ticket = task_key ? owner.world.park_task(0, *task_key, roots->view()) : std::nullopt;
         if (!ticket) { owner.world.finish(0); return; }
+        if (const auto& retired = owner.retired.at(ticket->task.slot)) {
+            if (retired->ticket.task.task == ticket->task.task || owner.world.claim_task(0, retired->ticket))
+                throw std::logic_error("persistent HostWait: an old ticket named a fresh slot occupant");
+            std::fprintf(stderr, "VM H1 persistent HostWait reuse: slot=%zu previous=%llu current=%llu old_rejected=1\n",
+                ticket->task.slot, static_cast<unsigned long long>(retired->request),
+                static_cast<unsigned long long>(sequence));
+        }
 
         // No VM safepoint or scheduler callback between paired ownership
         // operations. The provider sees its event only after the raw task
@@ -3468,6 +3486,7 @@ private:
         owner.world.finish(0);
         slot->reset();
         --owner.active;
+        owner.retired.at(ticket.task.slot) = PersistentHostFrames::Retired{sequence, ticket};
         if (owner.world.claim_task(0, ticket))
             throw std::logic_error("persistent HostWait: retired ownership was reclaimed");
         std::fprintf(stderr, "VM H1 persistent HostWait retire: task=%llu sequence=%llu terminal=%d stale_rejected=1\n",

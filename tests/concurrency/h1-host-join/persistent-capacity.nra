@@ -1,0 +1,47 @@
+import Std.Program as program;
+import Std.Service.RootWitness as witness;
+
+let Box = class (export let number: int = 0;);
+
+const held = func(seed: int) -> int {
+    last owned: Box = new;
+    owned.number = seed;
+    return match (witness.receive()) {
+        witness.Reply.Ok(parts) => owned.number * 100 + parts[0].byte_length,
+        witness.Reply.Error(_) => 0,
+    };
+};
+
+const allocate = func() {
+    let index = 0;
+    while (index < 300) {
+        last tick: Box = new;
+        tick.number = index;
+        index = tick.number + 1;
+    }
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let valid = false;
+        scope {
+            last a = spawn held(11);
+            last b = spawn held(22);
+            last c = spawn held(33);
+            last d = spawn held(44);
+            last e = spawn held(55);
+            spawn allocate();
+            last aa = a.join();
+            last bb = b.join();
+            last cc = c.join();
+            last dd = d.join();
+            last ee = e.join();
+            last f = spawn held(66);
+            spawn allocate();
+            last ff = f.join();
+            valid = aa == 1101 && bb == 2202 && cc == 3303 &&
+                dd == 4404 && ee == 5505 && ff == 6606;
+        }
+        return if (valid) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

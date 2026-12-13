@@ -59,6 +59,8 @@ bool rejects_delivery(nvm::Execution& vm, std::uint64_t sequence, const nvm::Hos
 }
 } // namespace
 
+#include "capacity.hpp"
+
 int main(int argc, char** argv) {
     try {
         need(argc == 3, "expected SDK image and test case");
@@ -91,6 +93,10 @@ int main(int argc, char** argv) {
         limits.host_modes = &modes;
         limits.host_scope_tracking = true;
         nvm::Execution vm(image, std::span<const std::string>{}, limits);
+        if (kind == "persistent-capacity") {
+            check_capacity(vm);
+            return 0;
+        }
         auto request = vm.advance();
         need(request.kind == nvm::Event::Kind::HostRequest && request.overlapping && !request.started &&
              request.task != 0 && request.request.import == 0, "expected actual non-root ordinary HostWait");

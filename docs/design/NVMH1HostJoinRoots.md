@@ -81,3 +81,13 @@ hooks. It does not add a worker, move heap objects or sweep from a
 concurrent mark. It exercises a real shared-heap root handoff on
 the reference scheduler; parallel mutators still require their
 own safepoint, publication and revocation proofs.
+
+The capacity test holds five ordinary provider waits simultaneously.
+The first four use published custody, the fifth uses its canonical
+continuation, and the scheduler collects while all five are parked.
+Real provider readiness is delivered in reverse order. A subsequent
+wait reuses the slot of a retired packet and verifies the old ticket
+cannot claim the fresh occupant. The test also rejects old public
+completion sequences when a fresh request is resident and checks
+that every retained frame supplies its own managed value after
+collection and resume.

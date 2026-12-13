@@ -451,7 +451,10 @@ completes under the active drain and sees the original App state.
 
 An internal embedding can prepare one multiplexer incarnation with
 `PreparedScopedSupervisor`: it must hold an explicitly pinned sealed
-image and implement the dedicated reviewed self-exec child entry. The
+image and dispatch to the dedicated reviewed self-exec entry,
+`run_prepared_scoped_supervisor_child()`. The paired parent and child
+can be linked directly from the Linux worker library without linking
+any diagnostic provider, transport, test executable, or test helper. The
 worker's existing structural App verifier, executable/peer and image
 authentication, ready lanes, deadline bank, and kernel restrictions still
 gate readiness. The regular installed server does not implement this
@@ -468,3 +471,12 @@ drain/reap outcome remain internal; no exporter or restart appears
 implicitly. Callers keep the supervisor alive through responder shutdown
 and explicitly decide whether to prepare a fresh, separately authenticated
 App incarnation.
+
+The standalone embedding test links that closed production pair and
+uses a genuine SDK App. Diagnostic-looking URLs are ordinary inputs
+and complete against the persistent App heap. The same actual reviewed
+worker arguments are refused by the installed serial handler before
+the dedicated entry authenticates and starts the App. The richer
+diagnostic host still tests bounded overload, cancellation and forced
+cleanup by supplying its separate compile-time policy, unavailable to
+the production reviewed child.

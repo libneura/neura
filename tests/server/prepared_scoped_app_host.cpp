@@ -662,15 +662,13 @@ int main(int argc, char** argv) {
     try {
         if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
             std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_role) {
-            return run_prepared_reviewed_scoped_app(argc, argv, [](int fd, ScopedAppProfileV1 program,
-                                                                 std::size_t limit) -> std::unique_ptr<PreparedScopedFixture> {
-                return std::make_unique<testing::PreparedScopedWorker>(fd, std::move(program), limit);
-            });
+            return run_prepared_scoped_supervisor_child(argc, argv);
         }
         if (argc >= 2 && std::string_view(argv[1]) == PreparedMuxProcess::command)
             return run_prepared_scoped_fixture(argc, argv, [](int fd, std::shared_ptr<const nvr::Image> program,
                                                             std::size_t requests) -> std::unique_ptr<PreparedScopedFixture> {
-                return std::make_unique<testing::PreparedScopedWorker>(fd, std::move(program), requests);
+                return std::make_unique<testing::PreparedScopedWorker>(
+                    fd, ScopedAppProfileV1::verify(std::move(program)), requests);
             });
         check(argc == 8, "expected dynamic and serial Apps, installed host, and four reviewed App cases");
         if (!PreparedMuxProcess::spawn_supported()) {

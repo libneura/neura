@@ -48,5 +48,10 @@ private:
     std::unique_ptr<State> state_;
 };
 
+// Dedicated opt-in self-exec dispatch only. The existing prepared-worker
+// bootstrap validates the reviewed selector, parent credentials, pinned
+// sealed image, exact profile, and confinement before announcing Ready.
+int run_prepared_scoped_supervisor_child(int argc, char** argv);
+
 } // namespace neura::server
 #endif // __linux__

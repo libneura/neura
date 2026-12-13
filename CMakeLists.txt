@@ -1485,7 +1485,7 @@ if(UNIX AND NOT EMSCRIPTEN)
     target_link_libraries(neura_server_worker PUBLIC neura_server_worker_wire)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(neura_server_worker PRIVATE src/server/prepared_mux_worker.cpp src/server/prepared_mux_supervisor.cpp
-            src/server/prepared_scoped_supervisor.cpp src/nvm/reactor_wakeup.cpp)
+            src/server/prepared_scoped_supervisor.cpp src/server/prepared_scoped_worker.cpp src/nvm/reactor_wakeup.cpp)
     endif()
     if(TARGET neura_sql)
         target_compile_definitions(neura_server_worker PUBLIC NEURA_HAS_SQL)
@@ -1934,6 +1934,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_prepared_scoped_app_host PRIVATE neura_server_worker neura_server_http
                 neura_nvm Threads::Threads)
             neura_target_defaults(neura_prepared_scoped_app_host)
+
+            add_executable(neura_prepared_scoped_embedding tests/server/prepared_scoped_embedding.cpp)
+            target_include_directories(neura_prepared_scoped_embedding PRIVATE src)
+            target_link_libraries(neura_prepared_scoped_embedding PRIVATE neura_server_worker neura_server_http
+                neura_nvm neura_hash Threads::Threads)
+            neura_target_defaults(neura_prepared_scoped_embedding)
 
             add_executable(neura_prepared_scoped_replay tests/server/prepared_scoped_replay.cpp
                 src/nvm/parallel_trace.cpp)
@@ -2494,6 +2500,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_prepared_scoped_app_host>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-app-test")
             set_tests_properties(server-prepared-scoped-app PROPERTIES TIMEOUT 60)
+        endif()
+        if(TARGET neura_prepared_scoped_embedding AND TARGET neurac)
+            add_test(NAME server-prepared-scoped-embedding COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --reviewed-embedding
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_prepared_scoped_embedding>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-embedding-test")
+            set_tests_properties(server-prepared-scoped-embedding PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
         if(TARGET neura_prepared_scoped_replay AND TARGET neurac)
             add_test(NAME server-prepared-scoped-replay COMMAND "${Python3_EXECUTABLE}"
@@ -4177,7 +4193,7 @@ if(BUILD_TESTING)
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         server-native-app-response-fixture server-versioned-app-root server-initialized-app-seed server-scoped-heap-app
-        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-replay
+        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-embedding server-prepared-scoped-replay
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-reference-pair-reservation-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-bounded-replay-qualification nvm-reference-root-audit

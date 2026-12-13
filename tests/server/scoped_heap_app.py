@@ -18,6 +18,7 @@ def main():
     profiles.add_argument("--prepared-host", type=Path,
                           help="installed host that must reject the scoped fixture profile")
     profiles.add_argument("--prepared-replay", action="store_true")
+    profiles.add_argument("--reviewed-embedding", action="store_true")
     args = parser.parse_args()
 
     args.work.mkdir(parents=True, exist_ok=True)
@@ -37,12 +38,17 @@ def main():
         assert not preview.exists(), "test binding must not shadow a shipped SDK module"
         shutil.copy2(args.fixtures / "scoped-heap-app-binding.nra", preview)
         image = root / "app.nvr"
-        source = "dynamic-scoped-app.nra" if args.dynamic or args.prepared_host or args.prepared_replay else "scoped-heap-app.nra"
+        if args.reviewed_embedding:
+            source = "reviewed-scoped-app.nra"
+        elif args.dynamic or args.prepared_host or args.prepared_replay:
+            source = "dynamic-scoped-app.nra"
+        else:
+            source = "scoped-heap-app.nra"
         subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", image],
                        check=True, timeout=30)
         if args.dynamic:
             dynamic_scoped_app.run(args.fixture, image)
-        elif args.prepared_replay:
+        elif args.prepared_replay or args.reviewed_embedding:
             result = subprocess.run([args.fixture, image], timeout=45)
             if result.returncode == 77:
                 raise SystemExit(77)

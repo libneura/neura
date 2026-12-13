@@ -21,9 +21,9 @@ using namespace std::chrono_literals;
 class Relay {
 public:
     Relay(int fd, std::shared_ptr<HttpWriterMailbox> box, const MuxClock::Anchors& anchors,
-          MuxLimits limits)
+          MuxLimits limits, std::optional<std::uint64_t> anchor_received = {})
         : stream_(fd, PeerRole::Host, limits, 1024, 9), box_(std::move(box)),
-          anchors_(anchors), slots_(limits.slots), wake_(box_->watch()) {}
+          anchors_(anchors), slots_(limits.slots), wake_(box_->watch()), anchor_received_(anchor_received) {}
 
     void run(Clock::time_point end) {
         using Io = MuxIo;
@@ -95,10 +95,20 @@ private:
             const auto sampled = MuxClock::now();
             const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 work->deadline - HttpWriterMailbox::Clock::now()).count();
-            auto grant = sampled && ns > 0 && static_cast<std::uint64_t>(ns) <= INT64_MAX - *sampled &&
-                         next_anchor_ < anchors_.size()
-                       ? MuxClock::remaining(anchors_[next_anchor_], *sampled + static_cast<std::uint64_t>(ns))
-                       : std::nullopt;
+            std::optional<MuxDeadline> grant;
+            if (sampled && ns > 0 && static_cast<std::uint64_t>(ns) <= INT64_MAX - *sampled &&
+                next_anchor_ < anchors_.size()) {
+                const auto due = *sampled + static_cast<std::uint64_t>(ns);
+                const auto token = anchors_[next_anchor_];
+                if (anchor_received_) {
+                    // Scoped fixture only: the worker's anchor sample
+                    // precedes this observed complete bank receipt. Under
+                    // the same-kernel elapsed-rate contract this can only
+                    // make the worker deadline earlier, even after idle.
+                    if (*anchor_received_ <= *sampled && due - *anchor_received_ <= MuxClock::maximum_nanos)
+                        grant = MuxDeadline{due - *anchor_received_, MuxDeadline::anchor_device, token};
+                } else grant = MuxClock::remaining(token, due);
+            }
             if (!grant) {
                 box_->complete(work->key, std::nullopt); // never committed to this process
                 continue;
@@ -183,6 +193,7 @@ private:
     const MuxClock::Anchors anchors_;
     std::vector<Slot> slots_;
     const nvm::ReactorWakeup::Watch wake_;
+    const std::optional<std::uint64_t> anchor_received_;
     std::size_t next_anchor_ = 0;
 };
 

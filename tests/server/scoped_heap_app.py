@@ -13,7 +13,10 @@ def main():
     parser = argparse.ArgumentParser()
     for argument in ("neura", "neurac", "stdlib", "fixtures", "fixture", "work"):
         parser.add_argument(f"--{argument}", type=Path, required=True)
-    parser.add_argument("--dynamic", action="store_true")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--dynamic", action="store_true")
+    profiles.add_argument("--prepared-host", type=Path,
+                          help="installed host that must reject the scoped fixture profile")
     args = parser.parse_args()
 
     args.work.mkdir(parents=True, exist_ok=True)
@@ -33,11 +36,16 @@ def main():
         assert not preview.exists(), "test binding must not shadow a shipped SDK module"
         shutil.copy2(args.fixtures / "scoped-heap-app-binding.nra", preview)
         image = root / "app.nvr"
-        source = "dynamic-scoped-app.nra" if args.dynamic else "scoped-heap-app.nra"
+        source = "dynamic-scoped-app.nra" if args.dynamic or args.prepared_host else "scoped-heap-app.nra"
         subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", image],
                        check=True, timeout=30)
         if args.dynamic:
             dynamic_scoped_app.run(args.fixture, image)
+        elif args.prepared_host:
+            serial = root / "serial.nvr"
+            subprocess.run([bin_dir / "neura", "build", args.fixtures / "mux-bodyless-app.nra", "-o", serial],
+                           check=True, timeout=20)
+            subprocess.run([args.fixture, image, serial, args.prepared_host], check=True, timeout=20)
         else:
             subprocess.run([args.fixture, image], check=True, timeout=10)
 

@@ -5,6 +5,7 @@
 #include "server/worker_mux_clock.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <stop_token>
 #include <sys/types.h>
 
@@ -40,6 +41,8 @@ public:
 
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const PreparedMuxImage&,
                                     std::size_t requests, Clock::time_point deadline, std::stop_token cancel = {});
+    static PreparedMuxProcess start_scoped_fixture(const std::filesystem::path& test_executable, const PreparedMuxImage&,
+                                                   std::size_t requests, Clock::time_point deadline);
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
@@ -54,12 +57,29 @@ public:
     void terminate() noexcept;
 
 private:
+    enum class Profile { BodylessApp, ScopedFixture };
+    static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
+                                             std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
     int channel_;
     pid_t pid_;
 };
 
 int run_prepared_mux_worker(int argc, char** argv);
+
+// Only a dedicated test executable supplies this factory. The installed
+// worker entry never accepts a different profile, descriptors or policy.
+class PreparedScopedFixture {
+public:
+    virtual ~PreparedScopedFixture() = default;
+    virtual int wake_descriptor() const = 0;
+    virtual void check_ready(Clock::time_point) = 0;
+    virtual bool run(Clock::time_point) = 0;
+};
+using PreparedScopedFactory = std::unique_ptr<PreparedScopedFixture>(*)(
+    int channel, std::shared_ptr<const nvr::Image>, std::size_t request_limit);
+int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory);
+
 
 } // namespace neura::server::worker
 

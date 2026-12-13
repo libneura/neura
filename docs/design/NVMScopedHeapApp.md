@@ -125,3 +125,47 @@ validated OS boundary, define all requested provider and ingress
 policies, and replace the fixture's aggregate execution/lifetime bounds
 with a production lifecycle. The installed serial-bodyless preview is
 unchanged.
+
+## Authenticated isolated fixture
+
+A second Linux test executable can put that dynamic image in a separate
+prepared App child. It reuses the sealed SHA-256-pinned image, authenticated
+direct-PID readiness handshake, controlled descriptors, empty environment,
+and unchanged App-phase seccomp filter. The distinct fixture profile has its
+own readiness marker and requires the exact scoped SDK imports and two
+distinct live, parked receive authorities before announcing readiness.
+The shipped worker entry still refuses this profile. There is no added
+installed or public service flag. The App runs only after restriction;
+the initial verified-image loader remains in the trusted bootstrap.
+
+The supervisor owns the real loopback HTTP connections and buffered
+writer mailbox; the prepared child has only its local framed duplex
+channel and permitted runtime descriptor. The child pairs each NWM2
+stream generation with a real scoped request in one heap, validates the
+single-use conservative deadline grant before App admission, and waits
+for BodyEnd before starting a bodyless request. A cancelled request's
+mailbox credit stays physical until its scoped App work ends and the
+worker sends the terminal frame, or until process loss is confirmed by
+reaping. The worker never receives client descriptors or credentials.
+EOF with live routed work is a failure, not a successful drain; an idle
+supervisor close can end the waiting service lanes cleanly.
+
+This fixture's anchor sample happens before the supervisor receives its
+bank. The supervisor subtracts that receipt time from the original host
+deadline for the grant, so time spent waiting after receipt does not
+spuriously charge a new request twice, and the grant still cannot extend
+the original deadline under the same-kernel elapsed-rate contract. This
+receipt-clock policy is local to the scoped fixture; the installed serial
+preview continues to use its existing clock policy.
+
+Isolated tests exercise live responses during a held request, stateful
+requests on an unchanged keep-alive connection, original deadline and TCP reset cancellation, clean finite and idle drain, and
+fatal-worker reaping before a 502. A separately restarted child begins
+with fresh state.
+
+Only one finite incarnation is qualified: at most eight single-use
+grants, a short anchor validity window, and a finite child execution
+budget. Full-lifetime refresh, non-idle coordinated drain commands,
+arbitrary providers, native operations, public configuration, and
+production qualification are unresolved. A replacement starts a fresh
+heap; no state transfer, replay, or automatic request retry is implied.

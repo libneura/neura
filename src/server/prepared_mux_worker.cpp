@@ -33,6 +33,8 @@ namespace {
 using namespace std::chrono_literals;
 constexpr std::size_t max_image_bytes = 32 * 1024 * 1024;
 constexpr auto ready_magic = std::array<std::uint8_t, 4>{'N', 'M', '2', 'R'};
+constexpr auto scoped_magic = std::array<std::uint8_t, 4>{'N', 'S', '1', 'R'};
+constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v1";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
 constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
 constexpr int seals = F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
@@ -91,9 +93,10 @@ bool wait_io(int fd, short events, Clock::time_point deadline, std::stop_token c
     }
 }
 
-void send_ready(int fd, const ImageDigest& digest, Clock::time_point deadline) {
+void send_ready(int fd, const ImageDigest& digest, Clock::time_point deadline,
+                const std::array<std::uint8_t, 4>& magic = ready_magic) {
     std::array<std::uint8_t, ready_magic.size() + ImageDigest{}.size()> ready{};
-    std::copy(ready_magic.begin(), ready_magic.end(), ready.begin());
+    std::copy(magic.begin(), magic.end(), ready.begin());
     std::copy(digest.begin(), digest.end(), ready.begin() + ready_magic.size());
     std::size_t done = 0;
     while (done < ready.size() && Clock::now() < deadline) {
@@ -131,7 +134,8 @@ bool actual_worker(msghdr& message, pid_t pid) {
     return matched && !unexpected && !(message.msg_flags & (MSG_CTRUNC | MSG_TRUNC));
 }
 
-void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_point deadline, std::stop_token cancel) {
+void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_point deadline, std::stop_token cancel,
+                   const std::array<std::uint8_t, 4>& magic) {
     std::array<std::uint8_t, ready_magic.size() + ImageDigest{}.size()> bytes{};
     std::size_t have = 0;
     while (have < bytes.size() && wait_io(fd, POLLIN, deadline, cancel)) {
@@ -148,7 +152,7 @@ void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_p
         have += static_cast<std::size_t>(count);
     }
     if (have != bytes.size() || Clock::now() >= deadline || cancel.stop_requested() ||
-        !std::equal(ready_magic.begin(), ready_magic.end(), bytes.begin()) ||
+        !std::equal(magic.begin(), magic.end(), bytes.begin()) ||
         !std::equal(approved.begin(), approved.end(), bytes.begin() + ready_magic.size()))
         throw std::runtime_error("prepared worker startup did not authenticate the expected process and image");
     const int off = 0;
@@ -248,6 +252,18 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
 
 PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& executable, const PreparedMuxImage& image,
                                               std::size_t requests, Clock::time_point deadline, std::stop_token cancel) {
+    return start_profile(executable, image, requests, deadline, cancel, Profile::BodylessApp);
+}
+
+PreparedMuxProcess PreparedMuxProcess::start_scoped_fixture(const std::filesystem::path& executable,
+                                                            const PreparedMuxImage& image, std::size_t requests,
+                                                            Clock::time_point deadline) {
+    return start_profile(executable, image, requests, deadline, {}, Profile::ScopedFixture);
+}
+
+PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,
+                                                      std::size_t requests, Clock::time_point deadline,
+                                                      std::stop_token cancel, Profile profile) {
 #ifdef NEURA_PREPARED_MUX_SPAWN
     if (cancel.stop_requested() || !executable.is_absolute() || image.fd_ < 0 || !requests || requests > max_requests || Clock::now() >= deadline ||
         ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !default_child_reaping())
@@ -289,7 +305,9 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     auto owner = std::to_string(::getpid());
     std::string option(command);
     auto program = executable.string();
-    char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(), nullptr};
+    std::string fixture(scoped_fixture);
+    char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(),
+                    profile == Profile::ScopedFixture ? fixture.data() : nullptr, nullptr};
     char* env[] = {nullptr};
     pid_t pid = -1;
     if (Clock::now() >= deadline || cancel.stop_requested())
@@ -304,10 +322,11 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     (void)::close(null_source.take());
     (void)::close(null.take());
     PreparedMuxProcess worker(host.take(), pid);
-    receive_ready(worker.channel_, pid, image.digest_, deadline, cancel);
+    receive_ready(worker.channel_, pid, image.digest_, deadline, cancel,
+                  profile == Profile::ScopedFixture ? scoped_magic : ready_magic);
     return worker;
 #endif
-    (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel;
+    (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel; (void)profile;
     throw std::runtime_error("prepared worker requires controlled posix_spawn closefrom support");
 }
 
@@ -357,8 +376,11 @@ void PreparedMuxProcess::terminate() noexcept {
     pid_ = -1;
 }
 
-int run_prepared_mux_worker(int argc, char** argv) {
-    if (!PreparedMuxProcess::spawn_supported() || argc != 5)
+namespace {
+int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped) {
+    const bool scoped = make_scoped != nullptr;
+    if (!PreparedMuxProcess::spawn_supported() || argc != (scoped ? 6 : 5) ||
+        (scoped && std::string_view(argv[5]) != scoped_fixture))
         throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
     const auto requests = number(argv[3]), expected_parent = number(argv[4]);
     if (requests > max_requests || expected_parent != static_cast<std::uint64_t>(::getppid()) ||
@@ -386,6 +408,14 @@ int run_prepared_mux_worker(int argc, char** argv) {
     (void)::close(image_fd.take());
     const auto boot_deadline = Clock::now() + 5s;
     const auto ready_fd = channel.value;
+    if (scoped) {
+        auto child = make_scoped(channel.take(), std::move(image), requests);
+        if (!child || !confinement::restrict_prepared_mux(ready_fd, child->wake_descriptor()))
+            throw std::runtime_error("prepared scoped fixture kernel policy did not activate");
+        child->check_ready(boot_deadline);
+        send_ready(ready_fd, actual, boot_deadline, scoped_magic);
+        return child->run(Clock::now() + 15s) ? 0 : 70;
+    }
     WorkerMuxLoop loop(channel.take(), limits, 1024, 256, image, requests,
                        WorkerMuxLoop::Profile::BodylessApp, WorkerMuxLoop::Deadlines::Conservative);
     if (!confinement::restrict_prepared_mux(ready_fd, loop.wake_descriptor()))
@@ -394,6 +424,14 @@ int run_prepared_mux_worker(int argc, char** argv) {
     send_ready(ready_fd, actual, boot_deadline);
     const auto outcome = loop.run(Clock::now() + 15s);
     return outcome.reason == WorkerMuxLoop::Stop::Drained ? 0 : 70;
+}
+} // namespace
+
+int run_prepared_mux_worker(int argc, char** argv) { return run_prepared(argc, argv, nullptr); }
+
+int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing prepared scoped test fixture");
+    return run_prepared(argc, argv, factory);
 }
 
 } // namespace neura::server::worker

@@ -1877,6 +1877,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_link_libraries(neura_dynamic_scoped_app_host PRIVATE neura_server_worker neura_server_listeners
                 neura_server_http neura_nvm Threads::Threads)
             neura_target_defaults(neura_dynamic_scoped_app_host)
+
+            add_executable(neura_prepared_scoped_app_host tests/server/prepared_scoped_app_host.cpp)
+            target_include_directories(neura_prepared_scoped_app_host PRIVATE src)
+            target_link_libraries(neura_prepared_scoped_app_host PRIVATE neura_server_worker neura_server_http
+                neura_nvm Threads::Threads)
+            neura_target_defaults(neura_prepared_scoped_app_host)
         endif()
 
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
@@ -2392,6 +2398,17 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_dynamic_scoped_app_host>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-dynamic-scoped-app-test")
             set_tests_properties(server-dynamic-scoped-app PROPERTIES TIMEOUT 45)
+        endif()
+        if(TARGET neura_prepared_scoped_app_host AND TARGET neurac)
+            add_test(NAME server-prepared-scoped-app COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py"
+                --prepared-host "$<TARGET_FILE:neura-server-host>"
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_prepared_scoped_app_host>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-app-test")
+            set_tests_properties(server-prepared-scoped-app PROPERTIES TIMEOUT 60)
         endif()
         if(TARGET neura_sql)
             # Std.Data.Sql under the server host (docs/runtime/Sql.md): the

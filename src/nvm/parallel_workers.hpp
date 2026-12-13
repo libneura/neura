@@ -71,6 +71,7 @@ public:
     std::optional<Claim> take_claim(std::size_t worker);
     bool complete(std::size_t worker, Task task);
     bool complete_claim(std::size_t worker, Claim claim);
+    bool owns_claim(std::size_t worker, const Claim& claim);
 
     // Put the *same* task at the tail of its former owner's local queue.
     // This neither allocates a new logical job nor consumes extra capacity.

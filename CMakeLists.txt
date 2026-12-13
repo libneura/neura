@@ -1613,6 +1613,14 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-rendezvous-roots COMMAND neura_rendezvous_root_tests)
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(neura_private_heap_read_gate_tests src/nvm/mutator_rendezvous.cpp
+            src/nvm/rendezvous_roots.cpp src/nvm/parallel_workers.cpp tests/concurrency/private-heap-read-gate.cpp)
+        target_include_directories(neura_private_heap_read_gate_tests PRIVATE src)
+        target_link_libraries(neura_private_heap_read_gate_tests PRIVATE Threads::Threads)
+        neura_target_defaults(neura_private_heap_read_gate_tests)
+        add_test(NAME nvm-private-heap-read-gate COMMAND neura_private_heap_read_gate_tests)
+        set_tests_properties(nvm-private-heap-read-gate PROPERTIES TIMEOUT 30)
+
         add_executable(neura_shared_heap_proof_tests src/nvm/mutator_rendezvous.cpp
             src/nvm/rendezvous_roots.cpp src/nvm/shared_heap_proof.cpp tests/concurrency/shared-heap-proof.cpp)
         target_include_directories(neura_shared_heap_proof_tests PRIVATE src)
@@ -4105,7 +4113,7 @@ if(BUILD_TESTING)
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
-        nvm-mutator-rendezvous nvm-rendezvous-roots nvm-internal-shared-heap-proof
+        nvm-mutator-rendezvous nvm-rendezvous-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback

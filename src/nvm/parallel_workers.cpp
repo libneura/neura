@@ -157,6 +157,12 @@ bool ParallelWorkers::complete_claim(std::size_t worker, Claim claim) {
     return owned(worker, claim) && complete_owned(worker, claim.task_);
 }
 
+bool ParallelWorkers::owns_claim(std::size_t worker, const Claim& claim) {
+    if (ownership_ != Ownership::StrictClaims) return false;
+    std::lock_guard lock(mutex_);
+    return owned(worker, claim);
+}
+
 bool ParallelWorkers::complete_owned(std::size_t worker, Task task) {
     const auto state = slots_[task.slot].state;
     if (state != State::Running && state != State::Parking) return false;

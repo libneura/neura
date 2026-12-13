@@ -228,3 +228,12 @@ receiver must survive both. Compare a real compiled load's value, bounds
 failure, scheduling charge, and replay against the serial oracle; include
 a stale packet and revocation case. Keep this gate explicitly experimental
 until the actual VM path, not just the models, passes.
+
+`PrivateHeapReadGate` is the isolated implementation seam for this cut. Its
+strict native claim and root registry protect an exclusive, bounded
+`Heap::element` observation, parked packet migration, and stop-the-world
+collection on a real `Heap`. Its fixture supplies an exact scalar-array
+tracer suitable only for that fixture; actual interpreter integration must
+supply the production tracer and semantic root sources above. The gate
+does not restore any VM frames, support nonterminal parked cancellation, or
+expose a supported scheduler mode.

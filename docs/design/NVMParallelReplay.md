@@ -241,3 +241,26 @@ The standalone test replays three recorded schedules under all six orders
 of initial eligibility using one execution caller. This does not establish
 real continuation parking, provider virtualization, or scheduler-level
 parallel replay.
+
+### Concurrent channel composition test
+
+`tests/model/parallel_channel_replay.cpp` connects the actual bounded worker
+coordinator, detached channel, journal, and replay gate. Three OS threads
+claim separate logical tasks. Each tries sends or receives and can observe
+closure; one task also records an entirely in-memory request and answer.
+Journal capacity is reserved before a harness transition mutex. Every
+channel access and capture retirement occurs inside that mutex, so nothing
+can observe another transition between the channel's internal commit and
+journal publication. The journal callback itself does not acquire a channel
+or worker lock. This is a conservative test lock order, not a claim of
+production scheduler integration or low recording contention.
+
+Replay uses one actual caller, stable logical task IDs, and an independent
+FIFO predictor before mutating a fresh detached channel. An unexpected
+result fails the gate first; a separate small-capacity run cannot export
+a complete capture or mutate without a reservation. The test checks 36
+complete captures, 648 executed transitions and 216 one-caller replays
+under different initial ready orders. These are C++ component integration
+checks, **not** the 1,000 Neura process runs required for M6. Managed
+references, task-frame migration, blocking waiter resumption, external
+dependencies and production provider virtualization are outside this test.

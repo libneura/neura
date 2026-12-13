@@ -1,0 +1,19 @@
+{
+  "profile": "W6-http1-overload-recovery-v1",
+  "endpoint": "GET /info?n=<arrival slot>",
+  "normal_fraction_of_w1_capacity": 0.8,
+  "overload_factor_of_w1_capacity": 2,
+  "phases_seconds": {"stable": 60, "overload": 60, "recovery": 60},
+  "max_rate": 32000,
+  "max_attempts_per_engine": 6000000,
+  "arrival_deadline_ms": 100,
+  "stable_and_recovery_p99_ms": 2,
+  "stable_and_recovery_max_failure_fraction_exclusive": 0.001,
+  "overload_max_p99_ms": 100,
+  "overload_max_rejection_p99_ms": 25,
+  "overload_max_uncontrolled_fraction_exclusive": 0.01,
+  "overload_min_success_fraction_of_w1_capacity": 0.8,
+  "recovery_consecutive_healthy_seconds": 5,
+  "max_seconds_to_start_recovery": 5,
+  "max_phase_transition_gap_ms": 20
+}

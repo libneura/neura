@@ -220,3 +220,7 @@ profile.
 [W5 idle transport sockets](w5/README.md) reports a bounded no-traffic
 epoch and checks original socket liveness, full-tree descriptor counts,
 and cgroup memory when separate qualifying resources are visible.
+
+[W6 overload and recovery](w6/README.md) freezes a continuous three-phase
+run from a verified W1 baseline and separates goodput, explicit
+shedding, uncontrolled losses and recovery evidence.

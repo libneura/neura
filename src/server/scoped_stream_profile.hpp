@@ -8,6 +8,7 @@ namespace neura::server {
 // No snapshots, installed host provider registration, foreign code or replay.
 class ScopedStreamProfileV2 {
 public:
+    static constexpr std::uint64_t lifetime_steps = 2'000'000;
     enum class Operation : unsigned { Receive, Permit, Open, Chunk, Close };
     static constexpr unsigned lanes = 2;
 

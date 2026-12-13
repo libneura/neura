@@ -13,9 +13,9 @@ public:
     using Admission = ScopedAppStreams::Admission;
     using Key = ScopedAppRegistry::Key;
 
-    explicit ScopedStreamingAppV2(std::shared_ptr<const nvr::Image> image)
+    explicit ScopedStreamingAppV2(std::shared_ptr<const nvr::Image> image, bool supervised_credits = false)
         : profile_(ScopedStreamProfileV2::verify(std::move(image))), modes_(profile_.imports(), 2),
-          vm_(profile_.image(), std::span<const std::string>{}, limits()),
+          vm_(profile_.image(), std::span<const std::string>{}, limits(supervised_credits)),
           routes_(vm_, ScopedStreamProfileV2::lanes), streams_(routes_, profile_) {
         receiving_.reserve(ScopedStreamProfileV2::lanes);
     }
@@ -34,6 +34,17 @@ public:
 
     std::optional<ScopedStreamLease::Terminal> take(Key key) { return streams_.take(key); }
     bool cancel(Key key) { return streams_.cancel(key); }
+
+    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t credit) {
+        if (generation <= credit_generation_ || !credit || credit > nvm::Execution::max_scoped_app_credit) return {};
+        credit_generation_ = generation;
+        if (!ready() || !streams_.quiescent() || receiving_.size() != ScopedStreamProfileV2::lanes) return {};
+        std::array<nvm::Execution::ScopedAppReceive, ScopedStreamProfileV2::lanes> pending;
+        std::ranges::transform(receiving_, pending.begin(), [](const auto& event) {
+            return nvm::Execution::ScopedAppReceive{event.task, event.request.sequence};
+        });
+        return vm_.renew_scoped_app_credit(generation, credit, pending);
+    }
 
     void begin_drain(Clock::time_point cutoff) {
         draining_ = true;
@@ -98,17 +109,18 @@ public:
     }
 
 private:
-    nvm::RunLimits limits() const {
+    nvm::RunLimits limits(bool supervised_credits) const {
         nvm::RunLimits limits;
         limits.jit = jit::Mode::Off;
         limits.tier = 0;
         limits.tier_check_off = "internal private scoped stream v2";
         limits.host_scope_tracking = true;
         limits.host_modes = &modes_;
-        limits.max_steps = 2'000'000;
+        limits.max_steps = ScopedStreamProfileV2::lifetime_steps;
         limits.max_heap_cells = 65'536;
         limits.max_tasks = 8;
         limits.max_pending_requests = ScopedStreamProfileV2::lanes;
+        if (supervised_credits) limits.scoped_app_credit_lanes = ScopedStreamProfileV2::lanes;
         limits.scoped_app_request_steps = 4'096;
         limits.scoped_app_cleanup_steps = 512;
         limits.scoped_app_checkpoint_margin = 2'816;
@@ -129,6 +141,7 @@ private:
     ScopedAppRegistry routes_;
     ScopedAppStreams streams_;
     std::vector<nvm::Event> receiving_;
+    std::uint64_t credit_generation_ = 0;
     bool ready_ = false, draining_ = false, completed_ = false, failed_ = false;
 };
 

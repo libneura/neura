@@ -2,6 +2,7 @@
 #include "server/prepared_stream_supervisor.hpp"
 #include "server/scoped_app_profile.hpp"
 #include "server/scoped_stream_wire.hpp"
+#include "server/scoped_streaming_app.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "util/sha256.hpp"
 
@@ -326,6 +327,75 @@ void lifecycle_lease(const PreparedScopedStreamImage& image) {
           "expired process lease finished an already published response");
 }
 
+std::optional<nvm::Execution::ScopedAppCredit> idle_credit(Supervisor& parent, std::uint64_t amount) {
+    const auto until = Clock::now() + 300ms;
+    while (Clock::now() < until && parent.phase() == Supervisor::Phase::Ready) {
+        if (auto receipt = parent.grant_execution_credit(amount)) return receipt;
+        std::this_thread::sleep_for(1ms);
+    }
+    return {};
+}
+
+void scoped_execution_credit(const PreparedScopedStreamImage& image, bool renew) {
+    auto parent = Supervisor::prepare_leased(image);
+    const auto pid = parent->process_identity();
+    constexpr std::uint64_t tiny = 512;
+    check(!parent->grant_execution_credit(0) && !parent->grant_execution_credit(nvm::Execution::max_scoped_app_credit + 1),
+          "invalid epoch credit was accepted");
+    const auto initial = idle_credit(*parent, tiny);
+    check(initial && initial->generation && initial->charged &&
+          initial->ceiling == initial->charged + tiny, "initial exact SDK credit did not mint from charged usage");
+    unsigned completed = 0;
+    auto latest = initial;
+    constexpr unsigned trials = 18;
+    for (unsigned i = 0; i < trials; ++i) {
+        const auto path = "/?credit-" + std::to_string(i);
+        Client request(*parent, path);
+        const auto packet = request.read_to("0\r\n\r\n", /*eof=*/true);
+        request.join();
+        if (request.result != Supervisor::Result::Complete) {
+            check(!renew && !contains(packet, "0\r\n\r\n"), "authorized epoch lost HTTP correctness");
+            break;
+        }
+        ++completed;
+        check(contains(packet, path + ':' + std::to_string(10 + completed)) && contains(packet, "0\r\n\r\n"),
+              "credited request did not preserve the exact counter in the same VM");
+        if (renew) {
+            auto grant = idle_credit(*parent, tiny);
+            check(grant && grant->charged > latest->charged && grant->ceiling == grant->charged + tiny &&
+                  grant->generation > latest->generation && parent->process_identity() == pid &&
+                  ::kill(pid, 0) == 0, "credit reset counters or rehosted the App");
+            latest = grant;
+        }
+    }
+    if (!renew) {
+        const auto loss = Clock::now() + 500ms;
+        while (parent->phase() == Supervisor::Phase::Ready && Clock::now() < loss) std::this_thread::sleep_for(1ms);
+        check(completed && completed < trials && parent->phase() != Supervisor::Phase::Ready &&
+              parent->join() == Supervisor::Phase::Lost && !parent->grant_execution_credit(4096),
+              "same SDK workload escaped its original credit without renewal or rescued an exhausted process");
+        reaped(pid);
+        return;
+    }
+    check(completed == trials && latest->charged > initial->ceiling,
+          "renewed workload never actually outspent the initial cumulative cap");
+
+    // Make the outer credit room larger than the request cap, then prove a
+    // still-owned exact scope cannot get refreshed during a hard local fault.
+    check(idle_credit(*parent, 24'000).has_value(), "could not prepare independent request-budget proof");
+    Gate held;
+    Client fault(*parent, "/?post-close-fault", &held);
+    (void)fault.read_to("/?post-close-fault:29");
+    check(!parent->grant_execution_credit(24'000), "active physical route illegally replenished execution credit");
+    held.release = true;
+    const auto residue = fault.read_to("", true);
+    fault.join();
+    check(fault.result == Supervisor::Result::Truncated && !contains(residue, "0\r\n\r\n") &&
+          parent->join() == Supervisor::Phase::Lost && !parent->grant_execution_credit(4096),
+          "large process credit bypassed a hard request cap or rescued terminal execution");
+    reaped(pid);
+}
+
 void lifecycle_graceful(const PreparedScopedStreamImage& image) {
     auto parent = Supervisor::prepare_leased(image);
     Gate gate;
@@ -461,6 +531,32 @@ void refuses_obsolete_grant(const char* image, bool renew) {
     reaped(pid);
 }
 
+void refuses_stale_execution_credit(const char* file) {
+    std::ifstream image(file, std::ios::binary);
+    check(bool(image), "missing compiled scoped image for exact VM authority check");
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(image), {}};
+    ScopedStreamingAppV2 app(std::make_shared<const nvr::Image>(nvr::load(bytes)), /*supervised_credits=*/true);
+    const auto until = Clock::now() + 1s;
+    std::optional<nvm::Execution::ScopedAppCredit> first;
+    for (std::uint32_t generation = 1; !first && !app.failed() && Clock::now() < until; ++generation) {
+        app.step();
+        first = app.grant_execution_credit(generation, 512);
+    }
+    check(first && !app.grant_execution_credit(first->generation, 2048) &&
+          !app.grant_execution_credit(first->generation - 1, 2048),
+          "old execution-credit control generations minted new VM allowance");
+    const auto pending = app.enqueue("/?queued-credit", Clock::now() + 1s);
+    const auto refused = first->generation + 1;
+    check(pending && !app.grant_execution_credit(refused, 512) && app.cancel(pending->key) &&
+          app.take(pending->key) == ScopedStreamLease::Terminal::AbortedBeforePublication &&
+          !app.grant_execution_credit(refused, 512),
+          "queued request or its later retirement improperly refreshed old credit authority");
+    const auto successor = app.grant_execution_credit(refused + 1, 512);
+    check(successor && successor->generation > first->generation &&
+          successor->charged == first->charged && successor->ceiling == first->ceiling,
+          "an idle successor carried prior unused credit or changed charged steps");
+}
+
 void refuses_stale_lease(const char* image) {
     const auto pin = PreparedMuxImage::pin(image, digest(image));
     const auto closed_without_output = [&](PreparedMuxProcess& child, WorkerMuxSocket& wire, Clock::time_point until) {
@@ -577,6 +673,9 @@ int main(int argc, char** argv) {
         rolling(image);
         lifecycle_lease(image);
         lifecycle_graceful(image);
+        scoped_execution_credit(image, false);
+        scoped_execution_credit(image, true);
+        refuses_stale_execution_credit(argv[1]);
         refuses_stale_lease(argv[1]);
         refuses_obsolete_grant(argv[1], true);
         refuses_obsolete_grant(argv[1], false);

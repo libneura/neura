@@ -3,6 +3,7 @@
 #ifdef __linux__
 #include "server/bodyless_app_exchange.hpp"
 #include "server/scoped_stream_wire.hpp"
+#include "server/scoped_stream_profile.hpp"
 #include "nvm/reactor_wakeup.hpp"
 
 #include <condition_variable>
@@ -58,7 +59,7 @@ public:
 
     bool renew_lifecycle(Clock::time_point until) {
         std::unique_lock lock(owner_);
-        if (!leased_ || phase_ != Phase::Ready || lease_request_) return false;
+        if (!leased_ || phase_ != Phase::Ready || lease_request_ || credit_request_) return false;
         const auto now = Clock::now();
         if (now >= lease_until_ || until <= lease_until_ + transport::lease_supervisor_margin ||
             until > now + transport::lease_window || next_lease_ == UINT64_MAX)
@@ -73,6 +74,23 @@ public:
             return phase_ != Phase::Ready || committed_lease_ == stamp;
         });
         return phase_ == Phase::Ready && committed_lease_ == stamp;
+    }
+
+    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t steps) {
+        std::unique_lock lock(owner_);
+        if (!leased_ || !committed_lease_ || phase_ != Phase::Ready || Clock::now() >= lease_until_ || lease_request_ ||
+            credit_caller_ || credit_request_ || next_credit_ == UINT64_MAX || !steps ||
+            steps > nvm::Execution::max_scoped_app_credit ||
+            std::ranges::any_of(slots_, [](const Lane& lane) { return lane.job || lane.key; })) return {};
+        const auto stamp = ++next_credit_;
+        credit_request_ = CreditRequest{stamp, steps};
+        credit_caller_ = true;
+        wake();
+        (void)lifecycle_updated_.wait_until(lock, lease_until_, [&] {
+            return phase_ != Phase::Ready || completed_credit_ == stamp;
+        });
+        credit_caller_ = false;
+        return phase_ == Phase::Ready && completed_credit_ == stamp ? latest_credit_ : std::nullopt;
     }
 
     std::size_t retained_requests() {
@@ -186,13 +204,14 @@ private:
         std::uint64_t stamp;
         std::optional<LeaseStamp> commit{};
     };
+    struct CreditRequest { std::uint64_t stamp, steps; };
     struct ControlSlot {
         std::optional<MuxKey> key{};
         Control operation = Control::Drain;
         std::uint64_t generation = 0, sequence = 0;
         std::vector<std::uint8_t> payload{};
         Clock::time_point sent{};
-        bool headed = false, ended = false;
+        bool headed = false, ended = false, denied = false;
     };
 
     bool needs_bank() const {
@@ -217,7 +236,7 @@ private:
         const std::lock_guard lock(owner_);
         const auto now = Clock::now();
         if (phase_ != Phase::Ready || deadline <= now || now >= active_cutoff() ||
-            (leased_ && !committed_lease_)) return {};
+            (leased_ && !committed_lease_) || credit_request_) return {};
         for (auto& lane : slots_) if (!lane.job) {
             lane.job = job;
             wake();
@@ -254,12 +273,15 @@ private:
 
     bool accept_control(MuxKey key, Frame frame) {
         if (key != control_.key || drain_ack_) return false;
-        const auto expected = transport::control_bytes(control_.operation);
+        const auto expected = control_.denied ? 0 : transport::control_bytes(control_.operation);
         switch (frame.kind) {
         case FrameKind::Head: {
             const auto head = decode_head(frame.body);
-            if (!head || control_.headed || !head->headers.empty() || head->status != (expected ? 200u : 204u) ||
-                head->body_length != static_cast<std::int64_t>(expected)) return false;
+            if (!head || control_.headed || !head->headers.empty()) return false;
+            if (control_.operation == Control::GrantCredit && head->status == 409 && head->body_length == 0)
+                control_.denied = true;
+            else if (head->status != (expected ? 200u : 204u) ||
+                     head->body_length != static_cast<std::int64_t>(expected)) return false;
             control_.headed = true;
             return true;
         }
@@ -315,6 +337,25 @@ private:
                 return false;
             lease_request_->commit = LeaseStamp{cutoff,
                 MuxDeadline{static_cast<std::uint64_t>(remaining.count()), transport::lease_device, challenge}};
+            return true;
+        }
+        case Control::GrantCredit: {
+            if (!credit_request_ || !control_.key || Clock::now() >= lease_until_) return false;
+            latest_credit_.reset();
+            if (!control_.denied) {
+                const auto data = std::span(control_.payload);
+                const nvm::Execution::ScopedAppCredit credit{mux::read_le(data.first(8)),
+                    mux::read_le(data.subspan(8, 8)), mux::read_le(data.subspan(16, 8))};
+                if (credit.generation != control_.key->generation || credit.charged < last_credit_charge_ ||
+                    credit.ceiling > ScopedStreamProfileV2::lifetime_steps || credit.charged >= credit.ceiling ||
+                    credit.ceiling - credit.charged != credit_request_->steps)
+                    return false;
+                last_credit_charge_ = credit.charged;
+                latest_credit_ = credit;
+            }
+            completed_credit_ = credit_request_->stamp;
+            credit_request_.reset();
+            lifecycle_updated_.notify_all();
             return true;
         }
         case Control::CommitLease:
@@ -459,15 +500,18 @@ private:
             if (phase_ == Phase::Draining) start_control(Control::Drain);
             else if (lease_request_) {
                 start_control(lease_request_->commit ? Control::CommitLease : Control::ProbeLease);
-            } else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
+            } else if (credit_request_) start_control(Control::GrantCredit);
+            else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
                 return lane.job && !lane.key && !lane.job->done && !lane.job->cancelled &&
                        Clock::now() < lane.job->deadline;
             })) start_control(Control::RenewBank);
         }
         if (control_.key) {
             if (!control_.sequence) {
-                const auto grant = control_.operation == Control::CommitLease
-                    ? std::optional{lease_request_->commit->deadline} : std::nullopt;
+                std::optional<MuxDeadline> grant;
+                if (control_.operation == Control::CommitLease) grant = lease_request_->commit->deadline;
+                if (control_.operation == Control::GrantCredit)
+                    grant = MuxDeadline{credit_request_->steps, transport::credit_device, control_.key->generation};
                 return send(*control_.key, control_.sequence, FrameKind::Assign, transport::encode_control(control_.operation), grant);
             }
             if (control_.sequence == 1) return send(*control_.key, control_.sequence, FrameKind::BodyEnd);
@@ -555,6 +599,10 @@ private:
     Clock::time_point lease_until_;
     std::uint64_t committed_lease_ = 0, next_lease_ = 0, last_challenge_ = 0;
     std::optional<LeaseRequest> lease_request_{};
+    std::optional<CreditRequest> credit_request_{};
+    std::optional<nvm::Execution::ScopedAppCredit> latest_credit_{};
+    std::uint64_t next_credit_ = 0, completed_credit_ = 0, last_credit_charge_ = 0;
+    bool credit_caller_ = false;
     std::condition_variable lifecycle_updated_;
     WorkerMuxSocket wire_;
     nvm::ReactorWakeup wake_{1};
@@ -594,6 +642,9 @@ std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::
 }
 
 bool PreparedScopedStreamSupervisor::renew_lifecycle(Clock::time_point until) { return state_->renew_lifecycle(until); }
+std::optional<nvm::Execution::ScopedAppCredit> PreparedScopedStreamSupervisor::grant_execution_credit(std::uint64_t steps) {
+    return state_->grant_execution_credit(steps);
+}
 
 PreparedScopedStreamSupervisor::PreparedScopedStreamSupervisor(PreparedMuxProcess process, Clock::time_point started,
                                                                Clock::time_point ready_by,

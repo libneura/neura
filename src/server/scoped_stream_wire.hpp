@@ -19,12 +19,13 @@ static_assert(MuxClock::anchor_size <= limits.body_bytes);
 
 // Distinct process authority and request-deadline grants share only
 // authenticated transport framing. No absolute or wall clock crosses it.
-enum class Control { RenewBank, Drain, ProbeLease, CommitLease };
+enum class Control { RenewBank, Drain, ProbeLease, CommitLease, GrantCredit };
 constexpr auto lease_startup = std::chrono::seconds(2);
 constexpr auto lease_window = std::chrono::milliseconds(2500);
 constexpr auto lease_supervisor_margin = std::chrono::milliseconds(10);
 constexpr auto lease_window_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(lease_window).count();
-constexpr std::uint64_t lease_device = UINT64_MAX - 1;
+constexpr std::uint64_t lease_device = UINT64_MAX - 1, credit_device = UINT64_MAX - 2;
+constexpr std::size_t credit_bytes = 24;
 constexpr std::size_t lease_probe_size = 8;
 
 inline std::vector<std::uint8_t> encode_control(Control op) {
@@ -32,7 +33,8 @@ inline std::vector<std::uint8_t> encode_control(Control op) {
     if (op == Control::Drain) return scoped_wire::encode(scoped_wire::Control::Drain);
     nvm::ServerRequest request;
     request.method = "NVMCTL";
-    request.target = op == Control::ProbeLease ? "/probe-supervisor-lease" : "/commit-supervisor-lease";
+    request.target = op == Control::ProbeLease ? "/probe-supervisor-lease" :
+        op == Control::CommitLease ? "/commit-supervisor-lease" : "/grant-execution-credit";
     return encode_assign(request);
 }
 
@@ -45,11 +47,15 @@ inline std::optional<Control> decode_control(const Frame& frame, const std::opti
     if (grant && grant->time_device == lease_device && grant->time_inode && grant->bound_ns > 0 &&
         grant->bound_ns <= lease_window_ns && frame.body == encode_control(Control::CommitLease))
         return Control::CommitLease;
+    if (grant && grant->time_device == credit_device && grant->time_inode && grant->bound_ns > 0 &&
+        grant->bound_ns <= nvm::Execution::max_scoped_app_credit && frame.body == encode_control(Control::GrantCredit))
+        return Control::GrantCredit;
     return {};
 }
 
 inline constexpr std::size_t control_bytes(Control op) {
-    return op == Control::RenewBank ? MuxClock::anchor_size : op == Control::ProbeLease ? lease_probe_size : 0;
+    return op == Control::RenewBank ? MuxClock::anchor_size : op == Control::ProbeLease ? lease_probe_size :
+           op == Control::GrantCredit ? credit_bytes : 0;
 }
 
 // MuxClock rejects duplicate/expired/unknown tokens at consumption. The

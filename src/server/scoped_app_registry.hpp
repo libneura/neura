@@ -66,6 +66,13 @@ public:
     ScopedAppRegistry(const ScopedAppRegistry&) = delete;
     ScopedAppRegistry& operator=(const ScopedAppRegistry&) = delete;
 
+    bool quiescent() const {
+        require_owner();
+        return !draining_ && std::ranges::all_of(slots_, [](const Slot& slot) {
+            return slot.state == State::Free && !slot.owner && !slot.pending && !slot.reply;
+        });
+    }
+
     std::optional<Key> enqueue(std::string_view target, Clock::time_point deadline) {
         require_owner();
         const auto now = sample_now();

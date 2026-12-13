@@ -157,6 +157,13 @@ public:
         }
     }
 
+    bool quiescent() const {
+        routes_.require_owner();
+        return routes_.quiescent() && std::ranges::all_of(slots_, [](const Slot& slot) {
+            return !slot.key && !slot.writer && !slot.wait && !slot.close;
+        });
+    }
+
     std::optional<Lease::Terminal> take(Registry::Key key) {
         routes_.require_owner();
         auto* slot = exact(key);

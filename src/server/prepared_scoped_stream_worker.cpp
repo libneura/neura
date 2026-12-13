@@ -40,13 +40,15 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
         Slot transport{};
         Control operation = Control::Drain;
         Clock::time_point lease_until{};
+        std::uint64_t credit = 0;
+        std::optional<nvm::Execution::ScopedAppCredit> grant{};
         bool sent_payload = false;
     };
 
 public:
     ScopedStreamWorker(int descriptor, std::shared_ptr<const nvr::Image> image, std::size_t count, bool leased = false)
         : stream_(descriptor, PeerRole::Worker, transport::limits, 1024, 113),
-          leased_(leased), app_(std::move(image)) {
+          leased_(leased), app_(std::move(image), leased) {
         if (count != MuxClock::anchor_count) throw std::invalid_argument("invalid scoped stream anchor capacity");
     }
 
@@ -177,6 +179,9 @@ private:
                     control_.lease_until = challenge_at_ + std::chrono::nanoseconds(grant->bound_ns);
                     challenge_ = 0; // never restore a consumed grant on error
                     if (control_.lease_until <= expires_) return false;
+                } else if (*op == Control::GrantCredit) {
+                    if (!authorized_ || grant->time_inode != key.generation) return false;
+                    control_.credit = grant->bound_ns;
                 } else if (*op == Control::Drain) draining_ = true;
                 slot.route = key;
                 return true;
@@ -190,6 +195,10 @@ private:
             case Control::CommitLease: return commit_lease();
             case Control::ProbeLease: return mint_lease_challenge();
             case Control::RenewBank: return activate_fresh_bank();
+            case Control::GrantCredit:
+                if (!physical() && Clock::now() < expires_)
+                    control_.grant = app_.grant_execution_credit(key.generation, control_.credit);
+                return true;
             case Control::Drain: return true;
             }
             return false;
@@ -282,13 +291,19 @@ private:
     bool next_control() {
         auto& slot = control_.transport;
         if (!slot.route || !slot.body_received || slot.done) return false;
-        const auto bytes = transport::control_bytes(control_.operation);
+        const auto denied = control_.operation == Control::GrantCredit && !control_.grant;
+        const auto bytes = denied ? 0 : transport::control_bytes(control_.operation);
         if (!slot.headed) return slot.headed = deliver(slot, FrameKind::Head,
-            encode_head({bytes ? 200u : 204u, {}, static_cast<std::int64_t>(bytes)}));
+            encode_head({denied ? 409u : bytes ? 200u : 204u, {}, static_cast<std::int64_t>(bytes)}));
         if (bytes && !control_.sent_payload) {
             std::vector<std::uint8_t> payload;
             if (control_.operation == Control::RenewBank) payload = MuxClock::encode_anchor(tokens_);
-            else mux::append_le(payload, challenge_, transport::lease_probe_size);
+            else if (control_.operation == Control::GrantCredit) {
+                const auto grant = *control_.grant;
+                mux::append_le(payload, grant.generation, 8);
+                mux::append_le(payload, grant.charged, 8);
+                mux::append_le(payload, grant.ceiling, 8);
+            } else mux::append_le(payload, challenge_, transport::lease_probe_size);
             return control_.sent_payload = deliver(slot, FrameKind::BodyChunk, std::move(payload));
         }
         if (!slot.ended) return slot.ended = deliver(slot, FrameKind::BodyEnd);

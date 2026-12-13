@@ -1057,7 +1057,7 @@ public:
     void setup_scoped_app_budgets() {
         if (!limits_.scoped_app_request_steps) {
             if (limits_.scoped_app_receive_import != nvr::absent || limits_.scoped_app_checkpoint_margin ||
-                limits_.scoped_app_cleanup_steps)
+                limits_.scoped_app_cleanup_steps || limits_.scoped_app_credit_lanes)
                 throw std::invalid_argument("scoped App checkpoint policy requires a positive request budget");
             return;
         }
@@ -1080,6 +1080,10 @@ public:
             limits_.scoped_app_checkpoint_margin > limits_.scoped_app_request_steps - limits_.scoped_app_cleanup_steps ||
             (limits_.scoped_app_checkpoint_margin && !limits_.scoped_app_cleanup_steps))
             throw std::invalid_argument("scoped App cleanup reserve or checkpoint margin is outside its request budget");
+        if (limits_.scoped_app_credit_lanes &&
+            (limits_.scoped_app_credit_lanes != limits_.max_pending_requests ||
+             limits_.scoped_app_credit_lanes > 8))
+            throw std::invalid_argument("scoped App credits need bounded exact Receive lanes");
         // These operations can charge detached steps or outlive the
         // structured receipt; neither belongs to this initial profile.
         using Op = nvr::SchedulerOp;
@@ -1399,6 +1403,54 @@ public:
         if (free == scoped_step_budgets_->end()) return false;
         *free = {scope, limits_.scoped_app_request_steps};
         return true;
+    }
+
+    std::optional<Execution::ScopedAppCredit> renew_scoped_app_credit(
+            std::uint64_t generation, std::uint64_t credit, std::span<const Execution::ScopedAppReceive> receivers) {
+        if (!limits_.scoped_app_credit_lanes || generation <= scoped_credit_generation_ ||
+            !credit || credit > Execution::max_scoped_app_credit)
+            return {};
+        // A delivered generation cannot become valid later merely because a
+        // rejected active scope eventually retired. This does not charge or
+        // alter step allowance on rejection.
+        scoped_credit_generation_ = generation;
+        if (finished_ || !scheduler_ || !scoped_step_budgets_ || frames_.size() || pending_ ||
+            active_block_ || parallel_ || receivers.size() != limits_.scoped_app_credit_lanes || !scheduler_->deciding ||
+            !scheduler_->runnable.empty() || !scheduler_->deadlines.empty() || !scheduler_->cancellations.empty() ||
+            !scheduler_->started.empty() || scheduler_->held || scheduler_->queued ||
+            !scheduler_->budgets.empty() || scheduler_->requests.size() != receivers.size() ||
+            std::ranges::any_of(*scoped_step_budgets_, [](const auto& budget) { return budget.scope != 0; }) ||
+            std::ranges::any_of(scheduler_->guards, [](const auto& entry) {
+                return entry.second.held || !entry.second.waiters.empty();
+            })) return {};
+        for (std::size_t i = 0; i < receivers.size(); ++i) {
+            const auto& receiver = receivers[i];
+            const auto scope = scoped_host_request_scope(receiver.task, receiver.sequence);
+            if (!scope || std::ranges::any_of(receivers.first(i), [&](const auto& preceding) {
+                return receiver.task == preceding.task || receiver.sequence == preceding.sequence;
+            })) return {};
+            const auto& task = scheduler_->tasks.at(receiver.task);
+            const auto parent = scheduler_->tasks.find(task.parent);
+            if (task.pending.import != limits_.scoped_app_receive_import || task.deferred_fault ||
+                parent == scheduler_->tasks.end() ||
+                task.parent_scope >= parent->second.scopes.size()) return {};
+            const auto& nursery = parent->second.scopes.at(task.parent_scope);
+            if (nursery.id != scope || nursery.live_children != 1) return {};
+        }
+        for (const auto& [id, task] : scheduler_->tasks) {
+            if (std::ranges::any_of(receivers, [id](const auto& receiver) { return receiver.task == id; }))
+                continue;
+            // Only join-bound ancestors may remain. No unrelated blocked
+            // channels or tasks may get credits from this scoped App seam.
+            if (task.state != TaskState::Joining || task.deferred_fault ||
+                (task.context && cancelled(task.context))) return {};
+            const auto child = scheduler_->tasks.find(task.plain_join_child());
+            if (child == scheduler_->tasks.end() || child->second.parent != id) return {};
+        }
+        if (steps_ >= ceiling_steps_ || credit > ceiling_steps_ - steps_) return {};
+        scoped_credit_ceiling_ = steps_ + credit; // discard unused credit; retain all lifetime charges
+        refresh_step_limit();
+        return Execution::ScopedAppCredit{generation, steps_, *scoped_credit_ceiling_};
     }
 
     bool scoped_app_soft_budget_enabled() const { return limits_.scoped_app_cleanup_steps != 0; }
@@ -3764,9 +3816,10 @@ private:
         frames.begin_budget(image_.functions[function].max_steps);
     }
 
-    // limits_.max_steps from the ceiling and the open scope budgets.
+    // Derive the charged limit from the whole-run ceiling, an explicitly
+    // configured scoped App credit window, and any open scope ceilings.
     void refresh_step_limit() {
-        limits_.max_steps = ceiling_steps_;
+        limits_.max_steps = std::min(ceiling_steps_, scoped_credit_ceiling_.value_or(ceiling_steps_));
         if (scheduler_)
             for (const auto& entry : scheduler_->budgets)
                 limits_.max_steps = std::min(limits_.max_steps, entry.second.limit);
@@ -3789,6 +3842,8 @@ private:
             for (const auto& entry : scheduler_->budgets)
                 if (entry.second.limit == limits_.max_steps)
                     return std::to_string(entry.second.steps) + " steps of a scope budget";
+        if (scoped_credit_ceiling_ && limits_.max_steps == *scoped_credit_ceiling_)
+            return std::to_string(limits_.max_steps) + " cumulative steps under the current scoped App credit";
         return std::to_string(limits_.max_steps) + " steps";
     }
 
@@ -11085,11 +11140,14 @@ private:
     RunLimits limits_;
     // The step ceiling without scope budgets (docs/runtime/NVR.md, "Scheduler
     // operations"): the whole-run limit, lowered while a host callback runs
-    // under its own budget. limits_.max_steps is always the least of this and
-    // every open scope's budget. The per-call budgets of .MaxSteps (frames_)
+    // under its own budget. limits_.max_steps is the least of this, any
+    // explicitly configured scoped App credit window, and every open scope
+    // budget. The per-call budgets of .MaxSteps (frames_)
     // are separate and never change either.
     std::uint64_t ceiling_steps_ = 0;
     std::unique_ptr<ScopedStepBudgets> scoped_step_budgets_;
+    std::optional<std::uint64_t> scoped_credit_ceiling_{};
+    std::uint64_t scoped_credit_generation_ = 0;
     std::optional<std::uint32_t> entry_;
     std::vector<std::string> arguments_;
     std::optional<std::uint32_t> start_function_;
@@ -11867,6 +11925,11 @@ bool Execution::cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope)
 bool Execution::start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence) {
     return state_->start_scoped_app_request_budget(task, sequence);
 }
+std::optional<Execution::ScopedAppCredit> Execution::renew_scoped_app_credit(
+        std::uint64_t generation, std::uint64_t credit, std::span<const ScopedAppReceive> receivers) {
+    return state_->renew_scoped_app_credit(generation, credit, receivers);
+}
+
 bool Execution::scoped_app_soft_budget_enabled() const { return state_->scoped_app_soft_budget_enabled(); }
 bool Execution::cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence) {
     return state_->cancel_scoped_app_at_budget_checkpoint(task, scope, sequence);

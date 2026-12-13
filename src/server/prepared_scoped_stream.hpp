@@ -1,6 +1,7 @@
 #pragma once
 
 #ifdef __linux__
+#include "nvm/machine.hpp"
 #include "server/http_connection.hpp"
 #include "server/prepared_mux_worker.hpp"
 
@@ -32,6 +33,9 @@ public:
     // initial bounded handshake; only an explicit owner renews it.
     static std::unique_ptr<PreparedScopedStreamSupervisor> prepare_leased(const PreparedScopedStreamImage&);
     bool renew_lifecycle(Clock::time_point until);
+    // Replaces only the bounded scoped execution sub-ceiling. This cannot
+    // charge an idle token into an active HTTP request or reset lifetime usage.
+    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t steps);
     ~PreparedScopedStreamSupervisor();
     PreparedScopedStreamSupervisor(const PreparedScopedStreamSupervisor&) = delete;
     PreparedScopedStreamSupervisor& operator=(const PreparedScopedStreamSupervisor&) = delete;

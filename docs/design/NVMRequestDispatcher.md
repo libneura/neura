@@ -676,3 +676,27 @@ unextended HTTP deadline, peer progress, graceful drain, hard reap on a
 missed lease, and refusal of missing or consumed authority. It does not
 qualify an indefinite service, retire old versions automatically, or
 claim 24-hour reliability.
+
+
+#### Quiescent execution credit
+
+The leased process also permits an explicit, optional step-credit window
+beneath the unchanged lifetime ceiling. It requires a separately named
+authenticated control generation, not a request grant or liveness lease.
+The host stops admitting during the exchange and checks that it has no
+owned HTTP responder or outstanding physical acknowledgment. The child
+independently checks that both exact SDK Receive scopes are parked,
+there are no live request budgets, no queued effects or held writer
+state, and only their waiting structured ancestors remain. The VM
+refuses obsolete generations and terminal or nonquiescent executions.
+
+A grant allows at most 65,536 additional charged steps from the current
+cumulative count. The new sub-ceiling is cumulative charged steps plus
+the granted credit; unused old credit does not carry. Charge counters
+never reset, even with no work between renewals. Ordinary step and kernel
+checks enforce the lower of the scoped credit and whole-run ceilings;
+the original 4,096-step request allowance and cleanup reserve are
+independent. A denied renewal does not resume a request, roll back state,
+or resurrect a worker. No request deadlines or installed defaults change. This only proves bounded operator-managed
+credit while the leased child still fits its unchanged 2,000,000-step
+lifetime cap.

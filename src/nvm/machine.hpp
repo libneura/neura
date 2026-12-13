@@ -489,6 +489,9 @@ struct RunLimits {
     std::uint64_t scoped_app_cleanup_steps = 0;
     std::uint64_t scoped_app_checkpoint_margin = 0;
     ReferencePairReservationEvidence* reference_pair_reservation = nullptr;
+    // Optional independent executable-credit window. A zero count cannot
+    // renew; the private owner names every permitted idle Receive lane.
+    std::size_t scoped_app_credit_lanes = 0;
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -810,6 +813,13 @@ public:
     // live receipt and never replenish an existing scope's allowance.
     bool start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence);
     bool scoped_app_soft_budget_enabled() const;
+    struct ScopedAppReceive { std::uint64_t task, sequence; };
+    struct ScopedAppCredit { std::uint64_t generation, charged, ceiling; };
+    static constexpr std::uint64_t max_scoped_app_credit = 65'536;
+    // Owner-only, exact parked idle Receives. Raw elapsed grant and live
+    // request authority may never increase the independent lifetime limit.
+    std::optional<ScopedAppCredit> renew_scoped_app_credit(
+        std::uint64_t generation, std::uint64_t credit, std::span<const ScopedAppReceive>);
     // Withhold one exact cancellable non-Receive success before commit.
     bool cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence);
     bool scoped_host_run_failed() const;

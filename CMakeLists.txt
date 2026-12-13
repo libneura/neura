@@ -1658,6 +1658,17 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/private-heap-permit.nvr"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-private-heap-permit PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
+        add_executable(neura_copied_private_read_test tests/concurrency/private-heap-permit/copied-read.cpp)
+        target_link_libraries(neura_copied_private_read_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_copied_private_read_test)
+        add_test(NAME nvm-copied-private-read COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_copied_private_read_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/copied-read.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/copied-private-read"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
+        set_tests_properties(nvm-copied-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
     endif()
 
     add_executable(neura_channel_replay_tests src/nvm/parallel_workers.cpp

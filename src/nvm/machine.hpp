@@ -166,6 +166,12 @@ struct ScalarPairEvidence {
     unsigned steps_retired = 0;
     unsigned steps_returned = 0;
     unsigned terminal_lease_traps = 0;
+    // Separate queued-only experimental terminal read. Workers receive a
+    // bounded scalar snapshot, never object IDs or managed memory.
+    bool verify_copied_private_reads = false;
+    unsigned copied_private_read_packets = 0;
+    unsigned copied_private_reads_committed = 0;
+    unsigned copied_private_reads_declined = 0;
 };
 
 struct RunLimits {

@@ -371,6 +371,15 @@ struct ScalarGraphBlock {
         std::uint64_t value;
         std::uint64_t prior;
     };
+    struct CopiedScalarArray {
+        static constexpr std::size_t max_cells = 16;
+        ScalarOperand index{};
+        std::array<std::uint64_t, max_cells> cells{};
+        std::size_t size = 0;
+        std::uint64_t selected_index = 0;
+        std::optional<std::uint64_t> selected_value;
+    };
+    std::unique_ptr<CopiedScalarArray> copied_read;
     const nvr::Graph* graph = nullptr;
     std::vector<std::int64_t> wires;
     std::vector<ScalarOperand> inputs;
@@ -428,6 +437,22 @@ struct ScalarSliceJob {
             while (index < prepared && blocks[index].block != cursor) ++index;
             if (index == prepared || visited[index]) return;
             auto& block = blocks[index];
+            if (block.copied_read) {
+                auto& array = *block.copied_read;
+                const auto chosen = read(array.index, block);
+                if (chosen) {
+                    for (std::size_t lane = 0; lane < block.graph->input_lanes; ++lane)
+                        block.wires[lane] = static_cast<std::int64_t>((*chosen >> lane) & 1U);
+                }
+                if (chosen && *chosen < array.size) {
+                    array.selected_index = *chosen;
+                    array.selected_value = array.cells[*chosen];
+                }
+                // No trap is synthesized by speculative work. The
+                // authoritative VM handles every declined/bounds read.
+                execution_order[evaluated++] = index;
+                return;
+            }
             std::size_t lane = 0;
             for (const auto& input : block.inputs) {
                 const auto bits = read(input, block);
@@ -975,6 +1000,7 @@ public:
             const auto& evidence = *limits_.scalar_pair_evidence;
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
+                (evidence.verify_copied_private_reads && !evidence.verify_task_heap_permits) ||
                 (evidence.verify_late_result && evidence.verify_initial_worker_barrier) ||
                 (evidence.exclusive_scalar_lease && (evidence.queued_workers || limits_.block_observer ||
                                                       evidence.verify_late_result || evidence.verify_initial_worker_barrier)))
@@ -5748,6 +5774,88 @@ private:
         return permit;
     }
 
+    struct PrivateArrayRead {
+        TaskHeapPermit::Root owner;
+        std::uint32_t block;
+        std::uint32_t source_slot;
+        std::uint32_t result_slot;
+        std::uint32_t resume;
+    };
+
+    std::optional<ScalarOperand> private_read_index(const nvr::Function& fn, const nvr::Block& block,
+                                                    const nvr::Exit& exit) const {
+        const auto& graph = image_.graphs[block.graph];
+        const auto& argument = exit.arguments[1];
+        if (!graph.nodes.empty()) return std::nullopt;
+        if (block.inputs.empty()) {
+            if (graph.input_lanes != 0 || !graph.outputs.empty() || argument.kind == nvr::ValueKind::Lanes)
+                return std::nullopt;
+            return scalar_operand(fn, argument, 0);
+        }
+        // NVR lowering of an unsigned variable index emits a node-free
+        // identity graph. Prove every lane and type, not only node count.
+        if (block.inputs.size() != 1 || block.inputs[0].type != argument.type ||
+            argument.kind != nvr::ValueKind::Lanes || argument.index != 0) return std::nullopt;
+        const auto operand = scalar_operand(fn, block.inputs[0], 0);
+        if (!operand || operand->kind == nvr::ValueKind::Lanes || graph.input_lanes != operand->width ||
+            graph.outputs.size() != operand->width) return std::nullopt;
+        for (std::size_t i = 0; i < graph.outputs.size(); ++i)
+            if (graph.outputs[i] != i) return std::nullopt;
+        return operand;
+    }
+
+    const nvr::Exit* private_read_exit(const nvr::Function& fn, std::uint32_t cursor) const {
+        if (cursor >= fn.blocks.size()) return nullptr;
+        const auto& block = fn.blocks[cursor];
+        if (block.graph >= image_.graphs.size() || block.exits.size() != 1) return nullptr;
+        const auto& exit = block.exits.front();
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::ReadElement || exit.poll ||
+            !exit.assignments.empty() || exit.arguments.size() != 2 || exit.resume >= fn.blocks.size() ||
+            exit.result_slot >= fn.frame_types.size()) return nullptr;
+        const auto& source = exit.arguments.front();
+        if (source.kind != nvr::ValueKind::Slot || source.index >= fn.frame_types.size() ||
+            fn.frame_types[source.index] != source.type || source.type >= image_.types.size()) return nullptr;
+        const auto& array = type(source.type);
+        if (array.kind != nvr::TypeKind::Array || !detached_scalar(array.reference) ||
+            array.reference != fn.frame_types[exit.result_slot] || !private_read_index(fn, block, exit)) return nullptr;
+        return &exit;
+    }
+
+    bool prepare_private_array_read(const nvr::Function& fn, std::uint32_t cursor,
+                                    const FrameStack& frames, ScalarCandidate& candidate,
+                                    ScalarGraphBlock& plan) {
+        // A single bounded read per slice. No region/object ID is a member
+        // of the worker job: the authority retains the reservation sidecar.
+        if (!candidate.heap_permit || candidate.private_read) return false;
+        const auto* exit = private_read_exit(fn, cursor);
+        if (!exit) return false;
+        const auto& source = exit->arguments.front();
+        const auto frame_index = frames.size() - 1;
+        if (!frames.initialized(frame_index)[source.index]) return false;
+        const auto handle = frames.slots(frame_index)[source.index];
+        const auto roots = std::span(candidate.heap_permit->roots).first(candidate.heap_permit->count);
+        const auto root = std::ranges::find_if(roots, [&](const auto& root) {
+            return root.cell.handle == handle && root.cell.kind == EntryKind::Array &&
+                   root.cell.heap_type == source.type;
+        });
+        if (root == roots.end() || !root->cell.matches_live(heap_)) return false;
+        const auto ref = heap_.find(handle);
+        const auto size = heap_.length(ref);
+        if (size == 0 || size > ScalarGraphBlock::CopiedScalarArray::max_cells) return false;
+        auto copied = std::make_unique<ScalarGraphBlock::CopiedScalarArray>();
+        copied->index = *private_read_index(fn, fn.blocks[cursor], *exit);
+        copied->size = size;
+        for (std::size_t i = 0; i < size; ++i) copied->cells[i] = heap_.element(ref, i);
+        // Fully initialized before enqueue; plain integer words only.
+        candidate.private_read = PrivateArrayRead{*root, cursor, source.index, exit->result_slot, exit->resume};
+        plan.graph = &image_.graphs[fn.blocks[cursor].graph];
+        plan.block = cursor;
+        plan.wires.resize(plan.graph->input_lanes);
+        plan.copied_read = std::move(copied);
+        ++limits_.scalar_pair_evidence->copied_private_read_packets;
+        return true;
+    }
+
     bool capture_scalar_candidate(std::uint64_t id, ScalarCandidate& candidate, unsigned budget_share = 2) {
         const auto& task = scheduler_->tasks.at(id);
         const auto& frames = task.continuation.suspended();
@@ -5762,7 +5870,25 @@ private:
         job.prepared = 0;
         const auto budget = std::min({static_cast<std::uint64_t>(ScalarSliceJob::max_blocks),
                                       frames.remaining_steps(), (limits_.max_steps - steps_) / budget_share});
-        if (budget == 0 || !prepare_scalar_block(fn, frame.block, job.blocks[0])) return false;
+        if (budget == 0) return false;
+        auto& evidence = *limits_.scalar_pair_evidence;
+        const bool verify_roots = evidence.queued_workers != 0 && evidence.verify_task_heap_permits;
+        const auto capture_permit = [&] {
+            candidate.heap_permit = task_heap_permit(id, frames, false);
+            if (!candidate.heap_permit) {
+                ++evidence.private_root_refusals;
+                return false;
+            }
+            if (candidate.heap_permit->count) ++evidence.private_root_packets;
+            return true;
+        };
+        if (verify_roots && evidence.verify_copied_private_reads && !capture_permit()) return false;
+        const auto prepare = [&](std::uint32_t cursor, ScalarGraphBlock& plan) {
+            return prepare_scalar_block(fn, cursor, plan) ||
+                   (verify_roots && evidence.verify_copied_private_reads &&
+                    prepare_private_array_read(fn, cursor, frames, candidate, plan));
+        };
+        if (!prepare(frame.block, job.blocks[0])) return false;
         job.prepared = 1;
         // A small breadth-first bound keeps budget and packet size finite
         // even when the image loops or has several eligible branches.
@@ -5771,22 +5897,14 @@ private:
             for (std::size_t e = 0; e < plan.exit_count && job.prepared < budget; ++e) {
                 const auto resume = plan.exits[e].resume;
                 if (resume == nvr::absent || job.included(resume)) continue;
-                if (prepare_scalar_block(fn, resume, job.blocks[job.prepared])) ++job.prepared;
+                if (prepare(resume, job.blocks[job.prepared])) ++job.prepared;
             }
         }
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
             job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames.initialized(depth - 1)[i];
             job.slots[i] = job.initialized[i] ? frames.slots(depth - 1)[i] : 0;
         }
-        if (auto& evidence = *limits_.scalar_pair_evidence;
-            evidence.queued_workers != 0 && evidence.verify_task_heap_permits) {
-            candidate.heap_permit = task_heap_permit(id, frames, false);
-            if (!candidate.heap_permit) {
-                ++evidence.private_root_refusals;
-                return false;
-            }
-            if (candidate.heap_permit->count) ++evidence.private_root_packets;
-        }
+        if (verify_roots && !candidate.heap_permit && !capture_permit()) return false;
         job.cursor = frame.block;
         candidate.task = id;
         candidate.depth = depth;
@@ -5983,6 +6101,43 @@ private:
             }
             if (prior.count) ++evidence.private_root_matches;
         }
+        return true;
+    }
+
+    bool apply_private_array_read(const ScalarCandidate& candidate, const ScalarGraphBlock& plan) {
+        if (!candidate.heap_permit || !candidate.private_read || !plan.copied_read ||
+            !plan.copied_read->selected_value) return false;
+        const auto& reservation = *candidate.private_read;
+        const auto& copied = *plan.copied_read;
+        auto frame = frames_.back();
+        const auto& fn = image_.functions[frame.function];
+        const auto* exit = private_read_exit(fn, frame.block);
+        if (!exit || frame.block != reservation.block || exit->arguments[0].index != reservation.source_slot ||
+            exit->result_slot != reservation.result_slot || exit->resume != reservation.resume ||
+            !frame.initialized[reservation.source_slot] ||
+            frame.slots[reservation.source_slot] != reservation.owner.cell.handle ||
+            !reservation.owner.cell.matches_live(heap_)) return false;
+        // scalar_candidate_matches already revalidated ownership, all roots,
+        // aliases, task identity and collection epoch on this serial owner.
+        const auto ref = heap_.find(reservation.owner.cell.handle);
+        const auto descriptor = private_read_index(fn, fn.blocks[frame.block], *exit);
+        if (!descriptor) return false;
+        std::uint64_t index = 0;
+        if (descriptor->kind == nvr::ValueKind::Slot) {
+            if (!frame.initialized[descriptor->index]) return false;
+            index = frame.slots[descriptor->index];
+        } else if (descriptor->kind == nvr::ValueKind::Constant) index = descriptor->constant;
+        else return false;
+        if (index != copied.selected_index || heap_.length(ref) != copied.size || index >= copied.size ||
+            heap_.element(ref, static_cast<std::size_t>(index)) != *copied.selected_value) return false;
+
+        // Exact terminal State ReadElement transition, charged already by
+        // begin_step. No unchecked state exit, poll, allocation or mutation
+        // to the managed object happens here.
+        active_block_ = nullptr;
+        write_result(frame, reservation.result_slot, *copied.selected_value);
+        frame.block = reservation.resume;
+        ++limits_.scalar_pair_evidence->copied_private_reads_committed;
         return true;
     }
 
@@ -6210,7 +6365,18 @@ private:
             if (auto* candidate = claimed_scalar_candidate()) {
                 if (!deferred_inputs && candidate->used < candidate->job.evaluated) {
                     const auto& block = candidate->job.blocks[candidate->job.execution_order[candidate->used]];
-                    if (scalar_candidate_matches(*candidate, block, graph)) {
+                    const bool matches = scalar_candidate_matches(*candidate, block, graph);
+                    if (block.copied_read) {
+                        candidate->consumed = true;
+                        auto& evidence = *limits_.scalar_pair_evidence;
+                        if (matches && apply_private_array_read(*candidate, block)) {
+                            ++evidence.blocks_committed;
+                            if (++candidate->used == 1) ++evidence.commits;
+                            else if (candidate->used == 2) ++evidence.multi_block_slices;
+                            return std::nullopt;
+                        }
+                        ++evidence.copied_private_reads_declined;
+                    } else if (matches) {
                         auto& evidence = *limits_.scalar_pair_evidence;
                         ++evidence.blocks_committed;
                         if (++candidate->used == 1) {
@@ -7616,6 +7782,7 @@ private:
     struct ScalarCandidate {
         ScalarSliceJob job;
         std::optional<TaskHeapPermit> heap_permit;
+        std::optional<PrivateArrayRead> private_read;
         // Authority-only ticket, bound to one future reference dispatch.
         std::uint64_t task = 0;
         std::uint64_t tick = 0;

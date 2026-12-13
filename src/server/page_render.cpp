@@ -1,12 +1,12 @@
 #include "page_render.hpp"
 #include "render_channel.hpp"
-
-#include <charconv>
+#include "render_confinement.hpp"
 
 #include "nvm/machine.hpp"
 #include "util/sha256.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <map>
 #include <vector>
@@ -364,6 +364,7 @@ int run_render_worker(int argc, char** argv) try {
     std::string route(static_cast<std::size_t>(route_size), '\0');
     channel.receive(image.data(), image.size());
     channel.receive(route.data(), route.size());
+    if (!confinement::restrict_renderer()) return 1;
     const auto data = execute_page(nvr::load(image), route, history != 0, steps);
     if (!data) return 1;
     const std::uint64_t size = data->size();

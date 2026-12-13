@@ -153,8 +153,16 @@ Bodyless `GET` and `HEAD` requests within the web base can read these files. A r
 With `--web-render`, each eligible navigation starts a fresh `--render-worker` process. The host passes
 the verified public web image, route, routing mode and step limit over a private socket. The worker has no
 inherited environment, request headers, configuration, listener, SQL channel, session store or TLS key.
-It has the [process confinement](#process-confinement) of an API worker, not an OS sandbox: it still runs
-as the host's user. Keep secrets out of the public image and URL.
+It runs as the host's user, with [process confinement](#process-confinement). Keep secrets out of the
+public image and URL.
+
+On Linux x86-64 and little-endian AArch64 the worker installs a seccomp allowlist after receiving its
+input but before decoding or running the web image. It permits memory management without executable
+mappings, clock reads, synchronization, exit, polling and sending on the existing reply socket. It
+cannot open files, create sockets, execute another program or inspect another process. If the filter
+cannot be installed, including on unsupported Linux architectures, the host serves the static page.
+On other operating systems the worker has process isolation and a provider-free VM, **not** an OS
+sandbox. The host's own bundle verification is outside this filter.
 
 The worker can open the `#app` root, register templates, read the route, format links and submit one
 initial commit. It has no providers. The host validates the commit operations and escapes the HTML itself;
@@ -244,7 +252,7 @@ An API worker (and the zygote) gets an explicit environment. Render workers alwa
 
 ### Process confinement
 
-Workers are not sandboxed. A worker runs as the host's user, sees the host's file system and network, and is held by the capability checks of the runtime, its environment and the limits above. What the host does besides:
+API workers are not sandboxed. An API worker runs as the host's user, sees the host's file system and network, and is held by the capability checks of the runtime, its environment and the limits above. What the host does besides:
 
 | Measure | Where |
 | --- | --- |
@@ -253,7 +261,7 @@ Workers are not sandboxed. A worker runs as the host's user, sees the host's fil
 | With a TLS key or an SQL pool loaded, the host and its workers write no core files (`RLIMIT_CORE` 0) and the workers are not dumpable | POSIX; not dumpable on Linux and FreeBSD |
 | A worker inherits only descriptors 0 to 3: the host opens every descriptor close-on-exec from creation (`SOCK_CLOEXEC`, `accept4`, `O_CLOEXEC`), and on Apple `posix_spawn` uses `POSIX_SPAWN_CLOEXEC_DEFAULT` | Linux and the BSDs; Apple (checked by CI only); Windows lists the inherited handles |
 
-A worker can still read every file and reach every address the host's user can, through a runtime bug, even without the capability to; run the host as a user that owns nothing else. [A design note](https://github.com/libneura/neura/blob/main/docs/design/WorkerSandbox031.md) describes a seccomp or separate-user sandbox.
+An API worker can still read every file and reach every address the host's user can, through a runtime bug, even without the capability to; run the host as a user that owns nothing else. [A design note](https://github.com/libneura/neura/blob/main/docs/design/WorkerSandbox031.md) describes a seccomp or separate-user sandbox.
 
 Each API worker runs the image with the limits of `neura run`: `--max-steps` (default 100,000,000), 10,000 frames, and the default heap. The step limit is one value for every request: neither design note defines a per-route limit, and the host does not know the routes, which the program's router resolves. Each worker always has the console, clock and entropy services and the application services. Files, network and environment are denied unless the host grants them; native code is always denied. A worker's console output goes to the host's standard error.
 

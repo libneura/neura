@@ -1,0 +1,138 @@
+// Standalone native test until ParallelWorkers is linked into the NVM:
+// c++ -std=c++20 -pthread -Isrc/nvm src/nvm/parallel_workers.cpp tests/concurrency/parallel-workers.cpp -o /tmp/neura-parallel-workers-test
+
+#include "parallel_workers.hpp"
+
+#include <atomic>
+#include <cstdlib>
+#include <iostream>
+#include <latch>
+#include <thread>
+
+using neura::nvm::ParallelWorkers;
+
+#define CHECK(expr) do { \
+    if (!(expr)) { std::cerr << "line " << __LINE__ << ": " << #expr << '\n'; std::abort(); } \
+} while (false)
+
+void bounded_fifo_and_locality() {
+    ParallelWorkers pool(1, 14);
+    const auto root = pool.submit(0).value();
+    CHECK(pool.take(0) == root);
+    const auto a = pool.submit(1).value();
+    const auto b = pool.submit(2).value();
+    for (std::uint64_t i = 3; i != 14; ++i) CHECK(pool.submit_local(0, i));
+    CHECK(!pool.submit(14));
+    CHECK(pool.complete(0, root));
+    unsigned local = 0;
+    unsigned global = 0;
+    for (unsigned i = 0; i != 13; ++i) {
+        const auto task = pool.take(0).value();
+        if (task == a || task == b) {
+            CHECK(task == (global == 0 ? a : b));
+            if (global == 0) CHECK(local <= 8);
+            ++global;
+        } else {
+            CHECK(task.payload == 3 + local);
+            ++local;
+        }
+        CHECK(pool.complete(0, task));
+    }
+    CHECK(global == 2 && local == 11);
+    pool.stop();
+    CHECK(!pool.take(0));
+}
+
+void wait_ownership_and_stale_tickets() {
+    ParallelWorkers pool(2, 1);
+    auto first = pool.submit(33).value();
+    CHECK(pool.take(0) == first);
+    auto pre = pool.arm_wait(0, first).value();
+    CHECK(pool.notify(pre));
+    CHECK(!pool.notify(pre));
+    CHECK(!pool.complete(1, first));
+    CHECK(!pool.submit(44));
+    CHECK(pool.commit_park(0, pre));
+    CHECK(pool.take(1) == first);
+    auto post = pool.arm_wait(1, first).value();
+    CHECK(!pool.notify(pre));
+    CHECK(!pool.commit_park(1, pre));
+    CHECK(pool.commit_park(1, post));
+    CHECK(!pool.submit(44));
+    CHECK(pool.notify(post));
+    CHECK(!pool.notify(post));
+    CHECK(pool.take(0) == first);
+    CHECK(pool.complete(0, first));
+
+    auto second = pool.submit(55).value();
+    CHECK(second.slot == first.slot && second.generation != first.generation);
+    CHECK(pool.take(1) == second);
+    auto later = pool.arm_wait(1, second).value();
+    CHECK(!pool.notify(pre) && !pool.notify(post) && !pool.complete(1, first));
+    ParallelWorkers other(2, 1);
+    const auto unrelated = other.submit(55).value();
+    CHECK(other.take(1) == unrelated);
+    CHECK(!pool.complete(1, unrelated));
+    pool.stop();
+    CHECK(!pool.notify(later));
+    CHECK(pool.commit_park(1, later));
+    CHECK(!pool.complete(1, second));
+}
+
+void early_wake_does_not_publish_owned_work() {
+    ParallelWorkers pool(2, 3);
+    const auto first = pool.submit(10).value();
+    CHECK(pool.take(0) == first);
+    const auto wait = pool.arm_wait(0, first).value();
+    CHECK(pool.notify(wait));
+    const auto second = pool.submit(20).value();
+    CHECK(pool.take(1) == second);
+    CHECK(pool.complete(1, second));
+    CHECK(pool.commit_park(0, wait));
+    CHECK(pool.take(1) == first);
+    const auto never = pool.arm_wait(1, first).value();
+    CHECK(pool.commit_park(1, never));
+    CHECK(pool.submit(30));
+    pool.stop();
+    CHECK(!pool.notify(never));
+    CHECK(!pool.take(0) && !pool.take(1));
+}
+
+void concurrent_wake_and_shutdown() {
+    ParallelWorkers pool(2, 2);
+    std::atomic<unsigned> completed = 0;
+    std::latch wait_armed(1), worker_can_claim(1);
+    auto first = pool.submit(3).value();
+    auto task = pool.take(0).value();
+    CHECK(task == first);
+    auto parked = pool.arm_wait(0, task).value();
+    std::thread worker([&] {
+        wait_armed.count_down();
+        worker_can_claim.wait();
+        CHECK(pool.take(1) == first);
+        CHECK(pool.complete(1, first));
+        ++completed;
+        // stop() is allowed to race with the final sleep transition.
+        CHECK(!pool.take(1));
+    });
+    wait_armed.wait();
+    std::thread notifier([&] {
+        CHECK(pool.notify(parked));
+        CHECK(!pool.notify(parked));
+    });
+    worker_can_claim.count_down();
+    CHECK(pool.commit_park(0, parked));
+    notifier.join();
+    while (completed.load() != 1) std::this_thread::yield();
+    pool.stop();
+    pool.stop();
+    worker.join();
+    CHECK(completed == 1 && !pool.submit(100));
+}
+
+int main() {
+    bounded_fifo_and_locality();
+    wait_ownership_and_stale_tickets();
+    early_wake_does_not_publish_owned_work();
+    for (unsigned i = 0; i != 100; ++i) concurrent_wake_and_shutdown();
+}

@@ -1,0 +1,169 @@
+#include "parallel_workers.hpp"
+
+#include <stdexcept>
+
+namespace neura::nvm {
+
+ParallelWorkers::ParallelWorkers(std::size_t workers, std::size_t capacity)
+    : slots_(capacity), workers_(workers) {
+    if (workers == 0 || capacity == 0)
+        throw std::invalid_argument("parallel worker and slot counts must be positive");
+    free_.reserve(capacity);
+    for (auto i = capacity; i > 0; --i) free_.push_back(i - 1);
+}
+
+void ParallelWorkers::push(Queue& queue, std::size_t slot) {
+    if (queue.tail != empty) slots_[queue.tail].next = slot;
+    else queue.head = slot;
+    queue.tail = slot;
+    slots_[slot].next = empty;
+    slots_[slot].state = State::Runnable;
+    ++runnable_;
+}
+
+std::size_t ParallelWorkers::pop(Queue& queue) {
+    const auto slot = queue.head;
+    queue.head = slots_[slot].next;
+    if (queue.head == empty) queue.tail = empty;
+    slots_[slot].next = empty;
+    --runnable_;
+    return slot;
+}
+
+ParallelWorkers::Task ParallelWorkers::ticket(std::size_t slot) const {
+    return {slot, slots_[slot].generation, slots_[slot].payload, this};
+}
+
+bool ParallelWorkers::valid(Task task) const {
+    return task.origin == this && task.slot < slots_.size() &&
+           slots_[task.slot].state != State::Free && slots_[task.slot].generation == task.generation;
+}
+
+bool ParallelWorkers::owned(std::size_t worker, Task task) const {
+    return worker < workers_.size() && valid(task) && workers_[worker].current == task.slot;
+}
+
+void ParallelWorkers::release(std::size_t slot) {
+    slots_[slot] = Slot{};
+    free_.push_back(slot);
+}
+
+std::optional<ParallelWorkers::Task> ParallelWorkers::admit(Queue& queue, std::uint64_t payload) {
+    if (stopped_ || free_.empty() || serial_ == std::numeric_limits<std::uint64_t>::max())
+        return std::nullopt;
+    const auto slot = free_.back();
+    free_.pop_back();
+    slots_[slot].generation = ++serial_;
+    slots_[slot].payload = payload;
+    push(queue, slot);
+    ready_.notify_one();
+    return ticket(slot);
+}
+
+std::optional<ParallelWorkers::Task> ParallelWorkers::submit(std::uint64_t payload) {
+    std::lock_guard lock(mutex_);
+    return admit(injection_, payload);
+}
+
+std::optional<ParallelWorkers::Task> ParallelWorkers::submit_local(std::size_t worker, std::uint64_t payload) {
+    std::lock_guard lock(mutex_);
+    if (worker >= workers_.size()) return std::nullopt;
+    const auto slot = workers_[worker].current;
+    if (slot == empty || slots_[slot].state != State::Running) return std::nullopt;
+    return admit(workers_[worker].local, payload);
+}
+
+std::optional<ParallelWorkers::Task> ParallelWorkers::take(std::size_t index) {
+    std::unique_lock lock(mutex_);
+    if (index >= workers_.size()) throw std::out_of_range("parallel worker index");
+    auto& worker = workers_[index];
+    if (worker.current != empty) throw std::logic_error("worker already owns a task");
+    ready_.wait(lock, [&] { return stopped_ || runnable_ != 0; });
+    if (stopped_) return std::nullopt;
+
+    std::size_t slot;
+    if (injection_.head != empty &&
+        (worker.local.head == empty || worker.local_streak >= max_local_streak)) {
+        slot = pop(injection_);
+        worker.local_streak = 0;
+    } else if (worker.local.head != empty) {
+        slot = pop(worker.local);
+        if (worker.local_streak < max_local_streak) ++worker.local_streak;
+    } else {
+        // A ready item exists. Neither injection nor the local queue has it.
+        do {
+            worker.victim = (worker.victim + 1) % workers_.size();
+        } while (workers_[worker.victim].local.head == empty);
+        slot = pop(workers_[worker.victim].local);
+    }
+    worker.current = slot;
+    slots_[slot].state = State::Running;
+    slots_[slot].worker = index;
+    return ticket(slot);
+}
+
+bool ParallelWorkers::complete(std::size_t worker, Task task) {
+    std::lock_guard lock(mutex_);
+    if (!owned(worker, task)) return false;
+    const auto state = slots_[task.slot].state;
+    if (state != State::Running && state != State::Parking) return false;
+    workers_[worker].current = empty;
+    release(task.slot);
+    return true;
+}
+
+std::optional<ParallelWorkers::Wait> ParallelWorkers::arm_wait(std::size_t worker, Task task) {
+    std::lock_guard lock(mutex_);
+    if (stopped_ || !owned(worker, task) || slots_[task.slot].state != State::Running ||
+        serial_ == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+    auto& slot = slots_[task.slot];
+    slot.state = State::Parking;
+    slot.operation = ++serial_;
+    slot.notified = false;
+    return Wait{task, slot.operation};
+}
+
+bool ParallelWorkers::commit_park(std::size_t worker, Wait wait) {
+    std::lock_guard lock(mutex_);
+    if (!owned(worker, wait.task)) return false;
+    auto& slot = slots_[wait.task.slot];
+    if (slot.state != State::Parking || slot.operation != wait.operation) return false;
+    workers_[worker].current = empty;
+    if (stopped_) {
+        release(wait.task.slot);
+    } else if (slot.notified) {
+        push(workers_[worker].local, wait.task.slot);
+        ready_.notify_one();
+    } else {
+        slot.state = State::Parked;
+    }
+    return true;
+}
+
+bool ParallelWorkers::notify(Wait wait) {
+    std::lock_guard lock(mutex_);
+    if (stopped_ || !valid(wait.task)) return false;
+    auto& slot = slots_[wait.task.slot];
+    if (slot.operation != wait.operation || slot.notified) return false;
+    if (slot.state != State::Parking && slot.state != State::Parked) return false;
+    slot.notified = true;
+    if (slot.state == State::Parked) {
+        push(workers_[slot.worker].local, wait.task.slot);
+        ready_.notify_one();
+    }
+    return true;
+}
+
+void ParallelWorkers::stop() {
+    std::lock_guard lock(mutex_);
+    stopped_ = true;
+    injection_ = {};
+    for (auto& worker : workers_) worker.local = {};
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+        if (slots_[i].state == State::Runnable || slots_[i].state == State::Parked) release(i);
+    }
+    runnable_ = 0;
+    ready_.notify_all();
+}
+
+} // namespace neura::nvm

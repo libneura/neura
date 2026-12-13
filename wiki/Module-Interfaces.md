@@ -328,6 +328,19 @@ The law checker is the only check that `neura check`, `neura build` and the impo
 
 Tag an open contract with `.Injectable(id: "counter@1")`. The compiler exports `Counter.ContractDigest` as a string. It hashes the contract id, required signatures, types, tags and law statements, independently of source paths and proof choices. Change the id when changing requirements, signatures, laws or capabilities. Adding a replaceable default keeps the digest compatible if the default needs no new capability. The host supplies compatible new defaults to older providers automatically.
 
+### Trusting an archive
+
+Both `Std.Modules.open` and `Std.Modules.inject` require an operator pin. With no matching pin they return error 14 (`CapabilityDenied`) before decoding or running provider code. The runner computes SHA-256 over **every byte** supplied by the host program, including the trailing checksum. Neither the contract digest nor the checksum stored in the archive is a pin.
+
+For a provider from another publisher, get the expected digest through an authenticated channel. Do not compute a pin from an unverified download or accept a public key supplied by the download. For example, a publisher can sign a finished archive with `openssl dgst -sha256 -sign publisher-private.pem -out counter.sig counter.nmod`. With a separately trusted publisher public key, verify the detached signature and launch the host:
+
+```sh
+pin=$(python3 scripts/verify-module.py --public-key publisher-public.pem --signature counter.sig counter.nmod) || exit 1
+neura run --trust-module-sha256 "$pin" host.nvr -- counter.nmod
+```
+
+The [verification helper](https://github.com/libneura/neura/blob/main/scripts/verify-module.py) uses the OpenSSL command-line tool and prints a digest for the same bytes it verified. It does not verify laws or decide which version to deploy. The runner checks the pin, not a signature: an operator can also authorize a locally built, unsigned archive as below. A new build with different bytes requires a new pin. A pin authorizes those bytes for the entire invocation, not a filename, and grants no additional services.
+
 ### Isolated sessions
 
 The [counter example](https://github.com/libneura/neura/blob/main/examples/modules/injection/host.nra) builds the [provider](https://github.com/libneura/neura/blob/main/examples/modules/injection/provider.nra) and the host separately from a shared [contract](https://github.com/libneura/neura/blob/main/examples/modules/injection/counter.nra). Run these commands from the repository root.
@@ -337,14 +350,15 @@ neura build examples/modules/injection/provider.nra -o counter.nmod
 neura inspect counter.nmod
 neura prove counter.nmod
 neura build examples/modules/injection/host.nra -o host.nvr
-neura run host.nvr -- counter.nmod
+pin=$(python3 -c 'import hashlib; print(hashlib.sha256(open("counter.nmod", "rb").read()).hexdigest())')
+neura run --trust-module-sha256 "$pin" host.nvr -- counter.nmod
 ```
 
 The first two calls add 4 and −1 to the same counter. The third inverts a Boolean. The output is `4`, `3`, then `false`.
 
 [Std.Modules](https://github.com/libneura/neura/blob/main/stdlib/std/modules.nra) provides three operations for isolated sessions.
 
-1. `open(bytes, Counter.ContractDigest, grants, max_steps, max_cells)` checks the archive, contract digest, capabilities and image before starting a separate NVM. A successful result carries a `Session` whose constructor is internal to the library. Each session owns its state. Both limits must be positive.
+1. `open(bytes, Counter.ContractDigest, grants, max_steps, max_cells)` checks the operator pin, archive, contract digest, capabilities and image before starting a separate NVM. A successful result carries a `Session` whose constructor is internal to the library. Each session owns its state. Both limits must be positive.
 2. `call(session, name, arguments)` invokes an exported contract operation. The session protocol supports copied strings, decimal integers and the Boolean strings `true` and `false`. A fieldless enum uses its zero-based integer discriminant. For the [lamp](#tables), calling `label` with `"1"` selects `Light.Yellow` and returns `"wait"`. A void result produces the empty string. The packager rejects other wire types. A trap or an exhausted budget ends the session and returns error 5 to its host.
 3. `close(session)` releases the session. Later calls on that session return error 1. The session also exposes `call` and `close` as methods.
 
@@ -369,7 +383,8 @@ neura build --verdict examples/modules/certified/provider.nra -o toggle.nmod
 neura prove --verdict toggle.nmod
 neura inspect toggle.nmod
 neura build examples/modules/certified/host.nra -o toggle-host.nvr
-neura run toggle-host.nvr -- toggle.nmod
+pin=$(python3 -c 'import hashlib; print(hashlib.sha256(open("toggle.nmod", "rb").read()).hexdigest())')
+neura run --trust-module-sha256 "$pin" toggle-host.nvr -- toggle.nmod
 ```
 
 The host prints `false true`. The native runner verifies the provider before returning a handle. It needs neither a compiler nor the provider's source files.
@@ -420,7 +435,7 @@ The parser retains module headers, declarations and table arms with their spans.
 
 ## Phases
 
-Phase 4 required "a tampered image or certificate refused". As implemented, damage that breaks the archive checksum is refused by `open`, `inject`, `neura inspect` and `neura run`; an image or certificate replaced together with a recomputed checksum is refused by `neura prove file.nmod`, and for the direct profile by certified admission, which runs every input row against the host's laws. An isolated session does not refuse it. An isolated provider is untrusted code confined by its session's capabilities and limits: the archive digest is an integrity check, not authentication, its recorded certificates stay unverified until `neura prove` checks them, and the host must not rely on its laws.
+A changed image or certificate no longer matches the original operator pin, even if someone recomputes the archive checksum. Pinning is separate from proof: `neura prove file.nmod` checks the recorded evidence and conversion, while direct admission independently checks the host’s laws over the finite input domain. Isolated sessions do not verify laws.
 
 The executable checks cover the [core and isolated sessions](https://github.com/libneura/neura/blob/main/tests/modules/contracts.py), [direct injection](https://github.com/libneura/neura/blob/main/tests/modules/certified.py), [tables](https://github.com/libneura/neura/blob/main/tests/collections/tables.py), [parameters and handles](https://github.com/libneura/neura/blob/main/tests/modules/parameters.py) and [laws](https://github.com/libneura/neura/blob/main/tests/laws/qualification.py). A prebuilt provider and a separately compiled host exercise the archive boundary.
 

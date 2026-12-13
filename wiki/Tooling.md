@@ -128,6 +128,7 @@ Console input and output and `Std.Program.Process.exit` are always available. Wi
 | Entropy | Operating-system entropy (`Std.Random.Random.from_entropy`, `Std.Random.SecureRandom`, `Std.Crypto.Random`) | `--deny-entropy` | `--allow-entropy` |
 | Native | Native libraries, memory, and calls ([`Std.DynamicForeign`](ForeignInterop)); native code runs outside Neura's memory-safety and determinism guarantees. The machine code the runner generates for tier 2 regions is not covered: `--deny-native` leaves it on, and `--jit=off` turns it off | `--deny-native` | `--allow-native` |
 | SQL | The pools of [`Std.Data.Sql`](Sql), served in process; denied unless a pool is named | `--deny-all` | `--sql-pool <name>=<url>`, with `<name>.migrations=<directory>`, `<name>.password_env=<variable>` and `<name>.max_value_bytes=<n>`; `--sql-memory-bytes <n>` ([memory bounds](Sql#memory-bounds)) |
+| Module providers | [Exact archive bytes](Module-Interfaces#trusting-an-archive); denied by default | `--deny-all` | `--trust-module-sha256 <hex>` (direct run and test only) |
 | Every group above | | `--deny-all` | |
 
 Capability options apply in command-line order, and a later option for a group overrides an earlier one. `--deny-all --allow-net --allow-fs=data` grants exactly the network and the files at or below `data`; `--allow-net --deny-all` grants nothing. The `--allow-*` options matter after a `--deny-*` option, and they keep their old meaning for files: `--allow-fs=prefix,...` narrows the default, so only the listed prefixes are reachable. Several lists accumulate (`--allow-fs=a --allow-fs=b` reaches `a` and `b`) until `--deny-fs` or `--deny-all` clears them. A plain `--allow-fs` grants every path again and replaces any list before it, so `--allow-fs=a --allow-fs` reaches every path. A list after it narrows it, so `--allow-fs --allow-fs=a` reaches only `a`.
@@ -252,6 +253,8 @@ On Windows x86-64 use a developer environment with the Windows SDK and static CR
 ## Build a module provider
 
 Use `neura build provider.nra -o provider.nmod` to package a closed provider of an injectable module. The [counter example](Module-Interfaces#injection) builds the host separately. `neura inspect provider.nmod` reports the contract digest, available operations and evidence counts. Add `-o provider.nvr` to extract the image. Its entry belongs to the module session protocol.
+
+For each approved archive, pass `--trust-module-sha256` followed by the 64 lowercase hexadecimal digits of its trusted whole-file SHA-256 before the program argument separator `--`. Repeated pins accumulate; `--deny-all` clears earlier pins. Only direct `neura run` and `neura test` accept pins. The resident service and standalone launchers do not admit providers. See [Trusting an archive](Module-Interfaces#trusting-an-archive) for detached signature verification.
 
 ## Check proofs
 

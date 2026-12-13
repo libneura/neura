@@ -4,6 +4,8 @@
 
 Import `Std.Modules` to obtain a certified module handle or run a separately built provider in an isolated session. The [module source](https://github.com/libneura/neura/blob/main/stdlib/std/modules.nra) declares the operations and their result types.
 
+Both operations require an [operator pin](Module-Interfaces#trusting-an-archive) for the complete archive. Without a matching pin they return error 14.
+
 ## Exported declarations
 
 <!-- BEGIN SOURCE API -->

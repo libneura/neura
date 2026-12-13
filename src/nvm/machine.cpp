@@ -1133,6 +1133,25 @@ private:
     // the heap until the take converts it.
     static constexpr std::uint64_t started_request_cells = 8;
 
+    // A plain join parks at most once for a given child: after the child
+    // finishes, any later join is immediate. IDs are not recycled in a run.
+    // In the reference machine the parent record supplies the wait owner.
+    struct JoinWait {
+        std::uint64_t child = 0;
+        std::uint32_t destination = nvr::absent;
+
+        struct Result {
+            std::uint32_t destination;
+            std::uint64_t value;
+        };
+
+        std::optional<Result> complete(std::uint64_t child_id, std::uint64_t value) {
+            if (child == 0 || child != child_id) return std::nullopt;
+            child = 0;
+            return Result{std::exchange(destination, nvr::absent), value};
+        }
+    };
+
     struct Task {
         std::uint64_t parent = 0;
         std::size_t parent_scope = 0;
@@ -1148,8 +1167,8 @@ private:
         TaskState state = TaskState::Running;
         FrameStack frames;
         std::vector<TaskScope> scopes;
-        // What the task waits for: the task of a join, the channel or timer
-        // object, or the sequence number of a host request.
+        JoinWait join_wait;
+        // Channel or timer object, guard, or host request sequence.
         std::uint64_t waiting_for = 0;
         // The result slot of the parked operation.
         std::uint32_t join_slot = nvr::absent;
@@ -2807,7 +2826,7 @@ private:
             const auto& task = found->second;
             text += (id == 0 ? " task " : " -> task ") + std::to_string(id) + " (" + wait_text(id, task) + ")";
             if (task.state == TaskState::Joining) {
-                id = task.waiting_for;
+                id = task.join_wait.child;
             } else if (task.state == TaskState::GuardWait && scheduler_->guards.contains(task.waiting_for)) {
                 id = scheduler_->guards.at(task.waiting_for).holder;
             } else if (task.state == TaskState::LeavingScope && !task.scopes.empty()) {
@@ -3854,8 +3873,7 @@ private:
             if (child.state == TaskState::Finished) {
                 write_result(frame, exit.result_slot, child.result);
             } else {
-                task.waiting_for = arguments.front();
-                task.join_slot = exit.result_slot;
+                task.join_wait = JoinWait{arguments.front(), exit.result_slot};
                 park(TaskState::Joining);
             }
             break;
@@ -4354,9 +4372,14 @@ private:
             scheduler_->tasks.erase(id);
             remove_live_cells(task_record_cells);
         }
-        if (parent.state == TaskState::Joining && parent.waiting_for == id) {
-            write_result(parent.frames.back(), parent.join_slot, result);
-            make_runnable(parent_id, parent);
+        if (parent.state == TaskState::Joining) {
+            if (auto ready = parent.join_wait.complete(id, result)) {
+                // The single reference owner can deliver to the suspended
+                // frame at commit. Preserve roots and the Wake event at the
+                // same boundary; a parallel worker must not write this frame.
+                write_result(parent.frames.back(), ready->destination, ready->value);
+                make_runnable(parent_id, parent);
+            }
         } else if (parent.state == TaskState::Selecting) {
             for (std::size_t arm = 0; arm < parent.select.size(); ++arm) {
                 if (parent.select[arm].kind == nvr::SelectArm::Join && parent.select[arm].handle == id) {
@@ -6229,7 +6252,7 @@ std::string Execution::State::wait_text(std::uint64_t id, const Task& task) cons
     case TaskState::Runnable:
         return "runnable";
     case TaskState::Joining:
-        return "parked: join of task " + std::to_string(task.waiting_for);
+        return "parked: join of task " + std::to_string(task.join_wait.child);
     case TaskState::LeavingScope: {
         const auto live = task.scopes.empty() ? 0 : task.scopes.back().live_children;
         return "parked: scope exit, waiting for " + std::to_string(live) + (live == 1 ? " task" : " tasks");

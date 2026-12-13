@@ -44,12 +44,13 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must match
 # (empty: standard error must be empty). Extra arguments are run options.
-set(fixtures fan-out values detached child-trap child-exit task-limit
+set(fixtures fan-out values join-wait detached child-trap child-exit task-limit
     channel-order backpressure select-rotation cancellation tasks-helpers worker-group
     collect-parked queued-limit deadlock deadline spawn-sites select-timer-default select-request-timer
     started-requests)
 set(status_fan-out 0)
 set(status_values 0)
+set(status_join-wait 0)
 set(status_detached 0)
 set(status_child-trap 136)
 set(stderr_child-trap "child-trap.nvr: trap: source arithmetic failure \\(trap reason 1\\): \\(task 2 spawned at child-trap.nra:10:21 by task 1 spawned at child-trap.nra:18:24 by task 0\\) in function [0-9]+ block [0-9]+ at child-trap.nra:6:52\n$")
@@ -267,6 +268,26 @@ foreach(line IN ITEMS
 endforeach()
 if(NOT deadlocked_status STREQUAL "134" OR NOT deadlocked_stdout STREQUAL "before the deadlock\nroot joins one\none waits\ntwo waits\n")
     message(FATAL_ERROR "deadlock: expected status 134 and the output printed before it\n${deadlocked_status}\n${deadlocked_stdout}")
+endif()
+
+# Plain join parks once on the chosen child (not its sibling), then
+# repeated joins of a finished child are immediate. A void join still
+# produces a wake at the child's finish boundary.
+must("record plain joins" run --trace-events join-wait.events --record join-wait.trace join-wait.nvr)
+file(STRINGS "${TEST_DIR}/join-wait.events" join_events REGEX "\"event\":\"(park|finish|wake)\"")
+set(join_order "")
+foreach(line IN LISTS join_events)
+    string(JSON event GET "${line}" event)
+    string(JSON task GET "${line}" task)
+    string(APPEND join_order "${event}:${task};")
+endforeach()
+if(NOT join_order STREQUAL "park:0;finish:1;finish:2;wake:0;park:0;finish:3;wake:0;")
+    message(FATAL_ERROR "plain join ownership/wake sequence differs: ${join_order}")
+endif()
+neura(join_replay run --deny-all --replay join-wait.trace join-wait.nvr)
+file(READ "${programs}/join-wait.expected" join_expected)
+if(NOT join_replay_status STREQUAL "0" OR NOT join_replay_stdout STREQUAL join_expected)
+    message(FATAL_ERROR "plain join replay differs: ${join_replay_status}\n${join_replay_stdout}\n${join_replay_stderr}")
 endif()
 
 # Trace events (14.2): one JSON line per scheduler event. The counts follow from the program: spawn-sites spawns

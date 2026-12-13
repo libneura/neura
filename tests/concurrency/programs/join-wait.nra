@@ -1,0 +1,35 @@
+// Finishing a sibling must not wake a plain join. The matched wait
+// delivers a reference result, a repeat join is immediate, and void
+// still wakes despite having no destination slot.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const release = func(gate: channels.Sender<int>) -> void {
+    let _ = gate.send(42);
+};
+
+const work = func(gate: channels.Receiver<int>) -> string => match (gate.receive()) {
+    channels.Received.Value(n) => "result " + n.to_string(),
+    channels.Received.Closed => "unexpected close",
+    channels.Received.Cancelled => "unexpected cancellation",
+};
+
+const unit = func -> void {};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let (send, receive, _) = channels.open<int>(1);
+            let sibling = spawn release(send);
+            let target = spawn work(receive);
+            console.print_line(target.join());
+            console.print_line(target.join());
+            sibling.join();
+            let last_task = spawn unit();
+            last_task.join();
+            console.print_line("void joined");
+        }
+        return program.ExitCode.Ok;
+    };
+);

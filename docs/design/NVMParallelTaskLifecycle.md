@@ -5,7 +5,11 @@
 Keep the reference scheduler for conformance, schedule exploration and legacy
 replay. Its runnable FIFO is not a program guarantee; FIFO among eligible
 registered waiters on one object **is**. No new syntax or isolation exemption
-is required by this protocol.
+is required by this protocol. The plain join token is wired into the reference
+machine; it consumes a child completion once and installs the result before
+enqueue, at the original root and Wake boundary. This is not a parallel
+handoff: the reference owner can still write suspended frames. It does not
+change select joins or any provider.
 
 ## Boundary in the reference implementation
 

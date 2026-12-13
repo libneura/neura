@@ -404,6 +404,7 @@ const char* usage_text() {
            "  --parallel-workers N     threads that evaluate the items of a parallel map (default 1)\n"
            "  --task-dump[=text|json]  print every task when one traps; SIGQUIT prints a dump at any time\n"
            "  --gc=serial|background-release|verify-background-mark (run/test) experimental native GC modes\n"
+           "  --gc=verify-concurrent-object-mark   experimental direct Tier-0 object verifier; requires --jit=off\n"
            "  --virtual-time           timers, deadlines, and the clock follow a clock that moves only when\n"
            "                           every task is parked, so a timeout takes no real time\n"
            "  --schedules N            (test) run each test under up to N legal task schedules\n"

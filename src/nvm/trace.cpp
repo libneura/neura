@@ -265,6 +265,8 @@ Trace record_tasks(const nvr::Image& image, const Bindings& bindings, std::span<
 
 Trace record(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
              RunLimits limits, TaskClock* clock) {
+    if (limits.verify_concurrent_object_mark)
+        throw std::invalid_argument("concurrent object mark verification is not available while recording");
     if (image.transferable_layouts) return record_tasks(image, bindings, arguments, limits, clock);
     Execution execution(image, arguments, limits);
     Recorder recorder(execution, bindings);
@@ -579,6 +581,8 @@ std::vector<std::pair<std::string_view, std::uint32_t>> cancellable_services(Can
 
 Replay replay(const nvr::Image& image, const Trace& expected, std::span<const std::string> arguments,
               RunLimits limits, const std::function<void(const TraceEntry&)>& answered) {
+    if (limits.verify_concurrent_object_mark)
+        throw std::invalid_argument("concurrent object mark verification is not available while replaying");
     if (image.transferable_layouts) return replay_tasks(image, expected, arguments, limits, answered);
     Execution execution(image, arguments, limits);
     Replayer replayer(image, execution, answered);

@@ -14,6 +14,7 @@
 #include "ui_layouts.hpp"
 
 #ifndef NEURA_WASM_RUNTIME
+#include "concurrent_object_mark_probe.hpp"
 #include "driver.hpp"
 #include "parallel_workers.hpp"
 #include "private_array_transaction.hpp"
@@ -1025,6 +1026,7 @@ public:
         stop_scalar_pool();
         stop_parallel_workers();
         if (mark_probe_) finish_mark_probe(true);
+        concurrent_object_probe_.reset();
         if (gc_journal_) {
             gc_journal_->finish_epoch();
             if (times_) {
@@ -1096,10 +1098,70 @@ public:
         scoped_step_budgets_ = std::make_unique<ScopedStepBudgets>();
     }
 
+    void setup_concurrent_object_probe() {
+        if (!limits_.verify_concurrent_object_mark) return;
+#ifdef NEURA_WASM_RUNTIME
+        throw std::invalid_argument("concurrent object mark verification needs a native interpreter");
+#else
+        using Kind = nvr::ExitKind;
+        using Op = nvr::StateOp;
+        // Positive allowlist: anything with another route to managed
+        // writes, object identities/aliases or retention is ineligible.
+        if (item_ || image_.native_library || !image_.callbacks.empty() || !image_.imports.empty() || !image_.kernels.empty() || limits_.tier != 0 ||
+            limits_.jit != jit::Mode::Off || limits_.tier_shadow || limits_.graph_device ||
+            limits_.parallel_workers != 1 || limits_.background_heap_release || limits_.verify_background_mark ||
+            limits_.chooser || limits_.channel_commit_observer || limits_.join_commit_observer ||
+            limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence || limits_.reference_pair_reservation ||
+            limits_.host_scope_tracking || limits_.keep_regions_at_end || tier_shadow_enabled() || tier_check_enabled() ||
+            std::getenv("NEURA_VERIFY_VM_ROOTS") || std::getenv("NEURA_EXPERIMENT_GC_JOURNAL"))
+            throw std::invalid_argument("concurrent object mark verification requires an isolated tier-0 object image, --jit=off, and no host or native operations");
+        for (const auto& function : image_.functions) for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits) {
+                switch (exit.kind) {
+                case Kind::Continue: case Kind::Call: case Kind::Return: case Kind::Trap:
+                    continue;
+                case Kind::Scheduler:
+                    switch (exit.scheduler) {
+                    case nvr::SchedulerOp::ScopeEnter: case nvr::SchedulerOp::ScopeExit:
+                    case nvr::SchedulerOp::Join: case nvr::SchedulerOp::IsFinished:
+                        continue;
+                    case nvr::SchedulerOp::Spawn:
+                        // Numeric task/scope identities, not heap objects.
+                        // Exclude value-graph transfer until separately audited.
+                        if (std::ranges::none_of(exit.arguments, [&](const auto& arg) {
+                                return nvr::is_reference(type(arg.type).kind);
+                            }) && !nvr::is_reference(type(image_.functions[exit.target].result_type).kind))
+                            continue;
+                        break;
+                    default: break;
+                    }
+                    throw std::invalid_argument("unsupported scheduler operation in concurrent object mark verification");
+                case Kind::State:
+                    switch (exit.operation) {
+                    case Op::AllocateObject: case Op::WriteField: case Op::ReadField:
+                    case Op::ReadTag: case Op::FreeObject: case Op::ReadGlobal: case Op::WriteGlobal:
+                    case Op::ClassIs: case Op::ClassCast:
+                        continue;
+                    default: break;
+                    }
+                    [[fallthrough]];
+                default:
+                    throw std::invalid_argument("unsupported state operation in concurrent object mark verification");
+                }
+            }
+        try {
+            concurrent_object_probe_ = std::make_unique<detail::ConcurrentObjectMarkProbe>(detail::ConcurrentEdgeCards::max_cards);
+        } catch (const std::bad_alloc&) {
+            std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
+        }
+#endif
+    }
+
     // Tier 1 runs without a graph device, below the process's ceiling. A
     // run without a shared cache keeps its own and gives it to its parallel
     // items.
     void setup_tier() {
+        setup_concurrent_object_probe();
         setup_scoped_app_budgets();
         // Setting up an execution is part of loading for --tier-stats.
         time_as(TierTimes::Category::Load);
@@ -1312,6 +1374,8 @@ public:
     }
 
     void initialize(FleetHeapCells& heap) {
+        if (limits_.verify_concurrent_object_mark)
+            throw std::invalid_argument("concurrent object mark verification is unavailable inside a fleet");
         if (limits_.reference_pair_reservation)
             throw std::invalid_argument("reference pair reservation is unavailable inside a fleet");
         if (limits_.worker_heap_read_evidence)
@@ -3350,6 +3414,68 @@ private:
         }
     }
 
+    using ObjectMark = detail::ConcurrentObjectMarkProbe;
+
+    void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false) {
+        auto& proof = *concurrent_object_probe_;
+        if (!proof.active()) return;
+        const auto ref = heap_.find(handle);
+        if (!ref || heap_.has_storage_aliases() || !soft_cells_.empty()) { proof.fallback(); return; }
+        std::array<ObjectMark::Id, ObjectMark::max_edges> row{};
+        std::size_t used = 0;
+        const auto kind = heap_.kind(ref);
+        if (kind == EntryKind::Object || kind == EntryKind::Array) {
+            // The only collection admitted here is the read-only startup
+            // argument array; there is no mutation path for it in the profile.
+            if ((kind == EntryKind::Array && !new_entry) || heap_.length(ref) > row.size()) {
+                proof.fallback();
+                return;
+            }
+            bool valid = true;
+            visit_heap_edges(ref, [&](std::uint64_t id) {
+                if (!id) return;
+                if (id > UINT32_MAX || used == row.size()) valid = false;
+                else row[used++] = static_cast<ObjectMark::Id>(id);
+            });
+            if (!valid) { proof.fallback(); return; }
+        } else if (kind != EntryKind::Text && kind != EntryKind::Bytes) {
+            proof.fallback();
+            return;
+        }
+        const auto edges = std::span(row).first(used);
+        if (new_entry) proof.publish(handle, edges);
+        else proof.write(handle, edges, typed_mutation, scheduler_ && scheduler_->current != 0);
+    }
+
+    void start_concurrent_object_probe(std::span<const std::uint64_t> temporary, const Heap::Builder* allocation) {
+        auto& proof = *concurrent_object_probe_;
+        if (!proof.active()) return;
+        struct Limit {};
+        try {
+            std::array<ObjectMark::Id, ObjectMark::max_roots> roots;
+            std::size_t used = 0, suspended = 0;
+            const auto save = [&](std::uint64_t handle) {
+                if (!handle) return;
+                if (used == roots.size() || handle > UINT32_MAX) throw Limit{};
+                roots[used++] = static_cast<ObjectMark::Id>(handle);
+            };
+            visit_roots(temporary, allocation, save,
+                [&](auto handle, WorkerRootSource) { save(handle); },
+                [&](auto task, auto handle, TaskRootSource source) {
+                    save(handle);
+                    if (handle && source == TaskRootSource::Frame && scheduler_ && task != scheduler_->current)
+                        ++suspended;
+                });
+            // These are the exact marks of the real serial collector at
+            // the cut, before sweep clears them. Only IDs are copied.
+            std::vector<ObjectMark::Id> expected;
+            for (auto h = heap_.next_live(0); h; h = heap_.next_live(h))
+                if (heap_.marked(h, heap_.find(h))) expected.push_back(static_cast<ObjectMark::Id>(h));
+            proof.start(std::span(roots).first(used), std::move(expected), suspended);
+        } catch (const Limit&) { proof.fallback(); }
+          catch (const std::bad_alloc&) { proof.fallback(); }
+    }
+
     void finish_mark_probe(bool wait) {
         using Result = detail::MarkProbe::Result;
         const auto result = mark_probe_->finish(wait);
@@ -3390,12 +3516,14 @@ private:
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
         auto snapshot = prepare_mark_probe(temporary_roots, allocation);
+        if (concurrent_object_probe_) concurrent_object_probe_->finish();
 #endif
         TierTimes::Clock::time_point phase_start{};
         if (times_) phase_start = TierTimes::Clock::now();
         mark_reachable(temporary_roots, allocation, published);
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
+        if (concurrent_object_probe_) start_concurrent_object_probe(temporary_roots, allocation);
         if (snapshot) {
             try {
                 std::vector<std::uint64_t> expected;
@@ -3419,6 +3547,9 @@ private:
 #endif
         if (times_) phase_start = TierTimes::Clock::now();
         const auto retired = heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
+#ifndef NEURA_WASM_RUNTIME
+            if (concurrent_object_probe_) [[unlikely]] concurrent_object_probe_->retire(handle, false);
+#endif
             if (resources) release_scheduler_object(handle);
             remove_live_cells(cells);
         }, background_release);
@@ -3673,6 +3804,9 @@ private:
 
     // Counts the cells of the entry just stored under `handle` as live.
     std::uint64_t insert_allocation(std::uint64_t handle, std::uint64_t cells) {
+#ifndef NEURA_WASM_RUNTIME
+        if (concurrent_object_probe_) [[unlikely]] update_concurrent_object_card(handle, true);
+#endif
         add_live_cells(cells);
         return handle;
     }
@@ -3750,6 +3884,9 @@ private:
                 if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
                 add_stack_cells(Heap::object_cells(0), "static object constant of ");
                 const_values_[i] = heap_.create_object(type(constant.type).reference, 0);
+#ifndef NEURA_WASM_RUNTIME
+                if (concurrent_object_probe_) [[unlikely]] update_concurrent_object_card(const_values_[i], true);
+#endif
                 adopt(static_handles_, const_values_[i]);
             } else {
                 std::uint64_t bits = 0;
@@ -10586,6 +10723,14 @@ private:
                                                      heap_.initialized(item, at), args[i]});
                 heap_.set_field(item, at, args[i]);
             }
+#ifndef NEURA_WASM_RUNTIME
+            if (concurrent_object_probe_ && concurrent_object_probe_->active()) [[unlikely]] {
+                const auto& fields = image_.layouts[heap_.type(item)].fields;
+                const auto changed = std::span(fields).subspan(exit.immediate, args.size() - 1);
+                if (std::ranges::any_of(changed, [&](auto slot) { return nvr::is_reference(type(slot).kind); }))
+                    update_concurrent_object_card(args[0], false, true);
+            }
+#endif
             return 0;
         }
         case nvr::StateOp::HookEnter: {
@@ -10710,6 +10855,9 @@ private:
             }
             if (scheduler_) release_scheduler_object(args[0]);
             reject_gc_journal_epoch();
+#ifndef NEURA_WASM_RUNTIME
+            if (concurrent_object_probe_) [[unlikely]] concurrent_object_probe_->retire(args[0], true, scheduler_ && scheduler_->current != 0);
+#endif
             remove_live_cells(heap_.cells_released_by(args[0], item));
             heap_.free(args[0]);
             return 0;
@@ -11270,6 +11418,7 @@ private:
     std::unique_ptr<NativeFifoWorkers> reference_native_workers_;
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
+    std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;
     bool verify_vm_roots_ = false;
     bool verify_parked_relay_ = false;
     std::unique_ptr<RendezvousRoots> verify_root_world_;

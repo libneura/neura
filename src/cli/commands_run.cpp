@@ -242,6 +242,8 @@ int run_image(const Options& options, std::span<const std::uint8_t> bytes, const
               std::optional<std::chrono::steady_clock::time_point> started,
               neura::runner::RunOptions::Ending* ending) {
     const auto image = load_image_bytes(bytes, path);
+    if (options.limits.verify_concurrent_object_mark && image.native_library)
+        throw std::invalid_argument("concurrent object mark verification does not load native code");
     if (ending) {
         ending->loaded = true;
         ending->loaded_at = std::chrono::steady_clock::now();

@@ -1,9 +1,10 @@
 # Concurrent edge cards: a bounded SATB prerequisite
 
-This native test-only component validates the handoff needed for a helper
+The edge-card component validates the handoff needed for a helper
 to traverse a graph while its authority continues to change edges. It is
-not enabled in the VM, does not participate in collection, and never
-reclaims managed memory. No performance improvement is claimed.
+never authorizes reclamation. An explicitly opted-in VM shadow test uses
+it alongside the normal collector; all default modes remain unchanged.
+No performance improvement is claimed.
 
 The existing background mark verifier copies a bounded whole graph at a
 safepoint and compares a helper's mark with the serial collector. Native
@@ -65,3 +66,37 @@ and a final safepoint protocol with a serial fallback. Native writes and
 callback/transfer paths must be excluded until they have independently
 verified coverage. This index cannot manufacture that coverage or claim
 that an arbitrary heap is concurrently collectible.
+
+## Experimental VM shadow verifier
+
+Use `neura-run --tier=0 --jit=off --gc=verify-concurrent-object-mark IMAGE`.
+Only one direct live run is supported. Recording, replay, daemon dispatch,
+fleet runs, optimizer/AOT code, and foreign providers are refused. The
+loader's verified image must use the listed Tier-0 object operations and
+immutable startup arguments. The scheduler allowlist is limited to
+structured scopes and ordinary joins of children with scalar inputs
+and return values. Channel, guards, timeouts, started I/O, object transfer,
+region operations, aliases, soft references, and mutable collections are
+not covered. Unsupported image operations fail explicitly. Exhausting
+the diagnostic index or root budget cancels it and leaves normal
+serial execution unchanged.
+
+Canonical object publication, typed WriteField, FreeObject and actual
+serial sweep retirement update the bounded card index. Existing typed
+serial root traversal supplies the epoch root packet; the real serial
+mark bits before sweep are the comparison oracle. No edge snapshot is
+built at this boundary. Each unvisited card is read by a native helper
+under one small card lock. For positive evidence only, the verifier
+lets the helper read a card and pauses it outside graph locks until a
+real typed VM mutation gives it permission to continue. It reports
+matched old-cut marks, copied before-images, child-task mutation
+overlap, suspended task-frame roots, and fallbacks.
+
+The annotated verifier is deliberately not a throughput or pause
+benchmark: it still runs the real serial collection, paces diagnostic
+work, and can wait for an earlier verifier batch. It neither enables
+concurrent sweep nor proves support for arbitrary native or concurrent
+VM mutation. The SDK test compares identical program results and VM
+statistics with serial-only execution, proves an actual child task
+writes during a verified epoch with suspended roots, and verifies that
+unsupported operations and hard bounds cannot yield a partial GC result.

@@ -1,0 +1,22 @@
+// Tier-0 objects only. A live parent and its child survive early collections.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Box = class (
+    export let child: Node = new Node(17);
+    export let scalar: int = 0;
+);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last box: Box = new;
+        let sum: int64 = 0;
+        for (let i = 0; i < 5000; i += 1) {
+            box.scalar = (i & 7) + 1;
+            box.child = new Node(i & 255);
+            sum += (box.child.id + box.scalar) as int64;
+        }
+        if (sum == 651840) { return program.ExitCode.Ok; }
+        return program.ExitCode.Failure;
+    };
+);

@@ -3379,6 +3379,10 @@ if(BUILD_TESTING AND NEURA_SDK)
         neura_target_defaults(neura_concurrent_edge_cards_test)
         add_test(NAME backend-concurrent-edge-cards COMMAND neura_concurrent_edge_cards_test)
         set_tests_properties(backend-concurrent-edge-cards PROPERTIES TIMEOUT 15)
+        add_test(NAME backend-concurrent-object-mark COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/concurrent-object-mark/check.py"
+            "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-run>")
+        set_tests_properties(backend-concurrent-object-mark PROPERTIES TIMEOUT 60)
     endif()
 
     add_executable(neura_gc_journal_test tests/backend/gc_journal_test.cpp)

@@ -473,6 +473,8 @@ struct RunLimits {
     // Compare immutable snapshots against the serial collector on a native
     // helper. Never lets the helper decide which entries to reclaim.
     bool verify_background_mark = false;
+    // Experimental Tier-0 object/leaf SATB verifier; never controls sweep.
+    bool verify_concurrent_object_mark = false;
     // Non-null explicitly enables scalar-pair lookahead on the reference
     // scheduler. The counter storage is exclusive to and outlives the run.
     ScalarPairEvidence* scalar_pair_evidence = nullptr;

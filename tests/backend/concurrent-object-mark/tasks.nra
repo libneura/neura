@@ -1,0 +1,29 @@
+// Two actual mutable local object graphs on the reference scheduler. At
+// small quanta each child keeps live objects in suspended task frames.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Box = class (export let child: Node = new Node(17););
+
+const churn = func() -> int {
+    last box: Box = new;
+    let total: int = 0;
+    for (let i = 0; i < 1400; i += 1) {
+        box.child = new Node(i & 255);
+        total += box.child.id;
+    }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total: int = 0;
+        scope {
+            last first = spawn churn();
+            last second = spawn churn();
+            total = first.join() + second.join();
+        }
+        if (total == 0) { return program.ExitCode.Failure; }
+        return program.ExitCode.Ok;
+    };
+);

@@ -71,7 +71,10 @@ public:
     ReactorWakeup::Watch watch() const { return mailbox_.watch(); }
     // Stops admission, invalidates old routes, and wakes the poller.
     void close();
-    // At most min(output.size(), max_batch) routes, FIFO across executions.
+    // At most min(output.size(), max_batch) readiness routes, FIFO by
+    // wake publication. This is not a language delivery order. An embedder
+    // that groups multiple routes at one reference scheduling point must
+    // preserve its readiness snapshot and per-execution sequence order.
     ReactorWakeup::Batch drain(std::span<Route> output);
     // Inspect exactly one matching external phase. The embedder supplies a
     // live queue belonging to the given execution. The caller retires the

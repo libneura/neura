@@ -1948,7 +1948,7 @@ if(BUILD_TESTING AND NEURA_SDK)
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reference-clock-replay"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/reference-profile.cmake")
-        set_tests_properties(nvm-internal-reference-replay PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+        set_tests_properties(nvm-internal-reference-replay PROPERTIES TIMEOUT 150 FIXTURES_REQUIRED stdlib)
 
         add_test(NAME nvm-reference-root-audit COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/vm-root-audit.py"

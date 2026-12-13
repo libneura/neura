@@ -16,6 +16,7 @@
 #ifndef NEURA_WASM_RUNTIME
 #include "driver.hpp"
 #include "parallel_workers.hpp"
+#include "private_array_transaction.hpp"
 #include "rendezvous_roots.hpp"
 #include <future>
 #include "jit/tier3_native.hpp"
@@ -372,14 +373,14 @@ struct ScalarGraphBlock {
         std::uint64_t prior;
     };
     struct CopiedScalarArray {
-        static constexpr std::size_t max_cells = 16;
+        static constexpr std::size_t max_cells = PrivateArrayTransaction::max_cells;
         ScalarOperand index{};
         std::optional<ScalarOperand> replacement;
         std::array<std::uint64_t, max_cells> cells{};
         std::size_t size = 0;
         std::uint64_t selected_index = 0;
         std::optional<std::uint64_t> selected_value;
-        std::optional<std::uint64_t> proposed_replacement;
+        std::optional<PrivateArrayTransaction> transaction;
     };
     std::unique_ptr<CopiedScalarArray> copied_read;
     const nvr::Graph* graph = nullptr;
@@ -455,7 +456,10 @@ struct ScalarSliceJob {
                 if (chosen && *chosen < array.size) {
                     array.selected_index = *chosen;
                     array.selected_value = array.cells[*chosen];
-                    if (array.replacement) array.proposed_replacement = read(*array.replacement, block);
+                    if (array.transaction && array.replacement) {
+                        if (const auto value = read(*array.replacement, block))
+                            array.transaction->write(static_cast<std::size_t>(*chosen), *value);
+                    }
                 }
                 // No trap is synthesized by speculative work. The
                 // authoritative VM handles every declined/bounds read.
@@ -1040,6 +1044,7 @@ public:
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
                 ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes) &&
                  !evidence.verify_task_heap_permits) ||
+                (evidence.verify_reject_first_private_transaction && !evidence.verify_copied_private_writes) ||
                 (evidence.verify_late_result && evidence.verify_initial_worker_barrier) ||
                 (evidence.exclusive_scalar_lease && (evidence.queued_workers || limits_.block_observer ||
                                                       evidence.verify_late_result || evidence.verify_initial_worker_barrier)))
@@ -5925,6 +5930,7 @@ private:
         std::uint32_t source_slot;
         std::uint32_t result_slot;
         std::uint32_t resume;
+        ElementWidth storage_width;
         bool write;
     };
 
@@ -6024,8 +6030,10 @@ private:
         copied->replacement = operands.replacement;
         copied->size = size;
         for (std::size_t i = 0; i < size; ++i) copied->cells[i] = heap_.element(ref, i);
+        if (write) copied->transaction.emplace(std::span(copied->cells).first(size));
         // Fully initialized before enqueue; plain integer words only.
-        candidate.private_read = PrivateArrayRead{*root, cursor, source.index, exit->result_slot, exit->resume, write};
+        candidate.private_read = PrivateArrayRead{*root, cursor, source.index, exit->result_slot, exit->resume,
+                                               heap_.elements(ref).width, write};
         plan.graph = &image_.graphs[fn.blocks[cursor].graph];
         plan.block = cursor;
         plan.wires.resize(plan.graph->input_lanes);
@@ -6289,7 +6297,7 @@ private:
         if (!candidate.heap_permit || !candidate.private_read || !plan.copied_read ||
             !plan.copied_read->selected_value) return false;
         const auto& reservation = *candidate.private_read;
-        const auto& copied = *plan.copied_read;
+        auto& copied = *plan.copied_read;
         auto frame = frames_.back();
         const auto& fn = image_.functions[frame.function];
         const auto* exit = private_read_exit(fn, frame.block);
@@ -6313,20 +6321,35 @@ private:
         };
         const auto index = read_scalar(descriptors->index);
         if (!index || *index != copied.selected_index || heap_.length(ref) != copied.size ||
-            *index >= copied.size || heap_.element(ref, static_cast<std::size_t>(*index)) != *copied.selected_value)
+            heap_.elements(ref).width != reservation.storage_width || *index >= copied.size ||
+            heap_.element(ref, static_cast<std::size_t>(*index)) != *copied.selected_value)
             return false;
 
         if (reservation.write) {
-            if (!descriptors->replacement || !copied.proposed_replacement || argument_scratch_.capacity() < 3 ||
-                read_scalar(*descriptors->replacement) != copied.proposed_replacement)
+            if (!descriptors->replacement || !copied.transaction || argument_scratch_.capacity() < 3) return false;
+            const auto expected = read_scalar(*descriptors->replacement);
+            if (!expected) return false;
+            auto& transaction = *copied.transaction;
+            auto& evidence = *limits_.scalar_pair_evidence;
+            const bool corrupted = evidence.verify_reject_first_private_transaction &&
+                !evidence.private_transaction_rejections && transaction.verify_corrupt_unwritten_word();
+            // No authority yield and no allocation before execution of the
+            // reference write. The worker-owned scratch and the live heap
+            // cannot alias, even if the reference write later widens storage.
+            std::array<std::uint64_t, PrivateArrayTransaction::max_cells> current;
+            for (std::size_t i = 0; i < copied.size; ++i) current[i] = heap_.element(ref, i);
+            const auto replacement = transaction.consume(std::span(current).first(copied.size),
+                static_cast<std::size_t>(*index), *expected);
+            if (!replacement) {
+                if (corrupted) ++evidence.private_transaction_rejections;
                 return false;
-            // Use the sole reference WriteElement implementation after
-            // authorization: any storage widening/accounting stays at the
-            // authoritative state effect. Nothing has written the cell yet.
+            }
+            // Publish using the canonical effect only at the recorded
+            // serial turn. Heap metadata, widening and logging remain here.
             argument_scratch_.resize(3);
             argument_scratch_[0] = reservation.owner.cell.handle;
             argument_scratch_[1] = *index;
-            argument_scratch_[2] = *copied.proposed_replacement;
+            argument_scratch_[2] = *replacement;
             active_block_ = nullptr;
             static_cast<void>(state(*exit, argument_scratch_));
             ++limits_.scalar_pair_evidence->copied_private_writes_committed;

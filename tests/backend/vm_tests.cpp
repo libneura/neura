@@ -145,7 +145,9 @@ nvr::Image garbage_collection_image() {
 
 NEURA_TEST(vm, ui_layouts_follow_the_first_frame) {
     nvr::Image image;
-    image.layouts.resize(4);
+    image.layouts.resize(5);
+    image.types.push_back({nvr::TypeKind::Object, 0, 4});
+    image.kernels.resize(1);
     image.functions.resize(3);
     image.imports.resize(1);
     image.imports[0].name = "neura.ui.commit";
@@ -167,12 +169,14 @@ NEURA_TEST(vm, ui_layouts_follow_the_first_frame) {
     auto& decode = exit(1, 1, Kind::State);
     decode.operation = nvr::StateOp::TextFromUtf8;
     decode.immediate = 1;
-    exit(1, 2, Kind::Return);
+    exit(1, 2, Kind::State).operation = nvr::StateOp::Kernel;
+    exit(1, 3, Kind::Return);
     exit(2, 0, Kind::State).immediate = 3;
     exit(2, 1, Kind::Return);
     const nvm::UiLayouts schema(image);
     check(schema.allows(0, true) && !schema.allows(0, false), "mutable region class");
     check(schema.allows(1, false) && !schema.allows(1, true), "UTF-8 result on the heap");
+    check(schema.allows(4, false) && !schema.allows(4, true), "kernel outcome on the heap");
     check(!schema.allows(2) && !schema.allows(3), "no post-commit or disconnected allocations");
 }
 

@@ -41,6 +41,13 @@ public:
                     if (exit.operation == Op::AllocateObject || exit.operation == Op::TextFromUtf8)
                         storage_.at(exit.immediate) |= heap;
                     if (exit.operation == Op::RegionObject) storage_.at(exit.immediate) |= region;
+                    // A pure kernel may allocate an outcome object. Its
+                    // immediate names a kernel, not the outcome layout.
+                    if (exit.operation == Op::Kernel) {
+                        const auto& kernel = image.kernels.at(exit.immediate);
+                        const auto& result = image.types.at(kernel.result_type);
+                        if (result.kind == nvr::TypeKind::Object) storage_.at(result.reference) |= heap;
+                    }
                     break;
                 case Kind::Host: {
                     // The renderer only completes these imports successfully.

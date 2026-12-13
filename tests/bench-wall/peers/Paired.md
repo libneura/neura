@@ -91,3 +91,25 @@ The two warm adapters were compiled against their respective source headers.
 - Candidate warm adapter SHA-256: `6b69a93fe88c918f225fad3bf720b6f554fc0010fce34869e42761115a72b063`.
 - Raw paired JSONL SHA-256: `cffb759a008265eeac25fdd3e9f6359c0632478d1f60e50a6d560e77d43a1f0a` (per-fork wall samples, process CPU,
   peak RSS, output and artifact hashes).
+
+## Independent warmed check
+
+A second single-core run compared only the two Neura runtimes, with the
+same images, builds and warm adapters. There were two warmups and three
+samples per fresh process, with balanced randomized order within pairs.
+All 64 processes matched the original expected output and stayed within
+the same observed RSS ceiling. The table reports the median of paired
+speed ratios and a 95% bootstrap interval (5,000 paired resamples).
+
+| Workload | Pairs | Baseline median ms | Candidate median ms | Paired speedup (95% interval) |
+| --- | ---: | ---: | ---: | ---: |
+| object-churn | 12 | 105.124 | 101.020 | 1.045× (1.004–1.095) |
+| parse-results | 12 | 76.755 | 76.618 | 0.999× (0.965–1.031) |
+| binary-trees | 8 | 1576.594 | 1449.546 | 1.085× (1.026–1.286) |
+
+The larger object-churn gain in the peer pilot did not reproduce at that
+magnitude. This check supports a smaller churn gain and a tree gain, with
+no measurable warmed parser change. It does not remeasure peer ratios,
+and the small samples and shared-host limits still apply.
+
+Raw warmed repeat JSONL SHA-256: `3c8c7f08677cd833d6dfb344b8575a56d6b5ec6e281efaefbf95ba32cffe532c`.

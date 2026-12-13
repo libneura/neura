@@ -194,6 +194,18 @@ bool ParallelWorkers::complete_owned(std::size_t worker, Task task) {
 }
 
 bool ParallelWorkers::yield_local(std::size_t worker, Claim claim) {
+    return yield_claim(worker, claim, WaitQueue::Local);
+}
+
+bool ParallelWorkers::yield_global(std::size_t worker, Claim claim) {
+    return yield_claim(worker, claim, WaitQueue::Injection);
+}
+
+ParallelWorkers::Queue& ParallelWorkers::ready_queue(std::size_t worker, WaitQueue queue) {
+    return queue == WaitQueue::Injection ? injection_ : workers_[worker].local;
+}
+
+bool ParallelWorkers::yield_claim(std::size_t worker, Claim claim, WaitQueue queue) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
     if (stopped_ || !owned(worker, claim)) return false;
@@ -203,35 +215,35 @@ bool ParallelWorkers::yield_local(std::size_t worker, Claim claim) {
     slot.worker = empty;
     slot.operation = 0;
     slot.notified = false;
-    push(workers_[worker].local, claim.task_.slot);
+    push(ready_queue(worker, queue), claim.task_.slot);
     ready_.notify_one();
     return true;
 }
 
-std::optional<ParallelWorkers::Wait> ParallelWorkers::arm_wait(std::size_t worker, Task task) {
-    if (ownership_ != Ownership::LegacyTasks) return std::nullopt;
-    std::lock_guard lock(mutex_);
-    if (stopped_ || !owned(worker, task) || slots_[task.slot].state != State::Running ||
-        serial_ == std::numeric_limits<std::uint64_t>::max() ||
-        slots_[task.slot].tenure == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
-    auto& slot = slots_[task.slot];
+bool ParallelWorkers::valid(ClaimWait wait) const {
+    const auto task = wait.claim_.task_;
+    return valid(task) && ticket(task.slot) == task && slots_[task.slot].tenure == wait.claim_.tenure_;
+}
+
+std::optional<std::uint64_t> ParallelWorkers::arm_wait_owned(std::size_t index, WaitQueue queue) {
+    auto& slot = slots_[index];
+    if (stopped_ || slot.state != State::Running || serial_ == std::numeric_limits<std::uint64_t>::max() ||
+        slot.tenure == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
     slot.state = State::Parking;
     slot.operation = ++serial_;
     slot.notified = false;
-    return Wait{task, slot.operation};
+    slot.wait_queue = queue;
+    return slot.operation;
 }
 
-bool ParallelWorkers::commit_park(std::size_t worker, Wait wait) {
-    if (ownership_ != Ownership::LegacyTasks) return false;
-    std::lock_guard lock(mutex_);
-    if (!owned(worker, wait.task)) return false;
-    auto& slot = slots_[wait.task.slot];
-    if (slot.state != State::Parking || slot.operation != wait.operation) return false;
+bool ParallelWorkers::commit_park_owned(std::size_t worker, std::size_t index, std::uint64_t operation) {
+    auto& slot = slots_[index];
+    if (slot.state != State::Parking || slot.operation != operation) return false;
     workers_[worker].current = empty;
     if (stopped_) {
-        release(wait.task.slot);
+        release(index);
     } else if (slot.notified) {
-        push(workers_[worker].local, wait.task.slot);
+        push(ready_queue(worker, slot.wait_queue), index);
         ready_.notify_one();
     } else {
         slot.state = State::Parked;
@@ -239,19 +251,63 @@ bool ParallelWorkers::commit_park(std::size_t worker, Wait wait) {
     return true;
 }
 
-bool ParallelWorkers::notify(Wait wait) {
-    if (ownership_ != Ownership::LegacyTasks) return false;
-    std::lock_guard lock(mutex_);
-    if (stopped_ || !valid(wait.task)) return false;
-    auto& slot = slots_[wait.task.slot];
-    if (slot.operation != wait.operation || slot.notified) return false;
-    if (slot.state != State::Parking && slot.state != State::Parked) return false;
+bool ParallelWorkers::notify_owned(std::size_t index, std::uint64_t operation) {
+    if (stopped_) return false;
+    auto& slot = slots_[index];
+    if (slot.operation != operation || slot.notified ||
+        (slot.state != State::Parking && slot.state != State::Parked)) return false;
     slot.notified = true;
     if (slot.state == State::Parked) {
-        push(workers_[slot.worker].local, wait.task.slot);
+        push(ready_queue(slot.worker, slot.wait_queue), index);
         ready_.notify_one();
     }
     return true;
+}
+
+std::optional<ParallelWorkers::Wait> ParallelWorkers::arm_wait(std::size_t worker, Task task) {
+    if (ownership_ != Ownership::LegacyTasks) return std::nullopt;
+    std::lock_guard lock(mutex_);
+    if (!owned(worker, task)) return std::nullopt;
+    const auto operation = arm_wait_owned(task.slot, WaitQueue::Local);
+    if (!operation) return std::nullopt;
+    return Wait{task, *operation};
+}
+
+bool ParallelWorkers::commit_park(std::size_t worker, Wait wait) {
+    if (ownership_ != Ownership::LegacyTasks) return false;
+    std::lock_guard lock(mutex_);
+    return owned(worker, wait.task) && commit_park_owned(worker, wait.task.slot, wait.operation);
+}
+
+bool ParallelWorkers::notify(Wait wait) {
+    if (ownership_ != Ownership::LegacyTasks) return false;
+    std::lock_guard lock(mutex_);
+    return valid(wait.task) && notify_owned(wait.task.slot, wait.operation);
+}
+
+std::optional<ParallelWorkers::ClaimWait> ParallelWorkers::arm_claim_wait(std::size_t worker, Claim claim, WaitQueue queue) {
+    if (ownership_ != Ownership::StrictClaims || (queue != WaitQueue::Local && queue != WaitQueue::Injection)) return std::nullopt;
+    std::lock_guard lock(mutex_);
+    if (!owned(worker, claim)) return std::nullopt;
+    const auto operation = arm_wait_owned(claim.task_.slot, queue);
+    if (!operation) return std::nullopt;
+    return ClaimWait{claim, *operation};
+}
+
+bool ParallelWorkers::commit_claim_park(std::size_t worker, Claim claim, ClaimWait wait) {
+    if (ownership_ != Ownership::StrictClaims || claim != wait.claim_) return false;
+    std::lock_guard lock(mutex_);
+    return owned(worker, claim) && commit_park_owned(worker, claim.task_.slot, wait.operation_);
+}
+
+bool ParallelWorkers::notify_claim(ClaimWait wait) {
+    if (ownership_ != Ownership::StrictClaims) return false;
+    std::lock_guard lock(mutex_);
+    return valid(wait) && notify_owned(wait.task().slot, wait.operation_);
+}
+
+bool ParallelWorkers::cancel_claim_wait(ClaimWait wait) {
+    return notify_claim(wait);
 }
 
 void ParallelWorkers::stop() {

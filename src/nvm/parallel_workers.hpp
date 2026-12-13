@@ -47,6 +47,20 @@ public:
         std::uint64_t tenure_;
     };
 
+    // A wait capability for exactly one operation of one strict claim.
+    // It may reach an external producer, but conveys no frame access.
+    class ClaimWait {
+    public:
+        const Task& task() const { return claim_.task(); }
+        bool operator==(const ClaimWait&) const = default;
+
+    private:
+        friend class ParallelWorkers;
+        ClaimWait(Claim claim, std::uint64_t operation) : claim_(claim), operation_(operation) {}
+        Claim claim_;
+        std::uint64_t operation_;
+    };
+
     // A coordinator chooses one ownership API for its whole lifetime.
     // Claims may resume after a yield; an untagged Task must never authorize
     // work on such a coordinator, including after same-worker reacquisition.
@@ -84,6 +98,8 @@ public:
     // This neither allocates a new logical job nor consumes extra capacity.
     // On success the old owner must not access the continuation again.
     bool yield_local(std::size_t worker, Claim claim);
+    // Same release protocol, using the shared FIFO tail instead of locality.
+    bool yield_global(std::size_t worker, Claim claim);
 
     // Legacy ownership only. First arm a wait while still running.
     // A notification can be retained but
@@ -92,6 +108,24 @@ public:
     std::optional<Wait> arm_wait(std::size_t worker, Task task);
     bool commit_park(std::size_t worker, Wait wait);
     bool notify(Wait wait);
+
+    // Strict two-phase wait. Arm while the Claim still owns live frames.
+    // Publish the continuation (including roots) before committing the park;
+    // once commit succeeds, any worker may obtain a fresh Claim immediately.
+    // A signal while Parking is retained; it does not transfer custody.
+    enum class WaitQueue : std::uint8_t { Local, Injection };
+    std::optional<ClaimWait> arm_claim_wait(std::size_t worker, Claim claim,
+                                            WaitQueue queue = WaitQueue::Local);
+    bool commit_claim_park(std::size_t worker, Claim claim, ClaimWait wait);
+
+    // The caller's canonical operation authority arbitrates and publishes the
+    // result before signaling (never use these methods to commit a language
+    // effect). Cancellation is a cooperative resumption, not frame teardown
+    // or proof that external work stopped. First signal wins; both use the
+    // same bounded transition. A terminal owner may retire an armed task via
+    // complete_claim after disarming its caller-owned registrations.
+    bool notify_claim(ClaimWait wait);
+    bool cancel_claim_wait(ClaimWait wait);
 
     // Terminal stop, not graceful drain: close admission, discard queued and
     // parked tickets, and wake idle workers. In-flight workers may complete
@@ -112,6 +146,7 @@ private:
         std::size_t next = empty;
         std::size_t worker = empty;
         bool notified = false;
+        WaitQueue wait_queue = WaitQueue::Local;
     };
     struct Queue {
         std::size_t head = empty;
@@ -150,6 +185,12 @@ private:
     bool owned(std::size_t worker, Task task) const;
     bool owned(std::size_t worker, Claim claim) const;
     bool complete_owned(std::size_t worker, Task task);
+    bool yield_claim(std::size_t worker, Claim claim, WaitQueue queue);
+    Queue& ready_queue(std::size_t worker, WaitQueue queue);
+    std::optional<std::uint64_t> arm_wait_owned(std::size_t slot, WaitQueue queue);
+    bool commit_park_owned(std::size_t worker, std::size_t slot, std::uint64_t operation);
+    bool notify_owned(std::size_t slot, std::uint64_t operation);
+    bool valid(ClaimWait wait) const;
 };
 
 } // namespace neura::nvm

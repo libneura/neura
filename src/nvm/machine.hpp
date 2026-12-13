@@ -335,6 +335,13 @@ struct ReferencePairReservationEvidence {
     unsigned verified_untouched_neighbors = 0;
     unsigned zero_words = 0;
     unsigned high_words = 0;
+    unsigned native_worker_start_limit = 2; // Test a partial startup without an OS fault.
+    unsigned native_worker_starts = 0;
+    unsigned native_worker_joins = 0;
+    unsigned native_worker_park_cycles = 0;
+    unsigned native_reused_waves = 0;
+    unsigned stale_wave_refusals = 0;
+    unsigned stale_native_claim_refusals = 0;
 };
 
 struct RunLimits {

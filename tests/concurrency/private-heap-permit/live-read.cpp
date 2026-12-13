@@ -537,12 +537,14 @@ struct SlicedReservation {
 
 SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
                                       bool rollback = false, bool custom = false, unsigned quantum = 1,
-                                      bool refuse_capacity = false, bool native = false, bool withdraw = false) {
+                                      bool refuse_capacity = false, bool native = false, bool withdraw = false,
+                                      unsigned worker_start_limit = 2) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
     result.evidence.reject_capacity_first = refuse_capacity;
     result.evidence.verify_native_stores = native;
     result.evidence.withdraw_first_native_owner = withdraw;
+    result.evidence.native_worker_start_limit = worker_start_limit;
     if (native) result.evidence.allocation_fence = &native_allocation_fence;
     struct AllocationFence {
         explicit AllocationFence(const nvm::ReferencePairReservationEvidence* evidence) {
@@ -588,6 +590,23 @@ SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t all
     }
 }
 
+void verify_native_pool_destruction(const nvr::Image& image) {
+    nvm::ReferencePairReservationEvidence evidence;
+    evidence.verify_native_stores = true;
+    evidence.allocation_fence = &native_allocation_fence;
+    auto limits = settings(1, 100'000);
+    limits.reference_pair_reservation = &evidence;
+    {
+        nvm::Execution exec(image, std::span<const std::string>{}, limits);
+        for (unsigned i = 0; i < 1024 && !evidence.native_grants; ++i)
+            check(!exec.advance_slice(4), "unexpected event before native pool destructor fixture");
+        check(evidence.native_grants == 1 && evidence.native_worker_starts == 2 &&
+              !evidence.native_worker_joins && evidence.native_worker_park_cycles == 4,
+              "destructor fixture did not leave two idle residents parked");
+    }
+    check(evidence.native_worker_joins == 2, "dropping a live Execution did not join both resident workers");
+}
+
 void verify_reference_pair_reservations(const nvr::Image& compiled) {
     const auto image = poll_bounded_store_image(compiled);
     const auto baseline = run_reserved_slices(image, 4, false);
@@ -597,6 +616,7 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
     const auto native = run_reserved_slices(image, 4, true, false, false, 1, false, true);
     const auto withdraw = run_reserved_slices(image, 4, true, false, false, 1, false, true, true);
     const auto native_capacity = run_reserved_slices(image, 4, true, false, false, 1, true, true);
+    const auto partial_start = run_reserved_slices(image, 4, true, false, false, 1, false, true, false, 1);
     const auto native_narrow = run_reserved_slices(image, 3, true, false, false, 1, false, true);
     const auto narrow = run_reserved_slices(image, 3, true);
     const auto chooser = run_reserved_slices(image, 4, true, false, true);
@@ -610,7 +630,8 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
     };
     check(parity(baseline, enough) && parity(baseline, rolled) && parity(baseline, narrow) &&
           parity(baseline, no_capacity) && parity(baseline, native) && parity(baseline, withdraw) &&
-          parity(baseline, native_capacity) && parity(baseline, native_narrow) && parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
+          parity(baseline, native_capacity) && parity(baseline, partial_start) && parity(baseline, native_narrow) &&
+          parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
           "reserved FIFO turns changed authoritative slice accounting or output");
     const auto& good = enough.evidence;
     const auto& returned = rolled.evidence;
@@ -632,10 +653,25 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
           writers.native_writes == 2 * writers.native_grants && !writers.native_refusals &&
           writers.zero_words && writers.high_words && writers.verified_untouched_neighbors,
           "paired native stores did not write real zero/high words under both held loans");
+    check(writers.native_worker_starts == 2 && writers.native_worker_joins == 2 &&
+          writers.native_reused_waves == writers.native_grants - 1 &&
+          writers.stale_wave_refusals == writers.native_reused_waves &&
+          writers.stale_native_claim_refusals == 2 * writers.native_reused_waves &&
+          writers.native_worker_park_cycles == 2 * (writers.native_grants + 1),
+          "resident workers did not reuse exact owners, park, reject stale generations and join");
+    check(partial_start.evidence.native_worker_starts == 1 && partial_start.evidence.native_worker_joins == 1 &&
+          partial_start.evidence.native_refusals > 0 && !partial_start.evidence.native_grants &&
+          !partial_start.evidence.native_worker_park_cycles &&
+          partial_start.evidence.returned_steps == partial_start.evidence.reserved_steps,
+          "partial resident startup failed to join and fall back without admitting any wave");
+    verify_native_pool_destruction(image);
     check(withdraw.evidence.lost_owner_aborts == 1 && withdraw.evidence.native_refusals == 1 &&
           withdraw.evidence.returned_steps == 4 && withdraw.evidence.native_grants &&
           withdraw.evidence.native_grants == withdraw.evidence.completed &&
-          withdraw.evidence.retired_steps + withdraw.evidence.returned_steps == withdraw.evidence.reserved_steps,
+          withdraw.evidence.retired_steps + withdraw.evidence.returned_steps == withdraw.evidence.reserved_steps &&
+          withdraw.evidence.native_worker_starts == 2 && withdraw.evidence.native_worker_joins == 2 &&
+          withdraw.evidence.native_reused_waves == withdraw.evidence.native_grants &&
+          withdraw.evidence.stale_wave_refusals == withdraw.evidence.native_grants,
           "native owner loss failed to abort before irrevocable pair and return credits");
     check(!native_narrow.evidence.native_grants && !native_narrow.evidence.native_writes &&
           native_narrow.evidence.budget_refusals && native_capacity.evidence.capacity_refusals == 1 &&
@@ -657,8 +693,9 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
               "reservation changed success or bounds trap replay");
     }
     check(records.completed && records.native_grants == records.completed &&
-          records.retired_steps == 4 * records.completed,
-          "real pair stores were never exercised under record/replay");
+          records.retired_steps == 4 * records.completed &&
+          records.native_worker_starts > 0 && records.native_worker_joins == records.native_worker_starts,
+          "real pair stores or worker shutdown were never exercised under record/replay");
     auto limited = settings_pair;
     limited.max_steps = 240;
     auto ordinary_limited = settings_serial;
@@ -678,6 +715,13 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
               << " neighboring_words_verified=" << writers.verified_untouched_neighbors
               << " zero_words=" << writers.zero_words << " high_words=" << writers.high_words
               << " pregrant_owner_loss_aborts=" << withdraw.evidence.lost_owner_aborts << '\n';
+    std::cout << "native_resident_starts=" << writers.native_worker_starts
+              << " reused_waves=" << writers.native_reused_waves
+              << " parked_residents=" << writers.native_worker_park_cycles
+              << " stale_wave_refusals=" << writers.stale_wave_refusals
+              << " stale_claim_refusals=" << writers.stale_native_claim_refusals
+              << " joined_residents=" << writers.native_worker_joins
+              << " partial_start_joins=" << partial_start.evidence.native_worker_joins << '\n';
 }
 
 void reject_configuration(const nvr::Image& image) {

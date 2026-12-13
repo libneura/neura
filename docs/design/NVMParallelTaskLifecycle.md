@@ -883,3 +883,14 @@ words under an allocation fence covering authority and workers.
 This is a deliberately bounded write-and-poll profile, not general
 parallel mutation, general scheduling, concurrent collection, or a
 speedup claim.
+
+The opt-in proof uses two resident operating-system threads per
+execution and a single generation-tagged mailbox. Both must start and
+park before a wave may enter. Every payload remains pinned until the
+matching native receipts drain and both workers wait again. Old wave
+completions cannot acknowledge a newer mailbox, and a resident's real
+previous strict claim cannot manipulate the new wave's task ownership.
+A failed second worker start joins the first without issuing a wave.
+Normal completion, traps, and dropping the execution join both idle
+residents. The pool owns neither application scheduling policy nor
+general NVR execution, and does not broaden the admitted store profile.

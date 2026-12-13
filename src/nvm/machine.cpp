@@ -1019,6 +1019,7 @@ public:
 
     ~State() {
 #ifndef NEURA_WASM_RUNTIME
+        stop_reference_native_workers();
         stop_exclusive_scalar_pool();
         stop_queued_scalars();
         stop_scalar_pool();
@@ -2516,6 +2517,7 @@ private:
 #endif
 #ifndef NEURA_WASM_RUNTIME
         pending_worker_join_.reset();
+        stop_reference_native_workers();
         stop_exclusive_scalar_pool();
         stop_queued_scalars();
         stop_scalar_pool();
@@ -7993,6 +7995,156 @@ private:
             start, start + backing.length * 8};
     }
 
+    // Two resident worker indices and one bounded mailbox. A submitted
+    // stack payload remains pinned until both exact generation receipts
+    // have drained and the workers returned to their wait predicate.
+    class NativeFifoPairWorkers {
+    public:
+        using OldClaim = std::optional<ParallelWorkers::Claim>;
+        struct Wave { std::uint64_t generation; };
+
+        ~NativeFifoPairWorkers() { stop(); }
+
+        bool start(unsigned start_limit) {
+            try {
+                while (starts_ < workers_.size() && starts_ < start_limit) {
+                    const auto worker = starts_;
+                    workers_[worker] = std::jthread([this, worker] { resident(worker); });
+                    ++starts_;
+                }
+            } catch (const std::system_error&) {
+                // Join the successfully started subset, without any payload.
+            } catch (const std::bad_alloc&) {
+                // Same bounded startup rollback as an OS refusal.
+            }
+            if (starts_ != workers_.size()) {
+                stop();
+                return false;
+            }
+            std::unique_lock lock(mutex_);
+            ready_.wait(lock, [&] { return parked_ == both; });
+            return true;
+        }
+
+        template<class Work>
+        std::optional<Wave> submit(const Work& work) {
+            std::lock_guard lock(mutex_);
+            if (stopping_ || payload_ || parked_ != both ||
+                generation_ == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+            claimed_ = completed_ = 0;
+            payload_ = &work;
+            invoke_ = [](const void* payload, std::size_t worker, OldClaim& previous) noexcept {
+                (*static_cast<const Work*>(payload))(worker, previous);
+            };
+            const Wave wave{++generation_};
+            ready_.notify_all();
+            return wave;
+        }
+
+        bool drain(Wave wave) noexcept {
+            std::unique_lock lock(mutex_);
+            if (!payload_ || generation_ != wave.generation) return false;
+            ready_.wait(lock, [&] { return completed_ == both && parked_ == both; });
+            payload_ = nullptr;
+            invoke_ = nullptr;
+            return true;
+        }
+
+        void stop() noexcept {
+            {
+                std::lock_guard lock(mutex_);
+                if (payload_) std::terminate();
+                stopping_ = true;
+                ready_.notify_all();
+            }
+            for (auto& thread : workers_) {
+                if (!thread.joinable()) continue;
+                thread.join();
+                ++joins_;
+            }
+        }
+
+        unsigned starts() const noexcept { return starts_; }
+        unsigned joins() const noexcept { return joins_; }
+
+        // A real old wave presented while a newer stack payload is still
+        // selected must not acknowledge either resident worker.
+        bool refuse_stale_completion(Wave older) noexcept {
+            std::lock_guard lock(mutex_);
+            if (!payload_ || older.generation >= generation_) std::terminate();
+            return !complete_locked(older, 1U);
+        }
+
+    private:
+        bool complete_locked(Wave wave, unsigned bit) noexcept {
+            if (!payload_ || generation_ != wave.generation || !(claimed_ & bit) || (completed_ & bit))
+                return false;
+            completed_ |= bit;
+            return true;
+        }
+
+        void resident(std::size_t worker) noexcept {
+            const auto bit = 1U << worker;
+            std::uint64_t seen = 0;
+            OldClaim previous; // Owned only by this resident native thread.
+            std::unique_lock lock(mutex_);
+            for (;;) {
+                parked_ |= bit;
+                ready_.notify_all();
+                ready_.wait(lock, [&] { return stopping_ || (payload_ && generation_ != seen); });
+                if (stopping_) return;
+                parked_ &= ~bit;
+                if (claimed_ & bit) std::terminate();
+                claimed_ |= bit;
+                seen = generation_;
+                const auto* payload = payload_;
+                const auto invoke = invoke_;
+                lock.unlock();
+                invoke(payload, worker, previous);
+                lock.lock();
+                if (!complete_locked(Wave{seen}, bit)) std::terminate();
+            }
+        }
+
+        static constexpr unsigned both = 3;
+        std::mutex mutex_;
+        std::condition_variable ready_;
+        std::array<std::jthread, 2> workers_;
+        const void* payload_ = nullptr;
+        void (*invoke_)(const void*, std::size_t, OldClaim&) noexcept = nullptr;
+        std::uint64_t generation_ = 0;
+        unsigned parked_ = 0;
+        unsigned claimed_ = 0;
+        unsigned completed_ = 0;
+        unsigned starts_ = 0;
+        unsigned joins_ = 0;
+        bool stopping_ = false;
+    };
+
+    NativeFifoPairWorkers* reference_native_workers(ReferencePairReservationEvidence& evidence) {
+        if (reference_native_start_refused_) return nullptr;
+        if (reference_native_workers_) return reference_native_workers_.get();
+        auto pool = std::make_unique<NativeFifoPairWorkers>();
+        const bool ready = pool->start(evidence.native_worker_start_limit);
+        evidence.native_worker_starts += pool->starts();
+        if (!ready) {
+            evidence.native_worker_joins += pool->joins();
+            reference_native_start_refused_ = true;
+            return nullptr;
+        }
+        evidence.native_worker_park_cycles += 2;
+        reference_native_workers_ = std::move(pool);
+        return reference_native_workers_.get();
+    }
+
+    void stop_reference_native_workers() noexcept {
+        if (!reference_native_workers_) return;
+        reference_native_workers_->stop();
+        if (auto* evidence = limits_.reference_pair_reservation)
+            evidence->native_worker_joins += reference_native_workers_->joins();
+        reference_native_workers_.reset();
+    }
+
     static void pair_publication(ReferencePairReservationEvidence& evidence, bool active) noexcept {
         evidence.publication_in_progress = active;
         if (evidence.allocation_fence) evidence.allocation_fence->store(active, std::memory_order_release);
@@ -8006,6 +8158,8 @@ private:
                                         const ReservedReferenceTurn& second,
                                         ReferencePairReservationEvidence& evidence) {
         if (heap_.has_storage_aliases()) return false;
+        auto* pool = reference_native_workers(evidence);
+        if (!pool) return false;
         const auto epoch = collections_;
         const auto tick = scheduler_->ticks;
         const auto steps_before = steps_;
@@ -8059,7 +8213,7 @@ private:
 
         enum Command : unsigned { Await, Withdraw, Abort, Commit };
         std::atomic<unsigned> command{Await};
-        std::atomic<unsigned> arrivals{0}, armed{0}, stored{0}, finished{0}, settled{0};
+        std::atomic<unsigned> arrivals{0}, armed{0}, stored{0}, finished{0}, settled{0}, stale_claims{0};
         const auto signal = [](std::atomic<unsigned>& value, unsigned bit) noexcept {
             value.fetch_or(bit, std::memory_order_acq_rel);
             value.notify_all();
@@ -8081,7 +8235,7 @@ private:
         {
             ScalarFrameEscrow hold_a(one), hold_b(two);
             const std::array<const FrameStack*, 2> detached{&hold_a.held, &hold_b.held};
-            const auto work = [&](std::size_t worker) noexcept {
+            const auto work = [&](std::size_t worker, NativeFifoPairWorkers::OldClaim& previous) noexcept {
                 unsigned bit = 0;
                 try {
                     const auto claim = native.take_claim(worker);
@@ -8091,6 +8245,12 @@ private:
                     bit = 1U << i;
                     auto& lane = lanes[i];
                     lane.thread = std::this_thread::get_id();
+                    if (previous) {
+                        if (native.owns_claim(worker, *previous) || native.complete_claim(worker, *previous) ||
+                            gate.begin(worker, *previous, lane.roots)) std::terminate();
+                        stale_claims.fetch_or(bit, std::memory_order_release);
+                    }
+                    previous = *claim;
                     const auto& turn = *turns[i];
                     if (gate.begin(worker, *claim, lane.roots)) {
                         const auto& held = *detached[i];
@@ -8135,21 +8295,13 @@ private:
                 signal(arrivals, bit);
                 signal(finished, bit);
             };
-            std::array<std::jthread, 2> workers;
-            bool started = false;
-            try {
-                workers[0] = std::jthread(work, 0);
-                workers[1] = std::jthread(work, 1);
-                started = true;
-            } catch (const std::system_error&) {
-                // One worker may already have a frame and an armed loan.
-            } catch (const std::bad_alloc&) {
-                // Abort and join before taking back either actual frame.
+            const auto wave = pool->submit(work);
+            if (!wave) return false;
+            if (wave->generation > 1) {
+                if (!pool->refuse_stale_completion({wave->generation - 1})) std::terminate();
+                ++evidence.stale_wave_refusals;
             }
-            if (!started) {
-                gate.abort_prepared_pair();
-                send(Abort);
-            } else {
+            {
                 await(arrivals, 3);
                 if (armed.load(std::memory_order_acquire) != 3) {
                     gate.abort_prepared_pair();
@@ -8174,8 +8326,15 @@ private:
                     } else send(Abort);
                 }
             }
-            // jthread destruction joins both workers before either frame
-            // escrow destructor transfers custody back to the authority.
+            // Both callbacks have returned and released their own claims
+            // before this scope destroys the detached frame payload.
+            if (!pool->drain(*wave)) std::terminate();
+            evidence.native_worker_park_cycles += 2;
+            if (wave->generation > 1) {
+                if (stale_claims.load(std::memory_order_acquire) != 3) std::terminate();
+                ++evidence.native_reused_waves;
+                evidence.stale_native_claim_refusals += 2;
+            }
         }
         if (steps_ != steps_before || collections_ != epoch || scheduler_->ticks != tick ||
             (granted && (stored.load() != 3 || settled.load() != 3))) std::terminate();
@@ -10484,6 +10643,8 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     unsigned worker_heap_read_attempts_ = 0;
     unsigned reference_pair_attempts_ = 0;
+    bool reference_native_start_refused_ = false;
+    std::unique_ptr<NativeFifoPairWorkers> reference_native_workers_;
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;

@@ -1514,12 +1514,12 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     neura_target_defaults(neura_native_app_response_gate_tests)
     if(NEURA_SDK)
         add_test(NAME server-native-app-response-fixture COMMAND ${CMAKE_COMMAND}
-            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DHARNESS=$<TARGET_FILE:neura_native_app_response_gate_tests>"
             "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/native-app-response-fixture.nvr"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/native-app-response-fixture.cmake")
-        set_tests_properties(server-native-app-response-fixture PROPERTIES TIMEOUT 90)
+        set_tests_properties(server-native-app-response-fixture PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
     endif()
 endif()
 
@@ -3898,6 +3898,7 @@ if(BUILD_TESTING)
         server-request-dispatcher server-runner-diagnostics server-request-execution
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
+        server-native-app-response-fixture
         nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit
         nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract

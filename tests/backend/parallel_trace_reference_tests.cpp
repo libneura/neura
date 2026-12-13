@@ -742,7 +742,18 @@ void check_overlap_corpus(const char* path, unsigned repeats) {
               << " live_provider_dispatches=0 general_parallel_qualification=not_run\n";
 }
 
+void check_bounded_replay_qualification(const char* image_path);
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--qualification") {
+        try {
+            check_bounded_replay_qualification(argv[2]);
+            return 0;
+        } catch (const std::exception& error) {
+            std::cerr << "bounded replay qualification refused: " << error.what() << '\n';
+            return 1;
+        }
+    }
     check(argc >= 2 && argc <= 4, "pass scoped clock, optional sleep and optional corpus repetitions");
     if (argc == 4) {
         unsigned repeats = 0;

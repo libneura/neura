@@ -2227,7 +2227,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(concurrency-legacy-traces PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED stdlib)
 
         add_executable(neura_parallel_trace_reference_tests src/nvm/parallel_trace.cpp
-            src/nvm/parallel_trace_reference.cpp tests/backend/parallel_trace_reference_tests.cpp)
+            src/nvm/parallel_trace_reference.cpp tests/backend/parallel_trace_reference_tests.cpp
+            tests/backend/parallel_trace_qualification.cpp)
         target_link_libraries(neura_parallel_trace_reference_tests PRIVATE neura_nvm neura_hash)
         target_include_directories(neura_parallel_trace_reference_tests PRIVATE src)
         neura_target_defaults(neura_parallel_trace_reference_tests)
@@ -2238,6 +2239,14 @@ if(BUILD_TESTING AND NEURA_SDK)
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reference-clock-replay"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/reference-profile.cmake")
         set_tests_properties(nvm-internal-reference-replay PROPERTIES TIMEOUT 150 FIXTURES_REQUIRED stdlib)
+
+        add_test(NAME nvm-bounded-replay-qualification COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DREPLAY_TEST=$<TARGET_FILE:neura_parallel_trace_reference_tests>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/reference-sleep.nra"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/bounded-replay-qualification"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/bounded-qualification.cmake")
+        set_tests_properties(nvm-bounded-replay-qualification PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
 
         add_test(NAME nvm-reference-root-audit COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/vm-root-audit.py"
@@ -4150,7 +4159,7 @@ if(BUILD_TESTING)
         server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-replay
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-parallel-replay-model
-        concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit
+        concurrency-legacy-traces nvm-internal-reference-replay nvm-bounded-replay-qualification nvm-reference-root-audit
         nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract
         nvm-w3-response-contract nvm-w2-w3-dependency-preflight nvm-w4-response-contract nvm-w5-idle-contract nvm-w6-overload-contract nvm-w6-overload-driver
         nvm-w7-write-contract nvm-w8-auth-contract nvm-w9-stream-contract nvm-w10-soak-contract nvm-w10-soak-driver)

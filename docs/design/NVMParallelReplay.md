@@ -838,3 +838,39 @@ configuration. Other channel operations, select eligibility,
 recording arbitrary live providers, and general parallel task
 eligibility remain outside this profile. The old channel archives
 and v1–4 replay continue to use their established semantics.
+
+### Bounded replay qualification matrix
+
+Run `ctest --test-dir <build> -R '^nvm-bounded-replay-qualification$' -V`
+with the installed SDK fixture available. This dedicated test compiles
+the real scoped reference fixture and writes a versioned
+`bounded-replay-qualification/qualification.json` receipt only after all
+required cases succeed. A failed invocation removes an older receipt
+at that location. The archive binds the exact image; the report gives its
+SHA-256 and explains which diagnostic, not production mode, was tested.
+
+The matrix requires buffered and direct transfer, an immediate two-ready
+select, a parked select that receives the correct value, and a parked
+select that cancels without taking that value. It varies fixture inputs,
+scheduler quanta, and virtual deadlines. Both parked outcomes must also
+pass in runs with ordinary GC while the full native width has verified
+rooted escrow packets. Collection and channel commit need not occur
+simultaneously. Those two pressure cases must preserve the corresponding
+non-pressure operation outcomes.
+
+Each required case has a workerless reference recording and separate
+native 2/4/8-width captures, with actual verified worker transitions,
+peer resume, or full-width collection-root evidence appropriate to the
+case. A captured archive is re-executed workerless, under the genuine
+one-worker implementation for that route, and at the original width.
+Exclusive single lease is not described as one-worker overlapped escrow.
+No providers are dispatched outside the fixed virtual clock adapter.
+
+The report counts exact profile/archive identities, ordered typed
+streams without manifests, unordered operation-outcome projections,
+scheduler digests, and physical topology witnesses independently.
+Re-running an unchanged archive at another width does not make it a new
+workload. The qualification is bounded to this SDK fixture, tested host
+and reference authority. It does not satisfy the 1,000 general-parallel
+capture target, qualify arbitrary managed sharing or providers, or
+demonstrate product-ready multicore M6 replay.

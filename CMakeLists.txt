@@ -3436,8 +3436,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(backend-concurrent-edge-cards PROPERTIES TIMEOUT 15)
         add_test(NAME backend-concurrent-object-mark COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/concurrent-object-mark/check.py"
-            "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-run>")
-        set_tests_properties(backend-concurrent-object-mark PROPERTIES TIMEOUT 60)
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
+        set_tests_properties(backend-concurrent-object-mark PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED stdlib)
     endif()
 
     add_executable(neura_gc_journal_test tests/backend/gc_journal_test.cpp)
@@ -3447,7 +3448,10 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME backend-gc-journal COMMAND neura_gc_journal_test)
     add_test(NAME backend-gc-journal-run COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/gc-journal/check.py"
-        "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-run>")
+        "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+        "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura-run${CMAKE_EXECUTABLE_SUFFIX}")
+
+    set_tests_properties(backend-gc-journal-run PROPERTIES FIXTURES_REQUIRED stdlib)
 
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp

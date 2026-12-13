@@ -264,3 +264,38 @@ under different initial ready orders. These are C++ component integration
 checks, **not** the 1,000 Neura process runs required for M6. Managed
 references, task-frame migration, blocking waiter resumption, external
 dependencies and production provider virtualization are outside this test.
+
+### Reference Execution host-boundary adapter
+
+`src/nvm/parallel_trace_reference.*` drives a real, validated NVR image
+through `Execution::advance` and `Execution::complete`, without binding any
+host service. The deliberately narrow profile accepts a task-enabled image
+with one synchronous import, `neura.clock.monotonic` version 1: no arguments,
+a successful nonnegative signed 64-bit observation, no observed errors.
+Native libraries, callbacks, arbitrary imports, timers, started requests,
+overlap and unhandled traps are outside the profile. Entry arguments are
+empty. Serial reference scheduling, tier 0, configured step ceiling and
+fixed task/quantum settings define the profile; the manifest hashes this
+profile and exact NVR bytes. There is no cross-build or public compatibility
+claim. Image size, run steps, live tasks and total trace entries are bounded.
+
+The adapter uses the issuing reference task ID, request ordinal, tick and
+the profile's stable import site. These do not identify the same code site
+across arbitrary parallel schedules. It reserves both the intent and
+answer records before publishing a scalar observation to the suspended
+execution. Missing responses and exhausted capacity fail incompletely:
+neither yields accepted capture bytes. Nonrepresentable observations fail
+explicitly before answering. Replay uses the same profile and executes the
+image again with gate-validated observations only. It verifies ordinary exit
+status or the step-budget terminal marker; this profile does not encode a
+general trap stack or every observable VM event.
+
+The focused test compiles `tests/concurrency/replay/reference-clock.nra` and
+runs a scope with two children and a root clock read. The root's exit
+status comes from the recorded virtual clock. A separate run verifies
+record/replay of a step-limit trap after one or more host boundaries.
+Coverage also rejects unsupported imports, changed profiles, invalid
+scalar observations, missing observations and insufficient trace capacity.
+This is evidence on actual NVR code in the **reference** execution. It
+does not claim multicore task execution, full v5 runtime replay or M6
+qualification.

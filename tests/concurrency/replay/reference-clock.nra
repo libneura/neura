@@ -1,0 +1,23 @@
+import Std.Core.Result as result;
+import Std.Program as program;
+import Std.Time.Duration as duration;
+import Std.Time.SystemClock as clock;
+
+const observe = func -> int64 {
+    let source = clock.create();
+    return result.expect<duration.Duration>(source.monotonic(), "virtual clock").to_nanos();
+};
+
+const child_observes = func -> void {
+    let value = observe();
+};
+
+export let ReferenceClock = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            spawn child_observes();
+            spawn child_observes();
+        }
+        return program.ExitCode.Status(observe() as int);
+    };
+);

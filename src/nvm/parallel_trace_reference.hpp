@@ -1,0 +1,48 @@
+#pragma once
+
+#include "parallel_trace.hpp"
+
+#include <string>
+
+namespace neura::nvm::parallel_trace::reference {
+
+// Internal experiment: one reference Execution, no clock/device/native
+// capabilities, and exactly one supported synchronous host signature.
+// Use only within the same runtime build; this is not a compatibility promise.
+struct Profile {
+    std::uint64_t max_steps = 100'000;
+    std::size_t max_events = 64;
+};
+
+struct Report {
+    std::uint64_t outcome;
+    std::uint64_t steps;
+    std::uint64_t requests;
+    std::uint64_t peak_tasks;
+    bool operator==(const Report&) const = default;
+};
+
+struct Recorded {
+    Report report;
+    std::vector<std::uint8_t> bytes;
+};
+
+enum class Failure { unsupported, incomplete, diverged };
+
+class Error : public std::runtime_error {
+public:
+    Error(Failure kind, const std::string& message) : std::runtime_error(message), kind(kind) {}
+    const Failure kind;
+};
+
+// Inputs are copied virtual monotonic observations in request order. This
+// API has no real service dispatch. Missing/excess/invalid values, unsupported
+// events and exhausted capacity never yield complete trace bytes.
+Recorded record(std::span<const std::uint8_t> image, Profile profile,
+                std::span<const std::uint64_t> virtual_clock);
+Report replay(std::span<const std::uint8_t> image, Profile profile,
+              std::span<const std::uint8_t> bytes);
+
+inline constexpr std::uint64_t step_limit = std::uint64_t{1} << 32;
+
+} // namespace neura::nvm::parallel_trace::reference

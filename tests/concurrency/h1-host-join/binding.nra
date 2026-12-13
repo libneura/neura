@@ -1,0 +1,5 @@
+// Test-only binding copied into a private SDK overlay, not installed.
+export let RootWitness = module (
+    export const Reply = enum (Ok((string, List<string>, string)), Error(uint32));
+    export let receive = func() -> Reply host("neura.test.h1.root_witness", 1);
+);

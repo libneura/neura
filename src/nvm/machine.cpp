@@ -22,6 +22,7 @@
 #include "private_heap_read_gate.hpp"
 #include "rendezvous_roots.hpp"
 #include "worker_array_arena.hpp"
+#include <exception>
 #include <future>
 #include "jit/tier3_native.hpp"
 #ifdef NEURA_TEST_FRAME_HOOKS
@@ -1194,6 +1195,17 @@ public:
                 throw std::invalid_argument("NEURA_VERIFY_VM_ROOTS requires a serial interpreter without device or shadow execution");
             }
             verify_vm_roots_ = true;
+        }
+        if (const auto* mode = std::getenv("NEURA_VERIFY_H1_HOST_ROOTS"); mode && std::string_view(mode) == "1") {
+            if (!verify_vm_roots_ || limits_.tier != 0 || limits_.jit != jit::Mode::Off ||
+                !image_.transferable_layouts || image_.native_library || !image_.callbacks.empty() ||
+                std::getenv("NEURA_EXPERIMENT_GC_JOURNAL"))
+                throw std::invalid_argument("NEURA_VERIFY_H1_HOST_ROOTS requires NEURA_VERIFY_VM_ROOTS, task tier 0, --jit=off, and no native callbacks");
+            for (const auto& function : image_.functions) for (const auto& block : function.blocks)
+                for (const auto& exit : block.exits)
+                    if (exit.kind == nvr::ExitKind::Scheduler && nvr::is_request_operation(exit.scheduler))
+                        throw std::invalid_argument("NEURA_VERIFY_H1_HOST_ROOTS does not support started requests");
+            verify_h1_host_roots_ = true;
         }
         if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1")
             heap_.prefetch_handle_pages(limits_.max_handles);
@@ -2526,7 +2538,12 @@ private:
         emit(TaskEvent::Kind::HostCompletion, id, sequence,
              [&] { return image_.imports[task.pending.import].name; });
         try {
-            apply_completion(task.continuation.suspended(), task.pending, completion);
+            {
+#ifndef NEURA_WASM_RUNTIME
+                ScopedConversionRootOrigin conversion(*this, id, sequence, task);
+#endif
+                apply_completion(task.continuation.suspended(), task.pending, completion);
+            } // The destination frame now owns the value, or conversion unwound.
             if (!finished_) make_runnable(id, task);
             scheduler_->current = running;
         } catch (const Fault& fault) {
@@ -3315,6 +3332,49 @@ private:
     }
 
 #ifndef NEURA_WASM_RUNTIME
+    struct ConversionRootOrigin {
+        std::uint64_t task, context, sequence;
+        std::uint32_t import;
+        bool operator==(const ConversionRootOrigin&) const = default;
+    };
+    // This authority exists only while deliver() converts copied HostValue
+    // data into the actual waiting frame. It never owns provider memory and
+    // never outlives frame publication or trap unwinding.
+    struct ScopedConversionRootOrigin {
+        ScopedConversionRootOrigin(State& state, std::uint64_t id, std::uint64_t sequence, const Task& task)
+            : state(state), registered(state.verify_h1_host_roots_) {
+            if (!registered) return;
+            if (state.conversion_root_origin_ || task.state != TaskState::HostWait || task.started_wait ||
+                task.waiting_for != sequence || state.scheduler_->current != id)
+                throw std::logic_error("H1 host roots: no exact ordinary waiting authority");
+            state.conversion_root_origin_ = {id, task.context, sequence, task.pending.import};
+            exceptions = std::uncaught_exceptions();
+        }
+        ScopedConversionRootOrigin(const ScopedConversionRootOrigin&) = delete;
+        ~ScopedConversionRootOrigin() {
+            if (!registered) return;
+            const auto origin = *state.conversion_root_origin_;
+            state.conversion_root_origin_.reset();
+            if (state.h1_conversion_witnessed_) {
+                state.h1_conversion_witnessed_ = false;
+                std::fprintf(stderr, "VM H1 host conversion released: task=%llu sequence=%llu unwind=%d\n",
+                    static_cast<unsigned long long>(origin.task), static_cast<unsigned long long>(origin.sequence),
+                    std::uncaught_exceptions() > exceptions ? 1 : 0);
+            }
+        }
+        State& state;
+        bool registered;
+        int exceptions = 0;
+    };
+    bool live_conversion_origin(const ConversionRootOrigin& key) const {
+        if (!conversion_root_origin_ || *conversion_root_origin_ != key || !scheduler_ ||
+            scheduler_->current != key.task || scheduler_->requests.contains(key.sequence)) return false;
+        const auto found = scheduler_->tasks.find(key.task);
+        return found != scheduler_->tasks.end() && found->second.context == key.context &&
+               found->second.state == TaskState::HostWait && !found->second.started_wait &&
+               found->second.waiting_for == key.sequence && found->second.pending.import == key.import;
+    }
+
     // Diagnostic-only root publication. The ordinary root walk remains
     // authoritative; the check compares its frame TracePlans to a direct
     // scan, then compares an immutable reachability walk against real sweep.
@@ -3333,6 +3393,8 @@ private:
             std::array<std::size_t, 7> sources{};
         };
         std::optional<Relay> relay;
+        std::optional<ConversionRootOrigin> conversion;
+        std::vector<ManagedRoot> conversion_roots;
         std::vector<ManagedRoot> worker;
         std::vector<ManagedRoot> other;
         std::array<std::size_t, 5> worker_sources{};
@@ -3397,8 +3459,10 @@ private:
             visit_roots(temporary_roots, allocation, other,
                 [&](auto handle, WorkerRootSource source) {
                     const auto index = static_cast<std::size_t>(source);
-                    capture_root(handle, audit ? &audit->worker : nullptr,
-                                 audit ? &audit->worker_sources[index] : nullptr);
+                    if (audit && audit->conversion && source == WorkerRootSource::Temporary)
+                        capture_root(handle, &audit->conversion_roots);
+                    else capture_root(handle, audit ? &audit->worker : nullptr,
+                                      audit ? &audit->worker_sources[index] : nullptr);
                 }, [&](auto id, auto handle, TaskRootSource source) {
                     if (audit && audit->relay && audit->relay->logical_task == id)
                         capture_root(handle, &audit->relay->roots, &audit->relay->sources[static_cast<std::size_t>(source)]);
@@ -3426,8 +3490,13 @@ private:
         return snapshot;
     }
 
-    RootAudit gather_root_audit(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+    RootAudit gather_root_audit(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
+                                std::optional<std::uint64_t> joining_parent = {}) {
         RootAudit audit;
+        if (joining_parent) {
+            audit.conversion = conversion_root_origin_;
+            audit.relay = RootAudit::Relay{*joining_parent, scheduler_->ticks, {}, {}};
+        }
         verify_frame_root_plan(frames_);
         if (scheduler_) {
             for (const auto& [id, task] : scheduler_->tasks) {
@@ -3460,6 +3529,7 @@ private:
     void check_root_audit(const RootAudit& audit, bool report = true) {
         const auto survived = [&](const auto& root) { return root.matches_live(heap_); };
         if (!std::ranges::all_of(audit.worker, survived) || !std::ranges::all_of(audit.other, survived) ||
+            !std::ranges::all_of(audit.conversion_roots, survived) ||
             (audit.relay && !std::ranges::all_of(audit.relay->roots, survived)))
             throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
         for (const auto handle : audit.expired) {
@@ -3688,10 +3758,107 @@ private:
         if (!std::ranges::equal(copied, expected, same_published_root))
             throw std::logic_error("VM root audit: parked relay changed its immutable packet");
     }
+
+    bool collect_h1_host_join_roots(std::span<const std::uint64_t> temporaries) {
+        const auto origin = *conversion_root_origin_;
+        if (!live_conversion_origin(origin) || heap_.has_storage_aliases() || !soft_cells_.empty())
+            throw std::logic_error("H1 host roots: stale or unsupported conversion authority");
+        const auto parent_id = scheduler_->tasks.at(origin.task).parent;
+        const auto parent = scheduler_->tasks.find(parent_id);
+        if (origin.task == 0 || parent == scheduler_->tasks.end() ||
+            parent->second.state != TaskState::Joining || parent->second.plain_join_child() != origin.task)
+            return false; // No matching plain Join; retain existing serial oracle.
+        auto audit = gather_root_audit(temporaries, nullptr, parent_id);
+        const auto& waiting = *audit.relay;
+        if (!audit.conversion || *audit.conversion != origin ||
+            (waiting.sources[static_cast<std::size_t>(TaskRootSource::Frame)] == 0) ||
+            waiting.sources[static_cast<std::size_t>(TaskRootSource::WaitTarget)] != 0 ||
+            audit.conversion_roots.size() != temporaries.size())
+            throw std::logic_error("H1 host roots: incomplete or mistyped owner packet");
+
+        const auto has = [](const auto& roots, auto id) {
+            return std::ranges::any_of(roots, [&](const auto& root) { return root.handle == id; });
+        };
+        const auto parent_only = std::ranges::count_if(waiting.roots, [&](const auto& root) {
+            return !has(audit.worker, root.handle) && !has(audit.other, root.handle) &&
+                   !has(audit.conversion_roots, root.handle);
+        });
+        const auto provider_only = std::ranges::count_if(audit.conversion_roots, [&](const auto& root) {
+            return !has(audit.worker, root.handle) && !has(audit.other, root.handle) &&
+                   !has(waiting.roots, root.handle);
+        });
+        if (parent_only == 0 || provider_only == 0) return false;
+
+        // Refuse independent stale fields before accepting any packet.
+        auto stale_sequence = origin;
+        stale_sequence.sequence ^= 1;
+        auto stale_context = origin;
+        stale_context.context ^= 1;
+        auto stale_task = origin;
+        stale_task.task ^= 1;
+        if (live_conversion_origin(stale_sequence) || live_conversion_origin(stale_context) ||
+            live_conversion_origin(stale_task))
+            throw std::logic_error("H1 host roots: borrowed a stale task, scope or request sequence");
+
+        RendezvousRoots world(2, detail::MarkSnapshot::max_roots, 3);
+        const auto parent_key = publish_root_packet(world, waiting.roots);
+        const auto conversion_key = publish_root_packet(world, audit.conversion_roots);
+        const auto running_key = publish_root_packet(world, audit.worker);
+        // This helper only copies immutable IDs. It never restores a frame,
+        // owns a provider callback or sees any managed pointer or payload.
+        relay_parked_roots(world, parent_key, waiting.roots);
+        relay_parked_roots(world, conversion_key, audit.conversion_roots);
+        const auto epoch = world.request();
+        if (!epoch) throw std::logic_error("H1 host roots: no collection epoch");
+        using View = std::pair<std::size_t, std::span<const ManagedRoot>>;
+        std::array<View, 3> views{View{parent_key.task.slot, waiting.roots},
+                                  View{conversion_key.task.slot, audit.conversion_roots},
+                                  View{running_key.task.slot, audit.worker}};
+        std::ranges::sort(views, {}, &View::first);
+        const auto result = world.collect(*epoch, heap_, [&] { return std::span<const ManagedRoot>(audit.other); },
+            [&](Heap&, auto published, auto other) {
+                if (!live_conversion_origin(origin) || scheduler_->ticks != waiting.scheduling_tick ||
+                    parent->second.state != TaskState::Joining || parent->second.plain_join_child() != origin.task)
+                    throw std::logic_error("H1 host roots: authority changed during collection");
+                const auto full = published;
+                for (const auto& [slot, expected] : views) {
+                    (void)slot;
+                    if (published.size() < expected.size() ||
+                        !std::ranges::equal(published.first(expected.size()), expected, same_published_root))
+                        throw std::logic_error("H1 host roots: root packet changed or truncated");
+                    published = published.subspan(expected.size());
+                }
+                if (!published.empty() || !std::ranges::equal(other, audit.other, same_published_root))
+                    throw std::logic_error("H1 host roots: unrelated roots reached this packet");
+                // Use the original registry span, without rescanning any
+                // frame, temporary vector, or heap root source.
+                const PublishedRoots roots{full, other};
+                collect_live({}, nullptr, &roots);
+            });
+        if (result != RendezvousRoots::Collect::Completed)
+            throw std::logic_error("H1 host roots: collector refused published roots");
+        release_root_packet(world, running_key);
+        release_root_packet(world, conversion_key);
+        release_root_packet(world, parent_key);
+        if (world.claim_task(0, conversion_key) || world.claim_task(0, parent_key))
+            throw std::logic_error("H1 host roots: retired packet accepted as a live claim");
+        check_root_audit(audit, false);
+        verified_h1_host_roots_ = true;
+        h1_conversion_witnessed_ = true;
+        std::fprintf(stderr, "VM H1 host/join roots: parent=%llu child=%llu sequence=%llu "
+            "parent_only=%zu provider_only=%zu survivors=%zu stale_origins=3 retired_packets=2\n",
+            static_cast<unsigned long long>(parent_id), static_cast<unsigned long long>(origin.task),
+            static_cast<unsigned long long>(origin.sequence), static_cast<std::size_t>(parent_only),
+            static_cast<std::size_t>(provider_only), audit.expected_survivors.size());
+        return true;
+    }
+
 #endif
 
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
 #ifndef NEURA_WASM_RUNTIME
+        if (!verified_h1_host_roots_ && conversion_root_origin_ && !temporary_roots.empty() && !allocation &&
+            collect_h1_host_join_roots(temporary_roots)) return;
         if (verify_vm_roots_) {
             // Only reached at the real serial allocation safepoint. The
             // optional relay is one real *suspended* sender's root packet.
@@ -11853,6 +12020,8 @@ private:
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;
     bool verify_vm_roots_ = false;
     bool verify_parked_relay_ = false;
+    bool verify_h1_host_roots_ = false, verified_h1_host_roots_ = false, h1_conversion_witnessed_ = false;
+    std::optional<ConversionRootOrigin> conversion_root_origin_;
     std::unique_ptr<RendezvousRoots> verify_root_world_;
     std::optional<detail::GcJournal> gc_journal_;
 #endif

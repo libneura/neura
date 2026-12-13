@@ -1,0 +1,49 @@
+# H1 managed-root ownership at an ordinary host completion
+
+When a provider delivers a value, the provider owns only copied
+`HostValue` data. The reference VM owner converts that data into managed
+objects on its own thread. Each object already built during a recursive
+conversion is a temporary strong root until its parent is published. A
+later text allocation can collect while those references exist only in
+the conversion's temporary vector. A provider must not hold a
+`Heap::Ref`, a frame address or a managed handle to implement this path.
+
+A plain joining parent is parked on a **numeric task ID**, not a heap
+object. Its suspended frame retains its typed managed values. Its child's
+finished typed result remains rooted in the existing task record until
+destination assignment and scope retirement. The reference owner alone
+writes the destination frame. This experiment does not change join wait,
+wake, assignment, cancellation, or retirement ordering.
+
+The opt-in VM root audit (`NEURA_VERIFY_VM_ROOTS=1`) has a narrower
+native Tier-0 addition (`NEURA_VERIFY_H1_HOST_ROOTS=1`, `--jit=off`).
+It looks for a real ordinary overlapping host completion, at a normal
+serial allocation safepoint, while its actual parent is parked on that
+child's plain join. The normal request map entry is already consumed.
+The borrowed conversion authority is the exact task, scope, request
+sequence and import, tied to the still-suspended `HostWait` continuation
+before delivery makes it runnable. No other request can reuse it.
+The borrow ends after frame commit, or while unwinding a conversion
+trap. It is not a persistent pointer or side effect capability.
+
+At a witnessed cut, three bounded root packets distinguish the parked
+parent's frame, the provider-conversion temporaries and the remaining
+authority roots. Other scheduler and global roots remain separate.
+A helper claims and returns copies of the two published numeric identifier
+packets without borrowing actual frames or values. The production serial
+mark/sweep takes the exact registry span; re-reading the original
+temporary vector or either frame is not a fallback. It must agree
+with the pre-sweep root-audit reachability walk. The audit additionally
+requires both parent-only and provider-only roots and rejects stale
+task/scope/sequence origins and retired packet tickets.
+
+The fixture binds a normal typed local pending provider, advances real
+structured tasks, and compares identical output, execution step and
+collection counts for good and malformed responses. It tests stale
+delivery before conversion, reuse after, and borrow destruction both
+on success and on a conversion trap. No delivery thread accesses the
+VM. Started requests, native callbacks, aliased storage at the cut and
+live soft-cell eviction are outside this profile; started replies
+ordinarily remain unmanaged until Take. Build-time refusal tests cover
+started requests and incompatible runtime profiles. There is no
+cross-worker managed heap or concurrent sweep in this change.

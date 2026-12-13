@@ -1,0 +1,27 @@
+import Std.Program as program;
+import Std.Service.RootWitness as witness;
+
+let ParentOnly = class (
+    export let number: int = 19;
+    export let checksum = func(received: int) -> int { return number + received; };
+);
+
+const child = func() -> int {
+    return match (witness.receive()) {
+        witness.Reply.Ok(parts) => parts[0].byte_length + parts[1].length + parts[2].byte_length +
+            parts[1][17].byte_length,
+        witness.Reply.Error(_) => 0,
+    };
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last parent: ParentOnly = new;
+        let total = 0;
+        scope {
+            last task = spawn child();
+            total = parent.checksum(task.join());
+        }
+        return if (total == 376) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

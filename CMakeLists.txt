@@ -2335,6 +2335,20 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/vm-root-audit.py"
             "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}")
         set_tests_properties(nvm-reference-root-audit PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED stdlib)
+
+        if(UNIX)
+            add_executable(neura_h1_host_join_tests tests/concurrency/h1-host-join/check.cpp)
+            target_include_directories(neura_h1_host_join_tests PRIVATE src)
+            target_link_libraries(neura_h1_host_join_tests PRIVATE neura_nvm Threads::Threads)
+            neura_target_defaults(neura_h1_host_join_tests)
+            add_test(NAME nvm-h1-host-join-roots COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/h1-host-join/check.py"
+                "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neurac${CMAKE_EXECUTABLE_SUFFIX}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                "$<TARGET_FILE:neura_h1_host_join_tests>")
+            set_tests_properties(nvm-h1-host-join-roots PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+        endif()
     endif()
 
     # Compare execution tiers at each quantum, including recorded scheduler

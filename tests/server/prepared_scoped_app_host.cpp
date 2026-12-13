@@ -34,6 +34,8 @@ ImageDigest pin(const char* image) {
 
 class Child {
 public:
+    enum class Phase { Ready, Draining, Reaping, Graceful, Forced, Lost };
+
     explicit Child(const PreparedMuxImage& image, std::uint32_t ingress_slots = testing::scoped_wire::app_slots,
                    std::function<void()> before_reap = {})
         : Child(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s),
@@ -45,30 +47,28 @@ public:
           mailbox(std::make_shared<HttpWriterMailbox>(ingress_slots, 1024, 1024, credits(ingress_slots))),
           anchors(process.receive_anchors(Clock::now() + 2s)), anchor_received(MuxClock::now().value()),
           relay(process.release_socket(), mailbox, anchors, anchor_received),
-          reactor([&, before_reap = std::move(before_reap)] {
-              try {
-                  relay.run(Clock::now() + 24s);
-              } catch (...) {
-                  failure = std::current_exception();
-                  // Do not admit new work while loss is being confirmed.
-                  // Existing physical credit is still retained until reap.
-                  mailbox->begin_drain();
-                  if (before_reap) before_reap();
-                  try {
-                      (void)process.reap_until(Clock::now() + 100ms);
-                  } catch (...) {}
-                  process.terminate(); // Only physical death authorizes credit release.
-                  relay.fail_physical();
-              }
-          }) {}
+          reactor([&, before_reap = std::move(before_reap)] { supervise(before_reap); }) {}
+
+    ~Child() {
+        if (!reactor.joinable()) return;
+        begin_drain(Clock::now());
+        reactor.join();
+    }
+
+    void begin_drain(Clock::time_point hard_deadline) { relay.begin_drain(hard_deadline); }
+
+    Phase state() const {
+        const auto phase = phase_.load();
+        return phase == Phase::Ready && relay.drain_deadline() ? Phase::Draining : phase;
+    }
 
     void exited(bool graceful) {
-        if (graceful) relay.begin_drain();
+        if (graceful) relay.begin_drain(); // Never extends an existing cutoff.
         reactor.join();
-        if (graceful) {
-            if (failure) std::rethrow_exception(failure);
-            check(process.reap_until(Clock::now() + 2s), "bounded scoped worker did not drain and exit cleanly");
-        } else check(failure != nullptr && process.pid() < 0, "scoped worker loss was not confirmed before HTTP recovery");
+        if (graceful && failure) std::rethrow_exception(failure);
+        if (graceful) check(state() == Phase::Graceful && process.pid() < 0,
+                            "bounded scoped worker did not drain and exit cleanly");
+        else check(failure != nullptr && process.pid() < 0, "scoped worker loss was not confirmed before HTTP recovery");
     }
 
     PreparedMuxProcess process;
@@ -78,9 +78,50 @@ public:
     const std::uint64_t anchor_received;
     testing::PreparedScopedRelay relay;
     std::exception_ptr failure{};
-    std::jthread reactor;
 
 private:
+    void supervise(const std::function<void()>& before_reap) {
+        using HardDrain = testing::PreparedScopedRelay::HardDrain;
+        Phase outcome = Phase::Lost;
+        try {
+            relay.run(Clock::now() + 24s);
+            phase_.store(Phase::Reaping);
+            // Control ACK and EOF are necessary, not equivalent to a
+            // clean process exit. The same hard deadline covers reaping
+            // and can still be shortened after the socket handshake.
+            const auto reap_watchdog = Clock::now() + 2s;
+            while (process.pid() > 0) {
+                const auto now = Clock::now();
+                const auto cutoff = relay.drain_deadline().value_or(Clock::time_point::max());
+                if (now >= cutoff) throw HardDrain();
+                if (now >= reap_watchdog) throw std::runtime_error("scoped worker did not exit after drain");
+                if (process.reap_until(std::min({cutoff, reap_watchdog, now + 1ms}))) {
+                    phase_.store(Phase::Graceful);
+                    return;
+                }
+            }
+            throw std::runtime_error("scoped worker exited with an abnormal status after drain");
+        } catch (const HardDrain&) {
+            failure = std::current_exception();
+            outcome = Phase::Forced;
+        } catch (...) {
+            failure = std::current_exception();
+        }
+
+        mailbox->begin_drain();
+        phase_.store(Phase::Reaping);
+        if (outcome == Phase::Lost) {
+            if (before_reap) before_reap();
+            try {
+                const auto default_reap = Clock::now() + 100ms;
+                (void)process.reap_until(std::min(default_reap, relay.drain_deadline().value_or(default_reap)));
+            } catch (...) {}
+        }
+        process.terminate(); // Reap is the physical credit release barrier.
+        relay.fail_physical();
+        phase_.store(outcome);
+    }
+
     static nvm::ResourceBudget credits(std::uint32_t slots) {
         nvm::ResourceAmounts cap{};
         cap[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = slots;
@@ -88,6 +129,8 @@ private:
         return nvm::ResourceBudget(cap);
     }
 
+    std::atomic<Phase> phase_{Phase::Ready};
+    std::jthread reactor;
 };
 
 void succeeds(const PreparedMuxImage& image) {
@@ -415,6 +458,123 @@ void crashes(const PreparedMuxImage& image) {
     replacement.exited(true);
 }
 
+void reviewed_shutdown(const PreparedMuxImage& app) {
+    using Phase = Child::Phase;
+    sockaddr_in at{};
+    const auto listener = tcp::listen(at);
+    std::vector<std::jthread> responders;
+
+    const auto launch = [&] {
+        return PreparedMuxProcess::start_reviewed_scoped_app(app, Clock::now() + 3s);
+    };
+    const auto wait_assignments = [](const Child& child, unsigned count) {
+        const auto end = Clock::now() + 700ms;
+        while (child.relay.assigned < count && Clock::now() < end) std::this_thread::sleep_for(1ms);
+        check(child.relay.assigned == count, "reviewed shutdown request was not physically assigned");
+    };
+    const auto send_next = [](tcp::Fd& connection, std::string_view query) {
+        const std::string request = "GET /?" + std::string(query) + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        check(::send(connection.value, request.data(), request.size(), MSG_NOSIGNAL) ==
+              static_cast<ssize_t>(request.size()), "reviewed shutdown lost the exact keep-alive connection");
+    };
+    const auto child_reaped = [](pid_t pid) {
+        siginfo_t info{};
+        return ::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD;
+    };
+    const auto pause = [](pid_t pid) {
+        // Fault control is external to the reviewed image. Waiting for the
+        // actual stop prevents the App from answering before drain onset.
+        check(::kill(pid, SIGSTOP) == 0, "could not pause this owned reviewed process");
+        siginfo_t info{};
+        const auto until = Clock::now() + 700ms;
+        while (Clock::now() < until) {
+            if (::waitid(P_PID, static_cast<id_t>(pid), &info, WSTOPPED | WNOHANG | WNOWAIT) == 0 &&
+                info.si_pid == pid && info.si_code == CLD_STOPPED) return;
+            std::this_thread::sleep_for(1ms);
+        }
+        throw std::runtime_error("reviewed process did not enter its fixture stop");
+    };
+
+    // A real App without diagnostic hold behavior runs a second request
+    // on the first writer connection during drain. Withhold only the
+    // bodyless wire end marker. The authenticated Drain ACK proves the
+    // preceding Assign was parsed before we release that same route.
+    {
+        Child graceful(launch());
+        check(graceful.state() == Phase::Ready, "reviewed supervisor did not start ready");
+        auto keep = tcp::connect(at, listener.value, "/?before-drain", graceful.mailbox, responders, 3s);
+        check(tcp::reply(keep.value) == std::pair<int, std::string>{200, "reviewed:88:/?before-drain"},
+              "reviewed App did not establish its initial service state");
+        graceful.relay.hold_fixture_body_end(true);
+        send_next(keep, "bounded-work");
+        wait_assignments(graceful, 2);
+        graceful.begin_drain(Clock::now() + 2s);
+        check(graceful.state() == Phase::Draining && graceful.mailbox->active() == 1,
+              "reviewed drain invalidated readiness without retaining its owned request");
+        auto rejected = tcp::connect(at, listener.value, "/?no-drain-admission", graceful.mailbox, responders);
+        check(tcp::reply(rejected.value) == std::pair<int, std::string>{503, ""},
+              "reviewed draining service accepted new work");
+        const auto ack_by = Clock::now() + 700ms;
+        while (!graceful.relay.drain_acked && Clock::now() < ack_by) std::this_thread::sleep_for(1ms);
+        check(graceful.relay.drain_acked && graceful.relay.retired == 1 && graceful.mailbox->active() == 1,
+              "Drain acknowledgement lost an already parsed in-flight assignment");
+        graceful.relay.hold_fixture_body_end(false);
+        const auto live_reply = tcp::reply(keep.value);
+        if (live_reply != std::pair<int, std::string>{200, "reviewed:86:/?bounded-work:640"}) {
+            std::string fault = "reviewed keep-alive drain received " + std::to_string(live_reply.first) + "/" +
+                live_reply.second + " (phase=" + std::to_string(static_cast<int>(graceful.state())) +
+                ", retired=" + std::to_string(graceful.relay.retired.load()) + ", drain-acked=" +
+                std::to_string(graceful.relay.drain_acked.load()) + ")";
+            try { graceful.exited(true); }
+            catch (const std::exception& detail) { fault += ": " + std::string(detail.what()); }
+            throw std::runtime_error(fault);
+        }
+        graceful.exited(true);
+        check(graceful.state() == Phase::Graceful && graceful.relay.drain_acked &&
+              graceful.relay.assigned == 2 && graceful.relay.retired == 2 && child_reaped(graceful.original_pid),
+              "graceful shutdown did not observe the App root's structured exit and exact process reap");
+    }
+    for (auto& writer : responders) writer.join();
+    responders.clear();
+
+    {
+        Child stuck(launch());
+        pause(stuck.original_pid);
+        auto queued = tcp::connect(at, listener.value, "/?must-not-be-retried", stuck.mailbox, responders, 3s);
+        wait_assignments(stuck, 1);
+        // Change the operator policy while already draining. A later
+        // extension attempt must not cancel a shortened hard deadline.
+        stuck.begin_drain(Clock::now() + 2s);
+        const auto shortened = Clock::now() + 150ms;
+        stuck.begin_drain(shortened);
+        stuck.begin_drain(shortened + 1s);
+        auto rejected = tcp::connect(at, listener.value, "/?not-ready", stuck.mailbox, responders);
+        check(tcp::reply(rejected.value) == std::pair<int, std::string>{503, ""},
+              "hard drain readmitted while awaiting cooperative progress");
+        check(tcp::reply(queued.value) == std::pair<int, std::string>{502, ""} && child_reaped(stuck.original_pid),
+              "forced drain responded before physically reaping the noncooperating App");
+        const auto elapsed = Clock::now() - shortened;
+        stuck.exited(false);
+        check(stuck.state() == Phase::Forced && !stuck.relay.drain_acked && stuck.relay.assigned == 1 &&
+              stuck.relay.retired == 0 && elapsed >= 0ms && elapsed < 700ms,
+              "hard drain was re-extended, retried committed work, or reported a clean exit");
+    }
+    for (auto& writer : responders) writer.join();
+    responders.clear();
+    {
+        Child replacement(launch());
+        auto first = tcp::connect(at, listener.value, "/?new-epoch", replacement.mailbox, responders);
+        check(tcp::reply(first.value) == std::pair<int, std::string>{200, "reviewed:88:/?new-epoch"},
+              "replacement App inherited old state or repeated a prior assignment");
+        replacement.begin_drain(Clock::now() + 1s);
+        replacement.exited(true);
+        check(replacement.state() == Phase::Graceful && replacement.relay.assigned == 1 &&
+              replacement.relay.retired == 1 && child_reaped(replacement.original_pid),
+              "replacement did not authenticate, admit exactly once, then drain");
+    }
+    for (auto& writer : responders) writer.join();
+}
+
 void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
     // Permission is the explicit pin, not simply passing the ABI check.
     auto wrong_digest = pin(path);
@@ -505,6 +665,7 @@ void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
     };
     fails_and_reaps("/?over-budget");
     fails_and_reaps("/?soft-ignore");
+    reviewed_shutdown(app);
 }
 
 int main(int argc, char** argv) {

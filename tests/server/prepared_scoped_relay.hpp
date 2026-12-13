@@ -3,6 +3,7 @@
 #include "prepared_scoped_wire.hpp"
 #include "server/http_writer_mailbox.hpp"
 #include <atomic>
+#include <mutex>
 #include <poll.h>
 
 namespace neura::testing {
@@ -20,14 +21,33 @@ public:
         : stream_(fd, server::worker::PeerRole::Host, scoped_wire::limits, 1024, 19), box_(std::move(box)),
           wake_(box_->watch()), anchors_(initial), received_at_(received) {}
 
-    void begin_drain() {
-        draining_.store(true, std::memory_order_release);
+    class HardDrain final : public std::runtime_error {
+    public:
+        HardDrain() : std::runtime_error("scoped service hard drain deadline expired") {}
+    };
+
+    void begin_drain(Clock::time_point hard_deadline = Clock::time_point::max()) {
+        const std::lock_guard lock(shutdown_);
+        if (!drain_end_ || hard_deadline < *drain_end_) drain_end_ = hard_deadline;
+        // Wake the relay as well as rejecting new/queued admission. Lock
+        // order is always shutdown -> mailbox; writers never enter here.
         box_->begin_drain();
     }
+
+    std::optional<Clock::time_point> drain_deadline() const {
+        const std::lock_guard lock(shutdown_);
+        return drain_end_;
+    }
+
+    // Test transport barrier: only withhold the end marker of an already
+    // assigned, zero-byte HTTP request. This is never an App/provider
+    // effect or a stop/resume signal against the confined process.
+    void hold_fixture_body_end(bool hold) { hold_fixture_end_.store(hold); }
 
     void run(Clock::time_point end) {
         using namespace server::worker;
         while (Clock::now() < end) {
+            check_cutoff(drain_deadline());
             box_->consume_wake();
             const auto read = stream_.read_once();
             if (read == MuxIo::Closed && transmit_closed_ && drain_acked && !physical()) return;
@@ -36,8 +56,14 @@ public:
 
             bool progress = read == MuxIo::Progress || read == MuxIo::Retry;
             for (auto& slot : slots_) if (slot.route && slot.done && stream_.retire(*slot.route)) {
-                if (!box_->complete(slot.owner, std::move(slot.reply)))
-                    throw std::logic_error("physical scoped mailbox route reused before cleanup");
+                {
+                    // No response can be committed after an established
+                    // hard drain cutoff, even when it was already staged.
+                    const std::lock_guard lock(shutdown_);
+                    check_cutoff(drain_end_);
+                    if (!box_->complete(slot.owner, std::move(slot.reply)))
+                        throw std::logic_error("physical scoped mailbox route reused before cleanup");
+                }
                 slot = AppSlot{.generation = slot.generation};
                 ++retired;
                 progress = true;
@@ -46,9 +72,10 @@ public:
                 complete_control();
                 progress = true;
             }
-            const auto draining = draining_.load(std::memory_order_acquire);
             if (!control_.route && !drain_acked && !unsent()) {
-                if (draining) start_control(Control::Drain);
+                const std::lock_guard lock(shutdown_);
+                check_cutoff(drain_end_);
+                if (drain_end_) start_control(Control::Drain);
                 else if (box_->has_queued() && needs_bank() && free_slot())
                     start_control(Control::Renew);
                 else if (!stream_.writing() && !needs_bank())
@@ -74,9 +101,14 @@ public:
                 {stream_.descriptor(), static_cast<short>(POLLIN | (stream_.writing() ? POLLOUT : 0)), 0},
                 {wake_.descriptor(), POLLIN, 0},
             };
-            if (::poll(watch, 2, 10) < 0 && errno != EINTR)
+            const auto now = Clock::now();
+            const auto next = std::min({end, now + std::chrono::milliseconds(10),
+                                       drain_deadline().value_or(Clock::time_point::max())});
+            const auto timeout = std::max<std::int64_t>(0, std::chrono::ceil<std::chrono::milliseconds>(next - now).count());
+            if (::poll(watch, 2, static_cast<int>(timeout)) < 0 && errno != EINTR)
                 throw std::runtime_error("scoped relay poll failed");
         }
+        check_cutoff(drain_deadline());
         throw std::runtime_error("bounded scoped supervisor watchdog expired");
     }
 
@@ -92,6 +124,10 @@ public:
     std::atomic<bool> drain_acked{false};
 
 private:
+    static void check_cutoff(std::optional<Clock::time_point> cutoff) {
+        if (cutoff && Clock::now() >= *cutoff) throw HardDrain();
+    }
+
     struct AppSlot {
         std::optional<server::worker::MuxKey> route{};
         server::HttpWriterMailbox::Key owner{};
@@ -189,12 +225,14 @@ private:
             MuxResult result = MuxResult::Backpressure;
             if (!slot.sequence) {
                 if (control_.route) throw std::logic_error("old-bank Assign crossed renewal");
+                const std::lock_guard lock(shutdown_);
+                check_cutoff(drain_end_);
                 result = stream_.queue({*slot.route, Direction::HostToWorker, 0, FrameKind::Assign, slot.assignment, slot.grant});
                 if (result == MuxResult::Accepted) ++assigned;
             } else if (slot.cancel && !slot.cancel_sent) {
                 result = stream_.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::Cancel, {}});
                 if (result == MuxResult::Accepted) slot.cancel_sent = true;
-            } else if (!slot.body_end) {
+            } else if (!slot.body_end && !hold_fixture_end_.load()) {
                 result = stream_.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::BodyEnd, {}});
                 if (result == MuxResult::Accepted) slot.body_end = true;
             }
@@ -291,7 +329,9 @@ private:
     std::array<AppSlot, scoped_wire::app_slots> slots_{};
     ControlSlot control_{};
     std::size_t next_anchor_ = 0, output_cursor_ = 0;
-    std::atomic<bool> draining_{false};
+    mutable std::mutex shutdown_;
+    std::optional<Clock::time_point> drain_end_;
+    std::atomic<bool> hold_fixture_end_{false};
     bool transmit_closed_ = false;
 };
 } // namespace neura::testing

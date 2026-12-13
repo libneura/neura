@@ -423,3 +423,26 @@ generation and operation identity; producer readiness hints are not
 permission to execute App providers. A provider that owns an external
 thread-affine resource still requires an independently approved admission,
 reactor ownership, and physical completion protocol.
+
+### Private reviewed service drain and replacement
+
+The reviewed long-lived App lifecycle now takes an explicit operator
+hard deadline after authenticated startup. Readiness ends with ingress
+drain: no new mailbox or queued admissions are passed to the child, while
+already assigned work keeps its original request deadline. Only an
+earlier cutoff can replace the current cutoff. The reserved Drain exchange,
+the App root's structured exit, channel EOF, and a successful owned PID
+reap are separate requirements for a graceful outcome. Acknowledging
+Drain alone is not proof of exit. The parent checks its cutoff before
+committing a response or waiting for the clean process exit.
+
+If the worker has not cooperated by the cutoff, the parent terminates and
+reaps only its owned process before failing any remaining physical
+assignments. None are retried. The HTTP responder still owns writes, and a
+response already committed remains separate from process cleanup. Starting
+a replacement still authenticates the approved sealed image; its App heap
+is new. This is a private test-host lifecycle, not an installed rollout
+controller, general streaming implementation, or a real-time OS guarantee.
+Loopback evidence delays a bodyless request's transport end marker, not
+an in-guest callback: its previously parsed Keep-Alive assignment
+completes under the active drain and sees the original App state.

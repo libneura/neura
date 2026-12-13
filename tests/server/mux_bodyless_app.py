@@ -13,6 +13,7 @@ import queue
 import signal
 import subprocess
 import threading
+import time
 
 
 def http_outputs(neura, image):
@@ -33,8 +34,12 @@ def http_outputs(neura, image):
         reader.start()
         try:
             port = None
+            ready_by = time.monotonic() + 15
             while True:
-                line = events.get(timeout=15)
+                remaining = ready_by - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError("neura serve did not become ready within 15 seconds")
+                line = events.get(timeout=remaining)
                 if line is None:
                     raise RuntimeError("neura serve closed before becoming ready")
                 if "listening on http://127.0.0.1:" in line:
@@ -47,8 +52,9 @@ def http_outputs(neura, image):
                 try:
                     connection.request("GET", f"/?{query}")
                     response = connection.getresponse()
-                    assert response.status == 200
-                    assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
+                    content_type = response.getheader("Content-Type")
+                    if response.status != 200 or content_type != "text/plain; charset=utf-8":
+                        raise RuntimeError(f"{query}: unexpected response {response.status} {content_type!r}")
                     return response.read().decode("utf-8")
                 finally:
                     connection.close()
@@ -63,7 +69,8 @@ def http_outputs(neura, image):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
-        assert process.returncode == 0, f"neura serve failed to drain: {process.returncode}"
+        if process.returncode != 0:
+            raise RuntimeError(f"neura serve failed to drain: {process.returncode}")
         return outputs
 
 
@@ -82,7 +89,8 @@ def main():
     legacy = http_outputs(args.neura, image)
     mux = subprocess.run([args.worker_fixture, "--verify-app", str(image)], check=True,
                          capture_output=True, text=True, timeout=20).stdout.splitlines()
-    assert legacy == mux == ["/alpha", "/beta"], f"isolated App replies differ: v1={legacy}, mux={mux}"
+    if legacy != mux or mux != ["/alpha", "/beta"]:
+        raise RuntimeError(f"isolated App replies differ: v1={legacy}, mux={mux}")
     print("matching Std.App output through the default v1 HTTP host and isolated local NWM1 worker")
 
 

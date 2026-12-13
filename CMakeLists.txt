@@ -1929,6 +1929,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nvm-w3-response-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
         -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_fanout_contract.py)
     set_tests_properties(nvm-w3-response-contract PROPERTIES TIMEOUT 15)
+    add_test(NAME nvm-w4-response-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_digest_contract.py)
+    set_tests_properties(nvm-w4-response-contract PROPERTIES TIMEOUT 15)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # The native v2 compatibility fixture uses Linux library names.
         add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B
@@ -2118,10 +2121,11 @@ if(BUILD_TESTING AND NEURA_SDK)
         if(TARGET neura_worker_mux_loop_tests)
             add_test(NAME server-mux-bodyless-app COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/mux_bodyless_app.py"
-                --neura "$<TARGET_FILE:neura>" --worker-fixture "$<TARGET_FILE:neura_worker_mux_loop_tests>"
+                --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                --worker-fixture "$<TARGET_FILE:neura_worker_mux_loop_tests>"
                 --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-mux-bodyless-app-test")
-            set_tests_properties(server-mux-bodyless-app PROPERTIES TIMEOUT 90)
+            set_tests_properties(server-mux-bodyless-app PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
         endif()
         if(TARGET neura_sql)
             # Std.Data.Sql under the server host (docs/runtime/Sql.md): the

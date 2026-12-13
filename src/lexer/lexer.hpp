@@ -12,7 +12,7 @@
 
 namespace neura {
 
-enum class TokenKind { Identifier, Integer, Float, String, Keyword, Symbol, End, HtmlIsland, CssIsland };
+enum class TokenKind { Identifier, Integer, Float, String, Keyword, Symbol, End, HtmlIsland, CssIsland, SqlIsland };
 
 struct NumericSuffix {
     std::string_view spelling;

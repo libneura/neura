@@ -46,7 +46,7 @@ endif()
 # scope, are checked as programs of their own.
 set(concurrency_examples ${examples})
 list(FILTER concurrency_examples INCLUDE REGEX "/examples/(concurrency|apps/web-[^/]+)/")
-list(FILTER examples EXCLUDE REGEX "/examples/(concurrency|apps/web-[^/]+|apps/stock)/")
+list(FILTER examples EXCLUDE REGEX "/examples/(concurrency|apps/web-[^/]+|apps/stock|server/checked-parts|server/jobs-storage)/")
 if(NOT concurrency_examples)
     message(FATAL_ERROR "No concurrency examples were found")
 endif()
@@ -60,6 +60,16 @@ endforeach()
 set(stock "${SOURCE_DIR}/examples/apps/stock")
 foreach(entry IN ITEMS ui/main.nra server/main.nra desktop/main.nra)
     run_success(unused check -I "${stock}" "${stock}/${entry}")
+endforeach()
+
+# Import endpoint signatures without pulling server implementations into the browser.
+set(parts "${SOURCE_DIR}/examples/server/checked-parts")
+run_success(unused check -I "${parts}" "${parts}/server/main.nra")
+run_success(unused check --app-target=web -I "${parts}" "${parts}/ui/main.nra")
+
+# Producer and consumer are separate programs against a common database.
+foreach(entry IN ITEMS server/main.nra worker.nra)
+    run_success(unused check "${SOURCE_DIR}/examples/server/jobs-storage/${entry}")
 endforeach()
 
 set(multi_file "${SOURCE_DIR}/examples/modules/multi-file")

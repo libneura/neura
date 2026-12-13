@@ -1,0 +1,3 @@
+export const Parts = module (
+    export const Part = record (id: int64, code: string, quantity: int32, note: string?);
+);

@@ -1,0 +1,2 @@
+import Std.Ui as ui;
+let field = html(label: ui.Signal<string>) { <input type="checkbox" bind:checked={label}> };

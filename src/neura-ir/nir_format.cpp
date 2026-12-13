@@ -66,7 +66,7 @@ constexpr std::uint8_t poll_bit = 0x80;
 constexpr std::uint16_t task_minor = 9;
 // NeuraIR 1.10 adds symbol attributes and deferred initialization.
 constexpr std::uint16_t attribute_minor = 10;
-constexpr std::uint16_t newest_node_minor = nir_comptime_minor;
+constexpr std::uint16_t newest_node_minor = nir_fullstack_minor;
 // NeuraIR 1.20: a starting host binding sets this bit of its version word.
 constexpr std::uint32_t started_binding_bit = 0x80000000U;
 
@@ -161,6 +161,31 @@ bool module_metadata(const IrSymbol& item) {
            }) || has_tag(item, TagId::Opaque) || has_tag(item, TagId::Injectable) || has_tag(item, TagId::RequiresCapability);
 }
 
+// The metadata of full-stack applications (NeuraIR 1.27), named by
+// feature so that a later attribute or tag never raises the version.
+bool fullstack_metadata(const IrSymbol& item) {
+    return std::ranges::any_of(item.attributes, [](const IrAttribute& attr) {
+        if (attr.id == AttributeId::SqlWrite || attr.id == AttributeId::SqlSchema) return true;
+        if (attr.id == AttributeId::Generated && !attr.value.items.empty()) {
+            const auto& generator = attr.value.items.front().text;
+            return generator == "route" || generator == "endpoint.web" || generator == "endpoint.server" ||
+                   generator == "endpoint.desktop";
+        }
+        if (attr.id != AttributeId::Tag || attr.value.items.empty()) return false;
+        switch (static_cast<TagId>(attr.value.items.front().integer)) {
+        case TagId::Server: case TagId::Endpoint: case TagId::Route: case TagId::Component: case TagId::Scoped:
+        case TagId::Auth: case TagId::Public: case TagId::Cache: case TagId::Invalidates: case TagId::Validate:
+        case TagId::Bridge:
+            return true;
+        default:
+            return false;
+        }
+    });
+}
+
+// A task scope with a step budget operand (NeuraIR 1.27).
+bool budgeted_scope(const IrNode& node) { return node.op == IrOp::TaskScope && !node.operands.empty(); }
+
 std::uint16_t type_minor(const IrType& type) {
     // A fixed-size array T[N] keeps its length in the name (NeuraIR 1.26).
     if (type.kind == TypeKind::Array && !type.name.empty()) return nir_comptime_minor;
@@ -244,6 +269,7 @@ std::uint16_t required_minor(const std::vector<IrNode>& nodes) {
         const auto op = static_cast<std::uint8_t>(node.op);
         // A started request needs 1.20; a character elsewhere may need more.
         if (started_request_node(node)) version = std::max(version, nir_started_minor);
+        if (budgeted_scope(node)) version = std::max(version, nir_fullstack_minor);
         if (node.op == IrOp::RegisterSoftCell) version = std::max(version, nir_soft_minor);
         if (node.op == IrOp::RetainObjectStorage) version = std::max(version, nir_object_storage_minor);
         if (node.op == IrOp::RetainCellStorage || (node.op == IrOp::Fail && node.text != "iteration"))
@@ -448,6 +474,7 @@ public:
             if (!item.attributes.empty()) version = std::max(version, attribute_minor);
             if (module_metadata(item) || (item.kind == SymbolKind::Law && !item.generics.empty()))
                 version = std::max(version, nir_modules_minor);
+            if (fullstack_metadata(item)) version = std::max(version, nir_fullstack_minor);
             if (hook_attribute(item))
                 throw NirError("symbol '" + item.name + "': class hooks were removed in 0.3.1 and are not written");
             if (item.host_binding || !item.library_path.empty() || item.kind == SymbolKind::Interface ||
@@ -845,7 +872,7 @@ public:
             fail("NeuraIR format " + std::to_string(major) + "." + std::to_string(minor_) +
                  " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) +
                  ", 1." + std::to_string(nir_char_minor) + ", 1." + std::to_string(nir_modules_minor) +
-                 " and 1." + std::to_string(nir_comptime_minor));
+                 ", 1." + std::to_string(nir_comptime_minor) + " and 1." + std::to_string(nir_fullstack_minor));
         }
         if (!nir_minor_readable(minor_)) {
             fail("NeuraIR format 1." + std::to_string(minor_) +
@@ -858,7 +885,7 @@ public:
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
             max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft,
-            max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
+            max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -1313,6 +1340,9 @@ private:
                     fail("symbol '" + value.name + "': " + *problem);
                 if (minor_ < nir_modules_minor && module_metadata(value))
                     fail("module interface metadata requires NeuraIR format 1.25");
+                if (minor_ < nir_fullstack_minor && fullstack_metadata(value))
+                    fail("symbol '" + value.name + "': full-stack application metadata requires NeuraIR format 1." +
+                         std::to_string(nir_fullstack_minor));
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
@@ -1413,6 +1443,8 @@ private:
             fail("a return inside a scoped value requires NeuraIR format 1." + std::to_string(nir_any_minor));
         if (minor_ < nir_started_minor && started_request_node(value))
             fail("a started request operation requires NeuraIR format 1." + std::to_string(nir_started_minor));
+        if (minor_ < nir_fullstack_minor && budgeted_scope(value))
+            fail("a task scope budget requires NeuraIR format 1." + std::to_string(nir_fullstack_minor));
         if (value.op == IrOp::Loop && !value.alternative.empty() && !latches_) {
             fail("a loop latch requires NeuraIR format 1.1");
         }

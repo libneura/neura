@@ -214,8 +214,8 @@ NEURA_TAG(Expect, 72, Diagnostics, Declarations & ~Variant, reserved, true, "war
 // Security
 NEURA_TAG(RequiresCapability, 73, Security, Callables | Module, implemented, true, "capability:n+", "0.2.0",
           "an isolated provider requires the named runtime capability", "")
-NEURA_TAG(Sensitive, 74, Security, Values | Local | Parameter | Class, informational, false, "", "0.2.0",
-          "a secret: on a field or class, Std.Reflect.Codec writes a placeholder instead of the value; on other "
+NEURA_TAG(Sensitive, 74, Security, Values | Local | Parameter | Class, implemented, false, "", "0.2.0",
+          "rejected in endpoint schemas (E1041): a parameter or field that crosses an endpoint cannot carry it; a secret: on a field or class, Std.Reflect.Codec writes a placeholder instead of the value; on other "
           "declarations it is only recorded, and to_string, traces and dumps do not read it",
           "")
 NEURA_TAG(Untrusted, 75, Security, Values | Parameter | Callables, reserved, false, "", "0.2.0",
@@ -244,7 +244,7 @@ NEURA_TAG(Resource, 81, Resources, Class, reserved, false, "", "0.2.0",
 NEURA_TAG(NoAlloc, 82, Resources, Function, implemented, false, "", "0.2.0",
           "checked to never allocate heap cells; a call may still use frames", "")
 NEURA_TAG(MaxSteps, 83, Resources, Callables, implemented, false, "steps:i", "0.2.0",
-          "a step budget for each call", "")
+          "a positive step budget for each call; on an endpoint it also charges the tasks the call spawns", "")
 
 // Numerics
 NEURA_TAG(Unit, 84, Numerics, Values | Local | Parameter | Callables, informational, false, "name:t", "0.2.0",
@@ -271,5 +271,29 @@ NEURA_TAG(Opaque, 88, Correctness, Global, implemented, false, "", "0.3.1",
           "hide a module alias's representation outside its declaring module", "")
 NEURA_TAG(Injectable, 90, Security, Module, implemented, false, "id:t", "0.3.1",
           "declare a versioned module contract for loading providers", "")
+
+// Full-stack applications (docs/lang/FullStack.md)
+NEURA_TAG(Server, 99, Applications, Module, implemented, false, "base:t,version:i=1", "0.3.1",
+          "a versioned module of HTTP endpoints", "")
+NEURA_TAG(Endpoint, 100, Applications, Function, implemented, false, "route:t", "0.3.1",
+          "an HTTP method and path on a server module", "")
+NEURA_TAG(Route, 101, Applications, Global, implemented, false, "", "0.3.1",
+          "a total table of page variants and URL patterns", "")
+NEURA_TAG(Component, 102, Applications, Function, implemented, false, "", "0.3.1",
+          "a view mounted as a template element or root", "")
+NEURA_TAG(Scoped, 103, Applications, Global, implemented, false, "", "0.3.1",
+          "a stylesheet with local class and keyframe names", "")
+NEURA_TAG(Auth, 104, Applications, Function | Module, implemented, false, "policy:n", "0.3.1",
+          "the policy required for a request", "")
+NEURA_TAG(Public, 105, Applications, Function, implemented, false, "", "0.3.1",
+          "explicitly allows requests without a principal", "")
+NEURA_TAG(Cache, 106, Applications, Function, implemented, false, "max_age:i", "0.3.1",
+          "the lifetime of a query response in seconds", "")
+NEURA_TAG(Invalidates, 107, Applications, Function, implemented, false, "targets:n+", "0.3.1",
+          "queries made stale by a successful action", "")
+NEURA_TAG(Validate, 108, Applications, Function, implemented, false, "validator:n", "0.3.1",
+          "a pure validator called before the endpoint body", "")
+NEURA_TAG(Bridge, 109, Applications, Module, implemented, false, "name:t", "0.3.1",
+          "a module of desktop bridge operations", "")
 
 #undef NEURA_TAG

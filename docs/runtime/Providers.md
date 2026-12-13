@@ -30,6 +30,8 @@ Version 1 of `neura.modules.lookup` takes the selector, an operation name and a 
 | `neura_wasm_respond` | run, completion pointer and size | Success; answers the request the last report named |
 | `neura_wasm_deliver` | run, sequence (`uint64`), completion pointer and size | Success; valid only after a `poll` or `waiting` report |
 | `neura_wasm_clock` | run, task clock reading in nanoseconds (`int64`) | The number of timers and deadlines that expired, or -1 |
+| `neura_wasm_resume` | fresh run, byte address and length | Restore a [web UI continuation](../apps/Projects.md#server-rendering) at the initial commit. A zero result requires discarding the run. |
+| `neura_wasm_reachable` | run, address of three 64-bit words | Inspect reachable handles, storage cells and text bytes between steps. Storage shared by several handles counts once. Includes region entries. |
 | `neura_wasm_has_proof`, `neura_wasm_prove_idle` | run | Whether a proof is queued; the milliseconds one idle proof took, -1 when none ran, -2 on failure |
 | `neura_wasm_last_proof` | run | The function and block of the last idle proof as `function * 2^32 + block`, for measurements |
 | `neura_wasm_tier_stats` | run | The lifting statistics of the run's cache as `neura run --tier-stats` prints them, NUL-terminated, valid until the next call; for measurements. Its step line reads zero: the browser does not collect step counters |
@@ -81,12 +83,13 @@ All have a `uint32` error. The adapter key is the `host` member of `new NvmExecu
 | `neura.history.push`, `replace` | 1 | path text | the current path | no | `history` |
 | `neura.history.next` | 1 | none | path text | yes, can be cancelled | `history` |
 | `neura.history.link` | 1 | path text | the `href` text | no | `history` |
+| `neura.bridge.call` | 1 | operation id text, JSON bytes | `List<uint8>` | yes, can be cancelled |
 | `neura.http.fetch` | 1 | method text, URL text, headers (text list), body (`List<uint8>`), `int64` timeout in nanoseconds, `uint32` credentials | `[uint32 status, text list headers, List<uint8> body]` | yes, can be cancelled | `http` |
 
 The runtime answers two kinds of service itself, without reporting a request to the adapter:
 
 - `neura.process.exit` version 1 ends the run with its status, as on every host.
-- A service of the table that the embedder does not grant, and a standard service of a group a browser never grants (`neura.console.read`, `neura.env.get`, `neura.fs.*`, `neura.net.*`, `neura.ffi.*`, `neura.http.server.*`, `neura.bridge.call`, `neura.sql.*`, `neura.app.*`, `neura.desktop.*`), binds and answers error 14. An image that reaches one runs and fails locally, as [Apps030](../design/Apps030.md#capability-groups) requires. A service of the second kind binds with the image's own parameter and result types; its error type must be `uint32`, because error 14 is the only value that crosses. An overlapping request among them is answered at the next scheduling point, like any other.
+- A service of the table that the embedder does not grant, and a standard service of a group a browser never grants (`neura.console.read`, `neura.env.get`, `neura.fs.*`, `neura.net.*`, `neura.ffi.*`, `neura.http.server.*`, `neura.sql.*`, `neura.app.*`, `neura.desktop.*`), binds and answers error 14. An image that reaches one runs and fails locally, as [Apps030](../design/Apps030.md#capability-groups) requires. A service of the second kind binds with the image's own parameter and result types; its error type must be `uint32`, because error 14 is the only value that crosses. An overlapping request among them is answered at the next scheduling point, like any other.
 
 Any other import fails the open with the import's name and version. `src/wasm/entry.cpp` holds the table; `hosts/web/nvm.js` holds the argument and result conversions.
 
@@ -108,6 +111,12 @@ The slice and proof rules of the [browser runtime](../design/Apps030.md#executio
 ### Idle proofs
 
 A browser run proves blocks only on idle callbacks, one attempt at a time, and each attempt is bounded so that it stays a short task on the page's main thread (budget B-W7). The overflow analysis of one attempt gets at most 2^19 work units, about 8 ms of native work, and a search at most 8 ms of wall time. An attempt that runs out keeps what the analysis settled, and the block is queued again at its next visit; the next attempt resumes there, so a graph that needs more work than one attempt allows is proven over several idle callbacks. A block stays on tier 0 for the rest of the run only when an attempt settles nothing more than the one before it. A search cut short is tried again while the image's search budget of 250 ms lasts. These bounds change which blocks are lifted, never what a run does. Native hosts keep their unbounded attempts.
+
+The default browser adapter can start several consecutive attempts within one idle callback. It checks for pending work and the remaining idle time between attempts, and starts no further attempt after 2 ms of work. An individual attempt can exceed that interval. Custom schedulers retain one attempt per callback. The default yield uses the browser scheduler or a message port to avoid nested timer delays.
+
+A function program computes the slots that may be read before assignment by propagating reads backwards through the program's edges. Each edge removes the slots that it writes, including every word of a call result. This calculation serves all entry points at once. WebAssembly omits the separate initialization flag analysis used only by the native Tier 3 guards. Tier 2 continues to check initialization when executing a read.
+
+The optional `execution.reachable` diagnostic traces roots without sweeping or changing the collection schedule. It returns `handles`, `cells` and `textBytes` as BigInts. The [browser retention test](../../tests/apps/web/retained.py) samples these counts while the root is waiting for events.
 
 A function program formed while some of its blocks wait for a proof runs those blocks by reference. A native host forms it again at four times its arrivals, at most four times. A browser forms it again once an idle proof has settled one of the function's blocks since it was formed, with no cap, and looks for one at arrivals that grow by an eighth (at least 16), so a proof that an idle callback finishes late is still used. The number of programs a function can have is then bounded by its blocks, not by four.
 
@@ -142,7 +151,7 @@ Version 1. A batch is the byte 1, a `uint32` operation count, then the operation
 | 5 | `setText` | value text |
 | 6 | `attribute` | name text, `uint8` present, the value text when present |
 | 7 | `variable` | name text, `uint8` present, `float64` number and unit text when present |
-| 8 | `handler` | event text, `uint64` handler (0 detaches), `uint8` flags: 1 `prevent_default`, 2 `stop_propagation` |
+| 8 | `handler` | event text, `uint64` handler (0 detaches), `uint8` flags: 1 `prevent_default`, 2 `stop_propagation`, 4 `capture`, 8 `passive`, 16 `once` |
 | 9 | `property` | name text, `uint8` kind (0 text, 1 Boolean), then the text, or one byte 0 or 1 |
 
 A flag byte other than 0 or 1, an unknown code or kind, a count larger than the bytes can hold, and trailing bytes reject the batch.
@@ -209,7 +218,7 @@ The answer is the response's status, its headers in the browser's order (lowerca
 
 The browser serves versions 1 and 2 of the service (0.3.1) with the same exchange. Version 2 adds a fourth success field, the origin a native grant's origin list refused ([HTTP client services](NVM.md#http-client-services)); the browser refuses an origin with 14 as above, so its fourth field is always empty.
 
-The host's promise never rejects, so a failed exchange fails the call, never the run. `FetchHost` takes `body` and `inFlight` to change W-3 and W-4 within their maxima (256 MiB and 256), `origins: null` to leave the origin check to the browser and the page's policy, and `fetch` to substitute the function. Requests go out with `mode: "cors"` and `redirect: "follow"`; the browser's cache rules apply as for any `fetch`. Requests for the same URL may not overlap: Chromium holds a second request for a URL until the first has finished, so three tasks fetching one URL take three times as long as three fetching three URLs. A bundle grants the group with `--http-client` or `--connect ORIGIN` ([Web bundles](#web-bundles)).
+The host's promise never rejects, so a failed exchange fails the call, never the run. `FetchHost` takes `body` and `inFlight` to change W-3 and W-4 within their maxima (256 MiB and 256), `origins: null` to leave the origin check to the browser and the page's policy, and `fetch` to substitute the function. Requests use `mode: "cors"` and the browser's cache rules. Generated endpoint requests carrying `Neura-Version` use `redirect: "error"` to prevent redirects from replaying actions or disclosing query data. Other requests use `redirect: "follow"`. Requests for the same URL may not overlap: Chromium holds a second request for a URL until the first has finished, so three tasks fetching one URL take three times as long as three fetching three URLs. A bundle grants the group with `--http-client` or `--connect ORIGIN` ([Web bundles](#web-bundles)).
 
 The browser enforces CORS: a cross-origin backend must answer the request (and its preflight, for a method other than `GET`, `HEAD` or `POST`, or a header outside the safelisted ones, such as `Content-Type: application/json`) with `Access-Control-Allow-Origin` naming the page's origin, and, for credentials `include`, `Access-Control-Allow-Credentials: true`. Without them the call answers 18. A response the page cannot read is never delivered in part.
 
@@ -248,7 +257,7 @@ The adapter performs the action synchronously inside the DOM listener of the bou
 
 ## History services
 
-`HistoryHost` in `ui.mjs` implements the `history` group. A path is absolute (it starts with `/`), at most 8 KiB, without control characters; another path answers error 4. With `mode: "hash"`, the default, the path is kept in the fragment (`#/parts/7`), so any static file host serves the page. With `mode: "history"` it is the URL's path and query below `base` (default `/`; `new HistoryHost({ mode: 'history', base: '/app/' })` keeps `/parts/7` at `/app/parts/7`), and the server must answer every application path below the base with `index.html` (the server rule of [web bundles](#web-bundles)). Paths are percent-encoded in the URL and decoded when read; a malformed escape is read as written.
+`HistoryHost` in `ui.mjs` implements the `history` group. A path is absolute (it starts with `/`), at most 8 KiB, without control characters; another path answers error 4. With `mode: "hash"`, the default, the path is kept in the fragment (`#/parts/7`), so any static file host serves the page. With `mode: "history"` it is the URL's path and query below `base` (default `/`; `new HistoryHost({ mode: 'history', base: '/app/' })` keeps `/parts/7` at `/app/parts/7`), and the server must answer every application path below the base with `index.html` (the server rule of [web bundles](#web-bundles)). Plain paths are percent-encoded in the URL and decoded when read. A malformed escape is read as written. Web builds with a `.Route` table set `encoded: true` on the history host. In this mode the page codec already encoded the fields, so the host preserves percent escapes on writes and reads, including escaped slashes inside one field.
 
 `push` and `replace` change the URL without loading a page and answer the current path. `next` waits for a navigation the program did not make (back, forward, an edited fragment); navigations while nobody waits coalesce to the latest. A second waiting `next` answers 3, and a cancelled one 15. `link` (version 1, added in 0.3.0) answers the `href` of a link to the path in the page's mode: `#/parts/7` with hash routing, and the base followed by the path, `/parts/7` or `/app/parts/7`, with history routing. A program learns the routing mode only through `link`, so one image runs under either mode.
 
@@ -329,3 +338,35 @@ Every service is version 1, in the capability group `desktop`. Arguments and res
 Filters are a `uint32` count (at most 32), then for each a label text, a `uint32` count of extensions (at most 32) and the extension texts, each 1 to 16 ASCII letters and digits, or `*`. A suggested name is a file name, never a path. The host keeps at most 64 grants and closes them all when the application ends.
 
 A menu is `{"items":[...],"schema":1}`. An entry is `{"kind":"separator"}`, `{"items":[...],"kind":"submenu","label":...}`, or `{"accelerator":...,"enabled":...,"id":...,"kind":"item","label":...,"role":...,"target":...}`, with a target of `"native"` (a `MenuActivated` event with the focused window, 0 when none) or `"window"` (the focused page's `next_host_event()`; dropped when no window has focus). Identifiers are `[a-z0-9._-]{1,128}` and unique; labels are 1 to 256 characters without control characters; roles are `copy`, `paste`, `cut`, `undo`, `redo`, `select_all`, `quit` and `about`, which the system performs; at most four levels and 512 entries. An empty list removes the menu; until the child sets one, there is none.
+
+## Browser traces
+
+An embedder can pass `trace: new BrowserTrace()` in the options of `NvmExecution`. Both are exported from
+`hosts/web/nvm.js`. Recording is off by default. The trace captures each host request's arguments, its typed
+answer and completion order, including UI events and HTTP calls. It masks HTTP authorization, proxy
+authorization, cookies, set-cookie, X-API-Key, X-Auth-Token and X-CSRF-Token fields before export and
+comparison. The recorded input cannot distinguish values of those fields.
+
+A `Neura-Sensitive` header in either direction or a `Neura-Session` response header suppresses export
+of the entire execution, including earlier UI events and request IDs. The browser host checks these
+headers even if a response body fails or the request opens a stream. Rendering a password input or a
+credential autocomplete field also suppresses export before the first keystroke. The recorder checks
+URLs, form fields, JSON payloads and desktop arguments for common credential names, including
+`password`, `token` and `api_key`. Call `trace.markPrivate()` to discard the recording and disable further
+capture for custom authentication flows.
+
+Keep traces private and disable recording when handling secrets. The recorder cannot recognize all
+application-specific credentials, custom encodings or sensitive content. After the requests settle, use
+`trace.snapshot()` and store the result
+with structured cloning so byte arrays and `BigInt` survive. To replay, use the same image and grants with
+`trace: new BrowserTrace(snapshot)`. Replay checks each request against the recorded input and returns its
+answer without issuing external calls. Cancelled requests keep their cancellation result even if the
+transport later answers. An argument mismatch stops the run. This records host interactions.
+VM scheduling, timer decisions and a DOM for visually reviewing replay are outside the recording.
+
+For a server launched with `--record-dir <directory>`, the `Neura-Request-Id` header in a successful
+generated response identifies the server trace. Read the ids from `trace.requestIds`. Run
+`neura run --replay <directory>/<id>.trace <server.nvr>` with that same image to check the worker and its
+SQL activity offline. A cached response can refer to an earlier request. The
+[round-trip test](../../tests/server/endpoint_replay.py) checks the update occurred exactly once and
+replays after the in-memory database has gone away.

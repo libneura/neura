@@ -1,0 +1,7 @@
+error[E1005]: attribute or property value of the wrong type
+ --> $DIR/bind-readonly.nra:2:69
+  |
+2 | let field = html(label: ui.Computed<string>) { <textarea bind:value={label}></textarea> };
+  |                                                                     ^^^^^^^ expected Signal<string>, got Computed<string>
+
+For more information about this error, try `neura explain E1005`.

@@ -166,8 +166,8 @@ void diagnostics() {
 
 void parser_boundary() {
     constexpr std::string_view bytes =
-        "const Style = css.module {\r\n  .row { animation-name: fade; }\r\n  @keyframes fade {}\r\n};\r\n"
-        "const From = css.module from \"./style.css\";";
+        ".Scoped const Style = css {\r\n  .row { animation-name: fade; }\r\n  @keyframes fade {}\r\n};\r\n"
+        ".Scoped const From = css from \"./style.css\";";
     const auto file = parse(lex(bytes, "inline.nra"));
     const auto& sheet = *file.statements.at(0).declaration->initializer->stylesheet;
     const auto& external = *file.statements.at(1).declaration->initializer->stylesheet;

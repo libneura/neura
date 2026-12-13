@@ -242,8 +242,8 @@ if(NEURA_WASM_RUNTIME)
         target_link_libraries(neura_wasm PRIVATE neura_nvm)
         set(neura_wasm_exports
             _malloc _free _neura_wasm_interface _neura_wasm_open _neura_wasm_close _neura_wasm_error
-            _neura_wasm_advance _neura_wasm_respond _neura_wasm_deliver _neura_wasm_clock
-            _neura_wasm_has_proof _neura_wasm_prove_idle _neura_wasm_last_proof _neura_wasm_tier_stats)
+            _neura_wasm_advance _neura_wasm_resume _neura_wasm_respond _neura_wasm_deliver _neura_wasm_clock
+            _neura_wasm_reachable _neura_wasm_has_proof _neura_wasm_prove_idle _neura_wasm_last_proof _neura_wasm_tier_stats)
         list(JOIN neura_wasm_exports "','" neura_wasm_exports)
         target_link_options(neura_wasm PRIVATE
             --no-entry -sENVIRONMENT=web,node -sSTACK_SIZE=1048576 -sDYNAMIC_EXECUTION=0
@@ -275,7 +275,7 @@ file(GLOB neura_platform_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/
 add_library(neura_platform STATIC ${neura_platform_sources})
 target_include_directories(neura_platform PUBLIC src)
 if(WIN32)
-    target_link_libraries(neura_platform PUBLIC ws2_32 mswsock bcrypt advapi32 shell32 ole32 wer psapi)
+    target_link_libraries(neura_platform PUBLIC ws2_32 mswsock bcrypt advapi32 shell32 ole32 wer psapi uuid)
 else()
     target_link_libraries(neura_platform PUBLIC ${CMAKE_DL_LIBS})
 endif()
@@ -500,6 +500,11 @@ endif()
 add_library(neura_hash STATIC src/util/sha256.cpp)
 neura_target_defaults(neura_hash)
 
+add_library(neura_migration_files STATIC src/sql/migration_files.cpp)
+target_include_directories(neura_migration_files PUBLIC src)
+target_link_libraries(neura_migration_files PRIVATE neura_hash neura_platform)
+neura_target_defaults(neura_migration_files)
+
 add_library(neura_lifecycle STATIC src/cli/install_layout.cpp)
 target_link_libraries(neura_lifecycle PUBLIC neura_hash)
 target_include_directories(neura_lifecycle PUBLIC src)
@@ -519,7 +524,9 @@ add_library(neura_compiler STATIC
     src/neura-ir/lowering.cpp
     src/neura-ir/reference/evaluator.cpp
     src/neura-ir/reference/float_reference.cpp
+    src/neura-ir/sql_island.cpp
     src/neura-ir/derive_json.cpp
+    src/neura-ir/endpoints.cpp
     src/neura-ir/ir_print.cpp
     src/neura-ir/integer.cpp
     src/neura-ir/float.cpp
@@ -586,7 +593,7 @@ add_library(neura_compiler STATIC
 )
 target_include_directories(neura_compiler PUBLIC src)
 target_include_directories(neura_compiler PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(neura_compiler PUBLIC neura_circuit neura_lift neura_nvr PRIVATE neura_libclang neura_hash)
+target_link_libraries(neura_compiler PUBLIC neura_circuit neura_lift neura_nvr PRIVATE neura_libclang neura_hash neura_project neura_migration_files)
 if(WIN32)
     target_link_libraries(neura_compiler PUBLIC neura_platform)
 endif()
@@ -748,7 +755,7 @@ if(NEURA_ENABLE_SQL AND NOT EMSCRIPTEN)
     add_library(neura_sql STATIC src/sql/sql_engine.cpp src/sql/sqlite_connection.cpp src/sql/postgres_connection.cpp
         src/sql/migrations.cpp)
     target_include_directories(neura_sql PUBLIC src)
-    target_link_libraries(neura_sql PUBLIC neura_nvm neura_lifecycle PRIVATE neura_sqlite3)
+    target_link_libraries(neura_sql PUBLIC neura_nvm neura_lifecycle PRIVATE neura_sqlite3 neura_migration_files)
     target_compile_definitions(neura_sql PUBLIC NEURA_HAS_SQL)
     neura_target_defaults(neura_sql)
     if(NEURA_ENABLE_POSTGRES AND WIN32)
@@ -924,6 +931,7 @@ if(NEURA_SDK)
 # diagnostics.
 add_library(neura_cli_sdk STATIC
     src/cli/build_progress.cpp
+    src/cli/contracts.cpp
     src/cli/commands_compile.cpp
     src/cli/fix.cpp
     src/cli/commands_test.cpp
@@ -932,7 +940,7 @@ add_library(neura_cli_sdk STATIC
 if(WIN32)
     target_sources(neura_cli_sdk PRIVATE src/cli/windows_c_import.cpp)
 endif()
-target_link_libraries(neura_cli_sdk PUBLIC neura_cli_core neura_compiler)
+target_link_libraries(neura_cli_sdk PUBLIC neura_cli_core neura_compiler PRIVATE neura_app)
 neura_target_defaults(neura_cli_sdk)
 
 add_library(neura_cli_artifact STATIC src/cli/commands_artifact.cpp)
@@ -1122,6 +1130,12 @@ function(neura_add_tool name component source)
         target_compile_definitions(${name} PRIVATE NEURA_HAS_GPU=1)
     endif()
     set_target_properties(${name} PROPERTIES BUILD_RPATH "${neura_build_rpath}" INSTALL_RPATH "${neura_install_rpath}")
+    if(name STREQUAL "neura-run" OR name STREQUAL "neura-server-host")
+        # Packages use bin/ and lib/neura/ even when made directly from a
+        # build tree. Both tools must also find the library in that layout.
+        set_property(TARGET ${name} APPEND PROPERTY BUILD_RPATH "${neura_install_rpath}")
+        set_property(TARGET ${name} PROPERTY BUILD_RPATH_USE_ORIGIN TRUE)
+    endif()
     if(NEURA_PORTABLE_RELEASE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(${name} PRIVATE -static-libstdc++ -static-libgcc)
     endif()
@@ -1265,7 +1279,7 @@ if(NEURA_SDK)
     # this build has them, and the desktop host's main.js and preload.js.
     set(NEURA_WEB_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/wasm-runtime" CACHE PATH
         "Directory holding nvm.wasm and nvm.mjs for the browser checks")
-    install(FILES hosts/web/boot.mjs hosts/web/dom.mjs hosts/web/fetch.mjs hosts/web/nvm.js hosts/web/ui.mjs
+    install(FILES hosts/web/boot.mjs hosts/web/early.js hosts/web/dom.mjs hosts/web/fetch.mjs hosts/web/nvm.js hosts/web/ui.mjs
         hosts/web/ui-wire.mjs DESTINATION share/neura/web COMPONENT sdk)
     if(EXISTS "${NEURA_WEB_RUNTIME_DIR}/nvm.wasm" AND EXISTS "${NEURA_WEB_RUNTIME_DIR}/nvm.mjs")
         install(FILES "${NEURA_WEB_RUNTIME_DIR}/nvm.wasm" "${NEURA_WEB_RUNTIME_DIR}/nvm.mjs"
@@ -1372,7 +1386,7 @@ neura_target_defaults(neura_project)
 add_library(neura_app STATIC EXCLUDE_FROM_ALL src/app/project.cpp src/app/run_bundle.cpp src/app/build_command.cpp
     src/app/closure.cpp)
 target_include_directories(neura_app PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(neura_app PUBLIC neura_project PRIVATE neura_hash)
+target_link_libraries(neura_app PUBLIC neura_project PRIVATE neura_hash neura_migration_files)
 if(NEURA_ENABLE_POSTGRES)
     target_compile_definitions(neura_app PRIVATE NEURA_HAS_POSTGRES_PROVIDER)
 endif()
@@ -1392,6 +1406,20 @@ if(NEURA_SDK)
     # the desktop host in hosts/desktop beside its own parent directory, as in this repository.
     neura_add_tool(neura-package sdk src/app/package.cpp neura_core_library neura_sdk_library)
     add_dependencies(neura neura-package)
+    # A standalone package carries its own runner, host and runtime. Its
+    # extractor links only the platform and hash libraries, both static.
+    add_executable(neura_app_launcher src/app/standalone.cpp)
+    target_link_libraries(neura_app_launcher PRIVATE neura_platform neura_hash)
+    set_target_properties(neura_app_launcher PROPERTIES OUTPUT_NAME "neura-app-launcher"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/neura")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(neura_app_launcher PRIVATE -static-libstdc++ -static-libgcc)
+    elseif(MINGW)
+        target_link_options(neura_app_launcher PRIVATE -municode)
+    endif()
+    neura_target_defaults(neura_app_launcher)
+    install(TARGETS neura_app_launcher RUNTIME DESTINATION lib/neura COMPONENT sdk)
+    add_dependencies(neura-package neura_app_launcher)
     # `neura dev` (src/app/dev.cpp): build, run and rebuild in the foreground.
     # On Windows it needs the job-based host control of cmake/windows/project-tools.cmake.
     if(NOT WIN32 OR NEURA_WINDOWS_DEV)
@@ -1423,6 +1451,16 @@ if(UNIX AND NOT EMSCRIPTEN)
     add_dependencies(neura neura-server-host)
 elseif(WIN32)
     neura_windows_hook(server_tools)
+endif()
+if(TARGET neura_server_worker)
+    target_sources(neura_server_worker PRIVATE src/server/web_bundle.cpp src/server/page_render.cpp)
+    target_link_libraries(neura_server_worker PRIVATE neura_project)
+    if(TARGET neura_sql)
+        # Share the host's bounded SQLite allocator and private copy of the amalgamation.
+        target_sources(neura_sql PRIVATE src/server/sessions.cpp)
+    else()
+        target_sources(neura_server_worker PRIVATE src/server/sessions.cpp)
+    endif()
 endif()
 
 if(BUILD_TESTING AND NEURA_SDK)
@@ -1858,6 +1896,34 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-sql-test"
                 ${NEURA_SQL_TEST_OPTIONS})
             set_tests_properties(server-sql PROPERTIES TIMEOUT 300)
+            add_test(NAME server-endpoints COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/endpoints.py"
+                "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>" "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(server-endpoints PROPERTIES TIMEOUT 300)
+            add_test(NAME server-sessions COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/sessions.py"
+                "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>"
+                "$<$<BOOL:${NEURA_ENABLE_SERVER_TLS}>:${NEURA_SERVER_TEST_OPENSSL}>")
+            set_tests_properties(server-sessions PROPERTIES TIMEOUT 180)
+            find_program(NEURA_TEST_NODE node)
+            if(NEURA_TEST_NODE)
+                add_test(NAME server-endpoint-replay COMMAND "${Python3_EXECUTABLE}" -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/endpoint_replay.py"
+                    "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>" "${CMAKE_CURRENT_SOURCE_DIR}" "${NEURA_TEST_NODE}")
+                set_tests_properties(server-endpoint-replay PROPERTIES TIMEOUT 120)
+            endif()
+            add_test(NAME server-sql-islands COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/sql_islands.py"
+                "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>" "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(server-sql-islands PROPERTIES TIMEOUT 300)
+            add_test(NAME server-cross-features COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/cross_features.py"
+                "$<TARGET_FILE:neura>" "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(server-cross-features PROPERTIES TIMEOUT 300)
+            add_test(NAME server-jobs-storage COMMAND "${Python3_EXECUTABLE}" -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/jobs_storage.py"
+                "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-server-host>" "${CMAKE_CURRENT_SOURCE_DIR}")
+            set_tests_properties(server-jobs-storage PROPERTIES TIMEOUT 300)
             # Registered only with the PostgreSQL provider: a build without it
             # would report the entry as skipped, which the CI report refuses.
             if(NEURA_ENABLE_POSTGRES)
@@ -2340,6 +2406,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME app-html-typed COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/html/typed.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-html-typed PROPERTIES TIMEOUT 180)
+    add_test(NAME app-typed-routes COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/html/routes.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(app-typed-routes PROPERTIES TIMEOUT 180)
     add_test(NAME app-frozen-storage COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/frozen/storage.py" "$<TARGET_FILE:neura>")
     set_tests_properties(app-frozen-storage PROPERTIES TIMEOUT 180)
@@ -2371,6 +2440,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME app-ui-host-node COMMAND "${NEURA_TEST_NODE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui-ops/host-node-test.mjs")
         set_tests_properties(app-ui-host-node PROPERTIES TIMEOUT 120)
+        add_test(NAME app-web-stream-node COMMAND "${NEURA_TEST_NODE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/stream-test.mjs")
+        set_tests_properties(app-web-stream-node PROPERTIES TIMEOUT 30)
     endif()
     add_test(NAME app-ui-model-host-events COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/ui/model-host-events.py" "$<TARGET_FILE:neura>")
@@ -2405,7 +2477,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         # proxy; it also needs neura-server-host beside neura, and is skipped without it.
         add_test(NAME app-web-backend COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/apps/web/backend-check.py" --neura "$<TARGET_FILE:neura>"
-            --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers})
+            --wasm "${NEURA_WEB_RUNTIME_DIR}" ${neura_web_browser_args} ${neura_web_require_browsers}
+            $<$<TARGET_EXISTS:neura_sql>:--sessions> COMMAND_EXPAND_LISTS)
         set_tests_properties(app-web-backend PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
         # The reference project's page from `neura build --target web` and from `neura dev` of the installed
         # SDK (the stdlib-install fixture), at a deep path and with a wrong media type for nvm.wasm
@@ -3260,8 +3333,12 @@ if(BUILD_TESTING AND NEURA_SDK)
             "${NEURA_DESKTOP_ENGINE}" --node "${NEURA_DESKTOP_NODE}"
             --case shell --case child-mismatch --case child-close --case child-quit
             --case child-crash)
+        set(neura_desktop_renderer_args)
+        if(EXISTS "${NEURA_WEB_RUNTIME_DIR}/nvm.wasm")
+            set(neura_desktop_renderer_args --wasm "${NEURA_WEB_RUNTIME_DIR}")
+        endif()
         add_test(NAME desktop-app COMMAND "${Python3_EXECUTABLE}" -X utf8 "${neura_desktop_tests}/run_app_test.py"
-            "${NEURA_DESKTOP_ENGINE}" --node "${NEURA_DESKTOP_NODE}" --neura "$<TARGET_FILE:neura>")
+            "${NEURA_DESKTOP_ENGINE}" --node "${NEURA_DESKTOP_NODE}" --neura "$<TARGET_FILE:neura>" ${neura_desktop_renderer_args})
         add_test(NAME desktop-package COMMAND "${Python3_EXECUTABLE}" -X utf8 "${neura_desktop_tests}/run_package_test.py"
             "${NEURA_DESKTOP_ENGINE}" --neura "$<TARGET_FILE:neura>")
         set_tests_properties(desktop-native-child desktop-shell desktop-app desktop-package PROPERTIES

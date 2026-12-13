@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -130,9 +131,94 @@ def runtime():
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'nvm.wasm').write_bytes(b'\0asm\x01\0\0\0stand-in runtime')
     (directory / 'nvm.mjs').write_text('export default async function () {}\n')
-    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'boot.mjs'):
+    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'early.js', 'boot.mjs'):
         shutil.copy(SOURCE / 'hosts/web' / module, directory / module)
     return directory
+
+
+def standalone_files(executable):
+    """Read the sorted, length-prefixed file names before the standalone footer."""
+    with executable.open('rb') as binary:
+        def size():
+            return int.from_bytes(binary.read(8), 'little')
+
+        footer = binary.seek(-8 - 64 - len(b'NEURA-APP-1'), 2)
+        payload = size()
+        binary.seek(footer - payload)
+        files = []
+        while binary.tell() < footer:
+            files.append(binary.read(size()).decode('utf-8'))
+            binary.seek(size(), 1)
+        assert binary.tell() == footer
+        return files
+
+
+def standalone_package(project, env):
+    result = run('build', '--target', 'fullstack', cwd=project, env=env)
+    check(result.returncode == 0, 'build the paired bundle')
+    if result.returncode:
+        print(result.stdout + result.stderr)
+        return
+    clean = SCRATCH / 'clean directory'
+    clean.mkdir()
+    executable = clean / ('stock app' + EXE)
+    first = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', executable, cwd=project)
+    check(first.returncode == 0 and executable.is_file(), 'package a single standalone executable')
+    if first.returncode:
+        print(first.stdout + first.stderr)
+        return
+    version = run('--version').stdout.split()[1]
+    suffix = 'dylib' if sys.platform == 'darwin' else 'so'
+    core = f'bin/neura-core-{version}.dll' if WINDOWS else f'lib/neura/libneura-core-{version}.{suffix}'
+    expected = [core, f'bin/neura-run{EXE}', f'bin/neura-server-host{EXE}']
+    bundle = project / 'dist/fullstack'
+    expected.extend('bundle/' + path.relative_to(bundle).as_posix() for path in bundle.rglob('*') if path.is_file())
+    check(standalone_files(executable) == sorted(expected),
+          'standalone holds exactly the bundle, runner, server and matching core library')
+    again = SCRATCH / ('again' + EXE)
+    repeated = run('package', '--target', 'fullstack', '--format', 'standalone', '-o', again, cwd=project)
+    check(repeated.returncode == 0 and filecmp.cmp(executable, again, shallow=False),
+          'two standalone packages are byte-identical')
+    # No SDK, interpreter or archive extractor on PATH. The bundled host,
+    # runner, libraries and page must suffice. Keep the platform environment.
+    clean_env = dict(os.environ, PATH='', TMPDIR=str(clean), TMP=str(clean), TEMP=str(clean))
+    for key in ('NEURA_WEB_RUNTIME', 'LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH'):
+        clean_env.pop(key, None)
+    port = free_port()
+    creation = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {}
+    service = subprocess.Popen([str(executable), '--listen', f'127.0.0.1:{port}'], cwd=clean, env=clean_env, **creation,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    served = False
+    try:
+        for _ in range(600):
+            if service.poll() is not None:
+                break
+            try:
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/parts', timeout=2) as response:
+                    parts = response.read()
+                with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=2) as response:
+                    served = parts == b'Bolt\nNut\nWasher\n' and b'<div id="app">' in response.read()
+                break
+            except OSError:
+                time.sleep(0.1)
+        check(served, 'one executable serves page and API with an empty PATH')
+    finally:
+        if service.poll() is None:
+            service.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
+        check(service.wait(timeout=30) == 0, 'the standalone server drains and exits successfully')
+        if not served:
+            print('standalone exit', service.returncode, service.stdout.read().decode(errors='replace'))
+    check(list(clean.iterdir()) == [executable], 'stopping a standalone server removes its private files')
+    # The executable contains a hash of its complete payload, including
+    # binaries and library files outside the application bundle itself.
+    with again.open('r+b') as binary:
+        binary.seek(-100, 2)
+        changed = binary.read(1)[0] ^ 1
+        binary.seek(-100, 2)
+        binary.write(bytes([changed]))
+    refused = subprocess.run([str(again)], cwd=clean, env=clean_env, capture_output=True, timeout=30)
+    check(refused.returncode != 0 and b'SHA-256 mismatch' in refused.stderr,
+          'an altered standalone payload is refused before launching the runner')
 
 
 def main():
@@ -152,6 +238,8 @@ def main():
             print('note: neura-server-host.exe is not built here; the server package is not built')
     else:
         server_package(project, env)
+    if SERVER_HOST:
+        standalone_package(project, env)
     refusals(project)
 
     engine = os.environ.get('NEURA_DESKTOP_ENGINE')

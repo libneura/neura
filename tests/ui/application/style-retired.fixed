@@ -1,0 +1,2 @@
+.Scoped export const Local = css { .row { color: red; } };
+let row = Local.class_name("row");

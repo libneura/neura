@@ -206,7 +206,11 @@ Options read_options(int argc, char** argv) {
     options.executable = executable_path(argv[0]);
     options.library = standard_library(options.executable);
     const std::string_view command = argv[1];
-    if (command == "check") {
+    if (command == "contracts") {
+        options.command = Command::Check;
+        options.contracts = true;
+        options.application_target = "contracts";
+    } else if (command == "check") {
         options.command = Command::Check;
     } else if (command == "prove") {
         options.command = Command::Prove;
@@ -454,6 +458,27 @@ Options read_options(int argc, char** argv) {
                 throw std::runtime_error("source root is not a directory: " + platform::native_utf8_path(root));
             }
             options.roots.push_back(root);
+        } else if (options.contracts && arg == "--openapi") {
+            options.openapi = true;
+        } else if (options.contracts && arg == "--check") {
+            options.contracts_check = true;
+        } else if (options.contracts && arg == "--write") {
+            options.contracts_write = true;
+        } else if (options.contracts && arg == "--project") {
+            options.contracts_project = platform::path_from_utf8(next());
+        } else if (builds && arg.starts_with("--contracts-lock=")) {
+            options.contracts_lock = platform::path_from_utf8(arg.substr(17));
+        } else if (builds && arg == "--contracts-lock-update") {
+            options.contracts_lock_update = true;
+        } else if (builds && arg.starts_with("--project-root=")) {
+            options.project_root = fs::absolute(platform::path_from_utf8(arg.substr(15)));
+        } else if (!options.contracts && arg.starts_with("--app-target=")) {
+            options.application_target = arg.substr(13);
+            if (options.application_target != "web" && options.application_target != "server" &&
+                options.application_target != "desktop" && options.application_target != "contracts")
+                throw std::runtime_error("unknown application target");
+        } else if (arg.starts_with("--app-package=")) {
+            options.package_roots.emplace_back(arg.substr(14));
         } else if (arg == "--no-optimize") {
             if (options.command != Command::EmitIr && options.command != Command::Build &&
                 options.command != Command::Test) {
@@ -530,7 +555,7 @@ Options read_options(int argc, char** argv) {
             if (!runs) throw std::runtime_error("--tier-stats applies only to run and test");
             options.tier_stats = true;
         } else if (arg == "-o") {
-            if (options.command != Command::Docs && options.command != Command::EmitIr &&
+            if (!options.contracts && options.command != Command::Docs && options.command != Command::EmitIr &&
                 options.command != Command::Build && options.command != Command::Inspect &&
                 options.command != Command::Disassemble && options.command != Command::Assemble &&
                 options.command != Command::Decompile) {
@@ -690,7 +715,7 @@ Options read_options(int argc, char** argv) {
     if (options.syntax_only) {
         if (!options.files.empty()) throw std::runtime_error("--syntax-only reads its fragment from standard input, not a file");
         if (options.fix_library) throw std::runtime_error("--fix-library applies to files, not to --syntax-only");
-    } else if (options.files.empty()) {
+    } else if (options.files.empty() && !options.contracts) {
         throw std::runtime_error(options.command == Command::Run ? "expected an image file"
                                                                 : "expected at least one input file");
     }

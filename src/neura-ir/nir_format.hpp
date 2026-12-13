@@ -75,8 +75,13 @@ inline constexpr std::uint16_t nir_modules_minor = 25;
 // This minor adds compile-time evaluation (docs/lang/Comptime.md): the
 // comptime.* attributes. No new node operation.
 inline constexpr std::uint16_t nir_comptime_minor = 26;
+// This minor adds full-stack applications (docs/lang/FullStack.md): the
+// sql.write and sql.schema attributes, the application tags (.Server through
+// .Bridge), the endpoint and route generators, and a task scope's budget
+// operand. A file that uses none of them keeps its lower minor.
+inline constexpr std::uint16_t nir_fullstack_minor = 27;
 // The highest minor version this code reads and writes.
-inline constexpr std::uint16_t nir_minor_version = nir_comptime_minor;
+inline constexpr std::uint16_t nir_minor_version = nir_fullstack_minor;
 // The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.16 to
 // 1.24 one feature at a time and released only 1.24: the definitions of
 // 1.16 to 1.23 changed while 0.3.1 was developed, and only its development
@@ -84,11 +89,11 @@ inline constexpr std::uint16_t nir_minor_version = nir_comptime_minor;
 inline constexpr std::uint16_t nir_released_minor = nir_expressions_minor;
 
 // Whether a reader accepts a file of `minor`: a minor that 0.3.0 released,
-// 1.24, or one of the development revisions 1.25 and 1.26. A file of 1.16
+// 1.24, or one of the development revisions 1.25, 1.26 and 1.27. A file of 1.16
 // to 1.23 is refused before anything else in it is read.
 constexpr bool nir_minor_readable(std::uint16_t minor) {
     return minor <= nir_released_minor || minor == nir_char_minor || minor == nir_modules_minor ||
-           minor == nir_comptime_minor;
+           minor == nir_comptime_minor || minor == nir_fullstack_minor;
 }
 
 // The minor version the writer emits for a program whose features need

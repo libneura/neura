@@ -46,7 +46,16 @@ public:
              << "> => from_json(CodecSupport.parse(text)?);\n";
         for (std::size_t i = 0; i < shapes_.size(); ++i) {
             const auto& shape = shapes_[i];
-            if (shape.type.kind != TypeKind::Enum && shape.type.kind != TypeKind::Record) continue;
+            if (shape.type.kind != TypeKind::Enum && shape.type.kind != TypeKind::Record &&
+                shape.type.kind != TypeKind::Object) {
+                if (i == 0) {
+                    out_ << "    let encode0 = func(value: " << root << ", path: string) -> CodecResult<CodecJson> => "
+                         << "CodecSupport.encode_" << root << "(value, path);\n"
+                         << "    let decode0 = func(value: CodecJson, path: string) -> CodecResult<" << root << "> => "
+                         << "CodecSupport.decode_" << root << "(value, path);\n";
+                }
+                continue;
+            }
             out_ << "    let encode" << i << " = func(value: " << shape.spelling
                  << ", path: string) -> CodecResult<CodecJson> {\n";
             encode(shape);
@@ -85,7 +94,8 @@ private:
         const auto& shape = shapes_[index];
         if (shape.type.kind != TypeKind::Tuple) {
             const auto direction = std::string(encoding ? "encode" : "decode");
-            const bool aggregate = shape.type.kind == TypeKind::Record || shape.type.kind == TypeKind::Enum;
+            const bool aggregate = shape.type.kind == TypeKind::Record || shape.type.kind == TypeKind::Enum ||
+                                   shape.type.kind == TypeKind::Object;
             const auto callee = aggregate ? direction + std::to_string(index)
                                           : "CodecSupport." + direction + "_" + shape.spelling;
             return callee + "(" + value + ", " + path + ")?";
@@ -165,6 +175,16 @@ private:
     }
 
     void encode(const CodecShape& s) {
+        if (s.type.kind == TypeKind::Object) {
+            // The only reference shape a wire codec permits is FrozenList<T>.
+            out_ << "        if (value.length() > 10000) { ";
+            error("CodecJson", "too_large");
+            out_ << " }\n        last items: List<CodecJson> = new;\n"
+                 << "        for (let i = 0; i < value.length(); i++) { items.append("
+                 << convert(s.slots.front().shape, "value.get(i)", "path", "CodecJson", true)
+                 << "); }\n        return CodecResult<CodecJson>.Ok(CodecJson.Array(items));\n";
+            return;
+        }
         if (s.type.kind == TypeKind::Enum) {
             out_ << "        last object: List<(string, CodecJson)> = new;\n        match (value) {\n";
             for (const auto& v : s.variants) {
@@ -282,6 +302,21 @@ private:
 
     void decode(const CodecShape& s) {
         const auto& result = s.spelling;
+        if (s.type.kind == TypeKind::Object) {
+            const auto child = s.slots.front().shape;
+            out_ << "        match (value) { CodecJson.Array(items) => {\n"
+                 << "        if (items.length > 10000) { ";
+            error(result, "too_large");
+            out_ << " }\n        last decoded: List<" << shapes_[child].spelling << "> = new;\n"
+                 << "        for (const item in items) { decoded.append("
+                 << convert(child, "item", "path", result, false) << "); }\n"
+                 << "        return CodecResult<" << result << ">.Ok(CodecFrozen.copy_of_list<"
+                 << shapes_[child].spelling << ">(decoded));\n"
+                 << "        }, _ => { ";
+            error(result, "type");
+            out_ << " }, }\n";
+            return;
+        }
         if (s.type.kind == TypeKind::Enum) {
             out_ << "        match (value) { CodecJson.Object(object) => {\n";
             collect({{no_symbol, "variant", "variant", 0, false}, {no_symbol, "payload", "payload", 0, false}},

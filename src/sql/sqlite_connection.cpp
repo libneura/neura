@@ -91,6 +91,14 @@ struct Guard {
     // Set while a plain VACUUM (no INTO) steps: its internal attach is let
     // through.
     bool vacuuming = false;
+    // Migration scripts run inside a host-owned transaction. Reject an
+    // explicit COMMIT (including END) before it can escape that transaction.
+    bool script = false;
+    // The lease is read-only (PRAGMA query_only=1): a statement cannot
+    // switch that off.
+    bool read_only = false;
+    // The provider's own statement: query_only on or off, not session state.
+    bool host = false;
     // Why the authorizer refused the statement being prepared, when the
     // refusal is not the plain "not authorized".
     std::string refusal;
@@ -124,11 +132,24 @@ int authorize(void* context, int action, const char* first, const char* second, 
         return SQLITE_OK;
     };
     switch (action) {
+    case SQLITE_TRANSACTION:
+        if (guard->script) {
+            guard->refusal = "a migration cannot control its own transaction";
+            return SQLITE_DENY;
+        }
+        return SQLITE_OK;
     case SQLITE_ATTACH:
         return guard->vacuuming && first != nullptr && first[0] == '\0' ? SQLITE_OK : SQLITE_DENY;
     case SQLITE_DETACH:
         return SQLITE_DENY;
     case SQLITE_PRAGMA:
+        if (guard->host) return SQLITE_OK;
+        if (equal_ascii_case(first, "query_only") && second != nullptr) {
+            if (guard->read_only) {
+                guard->refusal = "a read-only (GET or HEAD) request cannot change query_only";
+                return SQLITE_DENY;
+            }
+        }
         if (equal_ascii_case(first, "temp_store_directory") || equal_ascii_case(first, "data_store_directory") ||
             equal_ascii_case(first, "lock_proxy_file")) {
             return SQLITE_DENY;
@@ -266,8 +287,17 @@ public:
 
     Status begin(const Wait& wait) override {
         // IMMEDIATE takes the write lock at once, so a transaction never
-        // fails later on upgrading a read lock (docs/runtime/Sql.md).
-        return run("BEGIN IMMEDIATE", wait);
+        // fails later on upgrading a read lock (docs/runtime/Sql.md). A
+        // read-only lease never writes, and query_only refuses IMMEDIATE.
+        return run(guard_.read_only ? "BEGIN DEFERRED" : "BEGIN IMMEDIATE", wait);
+    }
+
+    Status set_read_only(const Wait& wait) override {
+        guard_.host = true;
+        auto status = run("PRAGMA query_only=1", wait);
+        guard_.host = false;
+        if (status.ok()) guard_.read_only = true;
+        return status;
     }
 
     Status commit(const Wait& wait) override {
@@ -294,7 +324,9 @@ public:
         sqlite3_busy_timeout(db_, busy_milliseconds(wait));
         char* message = nullptr;
         const std::string text(sql);
+        guard_.script = true;
         const int code = sqlite3_exec(db_, text.c_str(), nullptr, nullptr, &message);
+        guard_.script = false;
         watch_.wait = nullptr;
         Status status;
         if (code != SQLITE_OK) {
@@ -307,6 +339,13 @@ public:
     bool reset(const Wait& wait) override {
         if (open_statements_ != 0 || guard_.session_changed) return false;
         if (!sqlite3_get_autocommit(db_) && !run("ROLLBACK", wait).ok()) return false;
+        if (guard_.read_only) {
+            guard_.host = true;
+            const bool restored = run("PRAGMA query_only=0", wait).ok();
+            guard_.host = false;
+            if (!restored) return false;
+            guard_.read_only = false;
+        }
         return sqlite3_get_autocommit(db_) != 0;
     }
 
@@ -614,7 +653,7 @@ std::string sqlite_path(const PoolConfig& config) { return config.url.substr(7);
 // give memory back before the hard one is reached.
 // SQLite may already have been started without its statistics, in which
 // case the limit would have no effect: then no pool opens.
-static bool bound_sqlite_memory() {
+bool bound_sqlite_memory() {
     static bool bounded = false;
     static std::once_flag once;
     std::call_once(once, [] {

@@ -69,9 +69,21 @@ IrNode Lowering::constant_node(const reference::Value& v, const IrType& type,
             result.symbol = own_member(type.symbol, "init");
             const auto fields = record_fields(program_, type.symbol);
             const auto types = record_component_types(program_, type);
-            for (std::size_t i = 0; i < fields.size(); ++i)
-                result.operands.push_back(constant_node(item.fields.at(fields[i]), types[i], heap, at));
-            if (type.kind == TypeKind::Object) return frozen_literal(type, std::move(result.operands.at(0)), at);
+            // A frozen list is rebuilt at run time from its elements alone
+            // (frozen_literal): its other fields, such as the revision
+            // identity of the UI runtime, belong to the new run-time value.
+            const auto count = type.kind == TypeKind::Object ? std::min<std::size_t>(fields.size(), 1) : fields.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto found = item.fields.find(fields[i]);
+                if (found == item.fields.end())
+                    throw Diagnostic(at, "a compile-time value of type " + describe(type) + " has no field '" +
+                                         symbol(fields[i]).name + "'").with_code("E1504");
+                result.operands.push_back(constant_node(found->second, types[i], heap, at));
+            }
+            if (type.kind == TypeKind::Object) {
+                if (result.operands.empty()) throw Diagnostic(at, "cannot materialize this frozen value").with_code("E1504");
+                return frozen_literal(type, std::move(result.operands.at(0)), at);
+            }
         } else if (type.kind == TypeKind::Object) {
             // This snapshot belongs only to the evaluator. It may be read
             // by another evaluation, but cannot be emitted as an allocation.
@@ -128,6 +140,14 @@ void Lowering::prepare_evaluation(const IrNode& op, std::set<SymbolId>& seen, bo
                     if (!seen.contains(init)) prepare_evaluation(build, seen, false);
                 }
             }
+            // On a web or desktop target an endpoint call is a request to
+            // the server, so it never runs at compile time on any target,
+            // however pure its server body is (FullStack.md).
+            if (has_tag(symbol(id), TagId::Endpoint) || client_stubs_.contains(id))
+                throw Diagnostic(op.span, "compile-time call to endpoint '" + symbol(id).name +
+                                          "': an endpoint call is a request to the server")
+                    .with_code("E1501")
+                    .help("call the endpoint at run time, or move the computation into a .Pure function");
             if (direct && op.op != IrOp::Allocate && !has_tag(symbol(id), TagId::Pure) &&
                 !descriptor_operation(program_, id) && !compile_only_.contains(id))
                 throw Diagnostic(op.span, "compile-time call to '" + symbol(id).name + "' requires .Pure or comptime")
@@ -2374,7 +2394,15 @@ void Lowering::check_template(SymbolId id, const Declaration& decl) {
     symbol(check).constant = true;
     symbol(check).has_body = true;
     symbol(check).attributes = symbol(id).attributes;
-    std::erase_if(symbol(check).attributes, [](const auto& attr) { return attr.id == AttributeId::ComptimeTemplate; });
+    // The copy is discarded, so it carries none of the application tags
+    // (.Endpoint, .Route, .Component and the others from .Server to
+    // .Bridge): it must not register an endpoint, a route or a component.
+    std::erase_if(symbol(check).attributes, [](const auto& attr) {
+        if (attr.id == AttributeId::ComptimeTemplate) return true;
+        if (attr.id != AttributeId::Tag || attr.value.items.size() != 4) return false;
+        const auto tag = attr.value.items[0].integer;
+        return tag >= static_cast<std::uint16_t>(TagId::Server) && tag <= static_cast<std::uint16_t>(TagId::Bridge);
+    });
     entries_[check].declaration = &decl;
     entries_[check].resolution = Resolution::Pending;
     abstract_opaque_ = add(SymbolKind::TypeParameter, "$dependent", decl.span, check);

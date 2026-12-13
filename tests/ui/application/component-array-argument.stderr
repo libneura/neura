@@ -1,0 +1,10 @@
+error[E0451]: array captured by an escaping closure
+  --> $DIR/component-array-argument.nra:10:51
+   |
+10 | let page = html(counts: int32[]) { <Badge counts={counts} label="parts" /> };
+   |                                                   ^^^^^^
+   |                                    --------------------------------------- this component runs when it is mounted, after the template, and keeps its arguments
+   |
+   = help: pass a FrozenList, or call a factory in a hole, which runs while the template does
+
+For more information about this error, try `neura explain E0451`.

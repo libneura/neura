@@ -418,6 +418,12 @@ bool uses_class_hooks(const Image& image) {
 }
 
 std::uint16_t required_minor_version(const Image& image) {
+    for (const auto& function : image.functions)
+        for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == ExitKind::Scheduler && exit.scheduler == SchedulerOp::ScopeEnter &&
+                    !exit.arguments.empty())
+                    return scope_budget_minor_version;
     if (std::ranges::any_of(image.functions, [](const Function& f) { return f.max_steps != 0; }))
         return step_limits_minor_version;
     for (const auto& function : image.functions)

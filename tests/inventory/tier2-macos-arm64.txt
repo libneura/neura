@@ -6,6 +6,7 @@
 app-frozen-storage
 app-html-styles
 app-html-typed
+app-typed-routes
 app-ui-attribute-cases
 app-ui-host-node
 app-ui-host-rules
@@ -13,6 +14,7 @@ app-ui-model-host-events
 app-ui-reconcile
 app-ui-retained
 app-ui-trace
+app-web-stream-node
 backend-capabilities
 backend-boundary
 backend-circuits
@@ -270,16 +272,22 @@ records-codecs
 records-equivalence
 reflect-boundary
 reflect-json-bridge-check
+server-cross-features
 server-decoder-fuzz-http1
 server-decoder-fuzz-worker-messages
 server-decoder-fuzz-worker-wire
+server-endpoint-replay
+server-endpoints
+server-sessions
 server-host
 server-host-h2c
 server-http-connection
 server-http-listeners
 server-http-tls
 server-http-wire
+server-jobs-storage
 server-sql
+server-sql-islands
 server-sql-postgres | not run: its PostgreSQL servers run in Docker, which the macOS runners lack
 server-worker-call-fuzz
 server-worker-channel

@@ -19,7 +19,18 @@ struct LibraryModule {
 };
 
 inline constexpr LibraryModule library_modules[] = {
+    {"std/app.nra", "App"},
+    {"std/app/endpoints.nra", "Endpoints"},
+    {"std/concurrent/channel.nra", "Channel"},
+    {"std/encoding/json.nra", "Json"},
+    {"std/net/endpoint-client.nra", "EndpointClient"},
+    {"std/net/endpoint-streams.nra", "EndpointStreams"},
+    {"std/net/endpoint-tasks.nra", "EndpointTasks"},
+    {"std/net/bridge.nra", "Bridge"},
+    {"std/desktop.nra", "Desktop"},
+    {"std/program.nra", "Program"},
     {"std/collections/iterator.nra", "Iterator"},
+    {"std/collections/frozen.nra", "Frozen"},
     {"std/collections/sequence.nra", "Sequence"},
     {"std/concurrent/scope.nra", "Scope"},
     {"std/concurrent/task.nra", "Task"},
@@ -29,6 +40,7 @@ inline constexpr LibraryModule library_modules[] = {
     {"std/core/result.nra", "Result"},
     {"std/core/unit.nra", "Unit"},
     {"std/core/variadic.nra", "Variadic"},
+    {"std/data/sql.nra", "Sql"},
     {"std/encoding/json-codec-support.nra", "JsonCodecSupport"},
     {"std/io/closeable.nra", "Closeable"},
     {"std/io/console.nra", "Console"},
@@ -36,6 +48,7 @@ inline constexpr LibraryModule library_modules[] = {
     {"std/reflect/core/type-info.nra", "TypeInfo"},
     {"std/ui.nra", "Ui"},
     {"std/ui/internal/build.nra", "Build"},
+    {"std/ui/route-codec.nra", "RouteCodec"},
 };
 
 inline bool library_module_listed(std::string_view path, std::string_view module) {

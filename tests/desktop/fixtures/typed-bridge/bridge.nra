@@ -1,0 +1,15 @@
+import * from Std.Core.Result;
+import Std.Time.SystemClock as clock;
+import Std.Time.Duration as duration;
+
+.Bridge("stock")
+export const Bridge = module (
+    .[Endpoint("POST /add"), Public]
+    export const add = func(id: int64, amount: int32) -> Result<int64> => Result<int64>.Ok(id + (amount as int64));
+
+    .[Endpoint("POST /slow"), Public]
+    export const slow = func(id: int64) -> Result<int64> {
+        let _ = clock.create().sleep(duration.of_seconds(20))?;
+        return Result<int64>.Ok(id);
+    };
+);

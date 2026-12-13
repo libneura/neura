@@ -206,6 +206,8 @@ All integers are little-endian; a *text* is a `uint32` byte count and the bytes.
 | `Return` | `uint32` call identifier, `uint32` error code (0 for success); for a configuration, `uint8` found and text value |
 | `Call`, operation 2 (SQL) | `uint32` call identifier, `uint32` operation 2, `uint32` SQL operation (1 `pool`, 2 `acquire`, 3 `release`, 4 `begin`, 5 `commit`, 6 `rollback`, 7 `execute`, 8 `query`, 9 `open_cursor`, 10 `fetch`, 11 `close_cursor`), `uint32` argument count, that many encoded values |
 | `Return` of an SQL call | `uint32` call identifier, `uint32` 0, `uint8` success, one encoded value (the success payload or the `uint32` error code), text detail |
+| `Call`, operation 4 (session) | `uint32` call identifier, `uint32` operation 4, `uint32` session operation (1 validate, 2 login, 3 renew, 4 logout, 5 begin login), text policy, remaining UTF-8 identity bytes |
+| `Return` of a session call | `uint32` call identifier, `uint32` error code, remaining UTF-8 principal bytes on successful validation |
 
 An encoded value is a `uint64` of bits, a text of bytes, a `uint32` element count and that many encoded values, nested at most 8 deep: the host value of the service's arguments or result. The hello's provider map of a server channel is `neura.app = 1`, `neura.http.server = 1` and `neura.sql = 1`.
 
@@ -326,6 +328,7 @@ Every service below is version 1. Text is UTF-8 text, bytes a `uint8` sequence, 
 | `neura.sql.fetch` | Cursor handle, maximum rows (`int32`) | Rows, a flag: more rows exist | yes |
 | `neura.sql.close_cursor` | Cursor handle | none | no |
 | `neura.app.config` | Key text | A found flag and the value text | no |
+| [`neura.app.session`](../runtime/ServerHost.md#endpoint-sessions) | Operation (`uint32`), policy text, identity text. Requires both `http_server` and `app` for the current request | Principal text on validation, empty text otherwise | no |
 | `neura.app.log` | Level (`uint32`), message text, field pairs | none | no |
 | `neura.app.metric` | Name text, kind (`uint32`: counter, gauge), value (`int64`) | none | no |
 | `neura.app.shutdown.wait` | none | none, when the host starts to drain | yes |

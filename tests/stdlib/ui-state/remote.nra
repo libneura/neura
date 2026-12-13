@@ -1,0 +1,273 @@
+import Std.Ui as ui;
+import Std.Collections.Frozen as frozen;
+import Std.Concurrent.Channel as channels;
+import Std.Ui.ModelHost as model;
+import Std.Test as test;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.EndpointClient as client;
+
+const Part = record (id: int64, code: string, quantity: int32);
+
+.Scoped
+const Styles = css { .low { color: red; } };
+
+let quantity = 7;
+let requests = 0;
+const PartsApi = module (
+    export const list = func() -> result.Result<frozen.FrozenList<Part>> {
+        requests += 1;
+        client.observe("PartsApi.list");
+        last rows = frozen.of<Part>(Part(1, "Bolt", quantity), Part(2, "Nut", 4));
+        return result.Result<frozen.FrozenList<Part>>.Ok(rows);
+    };
+
+    export const restock = func(id: int64, amount: int32) -> result.Result<int32> {
+        test.assert(id == 1);
+        quantity += amount;
+        client.invalidate("PartsApi.list");
+        return result.Result<int32>.Ok(quantity);
+    };
+);
+.Component
+const App = func() -> ui.View {
+    last parts = ui.use_query(PartsApi.list);
+    last restock = ui.use_action(PartsApi.restock);
+    let view = html() {
+        @match (parts.state.get()) {
+            ui.RemoteState.Ready(items) => {
+                <ul>
+                    @for (const part in items; key: part.id) {
+                        <li class:Styles.low={part.quantity < 5}>
+                            {part.code}<button on:click={restock.handler(part.id, 12)}>{part.quantity}</button>
+                        </li>
+                    } @empty { <li>No parts.</li> }
+                </ul>
+            },
+            ui.RemoteState.Loading => { <p>Loading</p> },
+            ui.RemoteState.Failed(_) => { <p>Error</p> },
+        }
+    };
+    return view();
+};
+
+let loads = 0;
+let pending: ui.Query<int>? = nil;
+const load = func -> result.Result<int> {
+    loads += 1;
+    return result.Result<int>.Ok(loads);
+};
+
+.Component
+const Queued = func() -> ui.View {
+    pending = ui.use_query(load);
+    let view = html() { <p>Queued</p> };
+    return view();
+};
+
+const cancelled = func(value: ui.RemoteState<int>) -> bool => match (value) {
+    ui.RemoteState.Failed(problem) => match (problem) {
+        error.PortableError.Io { kind, message: _, path: _ } => kind == error.IoErrorKind.Cancelled,
+        _ => false,
+    },
+    _ => false,
+};
+
+let Remote = module (
+    export let test_cancel_queued_then_restart = func {
+        loads = 0;
+        last host = new model.Host();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", Queued));
+        if (let query = pending; query) {
+            query.cancel();
+            root.run();
+            test.assert(cancelled(query.state.get()) && loads == 0);
+            query.refresh();
+            test.assert(!cancelled(query.state.get()) && loads == 1);
+            root.close();
+            query.refresh();
+            test.assert(loads == 1);
+        } else {
+            test.assert(false);
+        }
+        pending = nil;
+    };
+
+    export let test_cancel_during_loading = func {
+        loads = 0;
+        last query = ui.use_query(load);
+        last subscription = query.state.subscribe(new func(change: ui.RemoteState<int>) {
+            query.cancel();
+        });
+        query.refresh();
+        test.assert(cancelled(query.state.get()) && loads == 1);
+        subscription.close();
+        query.refresh();
+        test.assert(!cancelled(query.state.get()) && loads == 2);
+    };
+
+    let nested: ui.Action<int, int, int>? = nil;
+    export let test_reentrant_action = func {
+        loads = 0;
+        last action = ui.use_action(new func(a: int, b: int) -> result.Result<int> {
+            loads += 1;
+            if (let next = nested; next != nil && a == 1) {
+                next.run(2, b);
+            }
+            return result.Result<int>.Ok(a);
+        });
+        nested = action;
+        action.run(1, 2);
+        match (action.state.get()) {
+            ui.RemoteState.Ready(value) => {
+                test.assert(value == 2);
+            },
+            _ => {
+                test.assert(false);
+            },
+        }
+        action.close();
+        action.run(3, 2);
+        test.assert(loads == 2);
+        nested = nil;
+    };
+
+    export let test_cancelled_and_empty_streams = func {
+        const (send, receive, closer) = channels.open<int>(1);
+        last active = ui.use_live(new func() -> channels.Receiver<int> => receive);
+        active.cancel();
+        send.send(3);
+        test.assert(active.is_closed() && !active.poll() && cancelled(active.state.get()));
+        closer.close();
+        last ended = ui.use_live(new func() -> channels.Receiver<int> => receive);
+        test.assert(!ended.poll() && ended.is_closed());
+        ended.cancel();
+        test.assert(!cancelled(ended.state.get()));
+        last empty = ui.use_live(new func() -> channels.Receiver<int> => receive);
+        test.assert(empty.is_closed());
+        match (empty.state.get()) {
+            ui.RemoteState.Failed(_) => {},
+            _ => {
+                test.assert(false);
+            },
+        }
+    };
+
+    let closing: ui.Observer? = nil;
+    export let test_effect_cannot_subscribe_after_closing_itself = func {
+        last trigger = ui.signal(false);
+        last other = ui.signal(3);
+        closing = ui.effect(new func() {
+            if (trigger.get()) {
+                if (let watcher = closing; watcher) {
+                    watcher.close();
+                }
+                test.assert(other.get() == 3);
+            }
+        });
+        trigger.set(true);
+        test.assert(trigger.subscriber_count() == 0);
+        test.assert(other.subscriber_count() == 0);
+        closing = nil;
+    };
+
+    export let test_explicit_refresh_supersedes_queued_request = func {
+        loads = 0;
+        last host = new model.Host();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", Queued));
+        test.assert(loads == 0);
+        if (let query = pending; query) {
+            query.refresh();
+        }
+        test.assert(loads == 1);
+        root.run();
+        test.assert(loads == 1);
+        root.close();
+        pending = nil;
+    };
+
+    export let test_loading_subscriber_can_cancel_before_dispatch = func {
+        loads = 0;
+        last query = ui.use_query(load);
+        test.assert(loads == 1);
+        query.state.subscribe(new func(change: ui.RemoteState<int>) {
+            query.close();
+        });
+        query.refresh();
+        last action = ui.use_action(new func(a: int, b: int) -> result.Result<int> => load());
+        action.state.subscribe(new func(change: ui.RemoteState<int>) {
+            action.close();
+        });
+        action.run(1, 2);
+        test.assert(loads == 1);
+    };
+
+    export let test_query_closed_during_work_skips_result = func {
+        last query = ui.use_query(new func() -> result.Result<int> {
+            if (let running = pending; running) {
+                running.close();
+            }
+            return result.Result<int>.Ok(1);
+        });
+        pending = query;
+        query.refresh();
+        pending = nil;
+        match (query.state.get()) {
+            ui.RemoteState.Loading => {},
+            _ => {
+                test.assert(false);
+            },
+        }
+    };
+
+    export let test_live_poll = func {
+        const (send, receive, closer) = channels.open<int>(2);
+        send.send(8);
+        last stream = ui.use_live(new func() -> channels.Receiver<int> => receive);
+        match (stream.state.get()) {
+            ui.RemoteState.Ready(value) => {
+                test.assert(value == 8);
+            },
+            _ => {
+                test.assert(false);
+            },
+        }
+        test.assert(!stream.poll());
+        send.send(9);
+        closer.close();
+        test.assert(stream.poll());
+        test.assert(!stream.poll());
+        match (stream.state.get()) {
+            ui.RemoteState.Ready(value) => {
+                test.assert(value == 9);
+            },
+            _ => {
+                test.assert(false);
+            },
+        }
+    };
+
+    export let test_action_refreshes_a_live_query = func {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", App));
+        host.click(1, root.component(), new func(event: ui.ClickEvent) {
+            host.dispatch_click(root, 1, event);
+        });
+        host.end_batch();
+        root.run();
+        test.assert(requests == 2);
+        test.assert(quantity == 19);
+        let updated = false;
+        for (const line in host.log) {
+            if (strings.index_of(line, "\"value\":\"19\"") >= 0) {
+                updated = true;
+            }
+        }
+        test.assert(updated);
+        root.close();
+        client.invalidate("PartsApi.list");
+        test.assert(requests == 2);
+    };
+);

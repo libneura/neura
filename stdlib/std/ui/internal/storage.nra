@@ -18,7 +18,9 @@ export let Storage = module (
     /// @brief Preserves a slot's ordinary Neura type, including a callable's signature.
     .NotThreadSafe
     export let Payload = class<T>:Slot (
-        export last value: T;
+        // A fresh component slot may be rebound to its retained mount
+        // before publication. All published payloads remain read-only.
+        export let value: T;
 
         export let init = func(index: uint32, value: T) {
             super.init(index);

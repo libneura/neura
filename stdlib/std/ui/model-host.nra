@@ -75,7 +75,9 @@ export let ModelHost = module (
         let invalid_next: bool = false;
         let invalid_kind: ui.DiagnosticKind = ui.DiagnosticKind.ViewReused;
         let root_limit: int = 16;
-        let reconciling: bool = false;
+        // Keep the optional reconciler and operation printer out of
+        // programs that use only the event queue and plain host log.
+        let reconcile_batch: (func(reconcile.Reconciler, ui.Commit, string) -> result.Result<ui.RenderOutcome>)? = nil;
         let reconcilers: List<reconcile.Reconciler> = new;
         let entries: List<string> = new;
         let position: int = 0;
@@ -92,7 +94,19 @@ export let ModelHost = module (
         /// @brief Reconciles the commits of the roots opened after this call as the browser host does, and logs
         /// their operations, one line each.
         export const reconcile_commits = func {
-            reconciling = true;
+            reconcile_batch = new func(reconciler: reconcile.Reconciler, batch: ui.Commit, line: string) -> result.Result<ui.RenderOutcome> {
+                last plan = reconciler.prepare_turn(batch.top, batch.rendered);
+                if (let diagnostic = plan.diagnostic; diagnostic) {
+                    log.append(line + ", invalid: " + diagnostic.message);
+                    return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(diagnostic));
+                }
+                log.append(line + ", " + plan.operations.length.to_string() + " operations");
+                for (let operation in plan.operations) {
+                    log.append("  " + operation.to_string());
+                }
+                reconciler.accept(plan);
+                return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Committed);
+            };
         };
 
         /// @brief Sets the number of live roots (U-9, default 16).
@@ -446,7 +460,7 @@ export let ModelHost = module (
                 targets[index] = target;
                 open_roots[index] = true;
             }
-            if (reconciling) {
+            if (reconcile_batch != nil) {
                 while (reconcilers.length <= index) {
                     reconcilers.append(new reconcile.Reconciler());
                 }
@@ -476,19 +490,10 @@ export let ModelHost = module (
                 last diagnostic = new ui.Diagnostic(invalid_kind, "refused by the model host", 0, -1, "");
                 return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(diagnostic));
             }
-            if (reconciling && (root as int) <= reconcilers.length) {
+            if (reconcile_batch != nil && (root as int) <= reconcilers.length) {
                 last reconciler = reconcilers[(root as int) - 1];
-                last plan = reconciler.prepare_turn(batch.top, batch.rendered);
-                if (let diagnostic = plan.diagnostic; diagnostic) {
-                    log.append(line + ", invalid: " + diagnostic.message);
-                    return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(diagnostic));
-                }
-                log.append(line + ", " + plan.operations.length.to_string() + " operations");
-                for (let operation in plan.operations) {
-                    log.append("  " + operation.to_string());
-                }
-                reconciler.accept(plan);
-                return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Committed);
+                last apply = reconcile_batch as func(reconcile.Reconciler, ui.Commit, string) -> result.Result<ui.RenderOutcome>;
+                return apply(reconciler, batch, line);
             }
             if (logging) {
                 log.append(line);
@@ -506,6 +511,31 @@ export let ModelHost = module (
             }
             return root.post(handler, target, false, new func() {
                 reconciler.deliver<ui.ClickEvent>(handler, event);
+            });
+        };
+
+        /// @brief Queues the input event of an edited control on a reconciled root.
+        export const dispatch_input = func(root: ui.Root, handler: uint64, value: string,
+            checked: bool = false, composing: bool = false) -> bool {
+            last reconciler = reconcilers[(root.host_handle() as int) - 1];
+            last target = reconciler.target_of(handler);
+            if (target == nil) {
+                return false;
+            }
+            return root.post(handler, target, false, new func() {
+                reconciler.deliver<ui.InputEvent>(handler, new ui.InputEvent(value, checked, composing));
+            });
+        };
+
+        /// @brief Queues the change event of a reconciled control.
+        export const dispatch_change = func(root: ui.Root, handler: uint64, value: string, checked: bool) -> bool {
+            last reconciler = reconcilers[(root.host_handle() as int) - 1];
+            last target = reconciler.target_of(handler);
+            if (target == nil) {
+                return false;
+            }
+            return root.post(handler, target, false, new func() {
+                reconciler.deliver<ui.ChangeEvent>(handler, new ui.ChangeEvent(value, checked));
             });
         };
 
@@ -537,7 +567,7 @@ export let ModelHost = module (
         };
 
         export const reset = func(root: uint64) {
-            if (reconciling && (root as int) <= reconcilers.length) {
+            if (reconcile_batch != nil && (root as int) <= reconcilers.length) {
                 reconcilers[(root as int) - 1].reset();
             }
             log.append("reset root " + root.to_string());
@@ -545,7 +575,7 @@ export let ModelHost = module (
 
         export const close = func(root: uint64) {
             open_roots[(root as int) - 1] = false;
-            if (reconciling && (root as int) <= reconcilers.length) {
+            if (reconcile_batch != nil && (root as int) <= reconcilers.length) {
                 reconcilers[(root as int) - 1] = new reconcile.Reconciler();
             }
             if (logging) {

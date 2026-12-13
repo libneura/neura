@@ -1,0 +1,12 @@
+error[E1019]: 'css.module' is retired
+ --> $DIR/style-retired.nra:1:22
+  |
+1 | export const Local = css.module { .row { color: red; } };
+  |                      ^^^^^^^^^^ tag the stylesheet declaration with '.Scoped'
+  |
+help: write '.Scoped' before the declaration and 'css' here
+  |
+1 | .Scoped export const Local = css { .row { color: red; } };
+  | ++++++++
+
+For more information about this error, try `neura explain E1019`.

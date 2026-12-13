@@ -114,18 +114,27 @@ async function attempt(budget) {
             })).result?.value;
         } else {
             for (const domain of ['Runtime', 'Log', 'Network']) await send(`${domain}.enable`);
+            if (process.env.NEURA_PAGE_CPU === '4') await send('Emulation.setCPUThrottlingRate', { rate: 4 });
             await send('Page.navigate', { url });
             evaluate = async text => (await send('Runtime.evaluate', {
                 expression: `JSON.stringify(${text})`, returnByValue: true,
             })).result?.value;
         }
         let value = null;
+        let progress;
         while (Date.now() - started < budget) {
             try {
                 const text = await evaluate(`(() => { try { return ${expression}; } catch { return null; } })()`);
                 value = text === undefined ? null : JSON.parse(text);
             } catch {
                 // A navigation in progress replaces the context.
+            }
+            // A live-reload test can coordinate edits with observed browser
+            // state without relying on sleeps between rebuilds.
+            if (process.env.NEURA_PAGE_PROGRESS === '1' && typeof value?.progress === 'string') {
+                if (progress !== value.progress) console.error(`progress: ${value.progress}`);
+                progress = value.progress;
+                value = null;
             }
             if (value !== null && value !== undefined && value !== false) break;
             await sleep(200);
@@ -152,7 +161,10 @@ const budget = Number(seconds) * 1000;
 let failure;
 for (let tries = 0; tries < 3; ++tries) {
     try {
-        console.log(JSON.stringify(await attempt(budget)));
+        // An SSR snapshot can exceed the pipe buffer. process.exit() would
+        // otherwise truncate the JSON before the parent can read it.
+        const output = JSON.stringify(await attempt(budget)) + '\n';
+        await new Promise(resolve => process.stdout.write(output, resolve));
         process.exit(0);
     } catch (error) {
         failure = error;

@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
     host_check.add_browser_arguments(parser)
+    parser.add_argument('--no-optimize', action='store_true', help='disable optimization for journey images')
     parser.add_argument('--only', action='append', default=[],
                         help='run only this journey (app, portfolio, tasks, ...) or "bundle"; repeatable')
     args = parser.parse_args()
@@ -68,6 +69,7 @@ def main():
                     ('portfolio-history', HERE / 'portfolio/portfolio.nra', 'portfolio-test.mjs', 0, 'history',
                      '/projects/neura'),
                     ('tasks', HERE / 'tasks/tasks.nra', 'tasks-test.mjs', 0, 'hash', '/'),
+                    ('endpoints', HERE / 'endpoints/endpoints.nra', 'endpoints-test.mjs', 0, 'hash', '/'),
                     ('events', HERE / 'events/events.nra', 'events-test.mjs', 1, 'hash', '/'))
         for name, source, module, linked, routing, start in journeys:
             if args.only and name not in args.only:
@@ -75,14 +77,25 @@ def main():
             directory = work / name
             directory.mkdir()
             image = directory / 'app.nvr'
-            subprocess.run([args.neura, 'build', source, '-o', image], cwd=ROOT, check=True, timeout=120)
+            target = ['--app-target=web'] if name == 'endpoints' else []
+            if args.no_optimize:
+                target.append('--no-optimize')
+            subprocess.run([args.neura, 'build', *target, source, '-o', image], cwd=ROOT, check=True, timeout=120)
             native = subprocess.run([args.neura, 'run', image], capture_output=True, text=True, timeout=60)
-            if native.returncode == 0 or 'the ui capability is not granted' not in native.stdout:
-                raise SystemExit(f'{name}: native run: expected a refused mount, got {native.returncode}: '
+            # A desktop renderer also imports the browser-only bridge. A native
+            # execution must refuse that import before it reaches the mount.
+            if name == 'endpoints':
+                refusal = 'neura.bridge.call version 1) is not available'
+                output = native.stderr
+            else:
+                refusal = 'the ui capability is not granted'
+                output = native.stdout
+            if native.returncode == 0 or refusal not in output:
+                raise SystemExit(f'{name}: native run: expected {refusal}, got {native.returncode}: '
                                  f'{native.stdout}{native.stderr}')
-            print(f'{name}: native: {native.stdout.strip().splitlines()[-1]}')
+            print(f'{name}: native: {output.strip().splitlines()[-1]}')
             for copied in (args.wasm / 'nvm.wasm', args.wasm / 'nvm.mjs', HERE / module,
-                           *(ROOT / 'hosts/web' / file for file in ('nvm.js', 'dom.mjs', 'ui.mjs', 'ui-wire.mjs'))):
+                           *(ROOT / 'hosts/web' / file for file in ('nvm.js', 'dom.mjs', 'ui.mjs', 'ui-wire.mjs', 'fetch.mjs'))):
                 shutil.copy(copied, directory / copied.name)
             sheets = page(directory, image, module, routing)
             if sheets != linked:

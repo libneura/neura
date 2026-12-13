@@ -1,0 +1,176 @@
+import Std.App as app;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+import Std.Time.SystemClock as clocks;
+
+/// @brief Immutable streamed uploads backed by SQL. The schema is in examples/server/jobs-storage/migrations.
+/// A caller chooses a key and checks access before calling store or download. Keys are bound data.
+export const Uploads = module (
+    /// @brief Saves a request body in chunks and returns its size. Holds no transaction while it waits for the
+    /// client: the chunks commit one at a time under a staged metadata row of their own, which download ignores,
+    /// and one short transaction then publishes them under the key. A key that is already published fails with
+    /// ConstraintViolation before the body is read; of two uploads of one key at once, the second to finish fails
+    /// with ConstraintViolation. A read error, a size violation (uploads.too_large) or a failed publication
+    /// deletes the staged rows. When the request ends before that cleanup runs, as when the host stops the worker
+    /// of a client that disconnected, the staged rows stay until reclaim removes them; they never hold the key.
+    /// Empty bodies are a metadata row with size zero.
+    .NoDiscard
+    export const store = func(pool: sql.Pool, key: string, body: app.BodyReader, limit: int64) -> Result<int64> {
+        return store_with(pool, key, body, limit, new func(transaction: sql.Transaction, size: int64)
+            -> Result<Unit> => Result<Unit>.Ok(Unit.Value));
+    };
+
+    /// @brief Like store, and runs publish in the short transaction that publishes the upload, with its size: SQL
+    /// that publish writes, such as an enqueued job, commits together with the upload or not at all. An error
+    /// from publish deletes the staged upload and is returned.
+    .NoDiscard
+    export const store_with = func(pool: sql.Pool, key: string, body: app.BodyReader, limit: int64,
+        publish: func(sql.Transaction, int64) -> Result<Unit>) -> Result<int64> {
+        if (key == "" || limit < 0) {
+            return Result<int64>.Err(errors.custom("uploads.invalid", "expected a key and nonnegative size limit"));
+        }
+        last existing = pool.query_page("SELECT id FROM neura_uploads WHERE id = $1", 1, key)?;
+        if (existing.size() > 0) {
+            return Result<int64>.Err(errors.Error.Custom(new sql.SqlError(sql.ErrorKind.ConstraintViolation,
+                "store upload", "an upload with this key exists")));
+        }
+        last clock: clocks.SystemClock = new;
+        last started = clock.now()?;
+        // A staging ID of its own per call: a reclaimed or abandoned upload never holds the key.
+        last staging = $"staged/{started.epoch_seconds}.{started.nanos}/{key}";
+        last _ = pool.execute("INSERT INTO neura_uploads(id, size_bytes, staged, staged_at) VALUES ($1, 0, TRUE, $2)",
+            staging, started.epoch_seconds)?;
+        last outcome = stage_and_publish(pool, key, staging, body, limit, publish);
+        match (outcome) {
+            Result.Ok(_) => {},
+            Result.Err(_) => {
+                let _ = discard(pool, staging);
+            },
+        }
+        return outcome;
+    };
+
+    /// @brief Streams the upload into an existing transaction. Propagate any error to roll the transaction
+    /// back, including metadata or jobs written alongside the upload. Warning: the transaction stays open while
+    /// the client sends the body, and on SQLite every transaction holds the database's write lock, so a slow
+    /// client blocks all other writers until the upload ends or the request's deadline passes. Prefer store or
+    /// store_with, which hold no transaction while they read.
+    .NoDiscard
+    export const store_in = func(transaction: sql.Transaction, key: string, body: app.BodyReader, limit: int64)
+        -> Result<int64> {
+        if (key == "" || limit < 0) {
+            return Result<int64>.Err(errors.custom("uploads.invalid", "expected a key and nonnegative size limit"));
+        }
+        last _ = transaction.execute("INSERT INTO neura_uploads(id, size_bytes) VALUES ($1, 0)", key)?;
+        let size: int64 = 0;
+        let block = body.read(16384)?;
+        while (block.length > 0) {
+            last count = block.length as int64;
+            if (count > limit - size) {
+                return Result<int64>.Err(too_large());
+            }
+            last _ = transaction.execute("INSERT INTO neura_upload_chunks(upload_id, offset_bytes, data) "
+                + "VALUES ($1, $2, $3)", key, size, sql.bytes_value(block))?;
+            size += count;
+            block = body.read(16384)?;
+        }
+        last _ = transaction.execute("UPDATE neura_uploads SET size_bytes = $1 WHERE id = $2", size, key)?;
+        return Result<int64>.Ok(size);
+    };
+
+    /// @brief Deletes staged uploads that store or store_with began at least older_than_seconds ago and never
+    /// published or deleted, with their chunks, and returns how many it deleted. Run it from a periodic job with
+    /// an age well above the server's request deadline: a younger staged upload may still be in progress, and
+    /// one reclaimed while in progress fails to publish.
+    .NoDiscard
+    export const reclaim = func(pool: sql.Pool, older_than_seconds: int64) -> Result<int64> {
+        if (older_than_seconds < 0) {
+            return Result<int64>.Err(errors.custom("uploads.invalid", "expected a nonnegative age"));
+        }
+        last cutoff = (epoch_seconds()?) - older_than_seconds;
+        return sql.in_transaction<int64>(pool, new func(transaction: sql.Transaction) -> Result<int64> {
+            last _ = transaction.execute("DELETE FROM neura_upload_chunks WHERE upload_id IN (SELECT id FROM "
+                + "neura_uploads WHERE staged = TRUE AND staged_at <= $1)", cutoff)?;
+            return transaction.execute("DELETE FROM neura_uploads WHERE staged = TRUE AND staged_at <= $1", cutoff);
+        });
+    };
+
+    /// @brief Returns a streamed binary response, or a SQL NotFound error for a missing or still staged upload.
+    /// Reads one chunk at a time and waits for the writer before reading the next chunk.
+    .NoDiscard
+    export const download = func(pool: sql.Pool, key: string) -> Result<app.Response> {
+        last metadata = pool.query_one("SELECT size_bytes FROM neura_uploads WHERE id = $1 AND staged = FALSE",
+            key)?;
+        last size = metadata.int64("size_bytes")?;
+        last headers: List<(string, string)> = new;
+        headers.append(("Content-Type", "application/octet-stream"));
+        headers.append(("Content-Disposition", "attachment"));
+        headers.append(("X-Content-Type-Options", "nosniff"));
+        headers.append(("Cache-Control", "private, no-store"));
+        return Result<app.Response>.Ok(app.stream(200, headers, new func(writer: app.BodyWriter) -> Result<Unit> {
+            let sent: int64 = 0;
+            while (sent < size) {
+                last row = pool.query_one("SELECT data FROM neura_upload_chunks "
+                    + "WHERE upload_id = $1 AND offset_bytes = $2", key, sent)?;
+                last block = row.bytes("data")?;
+                last count = block.length as int64;
+                if (count == 0 || count > size - sent) {
+                    return Result<Unit>.Err(errors.custom("uploads.corrupt", "invalid stored chunk length"));
+                }
+                writer.write(block)?;
+                sent += count;
+            }
+            return Result<Unit>.Ok(Unit.Value);
+        }));
+    };
+
+    /// @brief Reads the body into chunks that commit one by one under the staging ID, then moves them to the key.
+    const stage_and_publish = func(pool: sql.Pool, key: string, staging: string, body: app.BodyReader, limit: int64,
+        publish: func(sql.Transaction, int64) -> Result<Unit>) -> Result<int64> {
+        let size: int64 = 0;
+        let block = body.read(16384)?;
+        while (block.length > 0) {
+            last count = block.length as int64;
+            if (count > limit - size) {
+                return Result<int64>.Err(too_large());
+            }
+            last _ = pool.execute("INSERT INTO neura_upload_chunks(upload_id, offset_bytes, data) VALUES ($1, $2, $3)",
+                staging, size, sql.bytes_value(block))?;
+            size += count;
+            block = body.read(16384)?;
+        }
+        return sql.in_transaction<int64>(pool, new func(transaction: sql.Transaction) -> Result<int64> {
+            // A concurrent upload of the same key that published first makes this insert fail.
+            last _ = transaction.execute("INSERT INTO neura_uploads(id, size_bytes) VALUES ($1, $2)", key, size)?;
+            last _ = transaction.execute("UPDATE neura_upload_chunks SET upload_id = $1 WHERE upload_id = $2",
+                key, staging)?;
+            last removed = transaction.execute("DELETE FROM neura_uploads WHERE id = $1 AND staged = TRUE", staging)?;
+            if (removed != 1) {
+                return Result<int64>.Err(errors.custom("uploads.reclaimed",
+                    "the staged upload was reclaimed before it was published"));
+            }
+            publish(transaction, size)?;
+            return Result<int64>.Ok(size);
+        });
+    };
+
+    /// @brief Deletes a staged row and its chunks.
+    const discard = func(pool: sql.Pool, staging: string) -> Result<Unit> {
+        return sql.in_transaction<Unit>(pool, new func(transaction: sql.Transaction) -> Result<Unit> {
+            last _ = transaction.execute("DELETE FROM neura_upload_chunks WHERE upload_id = $1", staging)?;
+            last _ = transaction.execute("DELETE FROM neura_uploads WHERE id = $1 AND staged = TRUE", staging)?;
+            return Result<Unit>.Ok(Unit.Value);
+        });
+    };
+
+    /// @brief The error for a body larger than the caller's limit.
+    const too_large = func -> errors.Error => errors.custom("uploads.too_large", "upload exceeds its size limit");
+
+    /// @brief The current wall-clock time in whole seconds since the Unix epoch.
+    const epoch_seconds = func -> Result<int64> {
+        last clock: clocks.SystemClock = new;
+        return Result<int64>.Ok((clock.now()?).epoch_seconds);
+    };
+);

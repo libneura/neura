@@ -1,0 +1,118 @@
+import Std.Program as program;
+import Std.Ui as ui;
+import Std.Ui.Routing as routing;
+import Std.Web as web;
+import * from Std.Core.Result;
+import { Optional } from Std.Core.Optional;
+import { FrozenList } from Std.Collections.Frozen;
+import { Part } from Contracts.Parts;
+import Server.Main as PartsApi;
+
+const Page = enum (Home, Parts, Part { id: int64 });
+
+.Route
+const Pages = table<Page, string> (
+    Page.Home => "/",
+    Page.Parts => "/parts",
+    Page.Part => "/parts/{id}",
+);
+
+.Scoped
+const Styles = css {
+    .inventory { max-width: 40rem; margin: 3rem auto; font-family: system-ui, sans-serif; }
+    .inventory li { margin-block: 1rem; }
+    .low { color: #9a4400; font-weight: bold; }
+};
+
+.Component
+const PartList = func() -> ui.View {
+    last parts = ui.use_query(PartsApi.inventory);
+    last restock = ui.use_action(PartsApi.restock);
+    let list = html() {
+        @match (parts.state.get()) {
+            ui.RemoteState.Ready(items) => {
+                <ul>
+                    @for (const part in items; key: part.id) {
+                        <li class:Styles.low={part.quantity < 5}>
+                            <a href={Page.Part { id: part.id }}>{part.code}</a>
+                            <span>{part.quantity} in stock</span>
+                            <button type="button" on:click={restock.handler(part.id, 12)}>Add 12</button>
+                        </li>
+                    } @empty { <li>No parts.</li> }
+                </ul>
+            },
+            ui.RemoteState.Loading => { <p role="status">Loading</p> },
+            ui.RemoteState.Failed(_) => { <p role="alert">The parts could not be loaded.</p> },
+        }
+        @match (restock.state.get()) {
+            ui.RemoteState.Failed(_) => { <p role="alert">Could not restock. Staff access is required.</p> },
+            _ => {},
+        }
+    };
+    return list();
+};
+
+const lookup = func(items: FrozenList<Part>, id: int64) -> Part? {
+    for (const part in items) {
+        if (part.id == id) {
+            return part;
+        }
+    }
+    return nil;
+};
+
+.Component
+const PartDetail = func(id: int64) -> ui.View {
+    last parts = ui.use_query(PartsApi.inventory);
+    let detail = html() {
+        <a href={Page.Parts}>All parts</a>
+        @match (parts.state.get()) {
+            ui.RemoteState.Ready(items) => {
+                @match (lookup(items, id)) {
+                    Optional.Some(part) => {
+                        <h2>{part.code}</h2>
+                        <p>{part.quantity} in stock</p>
+                        @match (part.note) { nil => {}, Optional.Some(note) => { <p>{note}</p> }, }
+                    },
+                    nil => { <p>No such part.</p> },
+                }
+            },
+            ui.RemoteState.Loading => { <p role="status">Loading</p> },
+            ui.RemoteState.Failed(_) => { <p role="alert">The part could not be loaded.</p> },
+        }
+    };
+    return detail();
+};
+
+.Component
+const App = func() -> ui.View {
+    last router = new routing.Router<Page>();
+    let screen = html() {
+        <main class={Styles.inventory}>
+            <h1>Stock</h1>
+            @match (router.page.get()) {
+                Page.Home => { <a href={Page.Parts}>Browse parts</a> },
+                Page.Parts => { <PartList /> },
+                Page.Part { id } => { <PartDetail id={id} /> },
+                nil => { <p>No such page.</p> },
+            }
+        </main>
+    };
+    return screen();
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (tasks) {
+            match (web.mount("#app", App, tasks)) {
+                Result.Ok(root) => {
+                    root.run();
+                },
+                Result.Err(_) => {
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

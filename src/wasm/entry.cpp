@@ -161,6 +161,7 @@ std::vector<BrowserService> browser_services() {
         {sleep, true, false},
         {v2(sleep), true, true},
         {signature("neura.entropy.fill", {int32()}, byte_list())},
+        {signature("neura.bridge.call", {text(), byte_list()}, byte_list()), true, true},
         {ui("neura.ui.root.open", {text()}, int64())},
         {ui("neura.ui.root.close", {int64()}, void_type())},
         {ui("neura.ui.template", {int64(), text()}, int64())},
@@ -189,7 +190,7 @@ std::vector<BrowserService> browser_services() {
 // answers error 14. Its error type must still be uint32.
 bool denied_everywhere(std::string_view name) {
     static const std::set<std::string_view> names{
-        "neura.console.read", "neura.env.get", "neura.bridge.call"};
+        "neura.console.read", "neura.env.get"};
     static constexpr std::array<std::string_view, 7> groups{
         "neura.fs.", "neura.net.", "neura.ffi.", "neura.sql.", "neura.app.", "neura.desktop.", "neura.http.server."};
     if (names.contains(name)) return true;
@@ -293,6 +294,10 @@ public:
         execution_ = std::make_unique<Execution>(image_, args, limits);
     }
 
+    auto reachable() { return execution_->inspect_reachable(); }
+
+    void resume(std::string_view bytes) { execution_->resume_ui(bytes); }
+
     const Report* advance(std::uint32_t budget) {
         if (is_host_request()) throw std::logic_error("the host request must be answered before advancing");
         event_ = execution_->advance_slice(budget);
@@ -324,7 +329,9 @@ public:
     bool has_proof() const { return cache_.proofs_pending(); }
     std::pair<std::uint32_t, std::uint32_t> last_proof() const { return cache_.last_idle_proof(); }
     const std::string& tier_statistics() {
-        statistics_ = describe(cache_.statistics());
+        auto counters = cache_.statistics();
+        execution_->read_tier_counts(counters);
+        statistics_ = describe(counters);
         return statistics_;
     }
 
@@ -463,6 +470,25 @@ extern "C" const Report* neura_wasm_advance(Runner* runner, std::uint32_t budget
 } catch (const std::exception& error) {
     report_error(error);
     return nullptr;
+}
+
+extern "C" bool neura_wasm_reachable(Runner* runner, std::uint64_t* counts) try {
+    const auto result = runner->reachable();
+    counts[0] = result.handles;
+    counts[1] = result.cells;
+    counts[2] = result.text_bytes;
+    return true;
+} catch (const std::exception& failure) {
+    report_error(failure);
+    return false;
+}
+
+extern "C" bool neura_wasm_resume(Runner* runner, const char* data, std::size_t size) try {
+    runner->resume({data, size});
+    return true;
+} catch (const std::exception& failure) {
+    report_error(failure);
+    return false;
 }
 
 extern "C" bool neura_wasm_respond(Runner* runner, const char* reply, std::size_t size) try {

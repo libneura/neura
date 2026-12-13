@@ -27,7 +27,15 @@ A text hole accepts a string, an integer in decimal, a `float32` or `float64` fo
 
 `on:event={handler}` binds a function of the event's record type. `prop:name={value}` sets a supported DOM property, and `var:--name={value}` takes a `ui.CssValue`. Dynamic URL attributes take a `ui.Url`, constructed with `ui.url(text)`. Static URLs accept relative references and the schemes `https`, `http`, `mailto`, and `tel`.
 
-A static `src` of `img`, `source`, `video`, `audio` or `track`, a `poster` of `video`, each URL of a `srcset` of `img` or `source`, or an `href` of an SVG `<use>`, that names a local file is copied into the build output under its digest, and the template refers to the copy ([Stylesheets](Stylesheets#imports-and-assets)). Each `srcset` URL follows the rule of static URLs, without `mailto` and `tel`. A class name from a CSS module is `Styles.class_name("row")` ([Stylesheets](Stylesheets#modules)).
+A static `src` of `img`, `source`, `video`, `audio` or `track`, a `poster` of `video`, each URL of a `srcset` of `img` or `source`, or an `href` of an SVG `<use>`, that names a local file is copied into the build output under its digest, and the template refers to the copy ([Stylesheets](Stylesheets#imports-and-assets)). Each `srcset` URL follows the rule of static URLs, without `mailto` and `tel`. A class name from a CSS module is `Styles.row` ([Stylesheets](Stylesheets#modules)).
+
+## Components and bindings
+
+Start a [component](StateAndComponents#signals-and-component-functions) element with a capital letter. An attribute gives the argument with the same name. A parameter with a default can be omitted. The element's content supplies the `children` parameter of type `ui.View`. Give another view parameter such as `header` its content in a direct child `<slot:header>...</slot:header>`.
+
+`on:click(capture, once)={save}` listens during capture and handles only the first click. Other options are `passive`, `prevent_default` and `stop_propagation`. Use each supported option once. A passive listener cannot prevent the default. Run `neura check --fix` to update old dot modifiers.
+
+`class:active={selected}` adds the class while the condition is true and preserves other classes. For a [scoped stylesheet](Stylesheets#modules), write `class:Styles.low={count < 5}`. A two-way binding reads a writable signal for its property and writes the edited value back. Use `bind:value` with a string signal on an input, textarea or select and `bind:checked` with a Boolean signal on an input. The binding supplies its own listener for `input` or `change` respectively.
 
 ## Rendering has no effects
 
@@ -53,7 +61,7 @@ let summary = html(counts: int32[], reset: func(ui.ClickEvent) -> void) {
 
 A view keeps every handler bound in it, so a factory's retention summary says that a parameter reaching an `on:` hole is retained by the view it returns. A function value that captures a local and is passed for such a parameter therefore escapes with the view, and is written `new func`, as for any escaping function value.
 
-Holes evaluate once in document order, with an element's attributes evaluated before its children. `@if` evaluates conditions in order and renders the first matching branch. `@for` evaluates its source once, then evaluates the key before the body on each iteration. An array supplies items in index order. A key is a string or a fixed-width integer.
+Holes initially evaluate in document order, with an element's attributes evaluated before its children. `@if` evaluates conditions in order and renders the first matching branch. `@for` evaluates its source once, then evaluates the key before the body on each iteration. An array supplies items in index order. A key is a string or a fixed-width integer. An optional `@empty` branch after the loop runs for an empty input. An `@match` uses the patterns and exhaustiveness checks of an ordinary match. On a signal update, the dependent holes or control heads evaluate again.
 
 <!-- example: check -->
 ```neura
@@ -62,7 +70,7 @@ let shelf = html(counts: int32[], show: bool) {
         <ul>
             @for (const count in counts; key: count) {
                 <li>{count}</li>
-            }
+            } @empty { <li>No counts</li> }
         </ul>
     } @else {
         <p>Hidden</p>

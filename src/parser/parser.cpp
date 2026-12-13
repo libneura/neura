@@ -5,6 +5,8 @@
 #include "lexer/modifier_words.hpp"
 #include "lexer/reserved_words.hpp"
 #include "html_template.hpp"
+#include "island_positions.hpp"
+#include "lexer/island.hpp"
 #include "nesting.hpp"
 
 #include <algorithm>
@@ -55,6 +57,18 @@ public:
         } catch (const Diagnostic& error) {
             throw stray_hash(error);
         }
+    }
+
+    MatchArm template_pattern(std::vector<Diagnostic>* retired) {
+        MatchArm arm{};
+        auto pattern = std::make_shared<PatternSyntax>(whole_pattern());
+        if (match("if")) arm.guard = expression();
+        if (!at_end()) expected("'=>' after the pattern");
+        flatten_arm(arm, *pattern);
+        arm.pattern = std::move(pattern);
+        keep_retired(retired);
+        raise_recorded();
+        return arm;
     }
 
     bool outermost() const { return parsing_.outermost(); }
@@ -285,7 +299,8 @@ private:
         const auto& token = tokens_[cursor_ - 1];
         const auto& previous = token.span;
         Span after{previous.file, previous.line, previous.column, previous.offset + previous.length, 0};
-        const bool island = token.kind == TokenKind::HtmlIsland || token.kind == TokenKind::CssIsland;
+        const bool island = token.kind == TokenKind::HtmlIsland || token.kind == TokenKind::CssIsland ||
+                            token.kind == TokenKind::SqlIsland;
         if (island) ++after.column;
         // Columns count code points, and lines end as the lexer ends them.
         const std::string_view text = tokens_[cursor_ - 1].text;
@@ -306,6 +321,7 @@ private:
     std::string found_text(const Token& token) const {
         if (token.kind == TokenKind::HtmlIsland) return "found an HTML body";
         if (token.kind == TokenKind::CssIsland) return "found a CSS body";
+        if (token.kind == TokenKind::SqlIsland) return "found an SQL body";
         return token.kind == TokenKind::End ? "found the end of the file" : "found '" + token.text + "'";
     }
 
@@ -1795,7 +1811,9 @@ private:
             throw error;
         }
         if (let_initializer && !at("let") && !at("const")) expected("'let' or 'const' in an 'if' initializer");
-        auto result = declaration(owner);
+        auto result = declaration(owner, std::ranges::any_of(tags, [](const TagSyntax& tag) {
+            return tag.name == "Scoped";
+        }));
         if (result.name == "_") {
             throw Diagnostic(tags_span, "tags cannot apply to '_'").with_code("E0909")
                 .label("these tags apply to nothing")
@@ -2511,7 +2529,7 @@ private:
         record(error);
     }
 
-    Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt) {
+    Declaration declaration(std::optional<Declaration::Kind> owner = std::nullopt, bool scoped = false) {
         const nesting::Level level(current().span);
         const auto start = cursor_;
         if (at_import_statement()) return import_statement();
@@ -2945,7 +2963,17 @@ private:
             } else if (result.constant && !result.last && block_depth_ == 0 &&
                        (!owner || *owner == Declaration::Kind::Module) && at_stylesheet()) {
                 const auto initializer = cursor_;
-                result.initializer = stylesheet(initializer);
+                if (next_is(1, ".") && next_keyword(2, "module")) {
+                    auto where = tokens_[start].span;
+                    where.length = 0;
+                    std::vector<DiagnosticEdit> edits{{tokens_[cursor_ + 1].span, ""}, {tokens_[cursor_ + 2].span, ""}};
+                    if (!scoped) edits.push_back({where, ".Scoped "});
+                    record(Diagnostic(through(initializer, tokens_[cursor_ + 2]), "'css.module' is retired")
+                        .with_code("E1019").label("tag the stylesheet declaration with '.Scoped'")
+                        .suggest("write '.Scoped' before the declaration and 'css' here",
+                                 std::move(edits), Applicability::MachineApplicable));
+                }
+                result.initializer = stylesheet(initializer, true, scoped);
                 if (at("(") || at("[") || at(".") || at("as") || at("is") || at("?") || precedence() != 0)
                     throw misplaced_stylesheet(span_from(initializer));
             } else if (at_law_initializer()) {
@@ -5584,6 +5612,22 @@ private:
             std::vector<std::string> labels;
             std::vector<Span> label_spans;
             auto operands = argument_list(labels, label_spans);
+            if (current().kind == TokenKind::SqlIsland && result.kind == Expr::Kind::Name && result.text == "sql") {
+                const auto& token = advance();
+                auto query = make_expression(Expr::Kind::SqlIsland, span_from(start));
+                query.open = open;
+                query.type_arguments = std::move(arguments);
+                query.labels = std::move(labels);
+                query.label_spans = std::move(label_spans);
+                query.operands = std::move(operands);
+                sql_body(token, query);
+                if (!query.labels.empty()) {
+                    query.labels.resize(query.operands.size());
+                    query.label_spans.resize(query.operands.size());
+                }
+                result = std::move(query);
+                continue;
+            }
             auto call = make_expression(Expr::Kind::Call, span_from(start));
             call.open = open;
             call.type_arguments = std::move(arguments);
@@ -5601,6 +5645,40 @@ private:
             }
             result = std::move(call);
         }
+    }
+
+    void sql_body(const Token& token, Expr& query) {
+        auto syntax = std::make_shared<SqlSyntax>();
+        syntax->body = token;
+        auto origin = token.span;
+        ++origin.offset;
+        ++origin.column;
+        const auto& body = token.text;
+        const IslandPositions positions(body, origin);
+        std::size_t copied = 0;
+        for (std::size_t i = 0; i < body.size();) {
+            const auto next = island::skip_sql(body, i);
+            if (next != i) {
+                i = next;
+                continue;
+            }
+            if (body[i] != '{') {
+                ++i;
+                continue;
+            }
+            const auto end = island::close_neura(body, i, '}');
+            if (!end) throw Diagnostic(positions.span(i, i + 1), "unterminated SQL hole").with_code("E1045");
+            auto tokens = positions.neura_tokens(body, i + 1, *end);
+            Parser nested(tokens, false, tag_sigils_);
+            nested.fragment_ = true;
+            query.operands.push_back(nested.template_expression());
+            syntax->holes.push_back(positions.span(i, *end + 1));
+            syntax->statement.append(body, copied, i - copied);
+            syntax->statement += "$" + std::to_string(syntax->holes.size());
+            copied = i = *end + 1;
+        }
+        syntax->statement.append(body, copied);
+        query.sql_island = std::move(syntax);
     }
 
     bool contextual_at(std::size_t offset, std::string_view word) const {
@@ -5705,13 +5783,14 @@ private:
 
     Diagnostic malformed_stylesheet(std::size_t start, std::string reason) const {
         return Diagnostic(through(start, current()), "malformed css declaration").with_code("E0252")
-            .label(std::move(reason)).help("write 'css { ... }' or 'css.module { ... }'");
+            .label(std::move(reason)).help("write 'css { ... }' and tag a scoped stylesheet with '.Scoped'");
     }
 
-    Expr stylesheet(std::size_t start, bool validate_body = true) {
+    Expr stylesheet(std::size_t start, bool validate_body = true, bool scoped = false) {
         advance(); // css
-        const bool module = match(".");
-        if (module && !match("module")) throw malformed_stylesheet(start, "only '.module' can follow 'css'");
+        const bool legacy = match(".");
+        if (legacy && !match("module")) throw malformed_stylesheet(start, "expected a stylesheet after 'css'");
+        const bool module = scoped || legacy;
         if (current().kind != TokenKind::CssIsland && !at_contextual("from"))
             throw malformed_stylesheet(start, "expected a body or 'from'");
         auto source = at_contextual("from") ? form_path() : advance();
@@ -6282,6 +6361,11 @@ ParsedFile parse_recovering(const std::vector<Token>& tokens, std::vector<Diagno
 Expr parse_template_expression(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
                                std::vector<Diagnostic>* retired) {
     return Parser(tokens, true, tag_sigils).template_expression(retired);
+}
+
+MatchArm parse_template_pattern(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
+                                std::vector<Diagnostic>* retired) {
+    return Parser(tokens, true, tag_sigils).template_pattern(retired);
 }
 
 TemplateForHead parse_template_for_head(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,

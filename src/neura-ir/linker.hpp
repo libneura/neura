@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ir.hpp"
+#include "endpoints.hpp"
 
 #include <map>
 #include <span>
@@ -13,6 +14,7 @@ inline constexpr std::string_view stable_closure_prefix = "$closure@";
 
 struct LinkedImports {
     IrProgram program;
+    ApplicationOptions application{};
     std::map<std::pair<std::string, std::string>, SymbolId> modules;
     // Available top-level module selectors for spelling a transitive schema
     // type in an ordinary-source expansion. Not serialized.
@@ -31,5 +33,9 @@ SymbolId legacy_overload_group(std::string_view name);
 // Remove proof-only declarations and keep the order of executable symbols.
 // Remap any entry points the caller selected before erasure.
 void erase_laws(IrProgram& program, std::span<SymbolId> entries = {});
+
+// Rewrite every executable reference after filtering declarations. A
+// no_symbol in the dense mapping marks a declaration to discard.
+void retain_symbols(IrProgram& program, const std::vector<SymbolId>& mapping);
 
 } // namespace neura

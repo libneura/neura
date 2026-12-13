@@ -1654,6 +1654,21 @@ FunctionOrigin Converter::entry_point() const {
             .with_code("E0803");
     }
     if (candidates.size() > 1) {
+        // A server or desktop build adds the endpoint dispatcher as its entry
+        // point (FullStack.md); its span is the first .Endpoint tag.
+        const auto generated = std::ranges::find_if(candidates, [&](SymbolId id) {
+            return symbol(symbol(id).owner).name == "$endpoint_adapter";
+        });
+        if (generated != candidates.end()) {
+            const auto own = *std::ranges::find_if(candidates, [&](SymbolId id) { return id != *generated; });
+            throw Diagnostic(symbol(own).span, "the program has more than one entry point")
+                .with_code("E0804")
+                .label("this main is a second entry point")
+                .label(symbol(*generated).span, "the build generates the endpoint dispatcher as the entry point here")
+                .note("a server or desktop build with endpoints runs the generated dispatcher's main")
+                .help("remove ':Program.Entry' and main from '" + symbol(symbol(own).owner).name +
+                      "', or build it as a separate target");
+        }
         throw Diagnostic(symbol(candidates[1]).span, "the program has more than one entry point").with_code("E0804");
     }
     const auto main = candidates.front();
@@ -2969,9 +2984,11 @@ void FunctionCompiler::statement(const IrNode& node) {
         const auto depth = enter_scope(
             std::ranges::any_of(node.body, [&](const auto& item) { return needs_region(item); }), &node, node.span);
         const auto nothing = c_.scalar(nvr::TypeKind::Void);
+        std::vector<Operand> budget;
+        if (!node.operands.empty()) budget.push_back(expression(node.operands.front()));
         if (node.symbol != no_symbol) {
             // The scope's identity, for its handle.
-            const auto identity = scheduler(nvr::SchedulerOp::ScopeEnter, 0, {},
+            const auto identity = scheduler(nvr::SchedulerOp::ScopeEnter, 0, std::move(budget),
                                             c_.scalar(nvr::TypeKind::Unsigned, 64), node.span);
             auto it = slots_.find(node.symbol);
             if (it == slots_.end()) {
@@ -2979,7 +2996,7 @@ void FunctionCompiler::statement(const IrNode& node) {
             }
             assign(it->second, identity);
         } else {
-            scheduler(nvr::SchedulerOp::ScopeEnter, 0, {}, nothing, node.span);
+            scheduler(nvr::SchedulerOp::ScopeEnter, 0, std::move(budget), nothing, node.span);
         }
         region(node.body);
         end_scope(depth, node.span);
@@ -4975,12 +4992,21 @@ void FunctionCompiler::field_initializers(SymbolId cls) {
 
 void FunctionCompiler::compile_function() {
     const auto& function = c_.symbol(origin_.symbol);
-    function_.max_steps = call_step_limit(c_.program(), origin_.symbol);
     if (!function.generics.empty()) {
         throw Diagnostic(function.span, "generic function '" + function.name +
                                             "' is not supported: IRtoNeuronConversion does not specialize generics")
             .with_code("E0801");
     }
+    // An endpoint's .MaxSteps is enforced by the budgeted task scope that
+    // lowering put around its application call (docs/lang/FullStack.md), not
+    // per call: its tasks are charged too, and the image keeps its tiers.
+    const auto budgeted_endpoint = has_tag(function, TagId::Endpoint) &&
+        std::ranges::any_of(c_.program().bodies, [&](const IrBody& body) {
+            return body.owner == origin_.symbol && std::ranges::any_of(body.instructions, [](const IrNode& node) {
+                       return node.op == IrOp::TaskScope && !node.operands.empty();
+                   });
+        });
+    function_.max_steps = budgeted_endpoint ? 0 : call_step_limit(c_.program(), origin_.symbol);
     const auto owner = function.owner;
     if (owner != no_symbol && (c_.symbol(owner).kind == SymbolKind::Class ||
                                c_.symbol(owner).kind == SymbolKind::Interface)) {

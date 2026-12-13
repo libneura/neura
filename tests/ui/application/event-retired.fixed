@@ -1,0 +1,4 @@
+import Std.Ui as ui;
+let button = html(click: func(ui.ClickEvent) -> void) {
+    <button on:click(prevent_default, stop_propagation)={click}>Go</button>
+};

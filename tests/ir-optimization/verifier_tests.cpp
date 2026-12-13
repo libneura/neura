@@ -368,10 +368,15 @@ NEURA_TEST(verifier, rejects_spawn_whose_type_is_not_uint64) {
 }
 
 NEURA_TEST(verifier, rejects_malformed_task_scopes) {
-    expect_issue(environment, task_fixture, "task scope expects 0 operand(s)", [](IrProgram& program) {
+    expect_issue(environment, task_fixture, "a task scope budget must be a uint64 constant", [](IrProgram& program) {
         auto& scope = first(body_of(program, "Main.main"), IrOp::TaskScope);
         scope.operands.push_back(IrNode{IrOp::Boolean, type_named(TypeKind::Bool, "bool"), scope.span, no_symbol,
                                         "true", {}, {}, {}, {}});
+    });
+    expect_issue(environment, task_fixture, "budgeted task scope expects 1 operand(s)", [](IrProgram& program) {
+        auto& scope = first(body_of(program, "Main.main"), IrOp::TaskScope);
+        scope.operands.assign(2, IrNode{IrOp::Integer, type_named(TypeKind::Integer, "uint64"), scope.span,
+                                       no_symbol, "100", {}, {}, {}, {}});
     });
     expect_issue(environment, task_fixture, "a task scope has an else region", [](IrProgram& program) {
         auto& scope = first(body_of(program, "Main.main"), IrOp::TaskScope);

@@ -551,7 +551,7 @@ export let Main = module : program.Entry (
             self.assertNotEqual(result.returncode, 0)
             # 0.3.0 released 1.0 to 1.15 (docs/NirFormat.md, Released versions).
             self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.15, 1.24, '
-                          f'1.{nir_minor("nir_modules_minor")} and 1.{newest}',
+                          f'1.{nir_minor("nir_modules_minor")}, 1.{nir_minor("nir_comptime_minor")} and 1.{newest}',
                           result.stderr)
 
     def test_images_from_source_and_through_nir_are_the_same(self):

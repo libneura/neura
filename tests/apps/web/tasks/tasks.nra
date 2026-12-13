@@ -18,8 +18,8 @@ let shell_view = html(count: int32, on_add: func(ui.ClickEvent) -> void, status:
                       go_home: func(ui.ClickEvent) -> void, other: ui.Url, go_other: func(ui.ClickEvent) -> void,
                       page: ui.View) {
     <nav>
-        <a id="home" href={home} on:click.prevent_default={go_home}>Home</a>
-        <a id="other" href={other} on:click.prevent_default={go_other}>Other</a>
+        <a id="home" href={home} on:click(prevent_default)={go_home}>Home</a>
+        <a id="other" href={other} on:click(prevent_default)={go_other}>Other</a>
     </nav>
     <p><span id="count">{count}</span> <button type="button" id="add" on:click={on_add}>Add one</button></p>
     {status}

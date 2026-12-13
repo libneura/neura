@@ -16,6 +16,8 @@ export let HttpServer = module (
     export const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief A configuration lookup: found flag and value, or an unsigned host error code.
     export const ConfigOutcome = enum (Ok((bool, string)), Error(uint32));
+    /// @brief Session calls never return the cookie or a configured credential.
+    export const SessionOutcome = enum (Ok(string), Error(uint32));
 
     /// @brief The request the host assigned to this execution. A second call fails with InvalidInput.
     export let next_request = func() -> RequestOutcome host("neura.http.server.next", 1);
@@ -32,6 +34,10 @@ export let HttpServer = module (
     export let close_body = func() -> DoneOutcome host("neura.http.server.body.close", 1);
     /// @brief The host configuration value of `key`.
     export let config = func(key: string) -> ConfigOutcome host("neura.app.config", 1);
+    /// @brief Validate (1), log in (2), renew (3) or log out (4) for the assigned request.
+    export let session = func(operation: uint32, policy: string, identity: string) -> SessionOutcome
+        host("neura.app.session", 1);
+
     /// @brief Writes one JSON log record through the host: level 0 trace through 4 error, a message, and
     /// named fields.
     export let log = func(level: uint32, message: string, fields: List<string>) -> DoneOutcome

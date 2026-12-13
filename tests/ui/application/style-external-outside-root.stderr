@@ -1,8 +1,8 @@
 error[E1011]: template or stylesheet file cannot be used
- --> $DIR/style-external-outside-root.nra:1:30
+ --> $DIR/style-external-outside-root.nra:1:31
   |
-1 | const Page = css.module from "../outside.css";
-  |                              ^^^^^^^^^^^^^^^^ this path leaves the source root
+1 | .Scoped const Page = css from "../outside.css";
+  |                               ^^^^^^^^^^^^^^^^ this path leaves the source root
   |
   = note: allowed source root: $DIR/
 

@@ -1,7 +1,7 @@
 error[E0244]: malformed template tag
  --> $DIR/template-uppercase-tag.nra:1:21
   |
-1 | let view = html() { <DIV></DIV> };
+1 | let view = html() { <dIV></dIV> };
   |                     ^^^^^ write the element name in lowercase
 
 For more information about this error, try `neura explain E0244`.

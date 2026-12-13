@@ -17,51 +17,51 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Frozen** · [`export const FrozenList = class<T> implements Iterable<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L15)
+- **Frozen** · [`export const FrozenList = class<T> implements Iterable<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L22)
   An ordered list of deeply immutable elements in storage that no other code holds. Indexes are zero-based `int` positions; an index out of range traps as a list index does. Tagged `.Immutable`, `.NoDiscard`.
-- **Frozen.FrozenList** · [`export const length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L34)
-  Returns the number of elements.
-- **Frozen.FrozenList** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L37)
+- **Frozen.FrozenList** · [`export const length = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L62)
+  Returns the number of elements. Tagged `.Pure`.
+- **Frozen.FrozenList** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L65)
   Returns true when there are no elements.
-- **Frozen.FrozenList** · [`export const get = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L40)
-  Returns the element at zero-based `index`. An index out of range traps as a list index does.
-- **Frozen.FrozenList** · [`export const first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L43)
+- **Frozen.FrozenList** · [`export const get = func(index: int) -> T`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L69)
+  Returns the element at zero-based `index`. An index out of range traps as a list index does. Tagged `.Pure`.
+- **Frozen.FrozenList** · [`export const first_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L72)
   Returns the first element as `Some`, or `None` when empty.
-- **Frozen.FrozenList** · [`export const last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L51)
+- **Frozen.FrozenList** · [`export const last_or_none = func -> T?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L80)
   Returns the last element as `Some`, or `None` when empty.
-- **Frozen.FrozenList** · [`export const contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L59)
+- **Frozen.FrozenList** · [`export const contains = func(value: T) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L88)
   Tests membership with `value.equals(element)`.
-- **Frozen.FrozenList** · [`export const index_of = func(value: T) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L62)
+- **Frozen.FrozenList** · [`export const index_of = func(value: T) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L91)
   Returns the lowest index of an element equal to `value` by `.equals()`, or -1 when absent.
-- **Frozen.FrozenList** · [`export const for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L75)
+- **Frozen.FrozenList** · [`export const for_each = func(action: func(T) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L104)
   Calls `action` once for each element in index order. `action` is not retained.
-- **Frozen.FrozenList** · [`export const slice = func(start: int, end: int) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L86)
+- **Frozen.FrozenList** · [`export const slice = func(start: int, end: int) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L115)
   A new FrozenList with the elements from `start` inclusive to `end` exclusive. Traps with "invalid argument: range" unless 0 <= start <= end <= length().
-- **Frozen.FrozenList** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L100)
+- **Frozen.FrozenList** · [`export const to_list = func -> List<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L129)
   A fresh built-in list with the elements in order; changing it changes nothing here.
-- **Frozen.FrozenList** · [`export const appended = func(value: T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L112)
+- **Frozen.FrozenList** · [`export const appended = func(value: T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L141)
   A new FrozenList with `value` after the last element. This list is unchanged.
-- **Frozen.FrozenList** · [`export const replaced = func(index: int, value: T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L119)
+- **Frozen.FrozenList** · [`export const replaced = func(index: int, value: T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L148)
   A new FrozenList with `value` at `index`. An index out of range traps as a list index does.
-- **Frozen.FrozenList** · [`export const removed = func(index: int) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L126)
+- **Frozen.FrozenList** · [`export const removed = func(index: int) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L153)
   A new FrozenList without the element at `index`. An index out of range traps as a list index does.
-- **Frozen.FrozenList** · [`export const concat = func(other: FrozenList<T>) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L133)
+- **Frozen.FrozenList** · [`export const concat = func(other: FrozenList<T>) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L160)
   A new FrozenList with this list's elements followed by `other`'s.
-- **Frozen.FrozenList** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L145)
+- **Frozen.FrozenList** · [`export const iterator = func -> Iterator<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L172)
   Returns an iterator over the elements in index order.
-- **Frozen.FrozenList** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L149)
+- **Frozen.FrozenList** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L176)
   Another FrozenList of the same element type with equal elements (`.equals()`) at each index. `==` calls this; `===` compares the references.
-- **Frozen.FrozenList** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L168)
+- **Frozen.FrozenList** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L195)
   Folds the element hashes in index order, as a built-in list's `hash_code` does.
-- **Frozen.FrozenList** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L171)
+- **Frozen.FrozenList** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L198)
   `[a, b, c]`.
-- **Frozen** · [`export let copy_of = func<T>(source: T[]) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L205)
+- **Frozen** · [`export let copy_of = func<T>(source: T[]) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L232)
   Copies the elements of `source` into a new FrozenList.
-- **Frozen** · [`export let copy_of_list = func<T>(source: List<T>) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L217)
-  Copies the elements of the list `source` into a new FrozenList; later changes to `source` are not seen.
-- **Frozen** · [`export let empty = func<T>() -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L220)
+- **Frozen** · [`export let copy_of_list = func<T>(source: List<T>) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L245)
+  Copies the elements of the list `source` into a new FrozenList; later changes to `source` are not seen. Tagged `.Pure`.
+- **Frozen** · [`export let empty = func<T>() -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L248)
   Returns a FrozenList with no elements.
-- **Frozen** · [`export let of = func<T>(items: ...T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L226)
+- **Frozen** · [`export let of = func<T>(items: ...T) -> FrozenList<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/frozen.nra#L254)
   Returns a FrozenList of the arguments in order.
 <!-- END SOURCE API -->
 

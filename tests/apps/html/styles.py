@@ -51,13 +51,13 @@ const First = css {
     .icon { mask: url(data:image/gif;base64,R0lGOD==); filter: url(#glow); }
 };
 
-const Local = css.module {
+.Scoped const Local = css {
     .row { animation: fade 1s; }
     :global(.dark) .row { color: white; }
     @keyframes fade { from { opacity: 0; } }
 };
 
-const File = css.module from "./parts.module.css";
+.Scoped const File = css from "./parts.module.css";
 
 const Again = css {
     @import "imports/base.css";
@@ -91,13 +91,13 @@ let App = module:program.Entry (
     };
 );
 
-const Later = css.module { .late { color: blue; } };
+.Scoped const Later = css { .late { color: blue; } };
 """
 
 THEME = """\
 export let Theme = module (
     export const Sheet = css { :root { --accent: #a40; } };
-    export const Local = css.module { .row { color: red; } };
+    .Scoped export const Local = css { .row { color: red; } };
 );
 """
 
@@ -254,10 +254,10 @@ let App = module:program.Entry (
 
     # neura docs gives a factory's parameters and result and a stylesheet's form, never their bodies.
     (root / "documented.nra").write_text('/// A row.\nexport let row = html(name: string, count: int32) { <li>{name}</li> };\n'
-                                         '/// Styles.\nexport const Styles = css.module { .row { color: red; } };\n'
+                                         '/// Styles.\n.Scoped export const Styles = css { .row { color: red; } };\n'
                                          '/// Shared.\nexport const Shared = css from "./parts.module.css";\n')
     signatures = [entry["signature"] for entry in json.loads(run(["docs", "documented.nra"], root).stdout)["files"][0]["symbols"]]
-    check(signatures == ["let row = html(name: string, count: int32) -> ui.View", "const Styles = css.module",
+    check(signatures == ["let row = html(name: string, count: int32) -> ui.View", ".Scoped const Styles = css",
                          'const Shared = css from "./parts.module.css"'], f"docs signatures {signatures}")
 
 print("stylesheet build checks passed")

@@ -5,9 +5,11 @@ export let Comptime = module (
     export comptime embed_text = func(path: string) -> string {
         trap_with_message("embed_text requires compiler support");
     };
+
     export comptime embed_bytes = func(path: string) -> frozen.FrozenList<uint8> {
         trap_with_message("embed_bytes requires compiler support");
     };
+
     export comptime error = func(message: string) {};
     export comptime warning = func(message: string) {};
     export comptime note = func(message: string) {};

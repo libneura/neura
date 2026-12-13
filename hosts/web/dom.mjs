@@ -131,6 +131,12 @@ const byReceiver = (onDocument, onFragment) => (self, ...args) =>
     DocumentFragmentType && self instanceof DocumentFragmentType ? onFragment(self, ...args) : onDocument(self, ...args);
 const dom = Object.freeze({
     nodeType: getter("Node", "nodeType"),
+    nodeValue: getter("Node", "nodeValue"),
+    firstChild: getter("Node", "firstChild"),
+    localName: getter("Element", "localName"),
+    optionValue: getter("HTMLOptionElement", "value"),
+    getAttribute: method("Element", "getAttribute"),
+    getAttributeNames: method("Element", "getAttributeNames"),
     parentNode: getter("Node", "parentNode"),
     nextSibling: getter("Node", "nextSibling"),
     ownerDocument: getter("Node", "ownerDocument"),
@@ -276,7 +282,7 @@ const FIELDS = new Map([
     ["remove", ["id"]], ["element", ["id", "name", "svg", "parent", "before"]],
     ["text", ["id", "value", "parent", "before"]], ["move", ["id", "parent", "before"]], ["setText", ["id", "value"]],
     ["attribute", ["id", "name", "value"]], ["variable", ["id", "name", "value"]],
-    ["handler", ["id", "event", "handler", "preventDefault", "stopPropagation"]], ["property", ["id", "name", "value"]],
+    ["handler", ["id", "event", "handler", "preventDefault", "stopPropagation", "capture", "passive", "once"]], ["property", ["id", "name", "value"]],
 ]);
 
 // A frozen copy of an operation, with each field read once: a getter or a proxy cannot answer validation and
@@ -410,7 +416,8 @@ class BatchValidation {
                   (typeof op.handler === "bigint" && op.handler > 0n && op.handler <= 0xffff_ffff_ffff_ffffn),
                   "invalid handler handle");
             check(typeof op.preventDefault === "boolean" && typeof op.stopPropagation === "boolean" &&
-                  (!op.preventDefault || allowed[0]) && (!op.stopPropagation || allowed[1]),
+                  [op.capture, op.passive, op.once].every(value => value === undefined || typeof value === "boolean") &&
+                  (!op.preventDefault || (allowed[0] && !op.passive)) && (!op.stopPropagation || allowed[1]),
                   "unsupported event modifier");
         } else {
             const property = PROPERTIES.get(op.name);
@@ -579,6 +586,116 @@ function moveNode(parent, node, before) {
     }
 }
 
+// early.js runs before the parser reaches #app. Replay through Neura
+// bindings only, so native actions and other listeners never fire twice.
+const earlyEvents = new WeakMap();
+export function captureInitial(root) {
+    const finish = globalThis[Symbol.for("neura.capture")];
+    if (!root || dom.getAttribute(root, "data-neura-ssr") === null) {
+        finish?.();
+        return;
+    }
+    earlyEvents.set(root, () => {
+        earlyEvents.delete(root);
+        return (finish?.() ?? []).map(({ target, type, event, value, checked }) => {
+            const fields = eventFields(target, event);
+            if (value !== undefined) fields.value = value;
+            if (checked !== undefined) fields.checked = checked;
+            return { target, type, fields, event };
+        });
+    });
+}
+
+// Compare the complete tree against the validated commit before installing
+// listeners. No node or binding identifiers come from the document.
+function initialNodes(root, operations) {
+    const nodes = new Map();
+    const next = new Map([[ROOT, dom.firstChild(root)]]);
+    const attributes = new Map();
+    const separators = [];
+    const empty = [];
+    for (const op of operations) {
+        if (op.op === "handler") {
+            if (op.preventDefault) {
+                const expected = attributes.get(op.id);
+                if (!expected) return null;
+                const prior = expected.get("neura-prevent");
+                expected.set("neura-prevent", prior ? prior + " " + op.event : op.event);
+            }
+            continue;
+        }
+        if (op.op === "attribute" || op.op === "property") {
+            const expected = attributes.get(op.id);
+            if (!expected) return null;
+            if (op.name === "value" && dom.localName(nodes.get(op.id)) === "textarea") {
+                const node = nodes.get(op.id);
+                if (node.defaultValue !== op.value) return null;
+                next.set(op.id, null);
+                continue;
+            }
+            if (op.value === null || op.value === false) expected.delete(op.name);
+            else expected.set(op.name, op.value === true ? "" : op.value);
+            continue;
+        }
+        if ((op.op !== "element" && op.op !== "text") || op.svg || op.before !== null) return null;
+        let node = next.get(op.parent);
+        if (node && dom.nodeType(node) === 8 && dom.nodeValue(node) === "n") {
+            separators.push(node);
+            node = dom.nextSibling(node);
+        }
+        if (!node) return null;
+        if (op.op === "element") {
+            if (dom.nodeType(node) !== 1 || dom.localName(node) !== op.name ||
+                dom.namespaceURI(node) !== "http://www.w3.org/1999/xhtml") return null;
+            attributes.set(op.id, new Map());
+            next.set(op.id, dom.firstChild(node));
+        } else if (op.value === "" && dom.nodeType(node) === 8 && dom.nodeValue(node) === "empty") {
+            empty.push([op.id, node]);
+        } else if (dom.nodeType(node) !== 3 || dom.nodeValue(node) !== op.value) return null;
+        next.set(op.parent, dom.nextSibling(node));
+        nodes.set(op.id, node);
+    }
+    for (const rest of next.values()) if (rest !== null) return null;
+    // HTML needs a selected attribute to represent a select's initial
+    // property. Derive it independently from the commit and option values.
+    const selections = new Map();
+    const defaults = [];
+    for (const [id, expected] of attributes) {
+        const node = nodes.get(id);
+        const tag = dom.localName(node);
+        if (tag === "select" && expected.has("value")) selections.set(node, expected.get("value"));
+        if (tag !== "option" || !selections.size) continue;
+        const select = dom.closest(node, "select");
+        if (selections.get(select) === dom.optionValue(node)) {
+            expected.set("selected", "");
+            defaults.push(node);
+            selections.delete(select);
+        }
+    }
+    for (const [id, expected] of attributes) {
+        const node = nodes.get(id);
+        if (dom.getAttributeNames(node).length !== expected.size) return null;
+        for (const [name, value] of expected) if (dom.getAttribute(node, name) !== value) return null;
+    }
+    for (const [id, expected] of attributes) {
+        if (expected.has("neura-prevent")) dom.removeAttribute(nodes.get(id), "neura-prevent");
+    }
+    for (const option of defaults) {
+        // Decouple the current selection (including edits) from its HTML default.
+        const selected = option.selected;
+        dom.removeAttribute(option, "selected");
+        if (option.selected !== selected) option.selected = selected;
+    }
+    for (const node of separators) removeNode(node);
+    for (const [id, node] of empty) {
+        const text = dom.createTextNode(dom.ownerDocument(root), "");
+        dom.insertBefore(dom.parentNode(node), text, node);
+        removeNode(node);
+        nodes.set(id, text);
+    }
+    return nodes;
+}
+
 export class DomRoot {
     #root;
     #records = new Map();
@@ -655,6 +772,30 @@ export class DomRoot {
         this.#events.length = 0;
     }
 
+    #replay({ target, type, fields, event }) {
+        const path = [];
+        for (let node = target; node && node !== this.#root; node = dom.parentNode(node)) {
+            const record = this.#byNode.get(node);
+            if (!record) return;
+            if (record.handlers.has(type)) path.push(record);
+        }
+        for (const capture of [true, false]) {
+            for (const record of capture ? path.slice().reverse() : path) {
+                const binding = record.handlers.get(type);
+                if (!binding || binding.capture !== capture) continue;
+                if (binding.once) {
+                    dom.removeEventListener(record.node, type, binding.listener, capture);
+                    record.handlers.delete(type);
+                }
+                this.#events.push(Object.freeze({
+                    node: record.id, handler: binding.handler, event: type,
+                    fields: Object.freeze(record.node === target ? fields : eventFields(record.node, event ?? { type })),
+                }));
+                if (binding.stopPropagation) return;
+            }
+        }
+    }
+
     #dispatch(binding, record, event) {
         if (this.#closed || this.#faulted) return;
         if (this.#moving && (event.type === "focus" || event.type === "blur")) return;
@@ -674,27 +815,32 @@ export class DomRoot {
 
     #handler(record, op) {
         const existing = record.handlers.get(op.event);
-        if (op.handler === null) {
-            if (existing) {
-                dom.removeEventListener(record.node, op.event, existing.listener);
-                record.handlers.delete(op.event);
-            }
-            return;
-        }
-        if (existing) {
+        const capture = op.capture === true;
+        const passive = op.passive === true;
+        const once = op.once === true;
+        if (existing && (op.handler === null || existing.capture !== capture ||
+                         existing.passive !== passive || existing.once !== once)) {
+            dom.removeEventListener(record.node, op.event, existing.listener, existing.capture);
+            record.handlers.delete(op.event);
+        } else if (existing) {
             existing.handler = op.handler;
             existing.preventDefault = op.preventDefault;
             existing.stopPropagation = op.stopPropagation;
             return;
         }
-        const binding = { handler: op.handler, preventDefault: op.preventDefault, stopPropagation: op.stopPropagation };
-        binding.listener = event => this.#dispatch(binding, record, event);
-        dom.addEventListener(record.node, op.event, binding.listener);
+        if (op.handler === null) return;
+        const binding = { handler: op.handler, preventDefault: op.preventDefault, stopPropagation: op.stopPropagation,
+                          capture, passive, once };
+        binding.listener = event => {
+            if (once) record.handlers.delete(op.event);
+            this.#dispatch(binding, record, event);
+        };
+        dom.addEventListener(record.node, op.event, binding.listener, { capture, passive, once });
         record.handlers.set(op.event, binding);
     }
 
     #detach(record) {
-        for (const [event, binding] of record.handlers) dom.removeEventListener(record.node, event, binding.listener);
+        for (const [event, binding] of record.handlers) dom.removeEventListener(record.node, event, binding.listener, binding.capture);
         record.handlers.clear();
         this.#byNode.delete(record.node);
     }
@@ -712,7 +858,7 @@ export class DomRoot {
         removeNode(record.node);
     }
 
-    #apply(op) {
+    #apply(op, initial) {
         const record = this.#records.get(op.id);
         switch (op.op) {
         case "remove":
@@ -723,9 +869,9 @@ export class DomRoot {
             const parent = this.#records.get(op.parent);
             const before = op.before === null ? null : this.#records.get(op.before).node;
             const document = dom.ownerDocument(this.#root);
-            const node = op.op === "text" ? dom.createTextNode(document, op.value) :
+            const node = initial ? initial.get(op.id) : op.op === "text" ? dom.createTextNode(document, op.value) :
                 op.svg ? dom.createElementNS(document, SVG, op.name) : dom.createElement(document, op.name);
-            dom.insertBefore(parent.node, node, before);
+            if (!initial) dom.insertBefore(parent.node, node, before);
             const created = {
                 id: op.id, node, parent: op.parent, kind: op.op, tag: op.name, svg: op.svg,
                 children: new Set(), handlers: new Map(), composing: false, pendingValue: undefined,
@@ -744,15 +890,20 @@ export class DomRoot {
             } finally {
                 this.#moving = false;
             }
-            this.#records.get(record.parent).children.delete(op.id);
-            parent.children.add(op.id);
-            record.parent = op.parent;
+            // The set tracks membership only. A sibling move doesn't
+            // change membership or the parent used for later validation.
+            if (record.parent !== op.parent) {
+                this.#records.get(record.parent).children.delete(op.id);
+                parent.children.add(op.id);
+                record.parent = op.parent;
+            }
             break;
         }
         case "setText":
             record.node.data = op.value;
             break;
         case "attribute":
+            if (initial) break;
             if (op.value === null) dom.removeAttribute(record.node, op.name);
             else dom.setAttribute(record.node, op.name, bundledValue(record, op.name, op.value, this.#assetBase));
             break;
@@ -764,6 +915,10 @@ export class DomRoot {
             this.#handler(record, op);
             break;
         case "property":
+            // Preserve edits and autofill already made on adopted controls.
+            if (initial && ((op.name === "value" && "defaultValue" in record.node &&
+                             record.node.value !== record.node.defaultValue) ||
+                            (op.name === "checked" && record.node.checked !== record.node.defaultChecked))) break;
             writeProperty(record, op.name, op.value);
             break;
         }
@@ -775,9 +930,37 @@ export class DomRoot {
         const records = new BatchValidation(this.#records, insideForm).validate(operations);
         this.#applying = true;
         try {
+            let initial = null;
+            const finish = earlyEvents.get(this.#root);
+            const events = finish?.();
+            const selected = events && new Set(events.filter(e => (e.type === "change" || e.type === "input") &&
+                dom.localName(e.target) === "select").map(e => e.target));
+            if (this.#records.size === 1 && dom.getAttribute(this.#root, "data-neura-ssr") !== null) {
+                initial = initialNodes(this.#root, records);
+                dom.removeAttribute(this.#root, "data-neura-ssr");
+                if (!initial) dom.replaceChildren(this.#root);
+            }
             for (const op of records) {
-                this.#apply(op);
+                if (initial && selected?.size && op.op === "property") {
+                    const node = initial.get(op.id);
+                    if ((op.name === "value" && selected.has(node)) ||
+                        (op.name === "selected" && selected.has(dom.closest(node, "select")))) continue;
+                }
+                this.#apply(op, initial);
                 if (this.#faulted) throw new RootFault("UI root faulted while applying operations");
+            }
+            if (finish) {
+                if (initial) {
+                    for (const event of events) this.#replay(event);
+                    // Autofill or edits before the module started have no queued event.
+                    for (const node of initial.values()) {
+                        if (dom.nodeType(node) !== 1 || !["input", "textarea"].includes(dom.localName(node)) ||
+                            events.some(event => event.target === node && ["input", "change"].includes(event.type))) continue;
+                        const type = node.checked !== node.defaultChecked ? "change" :
+                            node.value !== node.defaultValue ? "input" : null;
+                        if (type) this.#replay({ type, target: node, fields: eventFields(node, { type }) });
+                    }
+                }
             }
             // Flush after all mutations. A synchronous browser event never
             // observes a half-applied commit through Neura's event sink.

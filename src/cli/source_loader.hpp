@@ -2,6 +2,7 @@
 
 #include "c-import/c_import.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/endpoints.hpp"
 #include "parser/syntax.hpp"
 
 #include <filesystem>
@@ -64,6 +65,7 @@ std::optional<IrProgram> check_artifact_library(const std::filesystem::path& fil
 IrProgram lower_sources(const std::vector<std::filesystem::path>& files,
                         const std::vector<std::filesystem::path>& roots,
                         const std::filesystem::path& library,
-                        std::size_t proof_fuel = default_proof_fuel, BuildInputs build = {});
+                        std::size_t proof_fuel = default_proof_fuel, BuildInputs build = {},
+                        const ApplicationOptions& application = {});
 
 } // namespace neura

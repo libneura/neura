@@ -53,6 +53,8 @@ const extraOperations = [
     { op: 'variable', id: 2, name: '--tone', value: null },
     { op: 'handler', id: 1, event: 'input', handler: 18446744073709551615n, preventDefault: false, stopPropagation: true },
     { op: 'handler', id: 2, event: 'toggle', handler: null, preventDefault: false, stopPropagation: false },
+    { op: 'handler', id: 2, event: 'click', handler: 8n, preventDefault: false, stopPropagation: false,
+      passive: true, capture: true, once: true },
     { op: 'property', id: 1, name: 'value', value: 'é ✓' },
     { op: 'property', id: 2, name: 'open', value: true },
 ];

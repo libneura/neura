@@ -1,0 +1,51 @@
+import Std.App as app;
+import Std.Data.Sql as sql;
+import * from Std.Core.Result;
+
+// GET and HEAD requests run with read-only SQL leases in the host, whatever
+// the compile-time check (E1043) can see. E1043 refuses a query that reaches
+// a writing SQL island or a raw execute, but it does not read the text of a
+// statement given to a query entry point. Each GET below writes that way.
+const erase_row = func(pool: sql.Pool, id: int64) -> Result<int64> =>
+    (pool.query_one("DELETE FROM items WHERE id = $1 RETURNING id", id)?).int64("id");
+let erase: func(sql.Pool, int64) -> Result<int64> = erase_row;
+
+.Server("/api")
+export const Items = module (
+    // The raw query API: E1043 does not see a statement's text.
+    .[Endpoint("GET /raw/{id}"), Public]
+    export const raw = func(context: app.RequestContext, id: int64) -> Result<int64> =>
+        ((context.sql_pool("main")?).query_one("DELETE FROM items WHERE id = $1 RETURNING id", id)?).int64("id");
+
+    // A closure stored in a global.
+    .[Endpoint("GET /stored/{id}"), Public]
+    export const stored = func(context: app.RequestContext, id: int64) -> Result<int64> =>
+        erase(context.sql_pool("main")?, id);
+
+    // A statement cannot switch the read-only lease back.
+    .[Endpoint("GET /pragma/{id}"), Public]
+    export const pragma = func(context: app.RequestContext, id: int64) -> Result<int64> {
+        last pool = context.sql_pool("main")?;
+        last connection = pool.acquire()?;
+        last _ = connection.query_page("PRAGMA query_only=0", 1)?;
+        return (connection.query_one("DELETE FROM items WHERE id = $1 RETURNING id", id)?).int64("id");
+    };
+
+    .[Endpoint("HEAD /head/{id}"), Public]
+    export const head = func(context: app.RequestContext, id: int64) -> Result<int64> =>
+        ((context.sql_pool("main")?).query_one("DELETE FROM items WHERE id = $1 RETURNING id", id)?).int64("id");
+
+    // Reading, also inside a transaction, still works.
+    .[Endpoint("GET /read"), Public]
+    export const read = func(context: app.RequestContext) -> Result<int64> {
+        last pool = context.sql_pool("main")?;
+        last transaction = pool.begin()?;
+        last count = (transaction.query_one("SELECT count(*) AS n FROM items")?).int64("n")?;
+        last _ = transaction.commit()?;
+        return Result<int64>.Ok(count);
+    };
+
+    .[Endpoint("POST /remove/{id}"), Public]
+    export const remove = func(context: app.RequestContext, id: int64) -> Result<int64> =>
+        (context.sql_pool("main")?).execute("DELETE FROM items WHERE id = $1", id);
+);

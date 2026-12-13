@@ -1,4 +1,5 @@
 #include "commands.hpp"
+#include "contracts.hpp"
 #include "benchmark.hpp"
 
 #include "source_docs.hpp"
@@ -13,10 +14,12 @@
 #include "launcher/container.hpp"
 #include "lift/hints.hpp"
 #include "neura-ir/event_guard.hpp"
+#include "neura-ir/endpoints.hpp"
 #include "neura-ir/lifetime.hpp"
 #include "neura-ir/scoped_resources.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/attributes.hpp"
 #include "neura-ir/equality_sites.hpp"
 #include "neura-ir/nir_format.hpp"
 #include "neura-ir/module_contract.hpp"
@@ -197,16 +200,35 @@ void link_native(neura::IrProgram& program, const Options& options) {
 
 } // namespace
 
-neura::IrProgram load_source_program(const Options& options) {
+static neura::IrProgram lower_source_program(const Options& options) {
     auto roots = options.roots;
     for (const auto& file : options.files) {
         roots.push_back(file.parent_path());
     }
     neura::set_c_import_options(options.c_import);
+    ApplicationOptions application;
+    application.package_roots = options.package_roots;
+    if (options.project_root) application.project_root = platform::native_utf8_path(*options.project_root);
+    if (options.application_target == "web") application.target = ApplicationTarget::Web;
+    if (options.application_target == "server") application.target = ApplicationTarget::Server;
+    if (options.application_target == "desktop") application.target = ApplicationTarget::Desktop;
+    if (options.application_target == "contracts") application.target = ApplicationTarget::Contracts;
     auto program = neura::lower_sources(options.files, roots, options.library,
-                                        options.proof_fuel.value_or(neura::default_proof_fuel), options.build_inputs);
+                                        options.proof_fuel.value_or(neura::default_proof_fuel), options.build_inputs,
+                                        application);
+    if (options.contracts_lock &&
+        (application.target == ApplicationTarget::Server || application.target == ApplicationTarget::Desktop))
+        apply_contracts_lock(*options.contracts_lock, program.contracts, options.contracts_lock_update,
+                             application.target == ApplicationTarget::Desktop ? ContractScope::Desktop
+                                                                              : ContractScope::Server);
     if (options.command != Command::Check && options.command != Command::Prove) link_native(program, options);
     return program;
+}
+
+neura::IrProgram load_source_program(const Options& options) {
+    if (!options.application_target.empty() && !options.contracts && options.files.size() == 1 &&
+        is_nir_input(options.files.front())) return load_program(options);
+    return lower_source_program(options);
 }
 
 int c_bindings(const Options& options) {
@@ -230,10 +252,35 @@ neura::IrProgram load_program(const Options& options) {
     const auto bytes = read_file(options.files.front());
     neura::IrProgram program;
     try {
-        program = options.proof_fuel ? neura::read_nir(bytes, options.files.front().string(), nullptr, *options.proof_fuel)
-                                     : neura::read_nir(bytes, options.files.front().string());
+        const auto path = platform::native_utf8_path(options.files.front());
+        program = options.proof_fuel ? neura::read_nir(bytes, path, nullptr, *options.proof_fuel)
+                                     : neura::read_nir(bytes, path);
     } catch (const neura::NirError& error) {
+        if (!options.application_target.empty())
+            throw Diagnostic(Span{options.files.front().string()}, error.what()).with_code("E0706");
         throw std::runtime_error(error.what());
+    }
+    if (!options.application_target.empty()) {
+        const auto target = neura::endpoint_projection(program);
+        if (target.empty()) {
+            // The input is a shared package. Link it before projecting.
+            program = {};
+            return lower_source_program(options);
+        }
+        if (target != options.application_target || (target == "web" && program.native_library))
+            throw Diagnostic(Span{options.files.front().string()}, "cannot project an existing endpoint adapter")
+                .with_code("E0706").help("build this target directly or emit the shared .nir without --app-target");
+        // Never generate a second dispatcher or re-resolve server-only
+        // validators from web stubs. The ordinary artifact checks below
+        // still apply, including the installed library comparison.
+        if (options.contracts_lock && (target == "server" || target == "desktop")) {
+            auto describe = options;
+            describe.application_target = "contracts";
+            describe.contracts_lock.reset();
+            apply_contracts_lock(*options.contracts_lock, lower_source_program(describe).contracts,
+                                 options.contracts_lock_update,
+                                 target == "desktop" ? ContractScope::Desktop : ContractScope::Server);
+        }
     }
     // The file's library identity is its own claim. Importing it from source
     // rebuilds the library files it names from the installed library and
@@ -315,7 +362,7 @@ namespace {
 // stylesheet links in cascade order (Html030.md, Stylesheets). A bundle
 // writer takes the same lists from the program.
 void write_bundle_files(const fs::path& image, const std::vector<neura::IrBundleFile>& files,
-                        const std::vector<std::string>& links) {
+                        const std::vector<std::string>& links, bool encoded_routes) {
     using neura::tooling::Json;
     const auto directory = image.parent_path();
     Json::Array listed;
@@ -328,15 +375,18 @@ void write_bundle_files(const fs::path& image, const std::vector<neura::IrBundle
     }
     Json::Array ordered;
     for (const auto& link : links) ordered.emplace_back(link);
-    const auto text = Json(Json::Object{{"files", std::move(listed)}, {"schema", 1},
-                                        {"stylesheets", std::move(ordered)}}).dump() + "\n";
+    Json::Object page{{"files", std::move(listed)}, {"schema", 1}, {"stylesheets", std::move(ordered)}};
+    if (encoded_routes) page.emplace("encoded_routes", true);
+    const auto text = Json(std::move(page)).dump() + "\n";
     auto manifest = image;
     manifest += ".styles.json";
     write_file(manifest, std::vector<std::uint8_t>(text.begin(), text.end()));
 }
 
 std::vector<std::uint8_t> build_image_bytes(const Options& options, std::vector<neura::IrBundleFile>* files = nullptr,
-                                            std::vector<std::string>* links = nullptr) {
+                                            std::vector<std::string>* links = nullptr,
+                                            tooling::Json::Object* sql_schemas = nullptr,
+                                            bool* encoded_routes = nullptr) {
     const bool nvr_input = std::ranges::any_of(options.files, [](const fs::path& file) { return file.extension() == ".nvr"; });
     if (nvr_input) {
         if (progress::listener)
@@ -370,7 +420,26 @@ std::vector<std::uint8_t> build_image_bytes(const Options& options, std::vector<
     auto program = load_program(options);
     if (options.verdict) independent_verdict(program);
     if (files) *files = program.bundle_files;
+    // Typed routes encode fields before joining segments. Carry this to
+    // the browser boot configuration even when the image is stripped.
+    if (encoded_routes && options.application_target == "web") {
+        *encoded_routes = std::ranges::any_of(program.symbols, [](const IrSymbol& symbol) {
+            return tag_span(symbol, TagId::Route).has_value();
+        });
+    }
     if (links) *links = program.stylesheet_links;
+    if (sql_schemas && options.application_target != "web") {
+        for (const auto& file : program.symbols) {
+            if (file.kind != SymbolKind::File) continue;
+            for (const auto* schema : find_attributes(file, AttributeId::SqlSchema)) {
+                const auto& pool = schema->value.items[0].text;
+                const auto& digest = schema->value.items[1].text;
+                const auto [entry, added] = sql_schemas->emplace(pool, digest);
+                if (!added && entry->second.string() != digest)
+                    throw Diagnostic(file.span, "inconsistent migrations for SQL pool '" + pool + "'").with_code("E1045");
+            }
+        }
+    }
     const auto conversion = neura::backend::build(std::move(program), build_options);
     progress::report(progress::Stage::Emit, "Encode neuron graphs and image sections");
     return neura::nvr::encode(conversion.image);
@@ -478,7 +547,9 @@ int build_to_file(const Options& options, benchmark::BuildTiming* timing) {
     }
     std::vector<neura::IrBundleFile> files;
     std::vector<std::string> links;
-    const auto bytes = build_image_bytes(options, &files, &links);
+    tooling::Json::Object schemas;
+    bool encoded_routes = false;
+    const auto bytes = build_image_bytes(options, &files, &links, &schemas, &encoded_routes);
     if (timing) {
         timing->encoded = std::chrono::steady_clock::now();
         timing->encoded_cpu = std::clock();
@@ -497,9 +568,20 @@ int build_to_file(const Options& options, benchmark::BuildTiming* timing) {
         progress::report(progress::Stage::Emit, "Write", platform::utf8_path(*options.output));
     write_file(options.output.value(), bytes);
     if (timing) timing->written = std::chrono::steady_clock::now();
-    if (!files.empty()) {
+    // A subsequent build can drop its last stylesheet (including one
+    // projected out of a server-only file). Never let the bundler reuse an
+    // earlier list of assets for the newly written image.
+    auto manifest = options.output.value();
+    manifest += ".styles.json";
+    if (!files.empty() || encoded_routes || (options.application_target == "web" && fs::exists(manifest))) {
         progress::report(progress::Stage::Emit, "Write bundled stylesheets");
-        write_bundle_files(options.output.value(), files, links);
+        write_bundle_files(options.output.value(), files, links, encoded_routes);
+    }
+    if (!schemas.empty() || options.application_target == "server") {
+        const auto text = tooling::Json(std::move(schemas)).dump() + "\n";
+        auto listing = *options.output;
+        listing += ".sql.json";
+        write_file(listing, std::vector<std::uint8_t>(text.begin(), text.end()));
     }
     return 0;
 }

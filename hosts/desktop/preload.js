@@ -11,12 +11,25 @@ const origins = process.argv.filter(argument => argument.startsWith(originArgume
 // 17 busy). The window host checks the sender, origin and registry again.
 if (process.isMainFrame && origins.length === 1 && origins[0].slice(originArgument.length) === location.origin) {
     contextBridge.exposeInMainWorld('neuraDesktop', {
-        call: async (operationId, bytes) => {
+        call: async (operationId, bytes, registerCancel) => {
             if (typeof operationId !== 'string' || !(bytes instanceof Uint8Array)) {
                 throw new TypeError('call(operation_id, bytes) takes a string and a Uint8Array');
             }
-            const { status, bytes: reply } = await ipcRenderer.invoke('neura:bridge-call', operationId, bytes);
-            return Object.freeze({ status, bytes: reply === undefined ? new Uint8Array() : new Uint8Array(reply) });
+            // The renderer receives only a callback for its own call. No channel, child
+            // request identifier or Electron event crosses the isolated preload boundary.
+            const ticket = typeof registerCancel === 'function' ? crypto.randomUUID() : undefined;
+            const result = ipcRenderer.invoke('neura:bridge-call', operationId, bytes, ticket);
+            let active = true;
+            try {
+                if (ticket) registerCancel(() => {
+                    if (active) ipcRenderer.send('neura:bridge-cancel', ticket);
+                    active = false;
+                });
+                const { status, bytes: reply } = await result;
+                return Object.freeze({ status, bytes: reply === undefined ? new Uint8Array() : new Uint8Array(reply) });
+            } finally {
+                active = false;
+            }
         },
         // Waits for the next event the host has for this window: { kind: 'menu', id } for a menu item whose
         // target is the window. Answers null once the window is closing.

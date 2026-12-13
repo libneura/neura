@@ -1,0 +1,82 @@
+import Std.App as app;
+import Std.Core.Error as errors;
+import * from Std.Core.Result;
+
+// Test identity provider only. The trusted application maps the validated
+// assertions to principals. The client never chooses its own principal or policy.
+const verify = func(request: app.Request) -> Result<string> {
+    return match (request.header("authorization") ?? "") {
+        "Test assertion-a" => Result<string>.Ok("alice"),
+        "Test assertion-b" => Result<string>.Ok("bob"),
+        "Test assertion-error" => Result<string>.Err(errors.custom("test", "verifier-secret")),
+        _ => Result<string>.Ok(""),
+    };
+};
+
+.[Server("/api"), Auth("staff")]
+export const Accounts = module (
+    .[Endpoint("POST /login"), Public]
+    export const login = func(context: app.RequestContext) -> Result<bool> =>
+        context.login_with("staff", verify);
+
+    .[Endpoint("POST /renew")]
+    export const renew = func(context: app.RequestContext) -> Result<string> {
+        last _ = context.renew()?;
+        return Result<string>.Ok(context.principal);
+    };
+
+    .[Endpoint("POST /logout")]
+    export const logout = func(context: app.RequestContext) -> Result<bool> {
+        last _ = context.logout()?;
+        return Result<bool>.Ok(true);
+    };
+
+    .[Endpoint("POST /rollback")]
+    export const rollback = func(context: app.RequestContext) -> Result<bool> {
+        last _ = context.logout()?;
+        return Result<bool>.Err(errors.custom("test", "deliberate failure"));
+    };
+
+    .[Endpoint("GET /who"), Cache(max_age: 120)]
+    export const who = func(context: app.RequestContext) -> Result<string> =>
+        Result<string>.Ok(context.principal);
+
+    .[Endpoint("GET /admin"), Auth("admin")]
+    export const admin = func(context: app.RequestContext) -> Result<string> =>
+        Result<string>.Ok(context.principal);
+
+    .[Endpoint("GET /anonymous"), Public]
+    export const anonymous = func(context: app.RequestContext) -> Result<string> =>
+        Result<string>.Ok(context.principal);
+
+    .[Endpoint("GET /fail"), Public]
+    export const failed = func(context: app.RequestContext) -> Result<bool> =>
+        Result<bool>.Err(errors.custom("test", context.request.header("authorization") ?? ""));
+
+    .[Endpoint("GET /leaked"), Public]
+    export const leaked = func(context: app.RequestContext) -> Result<bool> =>
+        Result<bool>.Ok(context.config("auth.staff.token") != nil || context.config("sessions.directory") != nil ||
+            context.request.header("cookie") != nil || context.request.header("authorization") != nil);
+
+    // Logs what the request carries. The host replaces only a credential's
+    // value in the record; a client cannot blank the record.
+    .[Endpoint("GET /probe"), Public]
+    export const probe = func(context: app.RequestContext) -> Result<bool> {
+        context.log(app.LogLevel.Info, "probe-marker authorization=" + (context.request.header("authorization") ?? "") +
+            " cookie=" + (context.request.header("cookie") ?? "") + " end-marker");
+        return Result<bool>.Ok(true);
+    };
+
+    .[Endpoint("POST /ping"), Public]
+    export const ping = func(context: app.RequestContext) -> Result<bool> => Result<bool>.Ok(true);
+
+    .[Endpoint("POST /touch")]
+    export const touch = func(context: app.RequestContext) -> Result<string> =>
+        Result<string>.Ok(context.principal);
+
+    .[Endpoint("GET /write"), Public]
+    export const write = func(context: app.RequestContext) -> Result<bool> {
+        last _ = context.login("staff", "forbidden")?;
+        return Result<bool>.Ok(true);
+    };
+);

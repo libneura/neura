@@ -2,6 +2,7 @@
 
 #include "jit/jit.hpp"
 #include "nvm/app_services.hpp"
+#include "nvm/credential_headers.hpp"
 #include "nvr/format.hpp"
 #include "runner/runner.hpp"
 #include "server/json_line.hpp"
@@ -43,7 +44,12 @@ std::vector<std::uint8_t> bytes_of(std::string_view text) {
 class ChannelExchange final : public nvm::ServerExchange {
 public:
     ChannelExchange(Channel& channel, nvm::ServerRequest request, Clock::time_point deadline)
-        : channel_(channel), request_(std::move(request)), deadline_(deadline) {}
+        : channel_(channel), request_(std::move(request)), deadline_(deadline) {
+        // A client's Neura-Sensitive header suppresses trace recording
+        // (runner.cpp) but never switches the log off: client input must
+        // not be able to blank the request's log records.
+        for (const auto& [name, value] : request_.headers) credentials_.collect(name, value);
+    }
 
     std::optional<nvm::ServerRequest> next() override { return request_; }
 
@@ -99,6 +105,21 @@ public:
         return std::string(reinterpret_cast<const char*>(in->data()) + 5, size);
     }
 
+    std::uint32_t session(nvm::SessionOperation op, std::string_view policy, std::string_view identity,
+                          std::string& principal) override {
+        if (op != nvm::SessionOperation::Validate) sensitive_ = true;
+        std::vector<std::uint8_t> arguments;
+        put(arguments, static_cast<std::uint32_t>(op));
+        put(arguments, static_cast<std::uint32_t>(policy.size()));
+        arguments.insert(arguments.end(), policy.begin(), policy.end());
+        arguments.insert(arguments.end(), identity.begin(), identity.end());
+        std::uint32_t code = 0;
+        const auto in = call(worker::session_call_operation, arguments, &code);
+        if (!in) return code != 0 ? code : failure();
+        principal.assign(in->begin(), in->end());
+        return 0;
+    }
+
     // An application metric (worker_calls.hpp).
     std::uint32_t metric(std::string_view name, std::uint32_t kind, std::int64_t value) override {
         std::uint32_t code = 0;
@@ -108,7 +129,18 @@ public:
     }
 
     void log(std::uint32_t level, std::string_view message, const nvm::HeaderPairs& fields) override {
-        std::cerr << json_log_line(level, request_.request_id, message, fields) << std::flush;
+        // A login, renewal or logout the application itself started can
+        // log what its verifier was given: keep none of that record.
+        if (sensitive_) {
+            std::cerr << json_log_line(level, request_.request_id, "[redacted]", {}) << std::flush;
+            return;
+        }
+        // A handler can copy a credential of the request into a message or
+        // a field. Replace only that value; keep the rest of the record.
+        nvm::HeaderPairs kept;
+        kept.reserve(fields.size());
+        for (const auto& [name, value] : fields) kept.emplace_back(credentials_.redact(name), credentials_.redact(value));
+        std::cerr << json_log_line(level, request_.request_id, credentials_.redact(message), kept) << std::flush;
     }
 
     // An SQL call (operation 2): the Return body after its identifier and
@@ -206,6 +238,8 @@ private:
     std::size_t offset_ = 0;
     bool body_ended_ = false;
     bool body_broken_ = false;
+    bool sensitive_ = false;
+    nvm::CredentialHeaders credentials_;
     Clock::time_point deadline_;
     std::uint32_t calls_ = 0;
 };
@@ -407,37 +441,55 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         return 0;
     }
 
-    auto assign = channel.receive(forever);
-    if (!assign) return channel.status() == Channel::Status::Closed ? 0 : 70;
-    auto request = worker::decode_assign(assign->body);
-    if (!request) return 70;
-    const auto deadline = local_deadline(request->deadline);
-    if (hostile_worker(channel, *request, deadline)) return 0;
-    // The image runs at once; the request body follows as it reads it.
-    channel.read_while_sending(true);
-    ChannelExchange exchange(channel, *request, deadline);
-    // SQL calls go to the host's pools (granted with --allow-sql), through
-    // the exchange, which keeps the request body frames that arrive meanwhile.
-    worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {
-        return exchange.sql_call(arguments, code);
-    });
-    runner::Host host(capabilities, &exchange, options.response_bytes, &sql);
-    runner::RunOptions run_options;
-    if (options.max_steps) run_options.limits.max_steps = *options.max_steps;
-    if (options.tier) run_options.limits.tier = *options.tier;
-    if (options.jit && !jit::parse_mode(*options.jit, run_options.limits.jit)) return 70;
-    if (options.record_directory) {
-        run_options.record = *options.record_directory / (request->request_id + ".trace");
-    }
-    const std::vector<std::string> arguments;
+    // Nothing owning request state crosses this boundary: runner::run creates
+    // an NVM and a tier cache per invocation; all services, handles and queues
+    // are local. The only image shared by runs is the const verified image.
+    const auto execute = [&](neura::nvm::ServerRequest request, Clock::time_point deadline) -> int {
+        // The image runs at once; the request body follows as it reads it.
+        channel.read_while_sending(true);
+        ChannelExchange exchange(channel, request, deadline);
+        // SQL calls go to the host's pools (granted with --allow-sql), through
+        // the exchange, which keeps the request body frames that arrive meanwhile.
+        worker::ChannelSql sql([&exchange](const std::vector<std::uint8_t>& arguments, std::uint32_t& code) {
+            return exchange.sql_call(arguments, code);
+        });
+        runner::Host host(capabilities, &exchange, options.response_bytes, &sql);
+        runner::RunOptions run_options;
+        if (options.max_steps) run_options.limits.max_steps = *options.max_steps;
+        if (options.tier) run_options.limits.tier = *options.tier;
+        if (options.jit && !jit::parse_mode(*options.jit, run_options.limits.jit)) return 70;
+        if (options.record_directory) {
+            run_options.record = *options.record_directory / (request.request_id + ".trace");
+            const auto id = request.request_id;
+            run_options.record_refused = [id](const std::string& reason) {
+                std::cerr << json_log_line(2, id, "no trace recorded", {{"reason", reason}}) << std::flush;
+            };
+        }
+        const std::vector<std::string> arguments;
 #ifdef _WIN32
-    const auto name = platform::utf8_path(options.image);
+        const auto name = platform::utf8_path(options.image);
 #else
-    const auto name = options.image.string();
+        const auto name = options.image.string();
 #endif
-    const int status = runner::run(image, host, arguments, run_options, name, bytes.size());
-    exchange.drain();
-    return status;
+        const int status = runner::run(image, host, arguments, run_options, name, bytes.size());
+        exchange.drain();
+        return status;
+    };
+    for (;;) {
+        {
+            auto assign = channel.receive(forever);
+            if (!assign) return channel.status() == Channel::Status::Closed ? 0 : 70;
+            auto request = worker::decode_assign(assign->body);
+            if (!request) return 70;
+            const auto deadline = local_deadline(request->deadline);
+            if (hostile_worker(channel, *request, deadline)) return 0;
+            const bool reuse = options.reuse && request->kind != nvm::ServerRequest::startup_check;
+            const int status = execute(std::move(*request), deadline);
+            if (!reuse || status != 0) return status;
+        }
+        if (channel.renew(hello, forever) != Channel::Status::Ok)
+            return channel.status() == Channel::Status::Closed ? 0 : 70;
+    }
 }
 
 int run_request_worker(const WorkerOptions& options) {

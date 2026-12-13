@@ -1,0 +1,7 @@
+error[E1003]: modifier not valid for this event
+ --> $DIR/event-passive.nra:3:39
+  |
+3 |     <button on:click(prevent_default, passive)={click}>Go</button>
+  |                                       ^^^^^^^ 'passive' and 'prevent_default' cannot be combined
+
+For more information about this error, try `neura explain E1003`.

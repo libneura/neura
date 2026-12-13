@@ -55,12 +55,13 @@ std::string_view kind_name(TargetKind kind) {
     case TargetKind::Web: return "web";
     case TargetKind::Server: return "server";
     case TargetKind::Desktop: return "desktop";
+    case TargetKind::Fullstack: return "fullstack";
     }
     return {};
 }
 
 TargetKind read_kind(std::string_view value, const Span& site) {
-    for (const auto kind : {TargetKind::Web, TargetKind::Server, TargetKind::Desktop}) {
+    for (const auto kind : {TargetKind::Web, TargetKind::Server, TargetKind::Desktop, TargetKind::Fullstack}) {
         if (value == kind_name(kind)) return kind;
     }
     refuse(site, "unknown bundle kind '" + std::string(value) + "'");
@@ -166,6 +167,13 @@ std::set<std::string, std::less<>> validate_files(const BundleManifest& bundle, 
         refuse(site, "bundle image path or digest disagrees with the file table: '" + bundle.image.path + "'");
     }
     if (bundle.kind == TargetKind::Web && !bundle.files.contains("index.html")) refuse(site, "missing index.html in web bundle");
+    if (bundle.kind == TargetKind::Fullstack) {
+        const auto web = bundle.files.find("web/bundle.json");
+        if (web == bundle.files.end() || bundle.ui != web->second.sha256)
+            refuse(site, "fullstack bundle 'ui' must pin web/bundle.json");
+        if (bundle.image.path.starts_with("web/") || !bundle.files.contains("server.json"))
+            refuse(site, "fullstack bundle requires server.json and a server image outside web/");
+    }
     return directories;
 }
 
@@ -174,7 +182,9 @@ void validate_metadata(const BundleManifest& bundle, const Span& site) {
     if (!valid_project_id(bundle.id) || !valid_project_name(bundle.name) || !valid_project_version(bundle.version))
         refuse(site, "invalid bundle project id, name or version");
     if (bundle.language != "0.3") refuse_version(site, "bundle language '" + bundle.language + "', supported '0.3'");
-    if ((bundle.kind == TargetKind::Desktop) != bundle.ui.has_value()) refuse(site, "desktop bundles require the embedded web bundle digest in 'ui'");
+    const bool embedded = bundle.kind == TargetKind::Desktop || bundle.kind == TargetKind::Fullstack;
+    if (embedded != bundle.ui.has_value())
+        refuse(site, "desktop and fullstack bundles require the embedded web bundle digest in 'ui'");
     if (bundle.kind == TargetKind::Web) {
         if (!bundle.csp || bundle.csp->find_first_not_of(' ') == std::string::npos ||
             !std::ranges::all_of(*bundle.csp, [](unsigned char c) { return c >= 32 && c <= 126; }))
@@ -612,6 +622,16 @@ VerifiedBundle verify_bundle_directory(const fs::path& directory, const BundleVe
         }
     }
     verify_tree(root, manifest, site);
+    if (manifest.kind == TargetKind::Fullstack) {
+        auto web = verification;
+        web.manifest_digest = manifest.ui;
+        web.expected_kind = TargetKind::Web;
+        web.expected_id = manifest.id;
+        web.allow_dev = manifest.dev.value_or(false);
+        const auto embedded = verify_bundle_directory(root / "web", web);
+        if (embedded.manifest().dev.value_or(false) != web.allow_dev)
+            refuse(site, "fullstack bundle and embedded web bundle disagree on development mode");
+    }
     return VerifiedBundle(root, std::move(manifest), input.digest);
 }
 

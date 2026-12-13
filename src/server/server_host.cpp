@@ -1,7 +1,7 @@
 // neura-server-host: the native host of a server image (docs/design/Backend030.md,
 // "The server host and request workers"). It owns the listeners, TLS, the
-// HTTP wire and the request workers, and runs no application code: every
-// request is executed by a fresh worker process that runs the whole image.
+// HTTP wire and the request workers. Server handlers run in workers. The
+// optional web renderer runs a separate UI-only NVM for the first frame.
 
 #include "cli/http_client_options.hpp"
 #include "cli/tool.hpp"
@@ -12,7 +12,9 @@
 #include "server/process_confinement.hpp"
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
+#include "server/sessions.hpp"
 #include "server/sql_host.hpp"
+#include "server/web_bundle.hpp"
 #include "server/worker_calls.hpp"
 #include "server/worker_messages.hpp"
 #include "server/worker_zygote.hpp"
@@ -96,6 +98,10 @@ constexpr std::string_view usage =
     "Each request runs in a fresh worker process that executes the whole image once.\n"
     "\n"
     "  --listen <address>:<port>      plain HTTP listener (repeatable; port 0 asks for one)\n"
+    "  --local-hosts                  answer only Host 127.0.0.1, localhost or [::1] with a listener's port\n"
+    "  --web-bundle <directory>       serve this verified web bundle alongside the API\n"
+    "  --web-render                   render the first page commit on the server\n"
+    "  --web-digest <sha256>          require the specified web manifest digest\n"
     "  --tls-listen <address>:<port>  HTTPS listener; needs --cert and --key (repeatable)\n"
 #ifdef _WIN32
     "  --cert <file> --key <file>     PEM certificate chain and private key, reread on --reload\n"
@@ -112,6 +118,7 @@ constexpr std::string_view usage =
     "  --config-env-prefix <prefix>   environment variables <prefix><key> override both\n"
     "  --max-workers N                S-1, workers running at once (default 8, at most 1024)\n"
     "  --ready-workers N              S-2, started workers waiting for a request (default 2)\n"
+    "  --worker-requests N            requests per worker, with a fresh VM each time (default 1)\n"
     "  --max-queue N                  S-3, requests waiting for a worker (default 64)\n"
     "  --max-connections N            S-4 (default 1024)\n"
     "  --max-head-bytes N             S-5 (default 16384)\n"
@@ -150,6 +157,12 @@ constexpr std::string_view usage =
 
 struct HostOptions {
     fs::path image;
+    std::optional<fs::path> web_bundle;
+    std::optional<neura::project::Sha256Digest> web_digest;
+    bool web_dev = false;
+    bool web_render = false;
+    // --local-hosts (neura dev): only a loopback Host is answered.
+    bool local_hosts = false;
     std::vector<http::ListenEndpoint> endpoints;
     std::vector<http::ListenEndpoint> admin_endpoints;
     std::optional<fs::path> certificate;
@@ -158,6 +171,7 @@ struct HostOptions {
     std::optional<std::string> env_prefix;
     std::size_t max_workers = 8;
     std::size_t ready_workers = 2;
+    std::size_t worker_requests = 1;
     std::size_t max_queue = 64;
     // S-16: S-1 slots one client address may hold; unset, half of S-1,
     // rounded up.
@@ -255,6 +269,20 @@ HostOptions read_options(int argc, char** argv) {
                       << neura::tool::component_name(neura::tool::Component::Core) << ")\n"
                       << usage;
             std::exit(0);
+        } else if (is(arg, "--web-bundle")) {
+            if (options.web_bundle) throw std::runtime_error("only one --web-bundle may be served");
+            options.web_bundle = neura::platform::path_from_utf8(value_of(i, arg, "--web-bundle"));
+            if (options.web_bundle->empty()) throw std::runtime_error("--web-bundle expects a directory");
+        } else if (is(arg, "--web-digest")) {
+            if (options.web_digest) throw std::runtime_error("only one --web-digest may be given");
+            options.web_digest = neura::project::Sha256Digest::parse(value_of(i, arg, "--web-digest"));
+            if (!options.web_digest) throw std::runtime_error("--web-digest expects a SHA-256 digest");
+        } else if (arg == "--web-render") {
+            options.web_render = true;
+        } else if (arg == "--local-hosts") {
+            options.local_hosts = true;
+        } else if (arg == "--web-dev") {
+            options.web_dev = true;
         } else if (is(arg, "--listen")) {
             options.endpoints.push_back(parse_endpoint("--listen", value_of(i, arg, "--listen")));
         } else if (is(arg, "--tls-listen")) {
@@ -276,6 +304,8 @@ HostOptions read_options(int argc, char** argv) {
             options.max_workers = parse_count(arg, value_of(i, arg, "--max-workers"), 1, 1024);
         } else if (is(arg, "--ready-workers")) {
             options.ready_workers = parse_count(arg, value_of(i, arg, "--ready-workers"), 0, 64);
+        } else if (is(arg, "--worker-requests")) {
+            options.worker_requests = parse_count(arg, value_of(i, arg, "--worker-requests"), 1, 1000000);
         } else if (is(arg, "--max-queue")) {
             options.max_queue = parse_count(arg, value_of(i, arg, "--max-queue"), 0, 65536);
         } else if (is(arg, "--max-connections")) {
@@ -364,6 +394,10 @@ HostOptions read_options(int argc, char** argv) {
 #ifndef NEURA_SERVER_HTTP2_ENABLED
     if (options.h2c) throw std::runtime_error("--h2c: this server build has no HTTP/2");
 #endif
+    if (!options.web_bundle && (options.web_digest || options.web_dev || options.web_render))
+        throw std::runtime_error("--web-digest, --web-dev and --web-render require --web-bundle");
+    if (options.worker_requests > 1 && options.ready_workers == 0)
+        throw std::runtime_error("--worker-requests above one needs a nonzero --ready-workers");
     if (options.endpoints.empty() && !options.migrate_only) {
         throw std::runtime_error("at least one --listen or --tls-listen is required");
     }
@@ -424,11 +458,13 @@ struct Worker {
     worker_pid pid = 0;
     HANDLE handle = nullptr;
     std::unique_ptr<Channel> channel;
+    std::size_t requests = 0;
 };
 #else
 struct Worker {
     pid_t pid = -1;
     std::unique_ptr<Channel> channel;
+    std::size_t requests = 0;
 };
 #endif
 
@@ -472,8 +508,9 @@ private:
 
 class Host {
 public:
-    Host(HostOptions options, fs::path executable, SqlHost& sql)
-        : options_(std::move(options)), executable_(std::move(executable)), sql_(sql) {
+    Host(HostOptions options, fs::path executable, SqlHost& sql, std::optional<WebBundle> web)
+        : options_(std::move(options)), executable_(std::move(executable)), sql_(sql), web_(std::move(web)),
+          sessions_(options_.config, options_.config_base) {
         const auto bytes = neura::runner::read_file(options_.image);
         neura::util::Sha256 digest;
         digest.update(std::span<const std::uint8_t>(bytes));
@@ -605,14 +642,32 @@ public:
             if (!prefetched->ready()) return;
         }
         http::RequestBody& request_body = prefetched ? static_cast<http::RequestBody&>(*prefetched) : body;
+        // With `origin` configured, only a Host it names is served: a page
+        // on another name that resolves here (DNS rebinding) reaches nothing.
+        // --local-hosts allows only a loopback name with a listener's port.
+        if (!sessions_.origins().empty() || !local_hosts_.empty()) {
+            const http::Header* host = nullptr;
+            std::size_t hosts = 0;
+            for (const auto& header : head.headers) {
+                if (header.name != "host") continue;
+                host = &header;
+                ++hosts;
+            }
+            if (hosts != 1 || !sessions_.allowed_host(host->value) ||
+                (!local_hosts_.empty() && std::ranges::find(local_hosts_, lowercase(host->value)) == local_hosts_.end())) {
+                count_response(421);
+                write_buffered(writer, misdirected());
+                return;
+            }
+        }
         if (draining.load() || !admit(deadline, peer)) {
             count_response(503);
             ++metrics_.rejected;
             write_buffered(writer, unavailable());
             return;
         }
-        // The S-1 slot is held until the request's worker has been reaped:
-        // the reaper releases it then. Without a worker it is released here.
+        // The S-1 slot is held until the request's worker has been reaped
+        // or returned to the bounded S-2 queue after teardown.
         bool slot_held = true;
         struct Release {
             Host& host;
@@ -623,6 +678,11 @@ public:
             }
         } release{*this, slot_held, peer};
 
+        const auto route = web_ ? web_->route(head) : WebRoute{};
+        if (route.kind == WebRoute::Kind::File || route.kind == WebRoute::Kind::Development) {
+            count_response(web_->respond(writer, route, options_.limits.http.response_bytes, image_digest_));
+            return;
+        }
         neura::nvm::ServerRequest request;
         request.request_id = next_id();
         request.method = head.method;
@@ -660,7 +720,7 @@ public:
                 ::kill(pid, SIGKILL);
             });
 #endif
-            outcome = exchange(*worker, request, &request_body, writer, deadline);
+            outcome = exchange(*worker, request, &request_body, writer, deadline, route);
             writer.on_cancel({});
             // A request the client cancelled is not given a new worker.
             if (!outcome.unassigned || cancelled.load()) break;
@@ -678,11 +738,20 @@ public:
             return;
         }
         const worker_pid pid = worker->pid;
+        // exchange() has destroyed the SQL session and returned its leases.
+        // A successful reply alone is insufficient: wait for confirmation
+        // that the worker has destroyed this assignment's VM and services.
+        if (outcome.done && !cancelled.load() && ++worker->requests < options_.worker_requests &&
+            recycle(*worker, deadline)) {
+            count_response(static_cast<int>(outcome.status));
+            return;
+        }
         // A worker past its deadline, one that broke the protocol, one whose
         // client or request body failed, is killed; one that closed its
         // channel is left its grace period to exit.
         if (outcome.timed_out || outcome.body_failed || outcome.client_failed || outcome.too_large ||
-            worker->channel->status() == Channel::Status::Failed) {
+            worker->channel->status() == Channel::Status::Failed ||
+            worker->channel->status() == Channel::Status::TimedOut) {
 #ifdef _WIN32
             kill_worker(pid);
 #else
@@ -857,6 +926,30 @@ private:
         return response;
     }
 
+    static std::string lowercase(std::string text) {
+        for (auto& c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return text;
+    }
+
+public:
+    // Called once, after the listeners are bound and before the first
+    // request: the Host values --local-hosts allows.
+    void allow_local_hosts(std::span<const http::BoundEndpoint> endpoints) {
+        for (const auto& endpoint : endpoints) {
+            const auto port = ":" + std::to_string(endpoint.port);
+            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) local_hosts_.push_back(name + port);
+        }
+    }
+
+private:
+    static http::BufferedResponse misdirected() {
+        http::BufferedResponse response;
+        response.status = 421;
+        response.headers.push_back({"Content-Type", "application/json"});
+        response.body = R"({"error":"misdirected"})";
+        return response;
+    }
+
     static http::BufferedResponse unavailable() {
         http::BufferedResponse response;
         response.status = 503;
@@ -930,6 +1023,7 @@ private:
         if (options_.worker_tier) arguments.push_back("--tier=" + std::to_string(*options_.worker_tier));
         if (options_.worker_jit) arguments.push_back("--jit=" + *options_.worker_jit);
         if (options_.holds_secrets) arguments.emplace_back("--no-core");
+        if (options_.worker_requests > 1) arguments.emplace_back("--reuse");
         arguments.push_back(argument_path(options_.image));
         return arguments;
     }
@@ -1253,8 +1347,24 @@ private:
         }
     }
 
-    // Keeps S-2 greeted workers that have executed nothing.
+    bool recycle(Worker& worker, Clock::time_point deadline) {
+        if (draining.load() || Clock::now() >= deadline) return false;
+        worker::Hello hello;
+        hello.role = worker::PeerRole::Host;
+        hello.identity = worker::server_identity(image_digest_);
+        if (worker.channel->renew(hello, std::min(deadline, Clock::now() + options_.grace)) != Channel::Status::Ok)
+            return false;
+        std::lock_guard lock(ready_mutex_);
+        if (draining.load() || ready_.size() + warming_ >= options_.ready_workers) return false;
+        ready_.push_back(std::move(worker));
+        ++metrics_.resets;
+        return true;
+    }
+
+    // Keep S-2 greeted workers. With reuse, prewarm once and fill on
+    // demand thereafter. Count the worker in flight against the idle cap.
     void keep_ready(std::stop_token stop) {
+        std::size_t warmed = 0;
         for (;;) {
             {
                 std::unique_lock lock(ready_mutex_);
@@ -1262,14 +1372,19 @@ private:
                     return stop.stop_requested() || draining.load() || ready_.size() < options_.ready_workers;
                 });
                 if (stop.stop_requested() || draining.load()) return;
+                warming_ = 1;
             }
             auto worker = spawn();
+            {
+                std::lock_guard lock(ready_mutex_);
+                warming_ = 0;
+                if (worker) ready_.push_back(std::move(*worker));
+            }
             if (!worker) {
                 std::this_thread::sleep_for(100ms);
                 continue;
             }
-            std::lock_guard lock(ready_mutex_);
-            ready_.push_back(std::move(*worker));
+            if (options_.worker_requests > 1 && ++warmed >= options_.ready_workers) return;
         }
     }
 
@@ -1277,7 +1392,7 @@ private:
     // then forwards the response to `writer` frame by frame, answering
     // calls, until Done, the deadline or the end of the channel.
     Outcome exchange(Worker& worker, const neura::nvm::ServerRequest& request, http::RequestBody* body,
-                     http::ResponseWriter& writer, Clock::time_point deadline) {
+                     http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route = {}) {
         Outcome outcome;
         auto& channel = *worker.channel;
         // A call answered at or past the deadline (a statement the deadline
@@ -1293,11 +1408,20 @@ private:
         };
         // The request's SQL leases; leaving this function, by any path,
         // rolls back and returns them.
-        const auto sql_session = sql_.session(deadline);
+        // A GET or HEAD request reads: every SQL connection it leases is
+        // read-only at the database, whatever the handler's code does
+        // (docs/runtime/Sql.md, "Read-only requests"). The startup check is
+        // the application's own and is not a client request.
+        const bool reads = request.kind != neura::nvm::ServerRequest::startup_check &&
+                           (request.method == "GET" || request.method == "HEAD");
+        const auto sql_session = sql_.session(deadline, reads);
+        SessionHost::Request session(sessions_, request);
         const auto reply = [&](const std::vector<std::uint8_t>& call) {
+            if (call.size() >= 8 && call[4] == worker::session_call_operation &&
+                call[5] == 0 && call[6] == 0 && call[7] == 0) return session.answer(call);
             return is_sql_call(call) ? SqlHost::answer(sql_session.get(), call) : answer_call(call);
         };
-        const auto assign = worker::encode_assign(request);
+        const auto assign = worker::encode_assign(sessions_.assignment(request));
         if (channel.send(FrameKind::Assign, assign, deadline) != Channel::Status::Ok) {
             outcome.unassigned = channel.status() != Channel::Status::TimedOut;
             return failed();
@@ -1353,6 +1477,8 @@ private:
         if (body) body->wake_on(http::no_wake);
         if (channel.send(FrameKind::BodyEnd, {}, deadline) != Channel::Status::Ok) return failed();
         bool started = false;
+        bool history = false;
+        bool discard_body = false;
         for (;;) {
             auto frame = stashed ? std::move(stashed) : channel.receive(deadline);
             stashed.reset();
@@ -1370,6 +1496,12 @@ private:
                     outcome.too_large = true;
                     return outcome;
                 }
+                if (const auto code = session.finish(head->status, head->headers)) {
+                    head->status = static_cast<std::uint32_t>(code);
+                    head->headers = {{"Cache-Control", "private, no-store"}, {"Neura-Sensitive", "1"}};
+                    head->body_length = 0;
+                    discard_body = true;
+                }
                 std::vector<http::Header> fields;
                 fields.reserve(head->headers.size());
                 for (auto& [name, value] : head->headers) fields.push_back({std::move(name), std::move(value)});
@@ -1377,6 +1509,8 @@ private:
                     ? std::optional<std::uint64_t>(static_cast<std::uint64_t>(head->body_length)) : std::nullopt;
                 started = true;
                 outcome.status = head->status;
+                history = head->status == 404 && route.kind == WebRoute::Kind::History;
+                if (history) break;
                 if (writer.start(static_cast<int>(head->status), fields, length) != http::StreamStatus::Ready) {
                     outcome.client_failed = true;
                     return outcome;
@@ -1385,6 +1519,7 @@ private:
             }
             case FrameKind::BodyChunk:
                 if (!started) return outcome;
+                if (history || discard_body) break;
                 if (writer.write(std::string_view(reinterpret_cast<const char*>(frame->body.data()),
                                                   frame->body.size())) != http::StreamStatus::Ready) {
                     outcome.client_failed = true;
@@ -1403,7 +1538,9 @@ private:
                 break;
             case FrameKind::Done:
                 if (!started) return outcome;
-                if (writer.finish() != http::StreamStatus::Ready) {
+                if (history) {
+                    outcome.status = web_->respond(writer, route, options_.limits.http.response_bytes, image_digest_);
+                } else if (writer.finish() != http::StreamStatus::Ready) {
                     outcome.client_failed = true;
                     return outcome;
                 }
@@ -1478,6 +1615,8 @@ private:
             {{"", metrics_.rejected.load()}});
         add("neura_http_timeouts_total", "counter", "Requests past their deadline (S-8).", {{"", metrics_.timeouts.load()}});
         add("neura_worker_starts_total", "counter", "Request workers started.", {{"", metrics_.starts.load()}});
+        add("neura_worker_resets_total", "counter", "Clean workers returned to the ready queue.",
+            {{"", metrics_.resets.load()}});
         add("neura_worker_abnormal_exits_total", "counter", "Workers that trapped, failed or were killed.",
             {{"", metrics_.abnormal.load()}});
         add("neura_worker_retries_total", "counter", "Requests given a new worker because the ready one had ended.",
@@ -1738,6 +1877,9 @@ private:
     HostOptions options_;
     fs::path executable_;
     SqlHost& sql_;
+    std::optional<WebBundle> web_;
+    SessionHost sessions_;
+    std::vector<std::string> local_hosts_;
     worker::ImageDigest image_digest_{};
     std::uint64_t id_prefix_ = 0;
     std::atomic<std::uint64_t> sequence_{0};
@@ -1753,6 +1895,7 @@ private:
     std::mutex ready_mutex_;
     std::condition_variable ready_changed_;
     std::deque<Worker> ready_;
+    std::size_t warming_ = 0;
 
 #ifdef _WIN32
     // SIGKILL's number: a worker the host ends exits with 128 + 9.
@@ -1793,6 +1936,7 @@ private:
         std::atomic<std::uint64_t> rejected{0};
         std::atomic<std::uint64_t> timeouts{0};
         std::atomic<std::uint64_t> starts{0};
+        std::atomic<std::uint64_t> resets{0};
         std::atomic<std::uint64_t> abnormal{0};
         std::atomic<std::uint64_t> retried{0};
     };
@@ -2021,6 +2165,39 @@ void print_endpoint(std::string_view what, const http::BoundEndpoint& endpoint) 
 int serve(HostOptions options, const char* argv0) {
     install_signals();
     confinement::protect_host();
+    // Resolve host-only settings here so a worker never receives an auth
+    // credential through its environment or an application config lookup.
+    if (options.env_prefix) {
+        for (const auto& [name, value] : neura::platform::environment()) {
+#ifdef _WIN32
+            // Windows environment names are case-insensitive. Never pass
+            // through a differently cased spelling of a reserved setting.
+            const auto lower = [](std::string text) {
+                for (auto& c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 'a' - 'A');
+                return text;
+            };
+            if (!lower(name).starts_with(lower(*options.env_prefix))) continue;
+            auto key = name.substr(options.env_prefix->size());
+            const auto folded = lower(key);
+            // `origin` too: the host's Host check and a worker's Origin
+            // check must read the same value.
+            if (!folded.starts_with("auth.") && !folded.starts_with("sessions.") && folded != "origin") continue;
+            if (folded.starts_with("auth.") && key.rfind('.') > 4) {
+                // Keep the case-sensitive policy name, fold only the
+                // reserved prefix and the setting name.
+                key = "auth." + key.substr(5, key.rfind('.') - 5) + folded.substr(key.rfind('.'));
+            } else key = folded;
+#else
+            if (!name.starts_with(*options.env_prefix)) continue;
+            const auto key = name.substr(options.env_prefix->size());
+            // `origin` too: the host's Host check and a worker's Origin
+            // check must read the same value.
+            if (!key.starts_with("auth.") && !key.starts_with("sessions.") && key != "origin") continue;
+#endif
+            options.secret_env.insert(name);
+            options.config[key] = value;
+        }
+    }
     // The variables that hold the pools' passwords, before SqlHost takes the
     // sql.* keys out of the configuration.
     // Every pool that is not SQLite is PostgreSQL (a URL or a libpq
@@ -2038,8 +2215,23 @@ int serve(HostOptions options, const char* argv0) {
     }
     options.holds_secrets = options.certificate.has_value() || !options.sql_pools.empty() ||
                             std::any_of(options.config.begin(), options.config.end(),
-                                        [](const auto& entry) { return entry.first.starts_with("sql."); });
+                                        [](const auto& entry) {
+                                            return entry.first.starts_with("sql.") || entry.first.starts_with("auth.") ||
+                                                   entry.first.starts_with("sessions.");
+                                        });
     if (options.holds_secrets) confinement::disable_core_files();
+    // `origin` (the deployment's own origins) defaults to sessions.origin.
+    // Both are checked, with every sessions.* setting, before SQL pools open
+    // or migrations apply: a typo fails the start and changes nothing.
+    (void)SessionHost(options.config, options.config_base, false);
+    if (const auto found = options.config.find("sessions.origin");
+        found != options.config.end() && !options.config.contains("origin"))
+        options.config["origin"] = found->second;
+    // Refuse an invalid page before opening SQL pools or applying migrations.
+    std::optional<WebBundle> web;
+    if (options.web_bundle)
+        web.emplace(*options.web_bundle, options.web_digest, options.web_dev, options.web_render,
+                    options.max_steps.value_or(10'000'000));
     // SQL pools and migrations, before any worker exists.
     SqlHost sql(options.sql_pools, options.config, options.config_base);
     {
@@ -2056,7 +2248,7 @@ int serve(HostOptions options, const char* argv0) {
         return 0;
     }
     if (sql.enabled()) options.capabilities.sql = true;
-    auto host = std::make_unique<Host>(options, host_executable(argv0), sql);
+    auto host = std::make_unique<Host>(options, host_executable(argv0), sql, std::move(web));
 #ifndef _WIN32
     check_descriptor_limit(options, *host);
 #endif
@@ -2094,6 +2286,7 @@ int serve(HostOptions options, const char* argv0) {
         std::cerr << "neura-server-host: " << error.what() << '\n';
         return 1;
     }
+    if (options.local_hosts) host->allow_local_hosts(listeners->endpoints());
     host->mark_ready();
     for (const auto& endpoint : listeners->endpoints()) print_endpoint("listening on", endpoint);
     std::cout << "neura-server-host: ready" << std::endl;
@@ -2222,6 +2415,8 @@ WorkerOptions read_worker_options(int argc, char** argv) {
             options.refuse_assign = true;
         } else if (arg == "--no-core") {
             options.no_core = true;
+        } else if (arg == "--reuse") {
+            options.reuse = true;
 #ifdef _WIN32
         } else if (arg.starts_with("--channel=")) {
             // The inherited socket of the worker's channel, by its value.

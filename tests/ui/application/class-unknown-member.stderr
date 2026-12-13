@@ -1,0 +1,7 @@
+error[E0305]: unknown scoped class 'Local.lo'
+ --> $DIR/class-unknown-member.nra:3:36
+  |
+3 | let view = html(active: bool) { <p class:Local.lo={active}>Stock</p> };
+  |                                    ^^^^^^^^^^^^^^ use a declared class of a '.Scoped' stylesheet
+
+For more information about this error, try `neura explain E0305`.

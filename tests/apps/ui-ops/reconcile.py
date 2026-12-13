@@ -110,7 +110,7 @@ let page = html(names: string[], title: string?, busy: bool, child: ui.View, wid
         }
         <input type="text" prop:value={draft} disabled={busy}>
         @if (cancel) {
-            <button type="button" on:click.prevent_default={handler}>Go</button>
+            <button type="button" on:click(prevent_default)={handler}>Go</button>
         } @else {
             <button type="button" on:click={handler}>Go</button>
         }
@@ -177,7 +177,7 @@ let controls = html(checked: bool, text: string, open: bool, choice: string, acc
         </div>
         <a href={ ui.url(link) }>Link</a>
         @if (stop) {
-            <button type="button" on:click.stop_propagation={record_}>Stop</button>
+            <button type="button" on:click(stop_propagation)={record_}>Stop</button>
         } @else {
             <button type="button" on:click={record_}>Go</button>
         }

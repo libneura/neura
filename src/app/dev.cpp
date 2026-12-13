@@ -67,8 +67,9 @@ constexpr std::string_view usage =
     "\n"
     "Builds the target into dist/dev/<name>, runs it, and rebuilds when a file of the project changes, in the\n"
     "foreground. A web target is served on http://127.0.0.1:4310 (--port; 0 asks the system for a port) and the\n"
-    "page reloads after each build, or swaps its stylesheets when only they changed. A server target runs under\n"
-    "neura-server-host, a desktop target under the desktop host; each is restarted after a build. Stop with an\n"
+    "page reloads after each build, or swaps its stylesheets when only they changed. Server and fullstack targets run\n"
+    "under neura-server-host. Fullstack serves the page and API together on one port. A desktop target runs\n"
+    "under the desktop host. Each is restarted after a build. Stop with an\n"
     "interrupt or the end of input; everything started is stopped.\n";
 
 // The page's side of the reload: it polls the development server.
@@ -409,7 +410,9 @@ void send_all(Socket fd, std::string_view data) {
 void respond(Socket fd, int status, std::string_view reason, std::string_view type, std::string_view body, bool head) {
     std::string response = "HTTP/1.1 " + std::to_string(status) + " " + std::string(reason) + "\r\n" +
                            "Content-Type: " + std::string(type) + "\r\nContent-Length: " + std::to_string(body.size()) +
-                           "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                           "\r\nCache-Control: no-store\r\nConnection: close\r\n" +
+                           // The page is never framed by another site.
+                           (type.starts_with("text/html") ? "X-Frame-Options: DENY\r\n" : "") + "\r\n";
     if (!head) response += body;
     send_all(fd, response);
 }
@@ -588,7 +591,10 @@ int develop(const Options& options) {
     // fails at once and nothing is left behind.
     Socket listener = no_socket;
     std::uint16_t bound = 0;
-    if (kind == TargetKind::Web) {
+    // A paired development page must keep the same origin across host
+    // restarts, even when --port 0 asks the OS to select the first port.
+    const bool stack_port = kind == TargetKind::Fullstack && options.port_given;
+    if (kind == TargetKind::Web || stack_port) {
 #ifdef _WIN32
         std::error_code error;
         listener = open_listener(options.port, bound, error);
@@ -615,8 +621,17 @@ int develop(const Options& options) {
     state.version = 1;
     Child host;
     std::vector<std::string> host_arguments = options.host_arguments;
-    if (kind == TargetKind::Server && options.port_given) {
-        host_arguments.insert(host_arguments.begin(), {"--listen", "127.0.0.1:" + std::to_string(options.port)});
+    if (stack_port) {
+        close_listener(listener);
+        listener = no_socket;
+    }
+    // A development server answers only loopback names: a page elsewhere
+    // whose name resolves to 127.0.0.1 (DNS rebinding) reaches nothing.
+    if (kind == TargetKind::Server || kind == TargetKind::Fullstack)
+        host_arguments.insert(host_arguments.begin(), "--local-hosts");
+    if ((kind == TargetKind::Server || kind == TargetKind::Fullstack) && options.port_given) {
+        const auto port = stack_port ? bound : options.port;
+        host_arguments.insert(host_arguments.begin(), {"--listen", "127.0.0.1:" + std::to_string(port)});
     }
     const auto start_host = [&] {
         if (stop_requested) return;
@@ -640,6 +655,8 @@ int develop(const Options& options) {
         std::cout << "neura dev: serving " << options.target << " at http://127.0.0.1:" << bound << "/" << std::endl;
     } else {
         start_host();
+        if (stack_port)
+            std::cout << "neura dev: " << options.target << " at http://127.0.0.1:" << bound << "/" << std::endl;
     }
 
 #ifdef _WIN32
@@ -700,9 +717,14 @@ int develop(const Options& options) {
         files = std::move(now);
         std::cout << "neura dev: a change; building " << options.target << std::endl;
         try {
-            project = app::load_project(*manifest);
-            app::check_target(project, options.target);
-            app::check_lock(project, false, true);
+            auto next = app::load_project(*manifest);
+            app::check_target(next, options.target);
+            if (next.manifest.targets.at(options.target).kind.value != kind) {
+                std::cerr << "neura dev: restart the command to switch target kind\n";
+                continue;
+            }
+            app::check_lock(next, false, true);
+            project = std::move(next);
         } catch (const Diagnostic& diagnostic) {
             app::print_diagnostic(std::cerr, diagnostic);
             continue;

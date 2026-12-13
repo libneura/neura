@@ -266,6 +266,27 @@ void Lowering::check_opaque_uses(const IrNode* only, SymbolId only_scope) const 
         };
         return find(find, type);
     };
+    const auto reflected = [&](const IrType& type, SymbolId scope) {
+        std::set<SymbolId> visiting;
+        const auto find = [&](const auto& self, const IrType& item) -> SymbolId {
+            if (opaque_type(item)) return inside(scope, symbol(item.symbol).owner) ? no_symbol : item.symbol;
+            for (const auto& part : item.arguments)
+                if (const auto found = self(self, part); found != no_symbol) return found;
+            if ((item.kind == TypeKind::Record || item.kind == TypeKind::Enum || item.kind == TypeKind::Object) &&
+                item.symbol != no_symbol && item.symbol < program_.symbols.size() &&
+                visiting.insert(item.symbol).second)
+                for (const auto& member : program_.symbols) {
+                    if (member.owner != item.symbol) continue;
+                    if (member.kind == SymbolKind::Field)
+                        if (const auto found = self(self, member.type); found != no_symbol) return found;
+                    if (member.kind == SymbolKind::Variant)
+                        for (const auto& payload : member.payload_types)
+                            if (const auto found = self(self, payload); found != no_symbol) return found;
+                }
+            return no_symbol;
+        };
+        return find(find, type);
+    };
     const auto walk = [&](const auto& self, const IrNode& node, SymbolId scope) -> void {
         const auto hidden = [&](const IrType& type) {
             const auto alias = hidden_opaque(type);
@@ -290,6 +311,17 @@ void Lowering::check_opaque_uses(const IrNode* only, SymbolId only_scope) const 
             for (const auto& type : node.type_arguments)
                 if (const auto alias = hidden(type); alias != no_symbol && !inside(node.symbol, symbol(alias).owner))
                     throw argument(node.span, alias, node.symbol);
+        // Std.Reflect reads and writes every exported field of a class too
+        // (Std.Reflect.Codec encodes and decodes them), so a type argument
+        // of a reflection generic must not hold an opaque value outside its
+        // module, through a field at any depth.
+        if (node.symbol != no_symbol && node.symbol < program_.symbols.size() && !node.type_arguments.empty()) {
+            const auto file = source_file(program_, node.symbol);
+            if (file != no_symbol && symbol(file).library_path.starts_with("std/reflect/"))
+                for (const auto& type : node.type_arguments)
+                    if (const auto alias = reflected(type, scope); alias != no_symbol)
+                        throw refuse(node.span, alias, "reflected through '" + symbol(node.symbol).name + "'");
+        }
         check_type(check_type, node.type, scope, node.span);
         for (const auto* region : {&node.operands, &node.body, &node.alternative})
             for (const auto& child : *region) self(self, child, scope);
@@ -306,6 +338,37 @@ void Lowering::check_opaque_uses(const IrNode* only, SymbolId only_scope) const 
     }
     for (const auto& body : program_.bodies)
         for (const auto& node : body.instructions) walk(walk, node, body.owner);
+}
+
+void Lowering::refuse_opaque_crossing(const IrType& type, const Span& at, const std::string& what) const {
+    // The value types it holds count too: a record's fields and an enum's
+    // payloads are encoded with it.
+    std::set<SymbolId> visiting;
+    const auto find = [&](const auto& self, const IrType& item) -> SymbolId {
+        if (opaque_type(item)) return item.symbol;
+        for (const auto& part : item.arguments)
+            if (const auto found = self(self, part); found != no_symbol) return found;
+        if ((item.kind == TypeKind::Record || item.kind == TypeKind::Enum || item.kind == TypeKind::Object) &&
+            item.symbol < program_.symbols.size() && visiting.insert(item.symbol).second) {
+            for (const auto& member : program_.symbols) {
+                if (member.owner != item.symbol) continue;
+                if (member.kind == SymbolKind::Field)
+                    if (const auto found = self(self, member.type); found != no_symbol) return found;
+                if (member.kind == SymbolKind::Variant)
+                    for (const auto& payload : member.payload_types)
+                        if (const auto found = self(self, payload); found != no_symbol) return found;
+            }
+        }
+        return no_symbol;
+    };
+    const auto alias = find(find, type);
+    if (alias == no_symbol) return;
+    const auto module = symbol(symbol(alias).owner).name;
+    throw Diagnostic(at, "an opaque value of type '" + module + "." + symbol(alias).name + "' cannot " + what)
+        .with_code("E0403")
+        .note("the generated encoding would read and write the representation that '" + module +
+              "' hides, and publish it beyond the program; this holds inside '" + module + "' too")
+        .help("convert the value to a transferable type with a function that '" + module + "' exports");
 }
 
 void Lowering::erase_opaque_types() {

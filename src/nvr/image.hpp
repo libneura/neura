@@ -18,7 +18,7 @@ inline constexpr std::uint32_t absent = 0xffffffffU;
 inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes.
-inline constexpr std::uint16_t minor_version = 19;
+inline constexpr std::uint16_t minor_version = 20;
 // The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.10 to
 // 1.18 one feature at a time and released only 1.18: the definitions of
 // 1.10 to 1.17 changed while 0.3.1 was developed, and only its development
@@ -26,6 +26,9 @@ inline constexpr std::uint16_t minor_version = 19;
 inline constexpr std::uint16_t released_minor_version = 9;
 inline constexpr std::uint16_t first_post_030_minor = 18;
 inline constexpr std::uint16_t step_limits_minor_version = 19;
+// The minor version in which scope-enter may carry a step budget operand
+// (docs/runtime/NVR.md, "Scheduler operations"): an endpoint's .MaxSteps.
+inline constexpr std::uint16_t scope_budget_minor_version = 20;
 
 // Whether the loader accepts an image of `minor`: a minor that 0.3.0
 // released, or one since 1.18. An image of 1.10 to 1.17 is refused at its

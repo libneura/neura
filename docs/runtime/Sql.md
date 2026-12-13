@@ -24,6 +24,42 @@ let Parts = module (
 
 A server image gets its pool from `context.sql_pool("main")`, which fails when the host has no pool of that name, so a missing pool fails the [startup check](ServerHost.md#running-the-host). `examples/server/parts-sql.nra` is a complete create, read, update and delete backend; the same code runs against SQLite and PostgreSQL.
 
+## Checked statements
+
+An `sql` island checks a single statement at compile time using the migrations declared in the nearest `neura.toml`. The compiler reads the migrations without opening a database. The [checked parts example](../../examples/server/checked-parts/server/main.nra) declares one pool in its [project](../../examples/server/checked-parts/neura.toml).
+
+<!-- example: fragment: requires the checked-parts project and migrations -->
+```neura
+const restock = func(pool: sql.Pool, id: int64, amount: int32) -> Result<Part?> =>
+    sql<Part?>(pool) {
+        UPDATE parts SET quantity = quantity + {amount} WHERE id = {id}
+        RETURNING id, code, quantity, note
+    };
+```
+
+The first argument can be a pool, connection or transaction. If the project has several pools, specify the schema with `pool: "main"`. A handle for a different pool returns `InvalidInput`. Each hole evaluates once in order and becomes a bound parameter. Holes can stand only for values. Quotes and comments protect literal braces.
+
+| Form | Payload of the returned `Result` |
+| --- | --- |
+| `sql(pool)` | Rows affected as `int64` |
+| `sql<Part>(pool)` | First row as a record, or an error of kind `NotFound` |
+| `sql<int64>(pool)` | First row of a single-column result, or `NotFound` |
+| `sql<Part?>(pool)` | First row or `nil` |
+| `sql<string?>(pool)` | First value, or `nil` for a missing row or a SQL `NULL` |
+| `sql<FrozenList<Part>>(pool, limit: 100)` | At most 100 rows. A list always requires a limit |
+
+Record members match the names of projected columns, including `AS` aliases, in any order. A nullable column needs an optional member. Use `int64` for `BIGINT` or an SQLite `INTEGER PRIMARY KEY`, `int32` for `INTEGER`, `string` for `TEXT`, `bool` for `BOOLEAN`, `float64` for floating point values and `List<uint8>` for binary data. Reading an `int32` column into `int64` is allowed. The row accessors still check the values the database actually returns. `SUM` is nullable (an empty table sums to `NULL`): of an `INTEGER` column it is `int64`, of a floating point column `float64`, and of a `BIGINT` column `int64` on SQLite; PostgreSQL sums `BIGINT` as `numeric`, which arrives as text, so on a PostgreSQL pool `SUM` of a `BIGINT` column is a `string?` holding the decimal digits.
+
+The checker handles table creation and removal, adding, renaming or dropping columns, and simple changes of nullability. Index and data migrations leave column types unchanged. Supported statements include `SELECT` with inner and left joins, predicates, ordering and grouping, and `INSERT`, `UPDATE`, `DELETE` with optional `RETURNING`. Unknown columns, incompatible parameters, views and unmodelled functions produce [E1045](../diagnostics/E1045.md). This check covers names, types and nullability. Constraints and provider-specific execution errors remain database checks. For dynamic statements or SQL outside this subset use the string API above.
+
+SQLite returns NULL for division or remainder by zero. The checker treats the result as nullable unless
+the divisor is a nonzero integer literal. Use `COALESCE` to choose a fallback when that suits the application.
+
+The server bundle records each checked pool's migration digest in `server.json`. The digest covers the SQL
+provider, ordered filenames and their exact contents. The same declaration can have different types or
+nullability on SQLite and PostgreSQL. The host checks every pin before opening any pool or applying a
+migration. Rebuild checked images and precompiled packages made with the earlier, provider-independent digest.
+
 ## Configuring pools
 
 `neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it. The variable a `password_env` setting names, and every `PG*` variable when a PostgreSQL pool is configured, is left out of the workers' environment, with `--allow-env` or without ([worker environment](ServerHost.md#worker-environment)).
@@ -44,6 +80,7 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 | `sql.<name>.acquire_timeout` | S-10, seconds an acquire waits before `TimedOut` (1 to 600) | 5 |
 | `sql.<name>.page_rows` | S-11, the most rows one page may ask for; more is `TooLarge` | 1,000 |
 | `sql.<name>.migrations` | The migration directory; a relative path is relative to the directory of the last `--config-file`, or to the working directory | |
+| `sql.<name>.migrations_sha256` | Required migration digest, supplied by `neura run` for a checked pool | |
 | `sql.<name>.migrate` | `manual` or `on_start` | `manual` |
 | `sql.memory_bytes` | The bound on the memory SQLite holds in the whole host, for every pool together (8,388,608 to 17,179,869,184); see [Memory bounds](#memory-bounds) | 268,435,456 |
 
@@ -77,6 +114,31 @@ A PostgreSQL pool connects with the parameters its URL gives and libpq's compile
 A commit that fails has rolled back, with one exception: when the connection fails after `COMMIT` was sent and before its answer, `commit` fails with `OutcomeUnknown`, nothing is retried, and the host discards that connection. On PostgreSQL a statement that fails inside a transaction leaves it failed: later statements fail with `InvalidInput` and `commit` reports `InvalidInput` after rolling back. On SQLite the transaction stays usable and the failed statement has no effect.
 
 SQLite transactions begin with `BEGIN IMMEDIATE`, which takes the write lock at once. A transaction therefore never fails later on upgrading a read lock, and writers queue on the busy timeout instead.
+
+## Jobs and streamed uploads
+
+The [upload server](../../examples/server/jobs-storage/server/main.nra) and [background worker](../../examples/server/jobs-storage/worker.nra) use the [same tables](../../examples/server/jobs-storage/migrations/0001_jobs_storage.sql). Both are ordinary programs. Run them against one persistent database. To try the example locally, build both images and start the server in the directory containing the migrations.
+
+```sh
+cd examples/server/jobs-storage
+neura build --project . --target server --out dist/server --update-lock
+neura build worker.nra -o worker.nvr
+neura run dist/server -- --listen 127.0.0.1:8080 --sql-pool main=sqlite:uploads.db
+```
+
+From a second terminal in the same directory, upload a document, retrieve it and run the background worker. The example uses the whole query string as its key and grants access to anyone who can reach the listener. An application should authorize each key before reading or writing it.
+
+```sh
+curl --upload-file server/main.nra 'http://127.0.0.1:8080/file?demo'
+curl 'http://127.0.0.1:8080/file?demo'
+neura run --sql-pool main=sqlite:uploads.db worker.nvr
+```
+
+`Std.App.Jobs.enqueue(tx, job)` inserts a pending job, due at once, in the caller's transaction. Rolling back also removes the job. A separate consumer calls `run_next(pool, handler, max_attempts, backoff_seconds)` (5 attempts and 30 seconds by default), which claims the due job with the lowest ID, removes it and calls the handler within the same transaction; on PostgreSQL the claim uses `FOR UPDATE SKIP LOCKED`, so consumers take different jobs. A successful handler commits its SQL changes together with the removal (`Outcome.Done`). When the handler or that commit fails, both roll back, and a second transaction records the attempt and the error message in the job's row and makes it due again after `backoff_seconds` times the number of failed attempts (`Outcome.Retrying`); after `max_attempts` the job moves to `neura_failed_jobs` with its last error (`Outcome.Failed`). A job waiting for its retry is skipped, so it does not block the jobs behind it. `Outcome.Empty` means no job is due. The handler must leave the transaction open. A handler that contacts another service should use an idempotency key because an external effect can outlive a rollback. The sample worker drains the due jobs, reporting failed attempts, and stops at an error only when the queue itself cannot be read or updated.
+
+`Std.App.Uploads.store(pool, key, body, limit)` streams a `BodyReader` into immutable SQL storage and returns the number of bytes stored. Each chunk is at most 16 KiB. Empty bodies are valid. Reusing a key fails with `ConstraintViolation`. Exceeding `limit` returns `uploads.too_large` and deletes the partial upload. `store` holds no transaction while the client sends: each chunk commits on its own under a staged row with an ID of its own, which `download` ignores, and one short transaction publishes the chunks under the key. `store_with(pool, key, body, limit, publish)` also runs `publish` in that transaction; the example enqueues its receipt there, so a failed upload enqueues nothing. When a request ends before `store` can delete its staged rows (the host stops the worker of a client that disconnects mid-body), they stay until `reclaim(pool, older_than_seconds)` deletes them; they never hold the key. Choose an age well above the request deadline; the sample worker reclaims uploads staged for an hour. The server's body limit and deadline still apply. `download(pool, key)` produces a streamed binary response one chunk at a time.
+
+`store_in(tx, key, body, limit)` writes into the caller's transaction instead, so the upload commits or rolls back with the caller's other changes. That transaction stays open for as long as the client takes to send the body, and on SQLite every transaction holds the database's write lock from `BEGIN IMMEDIATE`: a slow client then blocks every other writer of the database, which waits on the busy timeout, until the upload ends or the request's deadline passes. Use `store` or `store_with` unless the upload must share a longer transaction.
 
 ## Parameters and values
 
@@ -144,6 +206,17 @@ The host keeps a session per request. When the request ends, by a response, an e
 
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
 
+### Read-only requests
+
+Under `neura-server-host`, every connection a GET or HEAD request leases is read-only at the database, whatever
+the handler's code does: the compile-time rule that a query cannot write ([E1043](../diagnostics/E1043.md)) does
+not see a statement's text or a closure stored in a global. On SQLite the host sets `PRAGMA query_only=1` for the
+lease, refuses a statement that changes `query_only`, begins transactions as `BEGIN DEFERRED`, and restores
+the connection when the lease ends. On PostgreSQL it sets `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`,
+which the reset's `DISCARD ALL` undoes; SQL text can set it back, so for a hard guarantee give the pool a role
+with only the privileges reads need. A write then fails (`PermissionDenied` on SQLite) and the handler's error is
+the usual 500. The startup check and the host's managed-session store, a separate database, are not affected.
+
 ## Files and session state on SQLite
 
 An SQLite pool reaches one file: the database its URL names, with its `-wal` and `-shm` files beside it. A statement cannot open, create or write any other file, whatever capabilities the program has, because the `sql` group grants a database and not the file system:
@@ -175,9 +248,16 @@ One statement cannot make the host hold memory without bound:
 
 ## Migrations
 
-A pool's migrations are files `NNNN_name.sql` in the directory `sql.<name>.migrations` names, numbered from `0001` without gaps, each with one or more statements; `name` is letters, digits and `_`. Other files are ignored. A gap, a repeated number, a misnamed `.sql` file or an empty file is reported as `error[E1044]: invalid migration set` and fails the start.
+A pool's migrations are regular files `NNNN_name.sql` in the directory `sql.<name>.migrations` names,
+numbered from `0001` without gaps, each with one or more statements. Use letters, digits and `_` in
+`name`. Entries without the `.sql` suffix are ignored. A gap, a repeated number, a misnamed file,
+an empty file, a symbolic link or a file containing a NUL byte fails the check with [E1044](../diagnostics/E1044.md).
 
-The host records applied migrations in `neura_migrations(version, name, checksum, applied_at)`, with the SHA-256 of each file and the UTC time. Each migration is applied in its own transaction with its record, in order, forward only; a migration that fails is rolled back and nothing after it runs. A migration must not hold its own `BEGIN` or `COMMIT`.
+The host records applied migrations in `neura_migrations(version, name, checksum, applied_at)`, with
+the SHA-256 of each file and the UTC time. It applies each migration and its record in one transaction,
+in order, forward only. A failed migration rolls back and nothing after it runs. Leave transaction
+control to the host. The host refuses a script that tries to commit independently, and checks the
+recorded filename as well as the checksum on subsequent runs.
 
 | Mode | At start |
 | --- | --- |
@@ -219,4 +299,4 @@ The `server-sql` test runs the example backend with curl and the lease, deadline
 
 ## Not in 0.3.1
 
-Overlapping and cancellable SQL calls (a statement holds its execution), cancellation of a statement when its client disconnects, the `Cancel` frame, `E1044` from a project build (a project build copies the migrations without checking them; the host reports the rule when it starts), named or positional parameters other than `$n`, and PostgreSQL types beyond the table above. The outcome-unknown path of `commit` is implemented and has no test with a connection cut between `COMMIT` and its answer.
+Overlapping and cancellable SQL calls (a statement holds its execution), cancellation of a statement when its client disconnects, the `Cancel` frame, named or positional parameters other than `$n`, and PostgreSQL types beyond the table above. The outcome-unknown path of `commit` is implemented and has no test with a connection cut between `COMMIT` and its answer.

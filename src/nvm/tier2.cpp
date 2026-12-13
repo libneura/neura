@@ -719,7 +719,13 @@ public:
         if (program_) {
             find_entries();
             analyse_entries();
+#ifndef NEURA_WASM_RUNTIME
+            // Only the native Tier 3 entry guards consume flag facts.
+            // Enumerating reaching flag vectors on every deferred proof
+            // refresh can dominate a browser slice. Tier 2 checks actual
+            // initialization at execution, including after a deopt.
             analyse_flags();
+#endif
         } else {
             analyse_assignments();
         }
@@ -871,70 +877,72 @@ private:
         }
     }
 
-    // For each entry of a function program, the slots some path from it
-    // reads before writing (a must-analysis of the slots assigned on every
-    // path, as analyse_assignments does from a region's entry). A call's
-    // edge to its resume block assigns the call's result slot, which the
-    // callee's return writes.
+    // A slot is needed on entry iff some path reads it before a write.
+    // Compute that fact backwards once for all entries. Each edge passes
+    // its target's reads through except the slots that edge assigns. Inputs
+    // and assignment sources are read before any exit writes take effect.
     void analyse_entries() {
         const auto count = function_.frame_types.size();
+        if (!count) return;
         const auto n = blocks_.size();
-        const auto assigned = [&](const nvr::Exit& exit, std::vector<std::uint8_t>& set) {
-            for (const auto& assignment : exit.assignments) set[assignment.slot] = 1;
-            if ((exit.kind == nvr::ExitKind::State || exit.kind == nvr::ExitKind::Call) &&
-                exit.result_slot != none) {
-                for (std::uint32_t word = 0; word < result_slot_count(image_, exit); ++word) {
-                    if (exit.result_slot + word < set.size()) set[exit.result_slot + word] = 1;
-                }
-            }
+        using Bits = std::vector<std::uint64_t>;
+        const auto words = (count + 63) / 64;
+        const auto bit = [](std::size_t slot) { return std::uint64_t{1} << (slot % 64); };
+        struct Incoming {
+            std::uint32_t source;
+            const nvr::Exit* exit;
         };
-        for (auto& entry : region_.entries) {
-            const auto start = local_.at(entry.block);
-            std::vector<std::vector<std::uint8_t>> in(n, std::vector<std::uint8_t>(count, 1));
-            std::vector<std::uint8_t> reached(n, 0);
-            in[start].assign(count, 0);
-            reached[start] = 1;
-            for (bool changed = true; changed;) {
-                changed = false;
-                for (std::uint32_t local = 0; local < n; ++local) {
-                    if (!reached[local]) continue;
-                    for (const auto& exit : block(local).exits) {
-                        if (!edge(local, exit)) continue;
-                        auto out = in[local];
-                        assigned(exit, out);
-                        const auto target = local_.at(exit.resume);
-                        if (target == start) continue;  // entered here with nothing assigned
-                        if (!reached[target]) {
-                            reached[target] = 1;
-                            in[target] = out;
-                            changed = true;
-                            continue;
-                        }
-                        for (std::size_t slot = 0; slot < count; ++slot) {
-                            if (in[target][slot] && !out[slot]) {
-                                in[target][slot] = 0;
-                                changed = true;
-                            }
-                        }
+        std::vector<std::vector<Incoming>> incoming(n);
+        std::vector<Bits> reads(n, Bits(words));
+        std::vector<std::uint32_t> work;
+        std::vector<bool> queued(n);
+        const auto enqueue = [&](std::uint32_t local) {
+            if (!queued[local]) work.push_back(local);
+            queued[local] = true;
+        };
+        for (std::uint32_t local = 0; local < n; ++local) {
+            if (stub(local)) continue;
+            const auto read = [&](const nvr::Value& value) {
+                if (value.kind != nvr::ValueKind::Slot) return;
+                reads[local][value.index / 64] |= bit(value.index);
+                enqueue(local);
+            };
+            for (const auto& input : block(local).inputs) read(input);
+            for (const auto& exit : block(local).exits) {
+                if (!takes(local, exit)) continue;
+                for (const auto& assignment : exit.assignments) read(assignment.value);
+                for (const auto& argument : exit.arguments) read(argument);
+                if (edge(local, exit)) incoming[local_.at(exit.resume)].push_back({local, &exit});
+            }
+        }
+        Bits carried(words);
+        while (!work.empty()) {
+            const auto target = work.back();
+            work.pop_back();
+            queued[target] = false;
+            for (const auto& [source, exit] : incoming[target]) {
+                carried = reads[target];
+                const auto kill = [&](std::size_t slot) {
+                    if (slot < count) carried[slot / 64] &= ~bit(slot);
+                };
+                for (const auto& assignment : exit->assignments) kill(assignment.slot);
+                if ((exit->kind == nvr::ExitKind::Call || exit->kind == nvr::ExitKind::State) &&
+                    exit->result_slot != none) {
+                    const auto results = result_slot_count(image_, *exit);
+                    for (std::uint32_t i = 0; i < results; ++i) kill(exit->result_slot + i);
+                }
+                for (std::size_t w = 0; w < words; ++w) {
+                    if (carried[w] & ~reads[source][w]) {
+                        reads[source][w] |= carried[w];
+                        enqueue(source);
                     }
                 }
             }
-            std::vector<std::uint8_t> early(count, 0);
-            for (std::uint32_t local = 0; local < n; ++local) {
-                if (!reached[local] || stub(local)) continue;
-                const auto& b = block(local);
-                const auto read = [&](const nvr::Value& value) {
-                    if (value.kind == nvr::ValueKind::Slot && !in[local][value.index]) early[value.index] = 1;
-                };
-                for (const auto& input : b.inputs) read(input);
-                for (const auto& exit : b.exits) {
-                    if (!takes(local, exit)) continue;
-                    for (const auto& assignment : exit.assignments) read(assignment.value);
-                    for (const auto& argument : exit.arguments) read(argument);
-                }
-            }
+        }
+        for (auto& entry : region_.entries) {
+            const auto& early = reads[local_.at(entry.block)];
             for (std::uint32_t slot = 0; slot < count; ++slot) {
-                if (early[slot]) entry.reads.push_back(slot);
+                if (early[slot / 64] & bit(slot)) entry.reads.push_back(slot);
             }
         }
     }

@@ -300,7 +300,8 @@ private:
                 if (const auto* path = std::get_if<Token>(&factory.source)) result += " from " + path->text;
             } else if (declaration.initializer && declaration.initializer->stylesheet) {
                 const auto& sheet = *declaration.initializer->stylesheet;
-                result += sheet.module ? " = css.module" : " = css";
+                if (sheet.module) result = ".Scoped " + result;
+                result += " = css";
                 if (sheet.source.kind != TokenKind::CssIsland) result += " from " + sheet.source.text;
             }
             result += accessor_text(declaration);

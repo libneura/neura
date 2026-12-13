@@ -1,0 +1,7 @@
+error[E1016]: invalid component
+ --> $DIR/component-return.nra:2:7
+  |
+2 | const Badge = func() -> int => 1;
+  |       ^^^^^ '.Component' needs one fixed signature returning ui.View and a body
+
+For more information about this error, try `neura explain E1016`.

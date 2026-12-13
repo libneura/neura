@@ -14,8 +14,8 @@ let shell_view = html(home: ui.Url, go_home: func(ui.ClickEvent) -> void, contac
     go_contact: func(ui.ClickEvent) -> void, page: ui.View) {
     <header>
         <nav>
-            <a href={home} on:click.prevent_default={go_home}>Home</a>
-            <a href={contact} on:click.prevent_default={go_contact}>Contact</a>
+            <a href={home} on:click(prevent_default)={go_home}>Home</a>
+            <a href={contact} on:click(prevent_default)={go_contact}>Contact</a>
         </nav>
     </header>
     <main>{page}</main>

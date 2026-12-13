@@ -466,7 +466,8 @@ jobs:
           status=0
           # Every executable of the three archives: stage holds core and sdk,
           # stage-service the service component.
-          for file in stage/bin/* stage/lib/neura/*.so stage/lib/neura/launchers/*/* $(find stage-service -type f 2> /dev/null); do
+          test -x stage/lib/neura/neura-app-launcher
+          for file in stage/bin/* stage/lib/neura/neura-app-launcher stage/lib/neura/*.so stage/lib/neura/launchers/*/* $(find stage-service -type f 2> /dev/null); do
             # A static executable has no dynamic section: readelf prints
             # nothing for it and objdump fails. Both mean it needs nothing.
             needed=$(readelf -d "$file" 2> /dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort | tr '\n' ' ' || true)
@@ -493,7 +494,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os == 'macOS' }}
         run: |
           status=0
-          for file in stage/bin/* stage/lib/neura/*.dylib $(find stage-service -type f 2> /dev/null); do
+          test -x stage/lib/neura/neura-app-launcher
+          for file in stage/bin/* stage/lib/neura/neura-app-launcher stage/lib/neura/*.dylib $(find stage-service -type f 2> /dev/null); do
             otool -L "$file"
             for library in $(otool -L "$file" | tail -n +2 | awk '{ print $1 }'); do
               case "$library" in

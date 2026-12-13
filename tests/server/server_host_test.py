@@ -8,6 +8,7 @@ concurrent load of 1,000 requests, and the drain (docs/design/Backend030.md).
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
@@ -947,6 +948,43 @@ def test_keep_alive_latency(args, image):
         host.stop()
 
 
+def test_worker_reset(args, image):
+    # The same global mutation, traps and body transfers both ways. Responses
+    # depend only on the current assignment, even on a reused worker.
+    def exercise(limit):
+        host = Host(args, image, "--admin-listen", "127.0.0.1:0", "--worker-requests", str(limit),
+                    "--ready-workers", "2", "--max-workers", "2", "--max-client-workers", "2")
+        try:
+            def query(index):
+                if index % 17 == 6:
+                    status, _, body = request(host.port, "GET", "/trap")
+                    assert status == 500 and body == b'{"error":"internal"}'
+                elif index % 9 == 7:
+                    payload = bytes([index]) * 8193
+                    status, _, body = request(host.port, "POST", "/echo", body=payload)
+                    assert status == 201 and body == payload
+                else:
+                    status, _, body = request(host.port, "GET", f"/isolation?request-{index}")
+                    assert status == 200 and body == f"/request-{index}".encode(), (index, status, body)
+                return status, body
+
+            answers = [query(0), query(1), query(2)]
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                answers.extend(pool.map(query, range(3, 48)))
+            admin = host.ports["admin"]
+            starts = metric(admin, "neura_worker_starts_total")
+            resets = metric(admin, "neura_worker_resets_total")
+            if limit == 1:
+                check(starts >= len(answers) and resets == 0, f"one process per request: {starts}, {resets}")
+            else:
+                check(starts < len(answers) and resets > 0, f"the worker was reused: {starts}, {resets}")
+            return answers
+        finally:
+            host.stop()
+
+    check(exercise(1) == exercise(7), "fresh and reusable workers answered identically")
+
+
 def test_admin(args, image):
     host = Host(args, image, "--admin-listen", "127.0.0.1:0")
     try:
@@ -1573,7 +1611,7 @@ def main():
     if build.returncode != 0:
         print(build.stdout + build.stderr)
         return 1
-    tests = [test_basic, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
+    tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
              test_process_bound, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,

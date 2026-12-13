@@ -140,6 +140,12 @@ struct Statement;
 struct HtmlFactorySyntax;
 struct StylesheetSyntax;
 
+struct SqlSyntax {
+    Token body;
+    std::string statement; // The original SQL with each hole replaced by $n.
+    std::vector<Span> holes;
+};
+
 struct Expr {
     enum class Kind {
         Name, Integer, Float, String, Boolean, Unary, Binary, Member, Call,
@@ -150,7 +156,7 @@ struct Expr {
         Lambda, Nil, TypeTest, TypeApplication,
         // `spawn call` (Concurrency.md section 4.4): the call is operand 0.
         // The span starts at the contextual keyword, which is five bytes long.
-        Spawn, HtmlFactory, Stylesheet,
+        Spawn, HtmlFactory, Stylesheet, SqlIsland,
         // `$"text {hole:spec}"` (docs/design/Calls030.md): the operands are
         // the hole expressions in written order, nested width and precision
         // holes included, and `interpolation` describes them.
@@ -242,6 +248,8 @@ struct Expr {
     std::optional<Span> operator_span{};
     std::shared_ptr<HtmlFactorySyntax> html_factory{};
     std::shared_ptr<StylesheetSyntax> stylesheet{};
+    // Source followed by any named arguments, then one operand per hole.
+    std::shared_ptr<const SqlSyntax> sql_island{};
     // docs/design/Expressions030.md, Negation words. A Unary "!" written
     // `not`, either as a prefix (`not x`) or after `is` (`x is not T`, whose
     // operand is the TypeTest); `operator_span` is the word `not`.

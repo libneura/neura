@@ -1,0 +1,10 @@
+// A place bound as a reference in a watched control head, which updates in place, is E0286 with its fix,
+// as in a template part that runs inline; with the '&' the head runs inline and compiles.
+const big = func(value: &int32) -> bool => value > 3;
+let view = html(count: int32) {
+    @if (big(&count)) {
+        <b>Big</b>
+    } @else {
+        <b>Small</b>
+    }
+};

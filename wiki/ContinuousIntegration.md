@@ -15,10 +15,11 @@ GitHub Actions checks every pull request before it is merged and publishes the [
 | Build and test (Linux x86-64) | A Release build with GCC 14 on Ubuntu 24.04 with the server components of the release archives (TLS, HTTP/2 and the PostgreSQL provider, built by `packaging/build-server-components.sh` and cached under a key of the component lock and that script; [server host](Server-Host#release-archives)), `scripts/check-kernels.sh`, `scripts/check-core-closure.py`, then every CTest entry | The build fails; the compiler reports a warning in a file outside `third_party/`; the kernel archive calls a libm function or a libc function other than the memory builtins; a binary of the execution core holds an object of a compiler library or loads `libneura-sdk`, or `libneura-sdk` holds a copy of a core object ([tools](Tooling#tools-and-the-neura-dispatcher)); a test fails, including `doc-examples` when a documentation example does not compile or run as its directive says; a test is skipped, disabled, or not run; or the registered tests differ from the configuration's [inventory](#test-inventories). |
 | Runtime-only build (Linux x86-64) | A Release build with `-DNEURA_SDK=OFF` and no submodule, `scripts/check-core-closure.py`, an install of the `core` component, `neura --version`, `neura doctor`, and `neura build`, which must fail and name the missing SDK | The core does not build or install without the SDK; the build reports a warning; `doctor` fails; or `neura build` does not report the missing SDK. |
 | Build and test (Windows x86-64, shards 1 to 4) | Four jobs, each a `windows-msvc` build on `windows-2022` with the kernel and core closure checks and the Windows binary layout check, that run the suite between them with `NEURA_TEST_TIMEOUT_SCALE=12` ([Windows shards](#test-inventories)); shard 1 also runs the repository checks. It fetches the Electron 45.3.3 `win32-x64` archive that `hosts/desktop/engine.lock` names, checks its SHA-256 and registers the four desktop tests with it; when it cannot (no Node 22, no Pillow 12.1.1, a failed download or hash), every other test still runs and the job's last step fails with the reason. The Electron cases need an unlocked interactive desktop: without one they report as skipped ([desktop tests](Apps-Desktop)). | Neura's sources emit an MSVC warning, a binary violates the Windows layout, a test of the shard is skipped, fails, or is missing, or the registered tests differ from the inventory. |
-| Browser runtime (wasm32) | The browser runtime (`nvm.wasm`, `nvm.mjs`) of the `wasm-runtime` preset, on Ubuntu 24.04 with the Emscripten SDK that `packaging/components.lock.toml` pins (cached by its revision; configure checks it with `scripts/check-emsdk.py`), uploaded for the Windows shards ([browsers on Windows](#browsers-on-windows)) | The SDK does not match the lock, or the runtime does not build. |
+| Browser runtime (wasm32) | The browser runtime (`nvm.wasm`, `nvm.mjs`) of the `wasm-runtime` preset, on Ubuntu 24.04 with the Emscripten SDK that `packaging/components.lock.toml` pins (cached by its revision; configure checks it with `scripts/check-emsdk.py`), checked by `scripts/check-web-size.py` against the [size budgets](https://github.com/libneura/neura/blob/main/docs/design/Apps030.md) B-W1 and B-W2, and uploaded for the Linux deployment job and the Windows shards ([browsers on Windows](#browsers-on-windows)) | The SDK does not match the lock, the runtime does not build, or `nvm.wasm` or `nvm.js` exceeds its budget. |
+| Standalone deployment (Linux x86-64) | Needs the browser runtime job and the Linux build and test job, so it runs once both pass; `build-and-test` itself no longer waits for the browser runtime. A portable-release build of `neura` (GCC 14, no server components), the reference web bundle of `neura new --template fullstack` checked by `scripts/check-web-size.py` against B-W3 (2 MiB of initial files as Brotli level 11), then [the deployment test](#standalone-deployment) in Chrome, Firefox and a clean Debian image | The build fails, the bundle exceeds B-W3, or the deployment test fails. |
 | Runtime-only build (Windows x86-64) | `windows-msvc` with `NEURA_SDK=OFF`, `core` installation and execution of an `.nvr` built by the SDK job | The core needs the SDK to build or run, a dependency or warning check fails, or `neura build` does not report the missing SDK. |
 | Sanitizer core (Linux x86-64) | The memory-safety case's CTest entries, built as Tier 2's address- and undefined-behavior-sanitizer shards (GCC 14, RelWithDebInfo, no static launcher or dispatcher, time limits times 6, a 1 GiB stack): `backend-host`, `backend-tier3-check`, `concurrency-schedules`, `concurrency-tiers-schedules`, `concurrency-monitors`, `concurrency-tiers-monitors`, `pointer-qualification`, `pointer-unused-import`, `backend-vm`, `backend-heap`, `backend-format`, `service-isolation` and `backend-concurrency`. By Tier 2 run 46216579390, it takes at most 20 minutes to build and about 15 minutes (895 s) of tests if they ran one at a time: about 35 minutes in all, within the job's 60. `backend-tier3` (5,373 s there) and `program-fuzz` (3,878 s) stay in the shards ([memory-safety case](https://github.com/libneura/neura/blob/main/docs/design/MemorySafety031.md), gap 7) | A sanitizer reports an error, a test fails, or one of the thirteen is missing or skipped. |
-| Tier 1 | Reads the results of the other five jobs | Any job ended as anything other than `success`, including `skipped` and `cancelled`. |
+| Tier 1 | Reads the results of every other job | Any job ended as anything other than `success`, including `skipped` and `cancelled`. |
 
 **Tier 1** is the status check that a branch rule should require. The aggregator always runs and fails unless the documentation and workflow job, both Linux jobs, the browser runtime job and both Windows jobs succeeded. The sanitizer core job is outside it until its first green run; a branch rule then requires it, or the aggregator takes it in, as the Windows jobs joined it. The Windows jobs joined it after their first green run (run 44973177211).
 
@@ -57,6 +58,39 @@ The checkout keeps LF line endings (`core.autocrlf false`), so PEM and JWK fixtu
 ### Browsers on Windows
 
 The Windows shards download the browser runtime job's `nvm.wasm` and `nvm.mjs` into `build/wasm-runtime` before Configure, so CMake registers three web checks: `app-web-browser` (the walkthrough and the test applications through `Std.Web.mount`), `app-web-backend` (a front end calling a Neura server through a proxy) and `project-web-browser` (the reference project's page from `neura build --target web` and from `neura dev` of the installed SDK). Configure passes the runner's `msedge.exe` and `chrome.exe` as `NEURA_TEST_BROWSERS`, which registers a fourth, `app-ui-dom-browser` (the DOM adapter `hosts/web/dom.mjs` on the operation corpus, the shared attribute cases and its own tests), and makes each check fail, rather than leave a browser out, when one is not found. A step records both browsers' versions in the log and in `build/browsers.txt` in the shard's evidence. Chrome and Edge on Windows print nothing for `--version`, so the checks read the executable's version resource instead, and they end a browser with `taskkill /T` because Windows has no process groups to signal. The Linux x86-64 build and test job passes the runner image's `/usr/bin/google-chrome` and `/usr/bin/firefox` as `NEURA_TEST_BROWSERS`, after a step that fails when either is missing and logs both versions, so it registers and runs `app-ui-dom-browser` in Chrome and Firefox. It builds no browser runtime, so the other three are not registered there, and no macOS job names browsers.
+
+### Standalone deployment
+
+Tier 1 runs [the deployment test](https://github.com/libneura/neura/blob/main/tests/project/standalone.py) after building the SDK on Windows
+(shard 1) and in the Linux job "Standalone deployment", which needs the browser runtime job and the
+Linux build and test job; the Linux build and test job no longer needs the browser runtime job, so a failure
+of the browser runtime does not skip the Linux suite. It builds and packages the checked parts example with server
+rendering and history routing. It removes the temporary project, clears the launcher's search path and
+runs from a directory with spaces and Unicode in its name. The test exercises startup failures, migrations,
+static files, interrupted requests, authentication, worker replacement and shutdown. Real browsers hydrate
+the page, navigate and fetch updated data using the release WebAssembly runtime. Node and Python run the
+probes outside the application.
+
+That job also mounts only the program and its operator configuration in a clean Debian image. The
+process runs as an unprivileged user without Linux capabilities, with a read-only root and an executable
+temporary filesystem. To reproduce with the [browser runtime](https://github.com/libneura/neura/blob/main/hosts/web/README.md) already built, run
+the following from the repository root.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_PORTABLE_RELEASE=ON
+cmake --build build --target neura --parallel
+python3 tests/project/standalone.py --neura build/neura --wasm build/wasm-runtime \
+  --browser /usr/bin/google-chrome --browser /usr/bin/firefox --docker debian:trixie
+```
+
+On macOS omit `--docker` and supply the browser executable paths inside the application bundles. On
+Windows use a Visual Studio developer shell configured for [the Windows build](https://github.com/libneura/neura/blob/main/README.md) and run
+
+```powershell
+cmake --preset windows-msvc
+cmake --build --preset windows-msvc --parallel 4
+python -X utf8 tests/project/standalone.py --neura build-windows-msvc/neura.exe --wasm build/wasm-runtime --browser "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" --browser "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+```
 
 ### What Tier 1 does not cover
 

@@ -1,0 +1,104 @@
+import Std.Net.EndpointClient as client;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as errors;
+import Std.Encoding.Json as json;
+import Std.Ui as ui;
+import Std.Ui.Commands as commands;
+import * from Std.Core.Result;
+
+/// @brief Endpoint work owned by a component's command loop.
+export const EndpointTasks = module (
+    const transfer = func(exchange: func() -> client.Reply, output: channels.Sender<client.Reply>, stop: channels.Receiver<int>,
+        done: channels.Sender<uint64>, ticket: uint64) {
+        scope (own) {
+            last job = spawn exchange();
+            select {
+                let reply = job.join() => {
+                    output.try_send(reply);
+                },
+                let _ = stop.receive() => {
+                    own.cancel();
+                    // The response may have arrived before cancellation. Still process invalidations
+                    // in that case. The generation check is independent of the transport outcome.
+                    output.try_send(job.join());
+                },
+            }
+        }
+        done.send(ticket);
+    };
+
+    // Decode and invalidate on the UI task. A lost action reply may follow a committed write,
+    // so refresh its observers without submitting the action again.
+    const consume = func<T>(reply: client.Reply, decode: func(string) -> Result<T>, invalidate: func() -> void)
+        -> Result<T> {
+        match (client.unpack(reply)) {
+            Result.Ok(text) => {
+                invalidate();
+                return decode(text);
+            },
+            Result.Err(problem) => {
+                match (problem) {
+                    errors.Error.Io { kind, message: _, path: _ } => {
+                        if (kind == errors.IoErrorKind.Cancelled) {
+                            invalidate();
+                        }
+                    },
+                    errors.Error.Custom(detail) => {
+                        if (detail.code() == "http.OutcomeUnknown" || detail.code() == "bridge.OutcomeUnknown") {
+                            invalidate();
+                        }
+                    },
+                    _ => {},
+                }
+                return Result<T>.Err(problem);
+            },
+        }
+    };
+
+    const launch = func<T>(root: ui.Root, exchange: func() -> client.Reply, decode: func(string) -> Result<T>,
+        invalidate: func() -> void, finish: func(uint64, Result<T>) -> bool) -> uint64 {
+        const (send, receive, _) = channels.open<client.Reply>(1);
+        const (_, stop, stopping) = channels.open<int>(0);
+        root.stream_loop = commands.run;
+        return root.launch(
+            new func(launch: ui.Launch, done: channels.Sender<uint64>) {
+                transfer(exchange, send, stop, done, launch.ticket);
+            },
+                new func(ticket: uint64) -> bool {
+                    match (receive.try_receive()) {
+                        channels.TryReceived.Value(reply) => {
+                            return finish(ticket, consume<T>(reply, decode, invalidate));
+                        },
+                        _ => {
+                            return finish(ticket, Result<T>.Err(errors.Error.Io {
+                                kind: errors.IoErrorKind.Cancelled, message: "request cancelled", path: "",
+                            }));
+                        },
+                    }
+                },
+                    new func() {
+                        stopping.close();
+                    });
+    };
+
+    /// @brief Binds a generated request and decoder. A direct call waits for its result.
+    export const prepare = func<T>(method: string, path: string, version: string, body: json.JsonValue, name: string,
+        decode: func(string) -> Result<T>, invalidate: func() -> void) -> ui.Prepared<T> {
+        last wire = client.encode(method, path, version, body, name);
+        return prepare_exchange<T>(new func() -> client.Reply => client.exchange(wire), decode, invalidate);
+    };
+
+    /// @brief Binds a task-safe transport to its decoder and invalidations on the owning task.
+    export const prepare_exchange = func<T>(exchange: func() -> client.Reply, decode: func(string) -> Result<T>,
+        invalidate: func() -> void) -> ui.Prepared<T> {
+        return new(
+            new func() -> Result<T> => consume<T>(exchange(), decode, invalidate),
+            new func(root: ui.Root, finish: func(uint64, Result<T>) -> bool) -> uint64 =>
+                launch<T>(root, exchange, decode, invalidate, finish));
+    };
+
+    export const send = func<T>(request: ui.Prepared<T>) -> Result<T> {
+        last invoke = request.send;
+        return invoke();
+    };
+);

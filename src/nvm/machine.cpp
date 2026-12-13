@@ -386,7 +386,7 @@ class Execution::State {
 public:
     State(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits,
           std::optional<std::uint32_t> entry = {})
-        : image_(image), types_(image), limits_(limits), entry_(entry) {
+        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), entry_(entry) {
         check_device();
         check_task_settings();
         setup_tier();
@@ -397,7 +397,7 @@ public:
     }
 
     State(const nvr::Image& image, std::uint32_t function, std::span<const std::uint64_t> arguments, RunLimits limits)
-        : image_(image), types_(image), limits_(limits), start_function_(function) {
+        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), start_function_(function) {
         check_device();
         check_task_settings();
         setup_tier();
@@ -411,7 +411,7 @@ public:
     // its own heap, and no scheduler. See run_item. `shadowed`: the run
     // that started it has a shadow (NEURA_TIER_CHECK=2), and so does it.
     State(const nvr::Image& image, RunLimits limits, const ParallelItem& item, bool shadowed)
-        : image_(image), types_(image), limits_(limits), start_function_(item.function), item_(&item) {
+        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), start_function_(item.function), item_(&item) {
         setup_tier();
         plan_shadow(shadowed);
     }
@@ -699,9 +699,16 @@ public:
             std::uint64_t& limit;
             std::uint64_t saved;
             ~RestoreLimit() { limit = saved; }
-        } restore_limit{limits_.max_steps, limits_.max_steps};
-        if (step_budget && steps_ < limits_.max_steps)
-            limits_.max_steps = steps_ + std::min(*step_budget, limits_.max_steps - steps_);
+        } restore_limit{ceiling_steps_, ceiling_steps_};
+        // Restoring the ceiling restores the limit: an open scope's budget
+        // stays in force across the callback (refresh_step_limit).
+        struct RefreshLimit {
+            State& state;
+            ~RefreshLimit() { state.refresh_step_limit(); }
+        } refresh_limit{*this};
+        if (step_budget && steps_ < ceiling_steps_)
+            ceiling_steps_ = steps_ + std::min(*step_budget, ceiling_steps_ - steps_);
+        refresh_step_limit();
         const auto saved = pending_;
         const auto restore = [&] { pending_ = saved; };
         // The callback's steps are timed as steps; the host's time resumes
@@ -1325,6 +1332,13 @@ private:
         bool polled = false;
         std::uint64_t next_scope = 1;
         std::map<std::uint64_t, ScopeRecord> scopes;
+        // Absolute step ceilings. Scopes owned by different tasks may
+        // finish out of order, so a single saved limit would be unsound.
+        // The limit without them is the machine's ceiling_steps_.
+        struct Budget {
+            std::uint64_t limit, steps;
+        };
+        std::map<std::uint64_t, Budget> budgets;
         // Looked up by handle only, so their order never affects a run.
         std::unordered_map<std::uint64_t, Channel> channels;
         std::unordered_map<std::uint64_t, Timer> timers;
@@ -2027,9 +2041,7 @@ private:
         }
     }
 
-    void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
-        const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
-        ++collections_;
+    void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
         for (std::size_t i = 0; i < const_values_.size(); ++i) {
             if (nvr::is_reference(type(image_.constants[i].type).kind)) {
                 mark(const_values_[i]);
@@ -2096,10 +2108,18 @@ private:
             mark_work_.pop_back();
             mark_children(item);
         }
+    }
+
+    void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+        const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
+        ++collections_;
+        mark_reachable(temporary_roots, allocation);
+        const bool resources = scheduler_ && (!scheduler_->channels.empty() || !scheduler_->timers.empty() ||
+                                             !scheduler_->guards.empty());
         // The sweep runs in handle order. Nothing it does depends on the
         // order: releasing scheduler records and subtracting cells commute.
         heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
-            if (scheduler_) release_scheduler_object(handle);
+            if (resources) release_scheduler_object(handle);
             remove_live_cells(cells);
         });
         // A soft cell is not a root: one that nothing reaches is swept, and
@@ -2233,7 +2253,8 @@ private:
         const auto kind = heap_.kind(item);
         switch (t.kind) {
         case nvr::TypeKind::Object:
-            return kind == EntryKind::Object && types_.derives(heap_.type(item), t.reference);
+            return kind == EntryKind::Object &&
+                   (heap_.type(item) == t.reference || types_.derives(heap_.type(item), t.reference));
         case nvr::TypeKind::Array:
             return kind == EntryKind::Array && types_.same(heap_.type(item), type_index);
         case nvr::TypeKind::List:
@@ -2302,6 +2323,7 @@ private:
         }
         const auto arguments = allocate(std::move(array));
         initialize_globals();
+        initial_handles_ = heap_.last_handle();
         push_frame(entry, std::vector<std::uint64_t>{arguments}, nvr::absent, 0);
     }
 
@@ -2331,6 +2353,25 @@ private:
                     addressable_frames);
 #endif
         frames.begin_budget(image_.functions[function].max_steps);
+    }
+
+    // limits_.max_steps from the ceiling and the open scope budgets.
+    void refresh_step_limit() {
+        limits_.max_steps = ceiling_steps_;
+        if (scheduler_)
+            for (const auto& entry : scheduler_->budgets)
+                limits_.max_steps = std::min(limits_.max_steps, entry.second.limit);
+    }
+
+    // What a StepLimit trap at limits_.max_steps names: an open scope's
+    // budget when that is lower than the run's (or a callback's) ceiling,
+    // otherwise the absolute limit, as before scope budgets.
+    std::string step_limit_detail() const {
+        if (scheduler_ && limits_.max_steps < ceiling_steps_)
+            for (const auto& entry : scheduler_->budgets)
+                if (entry.second.limit == limits_.max_steps)
+                    return std::to_string(entry.second.steps) + " steps of a scope budget";
+        return std::to_string(limits_.max_steps) + " steps";
     }
 
     [[noreturn]] void call_limit_exceeded() {
@@ -2363,7 +2404,12 @@ private:
         if (frames_.size() >= limits_.max_frames) {
             fault(TrapKind::FrameLimit, "calling function " + std::to_string(function));
         }
-        if (scheduler_) ensure_heap_cells(frame_cells(function), "task frame of ", argument_roots(function, arguments));
+        // Arguments need an extra root set only across a collection. Most
+        // calls fit in the current allocation window, including recursive
+        // calls and the portable interpreter's calls from a program.
+        if (scheduler_ && frame_cells(function) > next_collection_ - std::min(live_cells_, next_collection_)) {
+            ensure_heap_cells(frame_cells(function), "task frame of ", argument_roots(function, arguments));
+        }
         make_frame(frames_, function, arguments, return_slot, return_block);
         if (scheduler_) add_live_cells(frame_cells(function));
     }
@@ -2469,6 +2515,7 @@ private:
 
     void close_scope(Task& task) {
         const auto& scope = task.scopes.back();
+        if (scheduler_->budgets.erase(scope.id)) refresh_step_limit();
         for (const auto child : scope.children) {
             const auto found = scheduler_->tasks.find(child);
             if (found == scheduler_->tasks.end()) continue;
@@ -3226,7 +3273,7 @@ private:
         // nor a task (a scheduler operation in one traps "a parallel item
         // cannot use tasks", and the compiler refuses a map in a worker).
         const auto run_left = limits_.max_steps - std::min(steps_, limits_.max_steps);
-        if (!run_left) fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+        if (!run_left) fault(TrapKind::StepLimit, step_limit_detail());
         const auto remaining = std::min(frames_.remaining_steps(), run_left);
         if (!remaining) call_limit_exceeded();
         item->clamped = static_cast<std::uint64_t>(max_steps) > remaining;
@@ -3347,7 +3394,7 @@ private:
             finished->trap.kind == TrapKind::StepLimit) {
             if (frames_.remaining_steps() < limits_.max_steps - std::min(steps_, limits_.max_steps))
                 call_limit_exceeded();
-            fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+            fault(TrapKind::StepLimit, step_limit_detail());
         }
         if (finished->trapped && finished->clamped_cells && finished->trap.kind == TrapKind::HeapLimit) {
             fault(TrapKind::HeapLimit, "a parallel item passed the cells the run had left of its " +
@@ -3360,7 +3407,7 @@ private:
             throw Fault{std::move(trap)};
         }
         if (finished->steps > limits_.max_steps - std::min(steps_, limits_.max_steps)) {
-            fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+            fault(TrapKind::StepLimit, step_limit_detail());
         }
         charge_call_steps(finished->steps);
         steps_ += finished->steps;
@@ -3535,6 +3582,14 @@ private:
         case Op::ScopeEnter: {
             const auto id = scheduler_->next_scope++;
             scheduler_->scopes.emplace(id, ScopeRecord{self, task.context});
+            if (!arguments.empty()) {
+                // An absolute ceiling, at most the current limit: a nested
+                // scope or the run's limit is never raised by a budget.
+                const auto remaining = limits_.max_steps - std::min(steps_, limits_.max_steps);
+                const auto limit = steps_ + std::min(remaining, arguments.front());
+                scheduler_->budgets.emplace(id, Scheduler::Budget{limit, arguments.front()});
+                refresh_step_limit();
+            }
             task.scopes.push_back({id, frames_.size(), 0, {}});
             add_live_cells(1);
             write_result(frame, exit.result_slot, id);
@@ -4347,7 +4402,7 @@ private:
 
     void prepare_step(bool defer_inputs) {
         if (steps_ >= limits_.max_steps) {
-            fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+            fault(TrapKind::StepLimit, step_limit_detail());
         }
         charge_call_steps(1);
         ++steps_;
@@ -4870,6 +4925,11 @@ private:
             ensure_stack_cells(cells, "growth by ");
             store();
             record_stack_cells(cells);
+            return;
+        }
+        if (cells <= next_collection_ - std::min(live_cells_, next_collection_)) {
+            store();
+            add_live_cells(cells);
             return;
         }
         if (fields) {
@@ -5423,7 +5483,7 @@ private:
     // calling function.
     void charge_kernel_steps(std::uint64_t cost) {
         if (cost > limits_.max_steps - std::min(steps_, limits_.max_steps)) {
-            fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+            fault(TrapKind::StepLimit, step_limit_detail());
         }
         charge_auxiliary_steps(cost);
         tier_steps_.kernel += cost;
@@ -5671,6 +5731,12 @@ private:
         return t.kind == nvr::TypeKind::Aggregate;
     });
     RunLimits limits_;
+    // The step ceiling without scope budgets (docs/runtime/NVR.md, "Scheduler
+    // operations"): the whole-run limit, lowered while a host callback runs
+    // under its own budget. limits_.max_steps is always the least of this and
+    // every open scope's budget. The per-call budgets of .MaxSteps (frames_)
+    // are separate and never change either.
+    std::uint64_t ceiling_steps_ = 0;
     std::optional<std::uint32_t> entry_;
     std::vector<std::string> arguments_;
     std::optional<std::uint32_t> start_function_;
@@ -5679,6 +5745,7 @@ private:
     // Handles are monotonically assigned even as storage for dead entries
     // is reclaimed. The table only holds entries that have not been freed.
     Heap heap_;
+    std::uint64_t initial_handles_ = 0;
     // Build scanning plans only when a layout or frame participates in GC.
     TracePlans layout_traces_;
     TracePlans frame_traces_;
@@ -6208,6 +6275,30 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
     }
     return out;
 }
+
+#include "hydration.inc"
+
+#ifdef NEURA_WASM_RUNTIME
+Execution::Reachable Execution::inspect_reachable() {
+    Reachable counts{};
+    auto& heap = state_->heap_;
+    state_->mark_reachable({}, nullptr);
+    heap.inspect_marks([&](Heap::Ref ref, bool first) {
+        ++counts.handles;
+        if (!first) return;
+        counts.cells += heap.cells(ref);
+        if (heap.kind(ref) == EntryKind::Text) counts.text_bytes += heap.text(ref).size();
+    });
+    return counts;
+}
+
+void Execution::read_tier_counts(TierStatistics& stats) const {
+    // The browser requests statistics while the run is live. Its cache
+    // receives these counters only at destruction.
+    stats.steps = state_->tier_steps_;
+    stats.region_counts = state_->region_counts_;
+}
+#endif
 
 Execution::Execution(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits)
     : state_(std::make_unique<State>(image, arguments, limits)) {}

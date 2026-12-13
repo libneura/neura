@@ -1,0 +1,3 @@
+.Scoped
+const Styles = css { .card { color: red; } };
+let style = Styles.crad;

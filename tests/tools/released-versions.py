@@ -185,7 +185,8 @@ with tempfile.TemporaryDirectory() as scratch:
         result = run([str(NEURA), 'disassemble', str(image), '-o', str(scratch / 'corpus.nvra')], scratch)
         accepted(f'{image.name}: disassemble', result)
 
-    # Only examples/comptime/comptime.nra needs the additional NeuraIR revision.
+    # Only examples/comptime/comptime.nra and examples/apps/typed-routes.nra need
+    # the additional NeuraIR revisions.
     # All examples retain released NVR versions.
     examples = sorted((ROOT / 'examples').rglob('*.nra'))
     written_examples = 0
@@ -200,8 +201,11 @@ with tempfile.TemporaryDirectory() as scratch:
         listing = scratch / 'example.nir'
         result = run([str(NEURA), 'emit-ir', str(source), '-o', str(listing)], source.parent)
         # The compile-time example uses fixed arrays and comptime attributes,
-        # which only NeuraIR 1.26 encodes (docs/NirFormat.md, Revision 1.26).
-        expected = {26} if source.relative_to(ROOT).as_posix() == 'examples/comptime/comptime.nra' else NIR_RELEASED
+        # which only NeuraIR 1.26 encodes (docs/NirFormat.md, Revision 1.26),
+        # and the typed-routes application has a .Route table, whose generated
+        # route functions only NeuraIR 1.27 encodes (Revision 1.27).
+        expected = {'examples/comptime/comptime.nra': {26}, 'examples/apps/typed-routes.nra': {27}}.get(
+            source.relative_to(ROOT).as_posix(), NIR_RELEASED)
         if result.returncode == 0 and minor(listing) not in expected:
             failures.append(f'{source.name}: written as NeuraIR 1.{minor(listing)}')
     if written_examples < 10:

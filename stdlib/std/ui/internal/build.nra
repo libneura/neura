@@ -1,4 +1,5 @@
 import Std.Ui as ui;
+import Std.Collections.StringMap as maps;
 import Std.Ui.Internal.Storage as storage;
 
 /// @brief Constructs a view from typed slot values in render order.
@@ -22,12 +23,17 @@ export let Build = module (
     export let Item = class (
         export last key: string;
         export last view: ui.View;
-        /// The item before this one in iteration order; `add_item` sets it.
-        export let next: Item? = nil;
+        export let slot: ui.View? = nil;
+        export let direct: ui.Component? = nil;
 
         export let init = func(key: string, view: ui.View) {
             instance.key = key;
             instance.view = view;
+            if (view.last_slot is value: storage.Payload<ui.View> && value.next == nil &&
+                value.value.last_slot is child: storage.Payload<ui.Component>) {
+                slot = value.value;
+                direct = child.value;
+            }
         };
 
         /// @brief Names the item and its key.
@@ -36,14 +42,131 @@ export let Build = module (
 
     .NotThreadSafe
     export let Items = class (
-        /// The last item in iteration order. Walk the items in order with `items_in_order`.
-        export let last_item: Item? = nil;
+        export let ordered: List<Item> = new;
+        // A projection may share unchanged immutable item views with
+        // its previous revision. Tokens do not keep old revisions alive.
+        export let revision: class? = nil;
+        export let base: class? = nil;
+        export let changed: int = -1;
 
         /// @brief Names the list.
         export override let to_string = func -> string => "Items";
     );
 
     export let begin = func -> Builder => new Builder();
+
+    // One nested builder per watched expression. Replacing its head keeps
+    // every unrelated slot and every unrelated child component intact.
+    export let watch = func(builder: Builder, slot: uint32, read: func() -> Builder) {
+        last live = new Builder();
+        ui.watch_slot(live, new func() {
+            last next = read().last_slot;
+            retain(live.last_slot, next);
+            live.last_slot = next;
+        });
+        put<Builder>(builder, slot, live);
+    };
+
+    export let mount_component = func(body: func() -> ui.View) -> ui.View => ui.slot(ui.setup(body));
+
+    export let argument_key = func(key: string, value: string) -> string =>
+        key + "/" + value.byte_length.to_string() + ":" + value;
+
+    export let mount_keyed = func(body: func() -> ui.View, key: string, sources: Source?) -> ui.View {
+        last child = ui.setup(body);
+        child.mount_signature = key;
+        child.mount_sources = sources;
+        return ui.slot(child);
+    };
+
+    // Compare signals by identity. Reading them here would subscribe the
+    // parent and confuse distinct sources with equal values.
+    .NotThreadSafe
+    export let Source = class (export value: class, export previous: Source?) (
+        export override let to_string = func -> string => "Source";
+    );
+
+    export let no_sources = func -> Source? => nil;
+
+    export let source_key = func(previous: Source?, value: class) -> Source? => new Source(value, previous);
+
+    let same_sources = func(left: Source?, right: Source?) -> bool {
+        let a = left;
+        let b = right;
+        while (a != nil && b != nil) {
+            if (a.value !== b.value) {
+                return false;
+            }
+            a = a.previous;
+            b = b.previous;
+        }
+        return a == nil && b == nil;
+    };
+
+    // Match only fresh, compiler-created mounts. Manual ui.slot values
+    // already carry their own component identity. A keyed sibling is
+    // consumed once, even if a duplicate key will later refuse the plan.
+    let retain_view = func(before: ui.View, next: ui.View) {
+        if (before !== next && next.owner == nil && before.fragment == next.fragment &&
+            before.descriptor == next.descriptor) {
+            retain(before.last_slot, next.last_slot);
+        }
+    };
+
+    export let retain = func(before: storage.Slot?, next: storage.Slot?) {
+        let old = before;
+        let fresh = next;
+        while (old != nil && fresh != nil) {
+            if (old.index == fresh.index && old !== fresh) {
+                if (old is storage.Payload<ui.Component> && fresh is storage.Payload<ui.Component>) {
+                    last prior = (old as storage.Payload<ui.Component>).value;
+                    last proposed = fresh as storage.Payload<ui.Component>;
+                    if (prior.mount_signature != "" && prior.mount_signature == proposed.value.mount_signature &&
+                        proposed.value.owner == nil && same_sources(prior.mount_sources, proposed.value.mount_sources)) {
+                        proposed.value = prior;
+                    }
+                } else if (old is storage.Payload<ui.View> && fresh is storage.Payload<ui.View>) {
+                    retain_view((old as storage.Payload<ui.View>).value, (fresh as storage.Payload<ui.View>).value);
+                } else if (old is storage.Payload<Builder> && fresh is storage.Payload<Builder>) {
+                    retain((old as storage.Payload<Builder>).value.last_slot, (fresh as storage.Payload<Builder>).value.last_slot);
+                } else if (old is storage.Payload<Items> && fresh is storage.Payload<Items>) {
+                    last earlier = (old as storage.Payload<Items>).value;
+                    last later = (fresh as storage.Payload<Items>).value;
+                    last keyed = maps.create<int>();
+                    for (let i = 0; i < earlier.ordered.length; i++) {
+                        keyed.set(earlier.ordered[i].key, i);
+                    }
+                    for (let item in later.ordered) {
+                        last index = keyed.get_or(item.key, -1);
+                        if (index >= 0) {
+                            last prior = earlier.ordered[index];
+                            keyed.set(item.key, -1);
+                            retain_view(prior.view, item.view);
+                            if (let slot = item.slot; slot != nil) {
+                                item.direct = (slot.last_slot as storage.Payload<ui.Component>).value;
+                            }
+                        }
+                    }
+                }
+            }
+            old = old.next;
+            fresh = fresh.next;
+        }
+    };
+
+    export let read_value = func(signal: ui.Signal<string>) -> string => signal.get();
+
+    export let read_checked = func(signal: ui.Signal<bool>) -> bool => signal.get();
+
+    export let bind_value = func(signal: ui.Signal<string>) -> func(ui.InputEvent) -> void =>
+        new func(event: ui.InputEvent) {
+            signal.set(event.value);
+        };
+
+    export let bind_checked = func(signal: ui.Signal<bool>) -> func(ui.ChangeEvent) -> void =>
+        new func(event: ui.ChangeEvent) {
+            signal.set(event.checked);
+        };
 
     export let put = func<T>(builder: Builder, slot: uint32, value: T) {
         last payload = new storage.Payload<T>(slot, value);
@@ -58,12 +181,16 @@ export let Build = module (
 
     export let style_module = func(digest: string) -> ui.StyleModule => new ui.StyleModule(digest);
 
-    export let begin_items = func -> Items => new Items();
+    export let begin_order = func -> List<Item> => new;
 
-    export let add_item = func(items: Items, key: string, view: ui.View) {
-        last item = new Item(key, view);
-        item.next = items.last_item;
-        items.last_item = item;
+    export let append_item = func(items: List<Item>, key: string, view: ui.View) {
+        items.append(new Item(key, view));
+    };
+
+    export let finish_items = func(items: List<Item>) -> Items {
+        last result = new Items();
+        result.ordered = items;
+        return result;
     };
 
     /// @brief The slot values of `view` in the order their holes were evaluated (document order).
@@ -71,32 +198,29 @@ export let Build = module (
         last reversed: List<storage.Slot> = new();
         let slot = view.last_slot;
         while (slot != nil) {
-            reversed.append(slot);
+            if (slot is storage.Payload<Builder>) {
+                let live = (slot as storage.Payload<Builder>).value.last_slot;
+                while (live != nil) {
+                    reversed.append(live);
+                    live = live.next;
+                }
+            } else {
+                reversed.append(slot);
+            }
             slot = slot.next;
         }
-        last result: List<storage.Slot> = new();
-        let i = reversed.length - 1;
-        while (i >= 0) {
-            result.append(reversed[i]);
-            i -= 1;
+        let i = 0;
+        let j = reversed.length - 1;
+        while (i < j) {
+            last swap = reversed[i];
+            reversed[i] = reversed[j];
+            reversed[j] = swap;
+            i += 1;
+            j -= 1;
         }
-        return result;
+        return reversed;
     };
 
     /// @brief The items of an `@for` in iteration order.
-    export let items_in_order = func(items: Items) -> List<Item> {
-        last reversed: List<Item> = new();
-        let item = items.last_item;
-        while (item != nil) {
-            reversed.append(item);
-            item = item.next;
-        }
-        last result: List<Item> = new();
-        let i = reversed.length - 1;
-        while (i >= 0) {
-            result.append(reversed[i]);
-            i -= 1;
-        }
-        return result;
-    };
+    export let items_in_order = func(items: Items) -> List<Item> => items.ordered;
 );

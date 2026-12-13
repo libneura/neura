@@ -1,0 +1,179 @@
+import Std.Ui as ui;
+import Std.Ui.ModelHost as model;
+import Std.Test as test;
+
+let side = ui.signal(true);
+let left = ui.signal(10);
+let right = ui.signal(90);
+let outside = new ui.State<int>(0);
+let notifications = 0;
+
+.Component
+const Branches = func() -> ui.View {
+    outside.subscribe(new func(n: int) {
+        notifications += n;
+    });
+    let view = html() {
+        @if (side.get()) {
+            <p>{left.get()}</p>
+        } @else {
+            <b>{right.get()}</b>
+        }
+    };
+    return view();
+};
+
+const counts = func(a: int, b: int) {
+    test.assert(left.subscriber_count() == a);
+    test.assert(right.subscriber_count() == b);
+};
+
+let Observers = module (
+    export let test_commit_rollback_and_reset = func {
+        side.set(true);
+        notifications = 0;
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", Branches));
+        root.on_render_failure(new func(problem: ui.RenderFailure) {});
+        counts(1, 0);
+        outside.set(2);
+        test.assert(notifications == 2 && outside.subscriber_count() == 1);
+        host.refuse_next_commit(ui.DiagnosticKind.DuplicateKey);
+        root.post(1, root.component(), false, new func() {
+            side.set(false);
+        });
+        root.run();
+        counts(1, 0);
+        test.assert(side.subscriber_count() == 1 && !root.is_faulted());
+        // The abandoned branch must neither schedule a turn nor retain a listener.
+        last renders = root.stats().renders;
+        root.post(2, root.component(), false, new func() {
+            right.set(92);
+        });
+        root.run();
+        test.assert(root.stats().renders == renders);
+        root.post(3, root.component(), false, new func() {
+            left.set(12);
+        });
+        root.run();
+        counts(0, 1);
+        host.fail_next_commit();
+        root.post(4, root.component(), false, new func() {
+            side.set(true);
+        });
+        root.run();
+        counts(0, 1);
+        test.assert(root.is_faulted());
+        root.reset();
+        counts(1, 0);
+        test.assert(!root.is_faulted() && outside.subscriber_count() == 1);
+        root.close();
+        counts(0, 0);
+        test.assert(side.subscriber_count() == 0 && outside.subscriber_count() == 0);
+        outside.set(1);
+        test.assert(notifications == 2);
+    };
+
+    export let test_initial_failure_disposes_setup = func {
+        side.set(true);
+        last host = new model.Host();
+        host.fail_next_commit();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", Branches));
+        test.assert(root.is_faulted());
+        counts(0, 0);
+        test.assert(outside.subscriber_count() == 0);
+        root.reset();
+        counts(1, 0);
+        test.assert(outside.subscriber_count() == 1);
+        root.close();
+        counts(0, 0);
+        test.assert(outside.subscriber_count() == 0);
+    };
+
+    export let test_derived_values_settle_before_effect = func {
+        last base = ui.signal(3);
+        last a = ui.computed(new func() -> int => base.get() * 2);
+        last b = ui.computed(new func() -> int => base.get() + 5);
+        last values: List<int> = new;
+        last watcher = ui.effect(new func() {
+            values.append(base.get() + a.get() + b.get());
+        });
+        base.set(10);
+        base.set(12);
+        test.assert(values.length == 3 && values[0] == 17 && values[1] == 45 && values[2] == 53);
+        watcher.close();
+        a.close();
+        b.close();
+        test.assert(base.subscriber_count() == 0);
+    };
+
+    export let test_reentrant_effect_finishes_current_evaluation = func {
+        last value = ui.signal(1);
+        last trace: List<int> = new;
+        last watcher = ui.effect(new func() {
+            last n = value.get();
+            trace.append(n);
+            if (n < 3) {
+                value.set(n + 1);
+            }
+            trace.append(-n);
+        });
+        test.assert(trace.length == 6);
+        test.assert(trace[0] == 1 && trace[1] == -1 && trace[2] == 2 && trace[3] == -2);
+        test.assert(trace[4] == 3 && trace[5] == -3);
+        test.assert(value.subscriber_count() == 1);
+        watcher.close();
+        test.assert(value.subscriber_count() == 0);
+    };
+
+    export let test_nested_observer_owns_manual_subscriptions = func {
+        last trigger = ui.signal(0);
+        last values: List<int> = new;
+        last watcher = ui.effect(new func() {
+            last count = trigger.get();
+            outside.subscribe(new func(n: int) {
+                values.append(count + n);
+            });
+        });
+        for (let i = 1; i <= 50; i++) {
+            trigger.set(i);
+            test.assert(outside.subscriber_count() == 1);
+        }
+        outside.set(3);
+        watcher.close();
+        outside.set(4);
+        test.assert(outside.subscriber_count() == 0);
+        test.assert(values.length == 1 && values[0] == 53);
+    };
+
+    export let test_listener_removal_and_addition_during_delivery = func {
+        last state = new ui.State<int>(0);
+        last handles: List<ui.Subscription> = new;
+        last trace: List<int> = new;
+        handles.append(state.subscribe(new func(next: int) {
+            trace.append(next);
+            handles[0].close();
+            handles[1].close();
+            handles[3].close();
+            handles.append(state.subscribe(new func(latest: int) {
+                trace.append(100 + latest);
+            }));
+            state.set(2);
+        }));
+        for (let i = 0; i < 3; i++) {
+            last amount = 10 * (i + 1);
+            handles.append(state.subscribe(new func(next: int) {
+                trace.append(amount + next);
+            }));
+        }
+        state.set(1);
+        test.assert(trace.length == 4);
+        test.assert(trace[0] == 1 && trace[1] == 21 && trace[2] == 22 && trace[3] == 102);
+        test.assert(state.subscriber_count() == 2);
+        for (let item in handles) {
+            item.close();
+        }
+        test.assert(state.subscriber_count() == 0);
+    };
+);

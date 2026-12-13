@@ -1,0 +1,8 @@
+error[E0245]: malformed or repeated attribute
+ --> $DIR/bind-property.nra:3:31
+  |
+3 |     <input bind:value={value} prop:value={"already set"}>
+  |                               ^^^^^^^^^^ this attribute or binding is written more than once
+  |            ---------- first written here
+
+For more information about this error, try `neura explain E0245`.

@@ -51,3 +51,8 @@ operations = ["parts.export"]
 [targets.desktop.packaging]
 icon = "desktop/icon.png"
 formats = ["tar.gz", "deb"]
+
+[targets.fullstack]
+kind = "fullstack"
+web = "web"
+server = "server"

@@ -267,6 +267,7 @@ PROGRAM_ROOTS = {
     "examples/testing/": ["examples/guide"],
     "examples/modules/multi-file/": ["examples/modules/multi-file"],
     "examples/apps/stock/": ["examples/apps/stock"],
+    "examples/server/checked-parts/": ["examples/server/checked-parts"],
     "templates/fullstack/": ["templates/fullstack"],
 }
 
@@ -287,6 +288,8 @@ def run_program(neura: Path, root: Path, program: Path, library: bool) -> dict:
         flags += ["-I", str(support)]
     if not library:
         name = str(program.relative_to(root))
+        if name.startswith("examples/server/checked-parts/ui/"):
+            flags += ["--app-target=web"]
         for prefix, roots in PROGRAM_ROOTS.items():
             if name.startswith(prefix):
                 for extra in roots:

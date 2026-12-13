@@ -132,7 +132,7 @@ export class UiHost {
         return template;
     }
 
-    commit(handle, bytes) {
+    commit(handle, bytes, { markPrivate } = {}) {
         const entry = this.#root(handle);
         if (!entry) return { error: ERROR.invalidInput };
         let operations;
@@ -142,6 +142,12 @@ export class UiHost {
             if (error instanceof WireError) return { error: ERROR.invalidInput };
             throw error;
         }
+        // Protect the whole trace before any key, input or submit event can expose
+        // credentials, including when a login is cancelled or never sent.
+        if (markPrivate && operations.some(op => op.op === 'attribute' && (
+            (op.name === 'type' && /^password$/i.test(op.value)) ||
+            (op.name === 'autocomplete' && /(?:^|\s)(?:current-password|new-password|one-time-code|cc-csc)(?:\s|$)/i
+                .test(op.value))))) markPrivate();
         try {
             entry.dom.apply(operations);
         } catch (error) {
@@ -161,29 +167,27 @@ export class UiHost {
         const entry = this.#root(handle);
         if (!entry || !Number.isInteger(max) || max < 1 || max > 65536) return { error: ERROR.invalidInput };
         if (entry.waiter) return { error: ERROR.alreadyExists };
-        if (entry.queue.length || entry.dropped) return encodeEvents(this.#take(entry, max));
         if (signal?.aborted) return { error: ERROR.cancelled };
+        // Even a synchronous batch can lose the race with a command before
+        // the adapter queues its answer. Restore exactly the records it took.
+        const give = records => {
+            if (records.length) signal?.addEventListener('abort', () => {
+                if (this.#roots.get(entry.handle) !== entry) return;
+                entry.queue = records.concat(entry.queue);
+                this.#deliver(entry);
+            }, { once: true });
+            return encodeEvents(records);
+        };
+        if (entry.queue.length || entry.dropped) return give(this.#take(entry, max));
         return new Promise(resolve => {
-            // The records handed to this wait. A cancellation that reaches the adapter before their answer was
-            // delivered discards the answer (nvm.js, cancelRequest), so the records go back to the queue's front.
-            let given = null;
             const aborted = () => {
-                if (given) {
-                    if (this.#roots.get(entry.handle) === entry) {
-                        entry.queue.unshift(...given);
-                        this.#deliver(entry);
-                    }
-                    given = null;
-                    return;
-                }
                 if (entry.waiter?.resolve !== finish) return;
                 entry.waiter = null;
                 resolve({ error: ERROR.cancelled });
             };
             const finish = records => {
-                given = records.length ? records : null;
-                if (!given) signal?.removeEventListener('abort', aborted);
-                resolve(encodeEvents(records));
+                signal?.removeEventListener('abort', aborted);
+                resolve(give(records));
             };
             entry.waiter = { max, resolve: finish };
             signal?.addEventListener('abort', aborted, { once: true });
@@ -267,9 +271,11 @@ export class UiHost {
     }
 }
 
-// Paths are absolute, at most 8 KiB, without control characters.
+// Paths are absolute, at most 8 KiB, without control characters. A path that begins with '//' or '/\' would be a
+// scheme-relative reference to another site.
 function validPath(path) {
-    return typeof path === 'string' && path.startsWith('/') && path.length <= 8192 && !/[\u0000-\u001f\u007f]/u.test(path);
+    return typeof path === 'string' && path.startsWith('/') && !/^\/[/\\]/u.test(path) && path.length <= 8192 &&
+        !/[\u0000-\u001f\u007f]/u.test(path);
 }
 
 // Decodes a URL's path text; a malformed escape leaves the text as it is.
@@ -288,10 +294,11 @@ export class HistoryHost {
     #window;
     #mode;
     #base;
+    #encoded;
     #changed = false;
     #waiter = null;
 
-    constructor({ window = globalThis, mode = 'hash', base = '/' } = {}) {
+    constructor({ window = globalThis, mode = 'hash', base = '/', encoded = false } = {}) {
         if (mode !== 'hash' && mode !== 'history') throw new RangeError('routing is "hash" or "history"');
         if (typeof base !== 'string' || !base.startsWith('/') || !base.endsWith('/')) {
             throw new RangeError('a base path starts and ends with "/"');
@@ -299,6 +306,9 @@ export class HistoryHost {
         this.#window = window;
         this.#mode = mode;
         this.#base = base;
+        // Typed page paths already contain canonical percent-encoded fields.
+        // Decode only in the original, plain-text history API.
+        this.#encoded = encoded;
         const changed = () => {
             this.#changed = true;
             this.#deliver();
@@ -320,17 +330,20 @@ export class HistoryHost {
     current() {
         const location = this.#window.location;
         if (this.#mode === 'hash') {
-            const path = decoded(location.hash.slice(1));
+            const fragment = location.hash.slice(1);
+            const path = this.#encoded ? fragment : decoded(fragment);
             return validPath(path) ? path : '/';
         }
-        const full = decoded(location.pathname) + decoded(location.search);
+        const full = this.#encoded ? location.pathname + location.search
+            : decoded(location.pathname) + decoded(location.search);
         const inside = full.startsWith(this.#base) ? `/${full.slice(this.#base.length)}`
             : `${full}/` === this.#base ? '/' : full;
         return validPath(inside) ? inside : '/';
     }
 
     #url(path) {
-        return this.#mode === 'hash' ? `#${encodeURI(path)}` : this.#base + encodeURI(path.slice(1));
+        const url = this.#encoded ? path : encodeURI(path);
+        return this.#mode === 'hash' ? `#${url}` : this.#base + url.slice(1);
     }
 
     push(path) {
@@ -356,11 +369,12 @@ export class HistoryHost {
     // edited fragment). Navigations while nobody waits coalesce to the latest.
     next({ signal } = {}) {
         if (this.#waiter) return { error: ERROR.alreadyExists };
+        if (signal?.aborted) return { error: ERROR.cancelled };
         if (this.#changed) {
             this.#changed = false;
+            signal?.addEventListener('abort', () => { this.#changed = true; }, { once: true });
             return this.current();
         }
-        if (signal?.aborted) return { error: ERROR.cancelled };
         return new Promise(resolve => {
             let answered = false;
             // A cancellation that reaches the adapter before the answer was delivered discards it (nvm.js,

@@ -1,0 +1,12 @@
+error[E0286]: a place bound as a reference is written with '&'
+ --> $DIR/reference-mark-missing-control-head.nra:5:14
+  |
+5 |     @if (big(count)) {
+  |              ^^^^^ bound as a reference here
+  |
+help: write '&' before it
+  |
+5 |     @if (big(&count)) {
+  |              +
+
+For more information about this error, try `neura explain E0286`.

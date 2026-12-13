@@ -1,0 +1,173 @@
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Encoding.Json as json;
+import Std.Net.Core.PercentEncoding as percent;
+import Std.Net.Http.Fetch as fetch;
+import Std.Net.Internal.EndpointChanges as changes;
+import * from Std.Core.Result;
+import Std.Time.SystemClock as clock;
+import Std.Time.Duration as duration;
+
+/// @brief Browser transport for typed endpoints. An action is submitted only once.
+export const EndpointClient = module (
+    // A new revision also forces an HTTP cache miss on the next fetch.
+    let revisions: List<(string, uint64)> = new;
+    let session: uint64 = 0;
+
+    const revision = func(name: string) -> string {
+        last prefix = if (session == 0) "" else session.to_string() + "-";
+        for (const pair in revisions) {
+            if (pair[0] == name) {
+                return prefix + pair[1].to_string();
+            }
+        }
+        return prefix + "0";
+    };
+
+    /// @brief Records a query dependency, including calls served from a cache.
+    export const observe = func(name: string) {
+        changes.observe(name);
+    };
+
+    /// @brief Schedules refreshes for the mounted queries that read this endpoint.
+    export const invalidate = func(name: string) {
+        for (let i = 0; i < revisions.length; i++) {
+            if (revisions[i][0] == name) {
+                revisions[i] = (name, revisions[i][1] + 1);
+                changes.invalidate(name);
+                return;
+            }
+        }
+        revisions.append((name, 1));
+        changes.invalidate(name);
+    };
+
+    export const component = func(value: json.JsonValue, path: bool) -> string {
+        last text = match (value) {
+            json.JsonValue.Text(content) => content,
+            _ => json.write(value),
+        };
+        if (path && (text == "" || text == "." || text == "..")) {
+            return "!" + text;
+        }
+        return percent.encode(text, percent.EncodeSet.Unreserved);
+    };
+
+    // Keep the encoded exchange transferable. No component, codec, handler, cache table or
+    // mutable input/output list is accessed by a worker.
+    .Immutable
+    export const Wire = class (
+        export method: string,
+        export path: string,
+        export version: string,
+        export body: string,
+        export revision: string,
+    ) (
+        export override const to_string = func -> string => "Endpoint request";
+    );
+
+    export const Reply = enum (Ok(string, bool), Failed(errors.PortableError));
+
+    export const encode = func(method: string, path: string, version: string, body: json.JsonValue, name: string) -> Wire {
+        last data = if (method == "GET" || method == "HEAD" || method == "DELETE") "" else json.write(body);
+        return new(method, path, version, data, revision(name));
+    };
+
+    const transient = func(problem: errors.Error) -> bool {
+        last kind = fetch.failure_of(problem);
+        if (kind == fetch.FetchFailure.OutcomeUnknown || kind == fetch.FetchFailure.TimedOut
+            || kind == fetch.FetchFailure.NotProcessed || kind == fetch.FetchFailure.Busy) {
+            return true;
+        }
+        return match (problem) {
+            errors.Error.Io { kind, message: _, path: _ } =>
+                kind == errors.IoErrorKind.ConnectionReset || kind == errors.IoErrorKind.ConnectionRefused,
+            _ => false,
+        };
+    };
+
+    const backoff = func(delay: string) -> bool {
+        let millis: int64 = 100;
+        if (delay != "") {
+            // A longer wait or an HTTP date belongs to an explicit refresh. Never retry earlier
+            // than the server requested.
+            if (delay.byte_length != 1 || delay.byte_at(0) < 48 || delay.byte_at(0) > 53) {
+                return false;
+            }
+            millis = ((delay.byte_at(0) as int64) - 48) * 1000;
+        }
+        return match (clock.create().sleep(duration.of_millis(millis))) {
+            Result.Ok(_) => true,
+            Result.Err(_) => false,
+        };
+    };
+
+    const failure = func(problem: errors.Error) -> Reply => Reply.Failed(errors.to_portable(problem));
+
+    export const exchange = func(wire: Wire) -> Reply {
+        last query = wire.method == "GET" || wire.method == "HEAD";
+        let request = fetch.request(wire.method, wire.path).with_header("Neura-Version", wire.version);
+        if (query) {
+            request = request.with_header("Neura-Revision", wire.revision);
+        }
+        if (wire.body != "") {
+            request = request.with_text("application/json", wire.body);
+        }
+        let retry = query;
+        while (true) {
+            match (request.send()) {
+                Result.Err(problem) => {
+                    if (retry && transient(problem) && backoff("")) {
+                        retry = false;
+                        continue;
+                    }
+                    if (!query && fetch.failure_of(problem) == fetch.FetchFailure.TimedOut) {
+                        return failure(errors.custom("http.OutcomeUnknown", "action timed out after submission"));
+                    }
+                    return failure(problem);
+                },
+                Result.Ok(response) => {
+                    last status = response.status;
+                    if (retry && (status == 502 || status == 503 || status == 504)
+                        && backoff(optional.value_or<string>(response.header("Retry-After"), ""))) {
+                        retry = false;
+                        continue;
+                    }
+                    if (status == 409) {
+                        return failure(errors.custom("endpoint.version", "endpoint version mismatch"));
+                    }
+                    if (!response.ok()) {
+                        return failure(errors.custom("endpoint.server", status.to_string()));
+                    }
+                    last text = if (wire.method == "HEAD")
+                        percent.decode(optional.value_or<string>(response.header("Neura-Result"), ""))
+                        else response.text();
+                    last changed = !query && optional.value_or<string>(response.header("Neura-Session"), "") == "changed";
+                    return match (text) {
+                        Result.Ok(content) => Reply.Ok(content, changed),
+                        Result.Err(problem) => failure(problem),
+                    };
+                },
+            }
+        }
+    };
+
+    // Session changes affect every query, including those that have yet to receive a first answer.
+    export const unpack = func(reply: Reply) -> Result<string> {
+        match (reply) {
+            Reply.Ok(text, changed) => {
+                if (changed) {
+                    session += 1;
+                    changes.invalidate_all();
+                }
+                return Result<string>.Ok(text);
+            },
+            Reply.Failed(problem) => {
+                return Result<string>.Err(errors.from_portable(problem));
+            },
+        }
+    };
+
+    export const call = func(method: string, path: string, version: string, body: json.JsonValue, name: string)
+        -> Result<string> => unpack(exchange(encode(method, path, version, body, name)));
+);

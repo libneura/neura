@@ -242,7 +242,7 @@ export let Forms = module (
             return true;
         };
 
-        /// @brief A handler for the form element's `submit` event, bound with `on:submit.prevent_default`.
+        /// @brief A handler for the form element's `submit` event, bound with `on:submit(prevent_default)`.
         /// `action` is retained and runs when the form is valid.
         export const on_submit = func(action: func() -> void) -> func(ui.SubmitEvent) -> void {
             last self = instance;

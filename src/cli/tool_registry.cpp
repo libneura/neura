@@ -26,7 +26,7 @@ namespace neura::tool {
 namespace {
 
 
-constexpr std::array<std::string_view, 4> compiler_words{"build", "check", "prove", "emit-ir"};
+constexpr std::array<std::string_view, 5> compiler_words{"contracts", "build", "check", "prove", "emit-ir"};
 constexpr std::array<std::string_view, 3> run_words{"run", "runtime", "serve"};
 constexpr std::array<std::string_view, 1> test_words{"test"};
 constexpr std::array<std::string_view, 2> inspect_words{"inspect", "inspect-image"};
@@ -76,7 +76,8 @@ constexpr std::array<Tool, 21> tool_table{{
 
 // Every `neura` command that a tool serves. version, help and capabilities
 // are built into `neura` itself.
-constexpr std::array<Command, 28> command_table{{
+constexpr std::array<Command, 29> command_table{{
+    {"contracts", "neurac", "contracts", Component::Sdk},
     {"check", "neurac", "check", Component::Sdk},
     {"prove", "neurac", "prove", Component::Sdk},
     {"docs", "neura-doc", "docs", Component::Sdk},
@@ -294,6 +295,7 @@ const char* usage_text() {
            "       neura fmt [--check | --write] [--stdin --stdin-filepath <file>] <file.nra>...\n"
            "       neura capabilities --json\n"
            "       neura rename [-I source-root] <file.nra> <line>:<column> <new-name>\n"
+           "       neura contracts [--openapi] [--project neura.toml] [--check | --write] [-o file] [<file.nra>...]\n"
            "       neura check [-I source-root] [--task-safety | --fix | --show-derived[=Name]] <file.nra>...\n"
            "       neura check --fix --syntax-only [--dry-run] [--fix-only=CODE,...] --stdin-filepath <name>\n"
            "       neura prove [--verdict] [-I source-root] [--proof-fuel N] <file.nra>... | <file.nir> | <file.nmod>\n"

@@ -1063,7 +1063,12 @@ void Validator::scheduler(const Function& function, const Exit& exit, const std:
     };
     switch (exit.scheduler) {
     case SchedulerOp::ScopeEnter:
-        arity(0);
+        if (!exit.arguments.empty()) {
+            if (image_.minor_version < scope_budget_minor_version)
+                invalid(where + ": a scope budget requires NVR 1." + std::to_string(scope_budget_minor_version));
+            arity(1);
+            typed_operand(0, unsigned64, "uint64");
+        }
         // With a slot, the identity of the new scope for its handle.
         if (exit.result_slot != absent) require_slot_type(unsigned64, "uint64");
         break;
@@ -2244,7 +2249,7 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         fail(Kind::Unsupported, "header: format version " + std::to_string(major) + "." + std::to_string(minor) +
                                     " is not supported; this loader accepts 1.0 through 1." +
                                     std::to_string(released_minor_version) + ", 1." +
-                                    std::to_string(first_post_030_minor) + " and 1." +
+                                    std::to_string(first_post_030_minor) + " through 1." +
                                     std::to_string(minor_version));
     }
     if (!readable_minor_version(minor)) {

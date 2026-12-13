@@ -49,7 +49,7 @@ def runtime():
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'nvm.wasm').write_bytes(b'\0asm\x01\0\0\0stand-in runtime')
     (directory / 'nvm.mjs').write_text('export default async function () {}\n')
-    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'boot.mjs'):
+    for module in ('ui-wire.mjs', 'dom.mjs', 'nvm.js', 'ui.mjs', 'fetch.mjs', 'early.js', 'boot.mjs'):
         shutil.copy(SOURCE / 'hosts/web' / module, directory / module)
     return directory
 
@@ -392,6 +392,54 @@ def main():
             for host in hosts:
                 if isinstance(host, list):
                     close_tree(host)
+
+    if SERVER_HOST:
+        paired = SCRATCH / 'paired'
+        subprocess.run([str(NEURA), 'new', str(paired), '--template', 'fullstack'], capture_output=True, check=True)
+        dev = ForegroundTool(paired, 'dev', '--target', 'fullstack', '--port', '0', env=env)
+        port = None
+        try:
+            found = dev.wait_line(r'fullstack at http://127\.0\.0\.1:(\d+)/', 90)
+            check(found is not None, 'fullstack dev chooses a stable loopback port')
+            if found:
+                port = int(found.group(1))
+                base = f'http://127.0.0.1:{port}'
+                page = wait_for(lambda: get(base + '/'))
+                check(page and 'neura-dev.js' in page, 'fullstack dev mounts the page and reload script')
+                check(get(base + '/parts') == 'Bolt\nNut\nWasher\n', 'fullstack dev serves requests from the same origin')
+
+                def version():
+                    raw = get(base + '/__neura/dev')
+                    return json.loads(raw)['version'] if raw else None
+
+                def rebuild(path, text, label):
+                    previous = version()
+                    before = len(dev.text())
+                    write(path, text)
+                    started = dev.wait_line('started neura-server-host', after=before)
+                    update = wait_for(version)
+                    check(started and update and update != previous, label)
+
+                rebuild(paired / 'ui/base.css', 'body { margin: 7px; }\n', 'a stylesheet edit reloads the paired page')
+                # Keep the last known-good pair when loading a new UI fails.
+                ui = paired / 'ui/main.nra'
+                original = read(ui)
+                before = len(dev.text())
+                prior = version()
+                write(ui, original + '\nlet invalid = ;\n')
+                rejected = dev.wait_line(r'error\[E\d+\]', after=before)
+                check(rejected and wait_for(version) == prior and get(base + '/parts') == 'Bolt\nNut\nWasher\n',
+                      'an invalid UI leaves the previous origin, page and server intact')
+                rebuild(ui, original.replace('Restock', 'Restock all'), 'a repaired page reloads on the same port')
+                service = paired / 'server/main.nra'
+                rebuild(service, read(service).replace('"/parts"', '"/products"'),
+                        'a server-only edit changes the development generation')
+                check(get(base + '/products') == 'Bolt\nNut\nWasher\n', 'the updated API answers on its original port')
+            else:
+                print(dev.text())
+        finally:
+            dev.process.stdin.close()
+            check(dev.finish() == 0 and (not port or port_closed(port)), 'stopping fullstack dev reaps the host')
 
     # A dev bundle is never run or packaged as a release.
     bundle = server / 'dist/dev/server'

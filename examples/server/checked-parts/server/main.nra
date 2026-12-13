@@ -1,0 +1,19 @@
+import Std.App as app;
+import { FrozenList } from Std.Collections.Frozen;
+import * from Std.Core.Result;
+import { Part } from Contracts.Parts;
+
+.Server("/api/parts")
+export const Main = module (
+    .[Endpoint("GET /"), Public]
+    export const inventory = func(context: app.RequestContext) -> Result<FrozenList<Part>> =>
+        sql<FrozenList<Part>>(context.sql_pool("main")?, limit: 100) {
+            SELECT id, code, quantity, note FROM parts ORDER BY id
+        };
+
+    .[Endpoint("POST /{id}/restock"), Auth("staff"), Invalidates(inventory)]
+    export const restock = func(context: app.RequestContext, id: int64, amount: int32) -> Result<int64> =>
+        sql(context.sql_pool("main")?) {
+            UPDATE parts SET quantity = quantity + {amount} WHERE id = {id}
+        };
+);

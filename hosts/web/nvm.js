@@ -179,6 +179,21 @@ service('neura.history.push/1', 'history', ['text'], 'text', (host, [path], c) =
 service('neura.history.replace/1', 'history', ['text'], 'text', (host, [path], c) => host.history.replace(path, c));
 service('neura.history.next/1', 'history', [], 'text', (host, _, c) => host.history.next(c));
 service('neura.history.link/1', 'history', ['text'], 'text', (host, [path], c) => host.history.link(path, c));
+service('neura.bridge.call/1', 'bridge', ['text', 'bytes'], 'bytes', async (host, [name, bytes], { signal }) => {
+    let stop;
+    try {
+        const reply = await host.bridge.call(name, bytes, cancel => {
+            stop = () => cancel();
+            if (signal?.aborted) stop();
+            else signal?.addEventListener('abort', stop, { once: true });
+        });
+        return reply.status === 0 ? reply.bytes : { error: reply.status };
+    } catch {
+        return { error: 100 };
+    } finally {
+        if (stop) signal?.removeEventListener('abort', stop);
+    }
+});
 const fetch = (host, [method, url, headers, body, timeout, credentials], context) =>
     host.http.fetch({ method, url, headers, body, timeout, credentials }, context);
 const fetchParameters = ['text', 'text', 'pairs', 'bytes', 'int64', 'uint32'];
@@ -280,7 +295,21 @@ function readReport(module, pointer) {
     return Object.freeze(report);
 }
 
-const browserYield = () => new Promise(resolve => setTimeout(resolve, 0));
+// Nested zero-delay timers are clamped by browsers. Yield to a fresh
+// browser task without accumulating timer delays through a long render.
+const browserYield = () => {
+    if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
+    if (!globalThis.document || typeof MessageChannel !== 'function') return new Promise(r => setTimeout(r, 0));
+    return new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+            port1.close();
+            port2.close();
+            resolve();
+        };
+        port2.postMessage(null);
+    });
+};
 
 // A timed-out idle callback leaves the proof queued. Waiting for the next
 // idle opportunity must not keep runnable Neura work blocked indefinitely.
@@ -289,7 +318,7 @@ function browserIdle(work) {
     return new Promise((resolve, reject) => {
         globalThis.requestIdleCallback(deadline => {
             try {
-                if (!deadline.didTimeout && deadline.timeRemaining() > 0) work();
+                if (!deadline.didTimeout && deadline.timeRemaining() > 0) work(deadline);
                 resolve();
             } catch (error) {
                 reject(error);
@@ -320,7 +349,7 @@ function delay(milliseconds, signal) {
 
 // The default services of a browser page. `ui` and `history` are optional
 // UiHost and HistoryHost instances (ui.mjs), `http` a FetchHost (fetch.mjs).
-export function browserHost({ output = globalThis.console, ui, history, http } = {}) {
+export function browserHost({ output = globalThis.console, ui, history, http, bridge } = {}) {
     // Bytes of neura.console.write wait for their LF, per stream, as the page's console takes whole lines.
     const pending = [null, [], []];
     const stdout = new TextDecoder('utf-8');
@@ -366,10 +395,186 @@ export function browserHost({ output = globalThis.console, ui, history, http } =
     if (ui) host.ui = ui;
     if (history) host.history = history;
     if (http) host.http = http;
+    if (bridge) host.bridge = bridge;
     return host;
 }
 
+// Credential bytes never belong in an exported trace. Keep header names
+// and order, and compare the same projection during replay. Never modify
+// the arguments delivered to the adapter or the response given to Neura.
+function traceHeaders(headers) {
+    return headers.map(([name, value]) => [
+        name, /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-csrf-token)$/i.test(name)
+            ? '[redacted]' : value,
+    ]);
+}
+
+// These checks are additional safeguards for a recorder that is explicitly enabled.
+// Custom protocols and application-specific credentials still need a sensitivity marker.
+const credentialFields = new Set([
+    'password', 'passwd', 'passphrase', 'newpassword', 'currentpassword', 'onetimecode', 'otp',
+    'apikey', 'token', 'accesstoken', 'refreshtoken', 'idtoken', 'clientsecret', 'secret',
+    'privatekey', 'sessionid', 'authorization',
+]);
+function credentialField(name) {
+    return credentialFields.has(name.toLowerCase().replace(/[_-]/g, ''));
+}
+
+function privateUrl(value) {
+    try {
+        const url = new URL(value, 'https://trace.invalid/');
+        if (url.username || url.password) return true;
+        const fragment = url.hash.slice(1);
+        return [url.searchParams, new URLSearchParams(fragment.slice(fragment.indexOf('?') + 1))]
+            .some(fields => [...fields.keys()].some(credentialField));
+    } catch {
+        return true;
+    }
+}
+
+function privatePayload(bytes, headers = []) {
+    if (!(bytes instanceof Uint8Array) || !bytes.length) return false;
+    const type = headers.find(([name]) => /^content-type$/i.test(name))?.[1] ?? '';
+    if (/^application\/x-www-form-urlencoded/i.test(type))
+        return [...new URLSearchParams(new TextDecoder().decode(bytes)).keys()].some(credentialField);
+    if (!/json/i.test(type) && bytes[0] !== 123 && bytes[0] !== 91) return false;
+    try {
+        // Inspect names without changing the recorded bytes (notably 64-bit JSON numbers).
+        let found = false;
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes), (name, value) => {
+            if (credentialField(name)) found = true;
+            return value;
+        });
+        return found;
+    } catch {
+        // A malformed or excessively nested JSON payload is unsafe to classify.
+        return true;
+    }
+}
+
+// A recording belongs to one image and one execution. Nothing is recorded
+// or exported without an explicit BrowserTrace from the embedder.
+// Use structuredClone (or IndexedDB) to preserve byte arrays and BigInts.
+export class BrowserTrace {
+    #entries = [];
+    #private = false;
+    #reading = false;
+    #next = 0;
+    #finished = 0;
+    #waiting = new Map();
+
+    constructor(recording) {
+        if (recording !== undefined) {
+            if (!Array.isArray(recording)) throw new TypeError('expected a browser trace');
+            this.#entries = structuredClone(recording);
+            this.#reading = true;
+            const order = new Set();
+            for (const item of this.#entries) {
+                if (!Number.isSafeInteger(item.order) || item.order < 0 ||
+                    item.order >= recording.length || order.has(item.order)) {
+                    throw new Error('incomplete browser trace');
+                }
+                order.add(item.order);
+            }
+        }
+    }
+
+    markPrivate() {
+        if (this.#reading) throw new Error('cannot replay a private exchange');
+        this.#private = true;
+        // Earlier entries may already contain a form value submitted by this request.
+        this.#entries.length = 0;
+    }
+
+    snapshot() {
+        if (this.#private) throw new Error('a private exchange cannot be exported in a browser trace');
+        if (this.#finished !== this.#entries.length) throw new Error('pending browser trace requests');
+        return structuredClone(this.#entries);
+    }
+
+    // Successful endpoint responses carry the id of the server trace,
+    // including the SQL host requests issued by that worker.
+    get requestIds() {
+        return this.#entries.flatMap(item => {
+            if (!item.service.startsWith('neura.http.fetch/')) return [];
+            const header = item.reply?.headers?.find(([name]) => name.toLowerCase() === 'neura-request-id');
+            return header && /^[a-zA-Z0-9-]+$/.test(header[1]) ? [header[1]] : [];
+        });
+    }
+
+    invoke(service, args, run, { signal } = {}) {
+        const http = service.startsWith('neura.http.fetch/');
+        const bridge = service.startsWith('neura.bridge.call/');
+        const history = service.startsWith('neura.history.');
+        if (!this.#private && ((http && (args[2].some(([name]) => /^neura-sensitive$/i.test(name)) ||
+            privateUrl(args[1]) || privatePayload(args[3], args[2]))) ||
+            (bridge && privatePayload(args[1])) || (history && args.length && privateUrl(args[0])))) {
+            this.markPrivate();
+        }
+        if (this.#private) return run();
+        if (http) {
+            args = [...args];
+            args[2] = traceHeaders(args[2]);
+        }
+        if (!this.#reading) {
+            const item = { service, args: structuredClone(args) };
+            this.#entries.push(item);
+            const cancel = () => finish({ error: HOST_ERRORS.cancelled });
+            const finish = value => {
+                signal?.removeEventListener('abort', cancel);
+                if (this.#private || item.order !== undefined) return value;
+                if ((http && (value?.headers?.some(([name]) => /^(neura-session|neura-sensitive)$/i.test(name)) ||
+                    privatePayload(value?.body, value?.headers))) || (bridge && privatePayload(value)) ||
+                    (history && typeof value === 'string' && privateUrl(value))) {
+                    this.markPrivate();
+                    return value;
+                }
+                item.reply = structuredClone(value);
+                if (http && item.reply?.headers) item.reply.headers = traceHeaders(item.reply.headers);
+                item.order = this.#finished++;
+                return value;
+            };
+            const answer = run();
+            item.async = isThenable(answer);
+            if (!item.async) return finish(answer);
+            if (signal?.aborted) cancel();
+            else signal?.addEventListener('abort', cancel, { once: true });
+            return Promise.resolve(answer).then(finish);
+        }
+        const entry = this.#entries[this.#next++];
+        // Converted host arguments are primitives, arrays and byte lists.
+        const equal = (a, b) => {
+            if (a === b) return true;
+            if (a instanceof Uint8Array)
+                return b instanceof Uint8Array && a.length === b.length && a.every((v, i) => v === b[i]);
+            return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => equal(v, b[i]));
+        };
+        if (!entry || entry.service !== service || !equal(entry.args, args))
+            throw new Error('browser trace differs at request ' + this.#next + ' (' + service + ')');
+        // A later request can finish first. Release overlapping replies in
+        // completion order, without reissuing a fetch or a bridge call.
+        const flush = () => {
+            while (this.#waiting.has(this.#finished)) {
+                const done = this.#waiting.get(this.#finished);
+                this.#waiting.delete(this.#finished++);
+                done();
+            }
+        };
+        if (entry.async) return new Promise(resolve => {
+            this.#waiting.set(entry.order, () => resolve(structuredClone(entry.reply)));
+            queueMicrotask(flush);
+        });
+        flush();
+        if (entry.order !== this.#finished) throw new Error('browser trace completion order differs');
+        this.#finished++;
+        flush();
+        return structuredClone(entry.reply);
+    }
+}
+
 export class NvmExecution {
+    #trace;
+    #httpLifetime;
     #module;
     #handle;
     #host;
@@ -385,7 +590,7 @@ export class NvmExecution {
 
     // `regions: true` forms tier 2 regions instead of function programs; it
     // exists to measure the two (Apps030.md, "Execution in the browser").
-    constructor(module, image, { args = [], host = {}, tier = 2, maxSteps = 0n, regions = false } = {}) {
+    constructor(module, image, { args = [], host = {}, trace, tier = 2, maxSteps = 0n, regions = false, resume } = {}) {
         if (typeof module._neura_wasm_interface !== 'function' || module._neura_wasm_interface() !== ADAPTER_INTERFACE) {
             throw new Error(`nvm.wasm does not provide browser adapter interface ${ADAPTER_INTERFACE}`);
         }
@@ -398,6 +603,7 @@ export class NvmExecution {
         }
         this.#module = module;
         this.#host = host;
+        this.#trace = trace;
         const granted = [];
         for (const [key, adapter] of services) {
             const provider = host[adapter.group];
@@ -412,6 +618,17 @@ export class NvmExecution {
                 module._neura_wasm_open(data, size, argv, argc, grants, grantsSize, tier | (regions ? 0x100 : 0),
                     maxSteps))));
         if (!this.#handle) throw wasmError(module);
+        if (resume !== undefined) {
+            try {
+                if (!(resume instanceof Uint8Array) || resume.length > 4 * 1024 * 1024 || args.length || trace ||
+                    !withBytes(module, resume, (data, size) => module._neura_wasm_resume(this.#handle, data, size))) {
+                    throw new Error('invalid UI continuation');
+                }
+            } catch (error) {
+                this.close();
+                throw error;
+            }
+        }
     }
 
     #liveHandle() {
@@ -421,6 +638,8 @@ export class NvmExecution {
     }
 
     #abandon() {
+        // An NDJSON stream can own a reader between host requests.
+        this.#httpLifetime?.abort();
         for (const entry of this.#pending.values()) entry.controller?.abort();
         this.#pending.clear();
         this.#ready.length = 0;
@@ -493,6 +712,7 @@ export class NvmExecution {
         const adapter = services.get(request.service);
         if (!adapter) this.#fail(new Error(`no browser service ${request.service}`));
         const context = { sequence: request.sequence };
+        if (adapter.group === 'http') context.lifetime = (this.#httpLifetime ??= new AbortController()).signal;
         let controller;
         if (request.cancellable) {
             controller = new AbortController();
@@ -502,7 +722,10 @@ export class NvmExecution {
         this.#serving = true;
         try {
             const args = adapter.parameters.map((convert, index) => convert(request.arguments[index]));
-            value = adapter.call(this.#host, args, context);
+            if (this.#trace) {
+                context.markPrivate = () => this.#trace.markPrivate();
+                value = this.#trace.invoke(request.service, args, () => adapter.call(this.#host, args, context), context);
+            } else value = adapter.call(this.#host, args, context);
         } catch (error) {
             this.#serving = false;
             this.#fail(error);
@@ -564,6 +787,23 @@ export class NvmExecution {
         return expired;
     }
 
+    // Explicit diagnostic only. Traces roots without changing the next
+    // collection, step budget, handle identities or execution state.
+    get reachable() {
+        const handle = this.#liveHandle();
+        const module = this.#module;
+        const pointer = module._malloc(24);
+        if (!pointer) throw new Error('cannot allocate heap counters');
+        try {
+            if (!module._neura_wasm_reachable(handle, pointer)) throw wasmError(module);
+            const view = new DataView(module.HEAPU8.buffer, pointer, 24);
+            return { handles: view.getBigUint64(0, true), cells: view.getBigUint64(8, true),
+                     textBytes: view.getBigUint64(16, true) };
+        } finally {
+            module._free(pointer);
+        }
+    }
+
     get proofPending() {
         return Boolean(this.#module._neura_wasm_has_proof(this.#liveHandle()));
     }
@@ -612,11 +852,16 @@ export class NvmExecution {
         if (hasPendingEvents() || !this.proofPending) return;
         let available = true;
         try {
-            await idle(() => {
+            await idle(deadline => {
                 if (!available || !this.#handle || hasPendingEvents()) return;
                 available = false;
-                const elapsed = this.proveOneIdle();
-                if (elapsed !== null) onProof(elapsed);
+                const stop = performance.now() + 2;
+                do {
+                    const elapsed = this.proveOneIdle();
+                    if (elapsed === null) break;
+                    onProof(elapsed);
+                } while (idle === browserIdle && performance.now() < stop && deadline.timeRemaining() > 1 &&
+                         this.#handle && !this.#ready.length && !hasPendingEvents() && this.proofPending);
             });
         } finally {
             available = false;

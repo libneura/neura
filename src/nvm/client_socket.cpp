@@ -89,6 +89,7 @@ bool numeric_address(NumericAddress& address, const char* host, std::int32_t por
     auto* v4 = reinterpret_cast<sockaddr_in*>(&address.storage);
     auto* v6 = reinterpret_cast<sockaddr_in6*>(&address.storage);
     const std::string text(host);
+    if (padded_ipv4(text)) return false;
     const auto percent = text.find('%');
     if (percent != std::string::npos) {
         std::uint32_t scope = 0;

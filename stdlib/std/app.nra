@@ -12,8 +12,8 @@ import * from Std.Core.Unit;
 
 /// @brief The entry and context of a server image (docs/design/Backend030.md).
 ///
-/// A server image handles exactly one request per execution: neura-server-host starts a fresh worker process
-/// for each request, the worker runs the whole program, `Context.serve` receives the request the host
+/// A server image handles exactly one request per execution. Each request has a fresh VM. The worker
+/// runs the whole program, `Context.serve` receives the request the host
 /// assigned, calls the handler, sends its response and returns. Nothing survives between requests.
 ///
 /// The entry module calls `run` from `main`:
@@ -40,6 +40,58 @@ import * from Std.Core.Unit;
 export let App = module (
     /// @brief The levels of `Context.log`, in increasing severity.
     export const LogLevel = enum (Trace, Debug, Info, Warn, Error);
+
+    /// @brief The host services and request of one endpoint call. An open endpoint has an empty principal.
+    export const RequestContext = class (
+        export last request: Request;
+        export last principal: string;
+        last host: Context;
+
+        export const init = func(context: Context, incoming: Request, identity: string) {
+            request = incoming;
+            principal = identity;
+            host = context;
+        };
+
+        export const config = func(key: string) -> string? => host.config(key);
+        export const sql_pool = func(name: string) -> Result<sql.Pool> => host.sql_pool(name);
+        export const log = func(level: LogLevel, message: string) => host.log(level, message);
+
+        /// @brief Issue a fresh cookie on success. The application must authenticate the user and
+        /// authorize the policy before calling this with its own trusted principal identifier.
+        .[Since("0.3.1"), NoDiscard]
+        export const login = func(policy: string, identity: string) -> Result<Unit> =>
+            change_session(2 as uint32, policy, identity);
+
+        /// @brief Check the origin and protect the exchange before invoking the application's
+        /// verifier. Return false for a rejected login (an empty identity). The verifier must
+        /// authenticate the user and authorize the named policy.
+        .[Since("0.3.1"), NoDiscard]
+        export const login_with = func(policy: string, verify: func(Request) -> Result<string>) -> Result<bool> {
+            last _ = change_session(5 as uint32, policy, "")?;
+            last identity = verify(request)?;
+            if (identity == "") {
+                return Result<bool>.Ok(false);
+            }
+            last _ = login(policy, identity)?;
+            return Result<bool>.Ok(true);
+        };
+
+        /// @brief Rotate a live session and extend its expiry up to its original absolute limit.
+        .[Since("0.3.1"), NoDiscard]
+        export const renew = func -> Result<Unit> => change_session(3 as uint32, "", "");
+
+        /// @brief Revoke this browser session and expire its cookie on success.
+        .[Since("0.3.1"), NoDiscard]
+        export const logout = func -> Result<Unit> => change_session(4 as uint32, "", "");
+
+        const change_session = func(operation: uint32, policy: string, identity: string) -> Result<Unit> {
+            return match (server.session(operation, policy, identity)) {
+                server.SessionOutcome.Ok(_) => bytes.ok(),
+                server.SessionOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "session change refused", "")),
+            };
+        };
+    );
 
     /// @brief One HTTP request as the host received it. For `Context.serve` the body is complete: the context
     /// reads it, within the host's body limit (S-6), before it calls the handler. For `Context.serve_streamed`

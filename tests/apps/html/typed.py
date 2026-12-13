@@ -24,7 +24,7 @@ export let Pages = module (
 """
 FRAGMENT = """
         <section title={title} hidden={flag} aria-hidden={flag}>
-            <button on:click.prevent_default={receive}>Café</button>
+            <button on:click(prevent_default)={receive}>Café</button>
             <a href={ui.url("/items")} var:--space={ui.length(2.0, "px")}>Items</a>
             {child("ready")}
             @if (flag) {

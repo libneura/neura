@@ -3,6 +3,7 @@
 
 #include "app/project.hpp"
 #include "cli/commands.hpp"
+#include "cli/contracts.hpp"
 #include "cli/driver.hpp"
 #include "cli/tool.hpp"
 
@@ -15,7 +16,7 @@ int command(const Options& options) {
     case Command::Build:
         return build(options);
     case Command::Check:
-        return check(options);
+        return options.contracts ? contracts(options) : check(options);
     case Command::Prove:
         return prove(options);
     case Command::EmitIr:

@@ -154,9 +154,12 @@ export function decodeCommit(bytes) {
             const event = reader.text();
             const handler = reader.u64();
             const flags = reader.u8();
-            if (flags > 3) throw new WireError("unknown handler flags");
+            if (flags > 31) throw new WireError("unknown handler flags");
             operations.push({ op, id, event, handler: handler === 0n ? null : handler,
-                              preventDefault: (flags & 1) !== 0, stopPropagation: (flags & 2) !== 0 });
+                              preventDefault: (flags & 1) !== 0, stopPropagation: (flags & 2) !== 0,
+                              ...(flags & 4 ? { capture: true } : {}),
+                              ...(flags & 8 ? { passive: true } : {}),
+                              ...(flags & 16 ? { once: true } : {}) });
             break;
         }
         case "property": {
@@ -216,7 +219,8 @@ export function encodeCommit(operations) {
         case "handler":
             writer.text(op.event);
             writer.u64(op.handler ?? 0);
-            writer.u8((op.preventDefault ? 1 : 0) | (op.stopPropagation ? 2 : 0));
+            writer.u8((op.preventDefault ? 1 : 0) | (op.stopPropagation ? 2 : 0) |
+                      (op.capture ? 4 : 0) | (op.passive ? 8 : 0) | (op.once ? 16 : 0));
             break;
         case "property":
             writer.text(op.name);

@@ -502,7 +502,8 @@ let UiStateTests = module (
         let count = new ui.State<int32>(0);
         let counter = ui.component<int32>(count, new func(value: int32) -> ui.View =>
             counter_view(value, new func(event: ui.ClickEvent) {
-                count.set(count.get() + 1);
+                // Every accepted leaf replaces this closure without changing its host id.
+                count.set(value + 1);
             }));
         let draft = ui.component<string>(new ui.State<string>("typed"), new func(value: string) -> ui.View =>
             draft_view(value));
@@ -527,6 +528,14 @@ let UiStateTests = module (
         test.assert_equal_int64(2, page.render_count());
         test.assert_equal_int64(2, counter.render_count());
         test.assert_equal_int64(1, draft.render_count());
+        for (let i = 2; i <= 4; i++) {
+            host.clear_log();
+            test.assert(host.dispatch_click(root, 2, click()));
+            root.run();
+            test.assert_equal_int32(i, count.get());
+            test.assert_equal_string("  {\"op\":\"setText\",\"id\":7,\"value\":\"" + i.to_string() + "\"}", host.log[1]);
+        }
+        test.assert_equal_string("nodes 8, listeners 2, templates 3, queued 0", root.host_stats().to_string());
         root.close();
         test.assert_equal_string("nodes 0, listeners 0, templates 0, queued 0", root.host_stats().to_string());
     };
@@ -668,6 +677,54 @@ let UiStateTests = module (
                                  + "  {\"op\":\"element\",\"id\":25,\"parent\":24,\"before\":null,\"name\":\"span\",\"svg\":false}; "
                                  + "  {\"op\":\"text\",\"id\":26,\"parent\":25,\"before\":null,\"value\":\"0\"}; "
                                  + "  {\"op\":\"attribute\",\"id\":25,\"name\":\"data-key\",\"value\":\"inner\"}", join(host.log));
+        root.close();
+    };
+
+    // A root list can plan a permutation without reopening its retained
+    // rows. Each gap moves before its own anchor, including the final gap.
+    export let test_root_list_separate_move_anchors = func() -> void {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last keys: List<string> = new;
+        last parts: List<ui.Component> = new;
+        last counts: List<ui.State<int32>> = new;
+        for (let i = 0; i < 6; i++) {
+            last key = "r" + i.to_string();
+            last count = new ui.State<int32>(0);
+            keys.append(key);
+            counts.append(count);
+            parts.append(ui.component<int32>(count, new func(n: int32) -> ui.View => moved_row_view(key, n)));
+        }
+        last order = new ui.State<frozen.FrozenList<int32>>(frozen.of<int32>(0, 1, 2, 3, 4, 5));
+        last top = ui.component<frozen.FrozenList<int32>>(order, new func(ids: frozen.FrozenList<int32>) -> ui.View {
+            last views: List<ui.View> = new;
+            for (let part in parts) {
+                views.append(ui.slot(part));
+            }
+            return moved_rows_view(ids, keys, views);
+        });
+        last root = mounted(host, "#app", top);
+        host.clear_log();
+        root.post(1, top, false, new func() {
+            order.set(frozen.of<int32>(2, 0, 4, 1, 5, 3));
+        });
+        root.run();
+        root.post(2, top, false, new func() {
+            order.set(frozen.of<int32>(0, 4, 1, 5, 3, 2));
+        });
+        root.run();
+        root.post(3, top, false, new func() {
+            counts[2].set(7);
+        });
+        root.run();
+        test.assert_equal_string("commit 2 on root 1: 1 render, 3 operations; "
+            + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":2}; "
+            + "  {\"op\":\"move\",\"id\":14,\"parent\":1,\"before\":5}; "
+            + "  {\"op\":\"move\",\"id\":17,\"parent\":1,\"before\":11}; "
+            + "commit 3 on root 1: 1 render, 1 operations; "
+            + "  {\"op\":\"move\",\"id\":8,\"parent\":1,\"before\":null}; "
+            + "commit 4 on root 1: 1 render, 1 operations; "
+            + "  {\"op\":\"setText\",\"id\":10,\"value\":\"7\"}", join(host.log));
         root.close();
     };
 );

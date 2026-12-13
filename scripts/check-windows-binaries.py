@@ -88,7 +88,8 @@ def main() -> int:
         if not names or any(not name.startswith("neura_tool_") for name in names):
             problems.append(f"{path.name}: expected only neura_tool_* exports, got {sorted(names)}")
         print(f"{path.name}: {len(names)} neura_tool_* exports")
-    tools = [directory / "neura.exe", *[directory / f"{name}.exe" for name in sorted(CORE_TOOLS | SDK_TOOLS)]]
+    tools = [directory / "neura.exe", (args.stage or args.build) / "lib/neura/neura-app-launcher.exe",
+             *[directory / f"{name}.exe" for name in sorted(CORE_TOOLS | SDK_TOOLS)]]
     if args.service_bin or not args.stage:
         tools.append((args.service_bin or directory) / "neurad.exe")
     for path in tools + dlls:
@@ -102,10 +103,10 @@ def main() -> int:
             if names:
                 problems.append(f"{path.name}: executable exports {sorted(names)}")
             expected = "core" if path.stem in CORE_TOOLS | {"neurad"} else "sdk"
-            if path.stem == "neura":
+            if path.stem in {"neura", "neura-app-launcher"}:
                 if neura:
-                    problems.append(f"{path.name}: the dispatcher imports {sorted(neura)}")
-                if path.stat().st_size > 1024 * 1024:
+                    problems.append(f"{path.name}: executable imports {sorted(neura)}")
+                if path.stem == "neura" and path.stat().st_size > 1024 * 1024:
                     problems.append(f"{path.name}: dispatcher exceeds 1 MiB")
             elif neura != {expected_dlls.get(expected)}:
                 problems.append(f"{path.name}: expected one {expected} DLL, got {sorted(neura)}")

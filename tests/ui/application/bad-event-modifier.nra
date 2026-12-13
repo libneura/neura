@@ -1,2 +1,2 @@
 import Std.Ui as ui;
-let view = html(receive: func(ui.InputEvent) -> void) { <input on:input.prevent_default={receive}> };
+let view = html(receive: func(ui.InputEvent) -> void) { <input on:input(prevent_default)={receive}> };

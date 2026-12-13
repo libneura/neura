@@ -7,7 +7,9 @@
 #include "platform/environment.hpp"
 #include "platform/text.hpp"
 #include "project/files.hpp"
+#include "project/service_group.hpp"
 #include "project/toml.hpp"
+#include "sql/migration_files.hpp"
 #include "tooling/json.hpp"
 #include "util/sha256.hpp"
 
@@ -114,6 +116,7 @@ std::string kind_text(TargetKind kind) {
     case TargetKind::Web: return "web";
     case TargetKind::Server: return "server";
     case TargetKind::Desktop: return "desktop";
+    case TargetKind::Fullstack: return "fullstack";
     }
     return {};
 }
@@ -324,29 +327,6 @@ ImageInfo read_image(std::string_view image, const Span& site) {
     return info;
 }
 
-// The capability group of a host service, or nullopt for the groups every
-// target has (console, clock, entropy, process exit). "" marks a service no
-// group of this release grants to a target of this kind.
-std::optional<std::string> service_group(std::string_view name) {
-    const auto starts = [&](std::string_view prefix) { return name.starts_with(prefix); };
-    if (starts("neura.console.") || starts("neura.clock.") || name == "neura.entropy.fill" || name == "neura.process.exit")
-        return std::nullopt;
-    if (starts("neura.ui.") || starts("neura.history.")) return "ui";
-    if (name == "neura.http.fetch") return "http_client";
-    // HPACK is a native codec with no external capability. A browser target
-    // cannot import it because the browser runtime does not provide it.
-    if (starts("neura.http.hpack.")) return "";
-    if (name == "neura.bridge.call") return "bridge";
-    if (starts("neura.sql.")) return "sql";
-    if (starts("neura.app.")) return "app";
-    if (starts("neura.http.")) return "http_server";
-    if (starts("neura.desktop.")) return "desktop";
-    if (starts("neura.fs.")) return "fs";
-    if (starts("neura.net.") || starts("neura.tls.")) return "net";
-    if (starts("neura.env.")) return "env";
-    return "";
-}
-
 // E1027: a host service whose group the target does not list. A web target
 // may import only services of the web groups; for a server or desktop
 // target, services outside the known groups (tasks, secrets, ...) are the
@@ -356,7 +336,7 @@ void check_capabilities(const Target& target, const ImageInfo& image) {
     for (const auto& cap : target.capabilities) listed.emplace(capability_name(cap.value));
     std::vector<std::string> refused;
     for (const auto& [name, version] : image.imports) {
-        const auto group = service_group(name);
+        const auto group = project::service_group(name);
         if (!group) continue;
         if (group->empty()) {
             if (target.kind.value == TargetKind::Web) refused.push_back(name + " (no group a web target may list)");
@@ -455,6 +435,20 @@ Compiled compile(const Project& project, const Target& target, const BuildOption
             command.push_back(cli::http_client_option(http_origins));
     } else {
         command.emplace_back("--no-source-map");
+    }
+    command.emplace_back("--app-target=" + kind_text(target.kind.value));
+    command.emplace_back("--project-root=" + argument_path(project.resolved.root));
+    // A server or desktop build checks its endpoints against the project's
+    // contracts.lock and fails when it is missing (E1042); only --update-lock
+    // creates or replaces it (docs/lang/FullStack.md, Checking a contract).
+    if (target.kind.value == TargetKind::Server || target.kind.value == TargetKind::Desktop) {
+        command.emplace_back("--contracts-lock=" + argument_path(project.resolved.root / "contracts.lock"));
+        if (options.update_lock) command.emplace_back("--contracts-lock-update");
+    }
+    for (const auto& package : package_closure(project.manifest, target.package.value)) {
+        const auto found = project.resolved.packages.find(package);
+        if (found != project.resolved.packages.end())
+            command.emplace_back("--app-package=" + argument_path(found->second.root.value));
     }
     if (options.no_optimize) command.emplace_back("--no-optimize");
     if (options.no_nil_check_elision) command.emplace_back("--no-nil-check-elision");
@@ -649,7 +643,7 @@ BuildResult finish(Assembly& assembly, BundleManifest& bundle, const fs::path& o
     fs::remove_all(out, error);
     fs::create_directories(out.parent_path());
     fs::rename(assembly.root(), out, error);
-    if (error) fail_E1029(site, "cannot move the bundle into " + out.string() + ": " + error.message());
+    if (error) fail_E1029(site, "cannot move the bundle into " + display_path(out) + ": " + error.message());
 #endif
     return {out, verified.digest()};
 }
@@ -676,6 +670,9 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
              "modules in " + display_path(runtime ? *runtime : install_prefix() / "share/neura/web") +
                  " (or name a directory with --web-runtime or NEURA_WEB_RUNTIME)");
     }
+    if (options.capture_initial && !fs::is_regular_file(*runtime / "early.js"))
+        fail_E1031(target.kind.span, "the browser runtime for server rendering is missing " +
+                                     display_path(*runtime / "early.js"));
     const auto staging = staging_for(out);
     auto scratch = out;
     scratch += ".neura-image";
@@ -728,8 +725,10 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
     }
     auto listing = compiled.path;
     listing += ".styles.json";
+    bool encoded_routes = false;
     if (fs::exists(listing)) {
         const auto styles = Json::parse(read_file(listing));
+        encoded_routes = styles.contains("encoded_routes") && styles["encoded_routes"].boolean();
         if (styles["schema"].integer(0) != 1) fail_E1029(target.span, "unknown schema of " + detail::path_text(listing.filename()));
         std::set<std::string> linked;
         for (const auto& link : styles["stylesheets"].items()) linked.insert(link.string());
@@ -775,6 +774,9 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
               {"image", Json{{"digest", std::string(sha256_of(compiled.image).hex())}, {"path", image_path}}},
               {"routing", history ? "history" : "hash"},
               {"wasm", Json{{"digest", std::string(sha256_of(content["nvm.wasm"]).hex())}, {"path", renamed["nvm.wasm"]}}}};
+    if (encoded_routes) boot["encodedRoutes"] = Json(true);
+    if (std::ranges::any_of(target.capabilities, [](const auto& cap) { return cap.value == Capability::Bridge; }))
+        boot["bridge"] = Json(true);
     if (http_client) {
         Json::Array list;
         for (const auto& o : connect) list.emplace_back(o);
@@ -796,6 +798,13 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
         assembly.add("neura-dev.js", *options.dev_reload);
         dev_script = "<script src=\"" + prefix + "neura-dev.js\"></script>\n";
     }
+    std::string capture;
+    if (options.capture_initial) {
+        const auto early = read_file(*runtime / "early.js");
+        const auto file = named("early.js", early);
+        assembly.add(file, early);
+        capture = "<script src=\"" + html_escape(prefix + file) + "\" integrity=\"" + sri(early) + "\"></script>\n";
+    }
     const auto boot_module = renamed["boot.mjs"];
     const auto page = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
                       "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
@@ -804,7 +813,7 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
                       stylesheet_links + "<script type=\"application/json\" id=\"neura-boot\">" + canonical(boot) +
                       "</script>\n<script type=\"importmap\">" + import_text + "</script>\n"
                       "<script type=\"module\" src=\"" + html_escape(prefix + boot_module) + "\" integrity=\"" +
-                      sri(content["boot.mjs"]) + "\"></script>\n" + dev_script + "</head>\n<body>\n<div id=\"app\"></div>\n"
+                      sri(content["boot.mjs"]) + "\"></script>\n" + capture + dev_script + "</head>\n<body>\n<div id=\"app\"></div>\n"
                       "<p id=\"neura-unsupported\" hidden>This application needs a browser with WebAssembly exception "
                       "handling: Chromium 156, Firefox 153 ESR, or the current Safari.</p>\n"
                       "<p id=\"neura-failure\" role=\"alert\" hidden></p>\n</body>\n</html>\n";
@@ -825,7 +834,7 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
 }
 
 BuildResult build_server(Project& project, const std::string& name, const Target& target, const BuildOptions& options,
-                         const fs::path& out) {
+                         const fs::path& out, const FullstackSettings* stack = nullptr) {
     const auto& server = std::get<ServerSettings>(target.settings);
     auto bundle = base_manifest(project, target);
     for (const auto& provider : server.providers) {
@@ -840,9 +849,12 @@ BuildResult build_server(Project& project, const std::string& name, const Target
         bundle.requirements.emplace("provider." + provider.value, 1);
     }
     for (const auto& [pool, settings] : server.sql) {
+        if (settings.provider.value != "sqlite" && settings.provider.value != "postgresql")
+            fail_E1031(settings.provider.span, "SQL pool '" + pool + "' needs provider 'sqlite' or 'postgresql'");
         if (!installed_providers().contains(settings.provider.value))
             fail_E1031(settings.provider.span, "SQL pool '" + pool + "' names provider '" + settings.provider.value +
                                                       "', which this SDK does not install");
+        bundle.requirements.emplace("provider." + settings.provider.value, 1);
     }
     bundle.requirements.emplace("server_host", 1);
     if (server.connect_origins && std::ranges::find(bundle.capabilities, Capability::HttpClient) != bundle.capabilities.end()) {
@@ -853,6 +865,13 @@ BuildResult build_server(Project& project, const std::string& name, const Target
     auto scratch = out;
     scratch += ".neura-image";
     const auto compiled = compile(project, target, options, scratch, false, "app.nvr");
+    auto listing = compiled.path;
+    listing += ".sql.json";
+    const auto schemas = fs::exists(listing) ? Json::parse(read_file(listing)) : Json(Json::Object{});
+    for (const auto& [pool, digest] : schemas.fields()) {
+        if (!server.sql.contains(pool))
+            fail_E1029(target.entry.span, "SQL island needs pool '" + pool + "' in this server target");
+    }
     fs::remove_all(scratch);
     check_capabilities(target, read_image(compiled.image, target.entry.span));
     Assembly assembly(staging, file_limit(target), target.span);
@@ -860,13 +879,14 @@ BuildResult build_server(Project& project, const std::string& name, const Target
     assembly.add(image_path, compiled.image);
     // Migrations keep their names: the host orders them by number (Sql.md).
     for (const auto& [pool, directory] : project.resolved.targets[name].migrations) {
-        std::vector<fs::path> entries;
-        for (const auto& entry : fs::directory_iterator(directory.value)) {
-            if (entry.is_regular_file() && lower_extension(entry.path()) == ".sql") entries.push_back(entry.path());
-        }
-        std::ranges::sort(entries);
-        for (const auto& file : entries)
-            assembly.add("migrations/" + pool + "/" + detail::path_text(file.filename()), read_file(file));
+        std::vector<sql::Migration> files;
+        if (const auto problem = sql::read_migrations(directory.value, files))
+            throw Diagnostic(directory.span, *problem).with_code("E1044");
+        const bool sqlite = server.sql.at(pool).provider.value == "sqlite";
+        if (schemas.contains(pool) && sql::migration_digest(files, sqlite) != schemas[pool].string())
+            fail_E1029(directory.span, "pool '" + pool + "' provider or migrations differ from the checked schema");
+        for (const auto& file : files)
+            assembly.add("migrations/" + pool + "/" + file.file, file.sql);
     }
     // The host settings the manifest fixes, as `neura run` passes them.
     Json::Object settings;
@@ -877,12 +897,33 @@ BuildResult build_server(Project& project, const std::string& name, const Target
     Json::Object pools;
     for (const auto& [pool, settings_of_pool] : server.sql) {
         Json::Object entry{{"provider", settings_of_pool.provider.value}};
+        if (schemas.contains(pool)) {
+            if (!settings_of_pool.migrations)
+                fail_E1029(target.entry.span, "SQL island needs migrations for pool '" + pool + "'");
+            entry.emplace("migrations_sha256", schemas[pool].string());
+        }
         if (settings_of_pool.migrations) entry.emplace("migrations", "migrations/" + pool);
         if (settings_of_pool.migrate)
             entry.emplace("migrate", settings_of_pool.migrate->value == MigrationMode::OnStart ? "on_start" : "manual");
         pools.emplace(pool, std::move(entry));
     }
     settings.emplace("sql", std::move(pools));
+    if (stack) {
+        // Stage both halves together. A failure in either build leaves the
+        // previous paired bundle intact, including during a dev restart.
+        auto web_options = options;
+        web_options.target = stack->web.value;
+        web_options.capture_initial = stack->render_server;
+        web_options.out = staging / ".embedded-web";
+        const auto web = build_target(project, web_options);
+        assembly.embed(web.directory, "web/");
+        fs::remove_all(web.directory);
+        bundle.kind = TargetKind::Fullstack;
+        bundle.ui = web.digest;
+        settings.emplace("web_bundle", "web");
+        if (stack->render_server) settings.emplace("web_render", true);
+        settings.emplace("web_digest", std::string(web.digest.hex()));
+    }
     settings.emplace("schema", 1);
     assembly.add("server.json", canonical(Json(std::move(settings))));
     if (options.dev) bundle.dev = true;
@@ -1186,10 +1227,15 @@ void fill_components(Project& project) {
         case TargetKind::Web:
             add("browser-runtime", std::string(sdk_version));
             break;
-        case TargetKind::Server:
+        case TargetKind::Fullstack:
+        case TargetKind::Server: {
+            const auto* stack = std::get_if<FullstackSettings>(&target.settings);
+            if (stack) add("browser-runtime", std::string(sdk_version));
             add("server-host", std::string(sdk_version));
-            for (const auto& p : std::get<ServerSettings>(target.settings).providers) add(p.value, std::string(sdk_version));
+            const auto& server = stack ? project.manifest.targets.at(stack->server.value) : target;
+            for (const auto& p : std::get<ServerSettings>(server.settings).providers) add(p.value, std::string(sdk_version));
             break;
+        }
         case TargetKind::Desktop:
             add("desktop-engine", "45.3.3");
             for (const auto& p : std::get<DesktopSettings>(target.settings).providers) add(p.value, std::string(sdk_version));
@@ -1241,6 +1287,10 @@ void check_target(const Project& project, const std::string& name) {
         }
     }
     if (const auto* desktop = std::get_if<DesktopSettings>(&target.settings)) check_target(project, desktop->ui.value);
+    if (const auto* stack = std::get_if<FullstackSettings>(&target.settings)) {
+        check_target(project, stack->web.value);
+        check_target(project, stack->server.value);
+    }
 }
 
 BuildResult build_target(Project& project, const BuildOptions& options) {
@@ -1261,6 +1311,13 @@ BuildResult build_target(Project& project, const BuildOptions& options) {
     switch (found->second.kind.value) {
     case TargetKind::Web: return build_web(project, found->first, found->second, options, out);
     case TargetKind::Server: return build_server(project, found->first, found->second, options, out);
+    case TargetKind::Fullstack: {
+        const auto& stack = std::get<FullstackSettings>(found->second.settings);
+        auto server_options = options;
+        server_options.target = stack.server.value;
+        return build_server(project, stack.server.value, project.manifest.targets.at(stack.server.value),
+                            server_options, out, &stack);
+    }
     case TargetKind::Desktop: return build_desktop(project, found->first, found->second, options, out);
     }
     throw Diagnostic(found->second.span, "unknown target kind").with_code("E1023");

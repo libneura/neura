@@ -23,7 +23,7 @@ let Shapes = module (
 );
 ```
 
-`neura tags` prints every tag with its arguments, the declarations it applies to, and its status; `neura tags <Name>` prints one. The registry holds 87 tags: 18 implemented, 20 informational, and 49 reserved. The [catalogue](#catalogue) below lists them all.
+`neura tags` prints every tag with its arguments, the declarations it applies to, and its status; `neura tags <Name>` prints one. The registry holds 98 tags, with 31 implemented, 19 informational and 48 reserved. The [catalogue](#catalogue) below lists them all.
 
 ## Syntax
 
@@ -443,7 +443,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.Injectable(id: string)` | open modules | implemented | Names a versioned contract for loading providers. |
 | `.RequiresCapability(capability: name...)` | modules, functions, methods | implemented, repeatable | Declares capabilities an isolated provider needs from the host. |
-| `.Sensitive` | classes, fields, file and module bindings, locals, parameters | informational | A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib-Design#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
+| `.Sensitive` | classes, fields, file and module bindings, locals, parameters | implemented | Rejected in endpoint schemas ([E1041](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1041.md)). A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib-Design#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
 | `.Untrusted` | functions, methods, fields, file and module bindings, parameters | reserved | Data from outside the program that must be validated before use. Instead: validate the value where it enters the program. |
 | `.ConstantTime` | functions, methods | reserved | Runs in time independent of secret inputs. Instead: write the comparison without early exits; no analysis proves it yet. |
 
@@ -462,10 +462,12 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.Resource` | classes | reserved | Instances must be destroyed before they become unreachable. Instead: destroy the instance explicitly or bind it in a scope block. |
 | `.NoAlloc` | functions | implemented | Checks that a call cannot allocate heap cells; it may still use frames. |
-| `.MaxSteps(steps: integer)` | functions, methods | implemented | A step budget for each call. |
+| `.MaxSteps(steps: integer)` | functions, methods | implemented | A positive step budget for each call; on an endpoint it also charges the tasks the call spawns. |
 | `.HostEffects(allocates: bool = true, traps: bool = true, scheduler: bool = true, retains: bool = true)` | functions | implemented | What a call of this host binding may do; an omitted argument says it may (E0923). |
 
-Each invocation of a function with `.MaxSteps` starts a fresh budget. Supply a positive integer, or the compiler reports `E0905`. A fulfilment or override keeps any limit on the inherited declaration and may impose a smaller one. Nested calls also spend the caller's budget. The first step beyond a limit traps with the [NVM step limit](NVM#per-call-step-limits). The whole-run limit still applies. This counts steps in the compiled program, so optimization can change how many steps a call needs. [Direct certified injection](Module-Interfaces#direct-certified-injection) additionally requires the static bound of each operation to fit its declared limit. A declaration alone does not establish a bound. The law checker establishes none either: a law, a trap claim, `.NoTrap` and `.Total` treat each call of a function under `.MaxSteps` as one that may trap ([Resource limits](Laws#resource-limits)). The budget counts the steps of the calling task's own frame stack: a task that a budgeted function spawns runs on its own stack and is not charged, so `.MaxSteps` is not a resource bound for concurrent code. An image that contains any function under `.MaxSteps` runs without tier-2 function programs and tier-3 native code, which push and pop frames without the per-call accounting; tier-2 regions still run ([Execution tiers](NVM#execution-tiers)).
+Each invocation of a function with `.MaxSteps` starts a fresh budget. Supply a positive integer, or the compiler reports `E0905`. A fulfilment or override keeps any limit on the inherited declaration and may impose a smaller one. Nested calls also spend the caller's budget. The first step beyond a limit traps with the [NVM step limit](NVM#per-call-step-limits). The whole-run limit still applies. This counts steps in the compiled program, so optimization can change how many steps a call needs. [Direct certified injection](Module-Interfaces#direct-certified-injection) additionally requires the static bound of each operation to fit its declared limit. A declaration alone does not establish a bound. The law checker establishes none either: a law, a trap claim, `.NoTrap` and `.Total` treat each call of a function under `.MaxSteps` as one that may trap ([Resource limits](Laws#resource-limits)). The budget counts the steps of the calling task's own frame stack: a task that a budgeted function spawns runs on its own stack and is not charged, so `.MaxSteps` is not a resource bound for concurrent code. An image that contains any function other than an endpoint under `.MaxSteps` runs without tier-2 function programs and tier-3 native code, which push and pop frames without the per-call accounting; tier-2 regions still run ([Execution tiers](NVM#execution-tiers)).
+
+On an [`.Endpoint`](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md#the-server-boundary) function the same budget is enforced around the application call by a budgeted task scope ([NVR 1.20](NVR#scheduler-operations-15)) instead: parameter decoding, validation and response encoding are not charged, the tasks that the call spawns inside the scope are, and the endpoint does not enter the per-call `STEP` section, so a server image keeps its tiers. Both mechanisms may be active at once, as when an endpoint calls a function under its own `.MaxSteps`: each traps at its own limit and neither resets the other, and the whole-run `--max-steps` limit applies to both. A trap names the limit it met: `N steps per call` for a function's budget, `N steps of a scope budget` for an endpoint's, and `N steps` for the whole run. The law checker, purity analysis and the compile-time evaluator treat a call of an endpoint under `.MaxSteps` as one that may trap, like any other.
 
 <!-- example: check -->
 ```neura
@@ -479,6 +481,24 @@ const twice = func(value: int) -> int => value * 2;
 | --- | --- | --- | --- |
 | `.Unit(name: string)` | functions, methods, fields, file and module bindings, locals, parameters | informational | The unit of measure of the value or result, such as "ms". |
 | `.Range(min: number, max: number)` | functions, methods, fields, file and module bindings, locals, parameters | reserved | The value always lies within [min, max]. Instead: check the bounds where the value is produced and trap_with_message. |
+
+### Applications
+
+The [full-stack application contract](https://github.com/libneura/neura/blob/main/docs/lang/FullStack.md) describes the generated calls, wire types and browser partition.
+
+| Tag | Applies to | Status | Meaning |
+| --- | --- | --- | --- |
+| `.Server(base: string, version: integer = 1)` | modules | implemented | A versioned group of HTTP endpoints under an absolute base path. |
+| `.Endpoint(route: string)` | functions | implemented | The method and path determine how arguments bind. |
+| `.Route` | file and module bindings | implemented | A total table between page variants and URL patterns. |
+| `.Component` | functions | implemented | A view created at mount, used as a template element or root. |
+| `.Scoped` | file and module bindings | implemented | Local stylesheet classes and keyframes. |
+| `.Auth(policy: name)` | modules, functions | implemented | Requires an authenticated principal for the policy. |
+| `.Public` | functions | implemented | Admits requests without a principal. |
+| `.Cache(max_age: integer)` | functions | implemented | A query response may be reused for this many seconds. |
+| `.Invalidates(targets: name...)` | functions | implemented | A successful action makes the named queries stale. |
+| `.Validate(validator: name)` | functions | implemented | A pure validator can answer before the endpoint runs. |
+| `.Bridge(name: string)` | modules | implemented | A group of desktop bridge operations. |
 
 ## Adding or enabling a tag
 

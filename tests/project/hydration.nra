@@ -1,0 +1,94 @@
+// The browser check mounts this page with and without a server frame.
+import Std.Collections.Frozen as frozen;
+import Std.Program as program;
+import Std.Ui as ui;
+import Std.Ui.Routing as routing;
+import Std.Web as web;
+import * from Std.Core.Result;
+
+const Page = enum (Home, Detail { id: int64 });
+
+.Route
+const Pages = table<Page, string> (
+    Page.Home => "/",
+    Page.Detail => "/item/{id}",
+);
+
+.Scoped
+const Styles = css { .item { padding-top: 7px; } };
+
+.Component
+const Box = func(header: ui.View, children: ui.View) -> ui.View {
+    let view = html() { <section class={Styles.item}>{header}{children}</section> };
+    return view();
+};
+
+let visits = 0;
+let effects = 0;
+
+.Component
+const App = func() -> ui.View {
+    visits += 1;
+    last router = new routing.Router<Page>();
+    last text = ui.signal("seed");
+    last choice = ui.signal("one");
+    last edits = ui.signal("");
+    last record_edit = new func(event: ui.InputEvent) {
+        edits.set(edits.get() + event.value);
+    };
+    last ids = ui.signal(frozen.of<int>(1, 2));
+    last run = ui.effect(new func() {
+        effects += 1;
+    });
+    last home = new func(event: ui.ClickEvent) {
+        router.navigate(Page.Home);
+    };
+    last reverse = new func(event: ui.ClickEvent) {
+        ids.set(frozen.of<int>(2, 1));
+    };
+    let screen = html() {
+        <Box>
+            <slot:header><h1>Setup {visits} effect {effects}</h1></slot:header>
+            @match (router.page.get()) {
+                Page.Detail { id } => { <h2>{id}</h2> },
+                Page.Home => { <h2>Home</h2> },
+                nil => { <h2>Unknown</h2> },
+            }
+            <a href={Page.Home} on:click(prevent_default)={home}>Home</a>
+            <input id="history" on:input={record_edit}>
+            <em>{edits.get()}</em>
+            <input id="edit" bind:value={text}>
+            <p>{text.get()}</p>
+            <select id="pick" bind:value={choice}>
+                <option value="two">Two</option>
+                <optgroup label="Other"><option value="one">One</option></optgroup>
+            </select>
+            <output>{choice.get()}</output>
+            <span>{""}</span>
+            <button id="reverse" on:click={reverse}>Reverse</button>
+            <ul>
+                @for (const id in ids.get(); key: id) {
+                    <li>{id}</li>
+                }
+            </ul>
+            @if (text.get() == "seed") { <b>Before</b> } @else { <b>Edited</b> }
+        </Box>
+    };
+    return screen();
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (tasks) {
+            match (web.mount("#app", App, tasks)) {
+                Result.Ok(root) => {
+                    root.run();
+                },
+                Result.Err(_) => {
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

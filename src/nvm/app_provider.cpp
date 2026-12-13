@@ -169,6 +169,21 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
         return HostCompletion::ok(tuple_value({scalar(1), bytes_value(std::move(*value))}));
     });
 
+    add(signature("neura.app.session", {uint32(), text(), text()}, text()), [state](const HostRequest& request) {
+        if (!state->app || !state->http_server) return denied();
+        if (!state->assigned || state->response != State::Response::None) return fail(host_error::invalid_input);
+        const auto op = static_cast<SessionOperation>(request.arguments.at(0).bits);
+        const auto& policy = request.arguments.at(1).bytes;
+        const auto& identity = request.arguments.at(2).bytes;
+        if (op < SessionOperation::Validate || op > SessionOperation::BeginLogin ||
+            policy.size() > max_session_text || identity.size() > max_session_text)
+            return fail(host_error::invalid_input);
+        std::string principal;
+        if (const auto error = state->exchange->session(op, policy, identity, principal)) return fail(error);
+        if (!nvr::valid_utf8(principal)) return fail(host_error::invalid_input);
+        return HostCompletion::ok(bytes_value(std::move(principal)));
+    });
+
     add(signature("neura.app.log", {uint32(), text(), header_list()}, void_type()),
         [state](const HostRequest& request) {
             if (!state->app) return denied();

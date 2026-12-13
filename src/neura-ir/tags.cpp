@@ -46,6 +46,8 @@ constexpr std::uint32_t bit(TagTarget target) { return 1u << static_cast<unsigne
 // Pairs of tags that cannot appear on one declaration.
 constexpr std::pair<TagId, TagId> conflicts[] = {
     {TagId::Inline, TagId::NoInline},
+    {TagId::Auth, TagId::Public},
+    {TagId::Server, TagId::Bridge},
     {TagId::Final, TagId::Sealed},
     {TagId::Hot, TagId::Cold},
     {TagId::Likely, TagId::Unlikely},
@@ -595,6 +597,7 @@ std::string_view tag_group_name(TagGroup group) {
     case TagGroup::Serialization: return "Serialization";
     case TagGroup::Resources: return "Resource management";
     case TagGroup::Numerics: return "Numerics";
+    case TagGroup::Applications: return "Applications";
     }
     return {};
 }

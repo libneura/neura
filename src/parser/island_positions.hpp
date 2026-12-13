@@ -1,6 +1,6 @@
 #pragma once
 
-#include "util/diagnostic.hpp"
+#include "lexer/lexer.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -30,7 +30,41 @@ public:
                 column + begin - *line - static_cast<std::size_t>(skipped), origin_.offset + begin, end - begin};
     }
 
+    std::vector<Token> neura_tokens(std::string_view source, std::size_t begin, std::size_t end) const {
+        std::vector<Token> tokens;
+        try {
+            tokens = lex_template_neura(source.substr(begin, end - begin), span(begin, begin).file);
+        } catch (const Diagnostic& diagnostic) {
+            auto error = diagnostic;
+            relocate(error.span, begin);
+            throw error;
+        }
+        for (auto& token : tokens) relocate(token, begin);
+        return tokens;
+    }
+
 private:
+    void relocate(Span& range, std::size_t origin) const {
+        const auto start = origin + range.offset;
+        range = span(start, start + range.length);
+    }
+
+    void relocate(InterpolationPart& part, std::size_t origin) const {
+        relocate(part.span, origin);
+        if (part.specification_span) relocate(*part.specification_span, origin);
+        for (auto& token : part.tokens) relocate(token, origin);
+        for (auto& piece : part.specification) relocate(piece, origin);
+    }
+
+    void relocate(Token& token, std::size_t origin) const {
+        relocate(token.span, origin);
+        if (token.parts) {
+            auto parts = std::make_shared<std::vector<InterpolationPart>>(*token.parts);
+            for (auto& part : *parts) relocate(part, origin);
+            token.parts = std::move(parts);
+        }
+    }
+
     Span origin_;
     std::vector<std::size_t> lines_;
     std::vector<std::size_t> continuations_;

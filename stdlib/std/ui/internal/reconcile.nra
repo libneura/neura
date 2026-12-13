@@ -7,6 +7,7 @@ import * from Std.Core.Optional;
 import * from Std.Core.Result;
 import Std.Collections.StringMap as string_maps;
 import * from Std.Collections.StringMap;
+import Std.Text.Strings as strings;
 
 /// @brief Validation, reconciliation and the commit encoding of a root (Html030.md, Commit).
 ///
@@ -39,6 +40,9 @@ export let Reconcile = module (
         export let handler: uint64 = 0;
         export let prevent_default: bool = false;
         export let stop_propagation: bool = false;
+        export let capture: bool = false;
+        export let passive: bool = false;
+        export let once: bool = false;
         export let flag: bool = false;
         export let boolean: bool = false;
 
@@ -105,6 +109,15 @@ export let Reconcile = module (
                     fields.append(("handler", if (present) integer(handler) else json.JsonValue.Null));
                     fields.append(("preventDefault", json.JsonValue.Boolean(prevent_default)));
                     fields.append(("stopPropagation", json.JsonValue.Boolean(stop_propagation)));
+                    if (capture) {
+                        fields.append(("capture", json.JsonValue.Boolean(true)));
+                    }
+                    if (passive) {
+                        fields.append(("passive", json.JsonValue.Boolean(true)));
+                    }
+                    if (once) {
+                        fields.append(("once", json.JsonValue.Boolean(true)));
+                    }
                 },
                 OpKind.Property => {
                     fields.append(("name", json.JsonValue.Text(name)));
@@ -139,6 +152,9 @@ export let Reconcile = module (
         export let name: string = "";
         export let prevent_default: bool = false;
         export let stop_propagation: bool = false;
+        export let capture: bool = false;
+        export let passive: bool = false;
+        export let once: bool = false;
         export let list: bool = false;
 
         /// @brief Names the template slot.
@@ -302,6 +318,12 @@ export let Reconcile = module (
                             parsed.prevent_default = true;
                         } else if (word == "stop_propagation") {
                             parsed.stop_propagation = true;
+                        } else if (word == "capture") {
+                            parsed.capture = true;
+                        } else if (word == "passive") {
+                            parsed.passive = true;
+                        } else if (word == "once") {
+                            parsed.once = true;
                         }
                     }
                 }
@@ -317,6 +339,10 @@ export let Reconcile = module (
         export last event: string;
         export last prevent_default: bool;
         export last stop_propagation: bool;
+        export let capture: bool = false;
+        export let passive: bool = false;
+        export let once: bool = false;
+        export let delivered: bool = false;
         export last callable: storage.Slot;
         export let id: uint64 = 0;
         // The component whose view holds the listener, or nil outside a component.
@@ -353,8 +379,10 @@ export let Reconcile = module (
         export let attributes: List<(string, string)> = new();
         export let variables: List<(string, ui.CssValue)> = new();
         export let properties: List<Property> = new();
+        export let classes: List<string> = new();
         export let listeners: List<Listener> = new();
         export let children: List<VNode> = new();
+        export let group: build.Items? = nil;
         export let id: uint32 = 0;
         // 0 created, 1 kept in place, 2 moved; the matched old node, if any.
         export let state: int = 0;
@@ -383,6 +411,7 @@ export let Reconcile = module (
     .NotThreadSafe
     let Memo = class (
         export last owner: class;
+        export last component: ui.Component;
         export last key: string;
         export last nodes: List<VNode>;
         export last views: List<ui.View>;
@@ -392,9 +421,10 @@ export let Reconcile = module (
         // The pass in which the component or a component below it rendered.
         export let touched: uint64 = 0;
 
-        export let init = func(owner: class, key: string, nodes: List<VNode>, views: List<ui.View>, count: int,
+        export let init = func(owner: class, component: ui.Component, key: string, nodes: List<VNode>, views: List<ui.View>, count: int,
             nested: List<Memo?>, pass: uint64) {
             instance.owner = owner;
+            instance.component = component;
             instance.key = key;
             instance.nodes = nodes;
             instance.views = views;
@@ -420,9 +450,50 @@ export let Reconcile = module (
         // Set when a reused node could not keep its place, so the plan must be computed without reuse.
         .Internal
         export let reuse_failed: bool = false;
+        // A fixed-shape leaf can replace its contents in place after host acceptance.
+        .Internal
+        export let leaf: Memo? = nil;
+        .Internal
+        export let row: int = -1;
+        .Internal
+        export let order: VNode? = nil;
+        .Internal
+        export let children: List<VNode> = new;
+        .Internal
+        export let root: ui.View? = nil;
+        .Internal
+        export let claims: List<ui.View> = new;
+        .Internal
+        export let memos: List<Memo?> = new;
+        .Internal
+        export let moves: List<uint8>? = nil;
+        .Internal
+        export let encoded: bool = false;
+        .Internal
+        export let leaf_view: ui.View? = nil;
+        .Internal
+        export let parent: ui.Component? = nil;
 
         /// @brief The operations in the commit encoding, version 1 (docs/runtime/Providers.md).
-        export const encode = func -> List<uint8> => encode_commit(operations);
+        export const encode = func -> List<uint8> {
+            if (let prefix = moves; prefix != nil) {
+                if (encoded) {
+                    return prefix;
+                }
+                last output: List<uint8> = new;
+                output.append(1);
+                put_u32(output, (operations.length + (prefix.length - 5) / 13) as uint32);
+                // Only the header changes. The remaining operations follow
+                // the moves, using the same v1 encoder as every other plan.
+                for (let i = 0; i < 5; i++) {
+                    prefix[i] = output[i];
+                }
+                write_operations(prefix, operations);
+                encoded = true;
+                return prefix;
+            }
+            return encode_commit(operations);
+        };
 
         export override const to_string = func -> string {
             if (let problem = diagnostic; problem) {
@@ -443,10 +514,18 @@ export let Reconcile = module (
     let MaxNodes: int = 100000;
     let MaxValueBytes: int = 1048576;
 
+    .NotThreadSafe
+    let Claim = class (
+        export override let to_string = func -> string => "Claim";
+    );
+
     // Expansion state for one prepare.
     .NotThreadSafe
     let Expansion = class (
+        export last claim: Claim = new;
         export let nodes: int = 0;
+        export let omit: build.Items? = nil;
+        export let container: VNode? = nil;
         export let refusal: ui.Diagnostic? = nil;
         // The component being expanded, or nil for a view committed without components.
         export let component: ui.Component? = nil;
@@ -501,15 +580,14 @@ export let Reconcile = module (
     export const Reconciler = class (
         let templates: StringMap<Template> = string_maps.create<Template>();
         let mounted: List<VNode> = new();
-        let handlers: StringMap<storage.Slot> = string_maps.create<storage.Slot>();
-        // The component of each listener of the mounted tree that belongs to one.
-        let targets: StringMap<ui.Component?> = string_maps.create<ui.Component?>();
+        let handlers: StringMap<Listener> = string_maps.create<Listener>();
         // Every template descriptor parsed, in the order first seen; a host registers them in this order.
         let descriptors: List<string> = new();
         let next_id: uint32 = 1;
         let next_handler: uint64 = 1;
         let passes: uint64 = 1;
         let mounted_pass: uint64 = 0;
+        let root_view: ui.View? = nil;
 
         export override const to_string = func -> string =>
             "Reconciler(" + mounted.length.to_string() + " top-level nodes)";
@@ -552,14 +630,12 @@ export let Reconcile = module (
         // refused or unaccepted plan), or that it mounted before a reset or a later commit, is free.
         const claim = func(view: ui.View, pass: uint64, state: Expansion) -> bool {
             last here = view.owner != nil && view.owner === instance;
-            if (view.owner != nil &&
-                ((here && (view.pass == pass || (view.pass == mounted_pass && state.fresh))) ||
-                    (!here && view.owner is Reconciler && (view.owner as Reconciler).holds(view.pass)))) {
+            if (view.preparing === state.claim || (here && view.pass == mounted_pass && state.fresh) ||
+                (!here && view.owner is Reconciler && (view.owner as Reconciler).holds(view.pass))) {
                 refuse(state, ui.DiagnosticKind.ViewReused, "a view appears once in one tree, in one root", 0, -1, "");
                 return false;
             }
-            view.owner = instance;
-            view.pass = pass;
+            view.preparing = state.claim;
             state.claimed.append(view);
             return true;
         };
@@ -593,14 +669,13 @@ export let Reconcile = module (
             last first_memo = state.memos.length;
             last counted = state.nodes;
             state.component = child;
-            state.fresh = was_rendered(state, child);
+            state.fresh = !child.setup_once && was_rendered(state, child);
             expand_view(current, key, pass, state, out);
             state.component = outer;
             state.fresh = outer_fresh;
             if (state.reuse && state.refusal == nil) {
-                last memo = new Memo(instance, key, slice_nodes(out, first_node), slice_views(state.claimed, first_view),
+                last memo = new Memo(instance, child, key, slice_nodes(out, first_node), slice_views(state.claimed, first_view),
                     state.nodes - counted, slice_memos(state.memos, first_memo), pass);
-                child.reconciled = memo;
                 state.memos.append(memo);
             }
         };
@@ -609,7 +684,11 @@ export let Reconcile = module (
         // last expanded to: they join the new tree as they are, with their views claimed for this pass.
         const reuse_memo = func(memo: Memo?, pass: uint64, state: Expansion, out: List<VNode>) {
             for (let view in (memo as Memo).views) {
-                view.pass = pass;
+                if (view.preparing === state.claim) {
+                    refuse(state, ui.DiagnosticKind.ViewReused, "a view appears once in one tree, in one root", 0, -1, "");
+                    return;
+                }
+                view.preparing = state.claim;
                 state.claimed.append(view);
             }
             for (let node in (memo as Memo).nodes) {
@@ -620,10 +699,6 @@ export let Reconcile = module (
             state.nodes += (memo as Memo).count;
             if (before <= MaxNodes && state.nodes > MaxNodes) {
                 refuse(state, ui.DiagnosticKind.LimitExceeded, "U-5: a root holds at most 100000 nodes", 0, -1, "");
-            }
-                (memo as Memo).pass = pass;
-            for (let inner in (memo as Memo).nested) {
-                (inner as Memo).pass = pass;
             }
             state.memos.append(memo);
             for (let inner in (memo as Memo).nested) {
@@ -654,6 +729,10 @@ export let Reconcile = module (
             if (!claim(view, pass, state)) {
                 return;
             }
+            expand_fragment(view, key, pass, state, out);
+        };
+
+        const expand_fragment = func(view: ui.View, key: string, pass: uint64, state: Expansion, out: List<VNode>) {
             last t = template(view.descriptor);
             last fragment = t.fragments[view.fragment as int];
             let values: List<storage.Slot?> = new();
@@ -662,10 +741,8 @@ export let Reconcile = module (
                 values.append(nil);
                 i += 1;
             }
-            let slot = view.last_slot;
-            while (slot != nil) {
+            for (let slot in build.slots_in_order(view)) {
                 values[slot.index as int] = slot;
-                slot = slot.next;
             }
             last origin = t.id.to_string() + ":" + view.fragment.to_string() + ":";
             expand_nodes(fragment, values, fragment.nodes, origin, key, pass, state, out);
@@ -696,7 +773,35 @@ export let Reconcile = module (
                                 values[attribute[2] as int], element, state);
                         }
                     }
-                    expand_nodes(fragment, values, node.children, where + ".", path, pass, state, element.children);
+                    if (element.classes.length > 0) {
+                        let classes = "";
+                        for (let j = 0; j < element.attributes.length; j++) {
+                            if (element.attributes[j][0] == "class") {
+                                classes = element.attributes[j][1];
+                                element.attributes.remove_at(j);
+                                break;
+                            }
+                        }
+                        for (let name in element.classes) {
+                            if (classes != "") {
+                                classes += " ";
+                            }
+                            classes += name;
+                        }
+                        value_bytes(state, classes, 0);
+                        element.attributes.append(("class", classes));
+                    }
+                    if (node.children.length == 1 && node.children[0].kind == 2) {
+                        last value = values[node.children[0].slot as int];
+                        if (value is storage.Payload<build.Items>) {
+                            element.group = (value as storage.Payload<build.Items>).value;
+                        }
+                    }
+                    if (state.omit != nil && state.omit === element.group) {
+                        state.container = element;
+                    } else {
+                        expand_nodes(fragment, values, node.children, where + ".", path, pass, state, element.children);
+                    }
                     out.append(element);
                 } else {
                     expand_slot(fragment.slots[node.slot as int], node.slot, values[node.slot as int], where, path,
@@ -710,7 +815,19 @@ export let Reconcile = module (
             if (value == nil) {
                 return;
             }
-            if (slot.kind == "attribute") {
+            if (slot.kind == "page-link") {
+                last path = (value as storage.Payload<string>).value;
+                let href = "#" + path;
+                if (let component = state.component; component != nil) {
+                    if (let root = component.owner; root != nil) {
+                        if (let history = root.history(); history != nil) {
+                            href = history.link(path);
+                        }
+                    }
+                }
+                value_bytes(state, href, index);
+                element.attributes.append((slot.name, href));
+            } else if (slot.kind == "attribute") {
                 if (value is storage.Payload<string>) {
                     last text = (value as storage.Payload<string>).value;
                     value_bytes(state, text, index);
@@ -729,6 +846,10 @@ export let Reconcile = module (
                 } else {
                     trap_with_message("invalid UI attribute value");
                 }
+            } else if (slot.kind == "class") {
+                if ((value as storage.Payload<bool>).value) {
+                    element.classes.append(slot.name);
+                }
             } else if (slot.kind == "flag") {
                 if ((value as storage.Payload<bool>).value) {
                     element.attributes.append((slot.name, ""));
@@ -746,6 +867,9 @@ export let Reconcile = module (
             } else if (slot.kind == "handler") {
                 last listener = new Listener(slot.name, slot.prevent_default, slot.stop_propagation, value);
                 listener.component = state.component;
+                listener.capture = slot.capture;
+                listener.passive = slot.passive;
+                listener.once = slot.once;
                 element.listeners.append(listener);
             }
         };
@@ -785,8 +909,13 @@ export let Reconcile = module (
                         return;
                     }
                     seen.set(item.key, true);
+                    last fresh = state.fresh;
+                    if (items.base != nil && position != items.changed as int64) {
+                        state.fresh = false;
+                    }
                     expand_view(item.view, key + "k" + item.key.byte_length.to_string() + ":" + item.key, pass, state,
                         out);
+                    state.fresh = fresh;
                     position += 1;
                 }
             }
@@ -800,10 +929,23 @@ export let Reconcile = module (
         /// `rendered` rendered. The tree is each component's current view, with every `ui.slot` replaced by its
         /// component's tree. A component that did not render keeps its mounted view and writes no properties, so
         /// a child that rendered alone changes only its own nodes. Changes nothing the root has mounted.
-        export const prepare_turn = func(top: ui.Component, rendered: List<ui.Rendered>) -> Plan {
+        export const prepare_turn = func(top: ui.Component, rendered: List<ui.Rendered>, wire: bool = false) -> Plan {
             last view = top.current_view();
             if (view == nil) {
                 trap_with_message("the root component has not rendered");
+            }
+            if (rendered.length == 1 && rendered[0].component === top) {
+                if (let patch = prepare_projection(rendered[0]); patch != nil) {
+                    return patch;
+                }
+                if (let order = prepare_order(rendered[0], wire); order != nil) {
+                    return order;
+                }
+            }
+            if (rendered.length == 1 && !(rendered[0].component === top)) {
+                if (let local = prepare_leaf(top, rendered[0]); local != nil) {
+                    return local;
+                }
             }
             // Reusing the nodes of components that did not render gives the operations of expanding them again,
             // as long as each reused node keeps its place; otherwise the turn is planned again without reuse,
@@ -813,6 +955,309 @@ export let Reconcile = module (
             return unless (plan.reuse_failed) plan;
             next_id = ids;
             return plan_from(view, turn_state(top, rendered, false));
+        };
+
+        // A keyed group with a static wrapper and a single component
+        // hole per item has two independent identities. Root has already
+        // checked component uniqueness. A bijection to the old components
+        // with the same keys therefore also proves key uniqueness, without
+        // hashing the keys or descending through the retained subtrees.
+        const prepare_order = func(entry: ui.Rendered, wire: bool) -> Plan? {
+            last previous = root_view;
+            last view = entry.view;
+            if (previous == nil || view.owner != nil || view.fragment != previous.fragment ||
+                view.descriptor != previous.descriptor || entry.component.children.length == 0) {
+                return nil;
+            }
+            let group: build.Items? = nil;
+            for (let slot in build.slots_in_order(view)) {
+                if (slot is storage.Payload<ui.View>) {
+                    return nil;
+                }
+                if (slot is storage.Payload<build.Items>) {
+                    if (group != nil) {
+                        return nil;
+                    }
+                    group = (slot as storage.Payload<build.Items>).value;
+                }
+            }
+            if (group == nil || group.ordered.length != entry.component.children.length) {
+                return nil;
+            }
+            last state = new Expansion();
+            state.component = entry.component;
+            state.omit = group;
+            passes += 1;
+            last plan = new Plan();
+            plan.pass = passes;
+            plan.root = view;
+            expand_fragment(view, "", passes, state, plan.tree);
+            last holder = state.container;
+            if (holder == nil || state.refusal != nil || !same_shape(mounted, plan.tree, holder)) {
+                return nil;
+            }
+            last old = holder.old as VNode;
+            last original = old.group;
+            last count = group.ordered.length;
+            if (original == nil || original.ordered.length != count || old.children.length != count) {
+                return nil;
+            }
+            last shape = original.ordered[0].view;
+            last fragment = template(shape.descriptor).fragments[shape.fragment as int];
+            if (fragment.nodes.length != 1 || fragment.nodes[0].kind != 1 ||
+                fragment.slots.length != 1 || fragment.slots[0].kind != "child") {
+                return nil;
+            }
+            last order: List<VNode> = new;
+            last before = original.ordered;
+            last after = group.ordered;
+            last children = old.children;
+            last tails: List<int> = new;
+            last links: List<int> = new;
+            last fragment_id = shape.fragment;
+            let minimum = count;
+            // Compute the same lower-bound LIS as mark_stationary, while
+            // checking membership. A link names the preceding new index.
+            for (let i = 0; i < count; i++) {
+                last item = after[i];
+                last child = item.direct;
+                if (child == nil) {
+                    return nil;
+                }
+                last at = child.position;
+                if (at < 0 || at >= count || item.view.fragment != fragment_id || (item.slot as ui.View).owner != nil) {
+                    return nil;
+                }
+                last prior = before[at];
+                if (prior.direct !== child || prior.key != item.key || prior.view.fragment != fragment_id) {
+                    return nil;
+                }
+                order.append(children[at]);
+                // The first tail is the smallest position seen. Inserting
+                // a new minimum needs no search or component lookup.
+                if (at < minimum) {
+                    minimum = at;
+                    if (i == 0) {
+                        tails.append(i);
+                    } else {
+                        tails[0] = i;
+                    }
+                    links.append(-1);
+                    continue;
+                }
+                let low = 1;
+                let high = tails.length;
+                while (low < high) {
+                    last middle = (low + high) / 2;
+                    if ((after[tails[middle]].direct as ui.Component).position < at) {
+                        low = middle + 1;
+                    } else {
+                        high = middle;
+                    }
+                }
+                links.append(tails[low - 1]);
+                if (low == tails.length) {
+                    tails.append(i);
+                } else {
+                    tails[low] = i;
+                }
+            }
+            let k = tails[tails.length - 1];
+            // Recover the stationary positions into the same scratch
+            // list. Planning a move never writes to a mounted node.
+            for (let i = tails.length - 1; i >= 0; i--) {
+                tails[i] = k;
+                k = links[k];
+            }
+            // Host encoders need only the three move words, not an
+            // 18-field Operation allocation for every displaced sibling.
+            if (wire) {
+                last bytes: List<uint8> = new;
+                bytes.append(1);
+                put_u32(bytes, 0);
+                plan.moves = bytes;
+            }
+            place_order(old.id, order, tails, plan.operations, plan.moves);
+            collect_changes(plan);
+            plan.order = holder;
+            plan.children = order;
+            return plan;
+        };
+
+        const place_order = func(parent: uint32, nodes: List<VNode>, kept: List<int>, out: List<Operation>,
+            bytes: List<uint8>?) {
+            // All the nodes between consecutive stationary positions
+            // have the same anchor. Emit each gap in document order.
+            let at = 0;
+            for (let i = 0; i <= kept.length; i++) {
+                last end = if (i < kept.length) kept[i] else nodes.length;
+                if (at < end) {
+                    last before: uint32 = if (end < nodes.length) nodes[end].id else 0;
+                    if (bytes != nil) {
+                        // In a run of moves only the node id changes.
+                        // Split the shared little-endian words once.
+                        last p0 = (parent & 255) as uint8;
+                        last p1 = ((parent >> 8) & 255) as uint8;
+                        last p2 = ((parent >> 16) & 255) as uint8;
+                        last p3 = (parent >> 24) as uint8;
+                        last b0 = (before & 255) as uint8;
+                        last b1 = ((before >> 8) & 255) as uint8;
+                        last b2 = ((before >> 16) & 255) as uint8;
+                        last b3 = (before >> 24) as uint8;
+                        while (at < end) {
+                            bytes.append(4);
+                            put_u32(bytes, nodes[at].id);
+                            bytes.append(p0);
+                            bytes.append(p1);
+                            bytes.append(p2);
+                            bytes.append(p3);
+                            bytes.append(b0);
+                            bytes.append(b1);
+                            bytes.append(b2);
+                            bytes.append(b3);
+                            at += 1;
+                        }
+                    } else {
+                        while (at < end) {
+                            last move = new Operation(OpKind.Move, nodes[at].id);
+                            move.parent = parent;
+                            move.before = before;
+                            out.append(move);
+                            at += 1;
+                        }
+                    }
+                }
+                at = end + 1;
+            }
+        };
+
+        // A projected list contains a single indexed group. Its items have
+        // no embedded components or observations. Only an edit based on the
+        // accepted revision may replace a row in place.
+        const prepare_projection = func(entry: ui.Rendered) -> Plan? {
+            last view = entry.view;
+            last slot = view.last_slot;
+            if (slot !is payload: storage.Payload<build.Items>) {
+                return nil;
+            }
+            last items = payload.value;
+            last at = items.changed;
+            last previous = root_view;
+            if (at < 0 || previous == nil || previous.descriptor != view.descriptor || previous.fragment != view.fragment ||
+                previous.last_slot !is storage.Payload<build.Items> || (previous.last_slot as storage.Payload<build.Items>).value.revision !== items.base ||
+                mounted.length != 1 || mounted[0].children.length != items.ordered.length || at >= items.ordered.length) {
+                return nil;
+            }
+            last prior = mounted[0].children[at];
+            // The fragment has one static wrapper around the supplied view.
+            last key = prior.key;
+            if (!strings.ends_with(key, ".0")) {
+                return nil;
+            }
+            last next = items.ordered[at];
+            last state = new Expansion();
+            state.component = entry.component;
+            passes += 1;
+            last plan = new Plan();
+            plan.pass = passes;
+            expand_view(next.view, key.slice(0, key.byte_length - 2), passes, state, plan.tree);
+            if (state.refusal != nil) {
+                plan.diagnostic = state.refusal;
+                return plan;
+            }
+            last before: List<VNode> = new;
+            before.append(prior);
+            if (!same_shape(before, plan.tree)) {
+                return nil;
+            }
+            plan.row = at;
+            plan.root = view;
+            plan.claims = state.claimed;
+            collect_changes(plan);
+            return plan;
+        };
+
+        const collect_changes = func(plan: Plan) {
+            last listeners: List<Operation> = new;
+            last properties: List<Operation> = new;
+            changes(plan.tree, plan.operations, listeners, properties, plan.pass);
+            for (let operation in listeners) {
+                plan.operations.append(operation);
+            }
+            for (let operation in properties) {
+                plan.operations.append(operation);
+            }
+        };
+
+        // A single child with no embedded views owns all nodes and listeners
+        // in its memo. A change to their values cannot affect sibling keys, other
+        // view claims or the root node count. Keep the old tree intact until accept.
+        const prepare_leaf = func(top: ui.Component, entry: ui.Rendered) -> Plan? {
+            last child = entry.component;
+            last view = entry.view;
+            if (!(child.reconciled is Memo) || child.children.length != 0) {
+                return nil;
+            }
+            last memo = child.reconciled as Memo;
+            if (!(memo.owner === instance) || !holds(memo.pass) || memo.views.length != 1 || memo.nested.length != 0) {
+                return nil;
+            }
+            last previous = memo.views[0];
+            if (!(previous.owner === instance) || !holds(previous.pass) || previous.descriptor != view.descriptor ||
+                previous.fragment != view.fragment || view.descriptor == SlotDescriptor ||
+                (view.owner != nil && !(child.setup_once && view === previous))) {
+                return nil;
+            }
+            // The same view can also occur in enclosing memo slices.
+            // Those entries are replaced on acceptance, never on refusal.
+            for (let slot in build.slots_in_order(view)) {
+                if (slot is storage.Payload<ui.View> || slot is storage.Payload<build.Items> ||
+                    slot is storage.Payload<ui.Component>) {
+                    return nil;
+                }
+            }
+            last plan = new Plan();
+            last state = new Expansion();
+            state.component = child;
+            state.fresh = !child.setup_once;
+            passes += 1;
+            plan.pass = passes;
+            expand_fragment(view, memo.key, passes, state, plan.tree);
+            if (state.refusal != nil) {
+                plan.diagnostic = state.refusal;
+                return plan;
+            }
+            if (state.nodes != memo.count || !same_shape(memo.nodes, plan.tree)) {
+                return nil;
+            }
+            plan.leaf = memo;
+            plan.leaf_view = view;
+            plan.parent = child.parent;
+            collect_changes(plan);
+            return plan;
+        };
+
+        const same_shape = func(before: List<VNode>, after: List<VNode>, omit: VNode? = nil) -> bool {
+            if (before.length != after.length) {
+                return false;
+            }
+            for (let i = 0; i < before.length; i++) {
+                last old = before[i];
+                last node = after[i];
+                if (node.origin != old.origin || node.key != old.key || node.element != old.element ||
+                    node.listeners.length != old.listeners.length || (node !== omit && !same_shape(old.children, node.children, omit))) {
+                    return false;
+                }
+                for (let j = 0; j < node.listeners.length; j++) {
+                    if (node.listeners[j].event != old.listeners[j].event) {
+                        return false;
+                    }
+                }
+                node.id = old.id;
+                node.old = old;
+                node.state = 1;
+            }
+            return true;
         };
 
         const turn_state = func(top: ui.Component, rendered: List<ui.Rendered>, reuse: bool) -> Expansion {
@@ -830,6 +1275,9 @@ export let Reconcile = module (
             passes = pass;
             plan.pass = pass;
             state.claimed_pass = pass;
+            plan.root = view;
+            plan.claims = state.claimed;
+            plan.memos = state.memos;
             if (!state.whole || state.reuse) {
                 last component = state.component;
                 if (!component) {
@@ -840,7 +1288,7 @@ export let Reconcile = module (
                         entry.component.rendered_by = instance;
                         entry.component.rendered_pass = pass;
                     }
-                    state.fresh = was_rendered(state, component);
+                    state.fresh = !component.setup_once && was_rendered(state, component);
                 }
                 if (state.reuse) {
                     mark_touched(component, pass, state);
@@ -939,6 +1387,18 @@ export let Reconcile = module (
                     }
                 }
             }
+            if (in_order) {
+                for (let node in fresh) {
+                    if (node.state == 2) {
+                        node.state = 1;
+                    }
+                }
+            } else {
+                mark_stationary(fresh, matched);
+            }
+        };
+
+        const mark_stationary = func(fresh: List<VNode>, matched: List<int>) {
             // Longest increasing subsequence of the matched old positions.
             last tails: List<int> = new();
             last links: List<int> = new();
@@ -1134,17 +1594,22 @@ export let Reconcile = module (
                     if (previous != nil) {
                         // The listener stays; a different callable only replaces the table entry.
                         listener.id = previous.id;
+                        listener.delivered = previous.delivered && previous.once && listener.once;
                     } else {
                         listener.id = next_handler;
                         next_handler += 1;
                     }
                     if (previous == nil || previous.prevent_default != listener.prevent_default ||
-                        previous.stop_propagation != listener.stop_propagation) {
+                        previous.stop_propagation != listener.stop_propagation || previous.capture != listener.capture ||
+                        previous.once != listener.once || previous.passive != listener.passive) {
                         last operation = new Operation(OpKind.Handler, node.id);
                         operation.name = listener.event;
                         operation.handler = listener.id;
                         operation.prevent_default = listener.prevent_default;
                         operation.stop_propagation = listener.stop_propagation;
+                        operation.capture = listener.capture;
+                        operation.once = listener.once;
+                        operation.passive = listener.passive;
                         listeners.append(operation);
                     }
                 }
@@ -1164,9 +1629,20 @@ export let Reconcile = module (
                         }
                     }
                 }
-                // A retained node writes no property, so a value the user is editing in another component stays.
-                if (node.fresh || old == nil) {
-                    for (let property in node.properties) {
+                // Retained views can have independently updated slots. A
+                // property that did not change must preserve a user's edit.
+                for (let property in node.properties) {
+                    let changed = true;
+                    if (!node.fresh && old != nil) {
+                        for (let before in old.properties) {
+                            if (property.name == before.name && property.boolean == before.boolean &&
+                                property.flag == before.flag && property.text == before.text) {
+                                changed = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (changed) {
                         last operation = new Operation(OpKind.Property, node.id);
                         operation.name = property.name;
                         operation.boolean = property.boolean;
@@ -1183,9 +1659,15 @@ export let Reconcile = module (
             for (let node in nodes) {
                 node.old = nil;
                 for (let listener in node.listeners) {
-                    handlers.set(listener.id.to_string(), listener.callable);
-                    if (listener.component != nil) {
-                        targets.set(listener.id.to_string(), listener.component);
+                    if (!listener.delivered) {
+                        handlers.set(listener.id.to_string(), listener);
+                    }
+                }
+                if (let group = node.group; group != nil) {
+                    for (let i = 0; i < group.ordered.length; i++) {
+                        if (let child = group.ordered[i].direct; child != nil) {
+                            child.position = i;
+                        }
                     }
                 }
                 register(node.children);
@@ -1197,18 +1679,101 @@ export let Reconcile = module (
             if (plan.diagnostic != nil) {
                 trap_with_message("an invalid plan cannot be accepted");
             }
+            if (let holder = plan.order; holder != nil) {
+                last previous = root_view as ui.View;
+                previous.owner = nil;
+                previous.pass = 0;
+                last view = plan.root as ui.View;
+                view.owner = instance;
+                view.pass = mounted_pass;
+                root_view = view;
+                last old = (holder.old as VNode).group as build.Items;
+                last group = holder.group as build.Items;
+                for (let i = 0; i < group.ordered.length; i++) {
+                    last prior = old.ordered[i].slot as ui.View;
+                    prior.owner = nil;
+                    prior.pass = 0;
+                    last slot = group.ordered[i].slot as ui.View;
+                    slot.owner = instance;
+                    slot.pass = mounted_pass;
+                }
+                mounted = plan.tree;
+                register(mounted);
+                holder.children = plan.children;
+                return;
+            }
+            if (plan.row >= 0) {
+                last view = plan.root as ui.View;
+                last previous = root_view as ui.View;
+                previous.pass = 0;
+                previous.owner = nil;
+                root_view = view;
+                view.owner = instance;
+                view.pass = mounted_pass;
+                for (let claimed in plan.claims) {
+                    claimed.owner = instance;
+                    claimed.pass = mounted_pass;
+                }
+                mounted[0].group = (view.last_slot as storage.Payload<build.Items>).value;
+                mounted[0].children[plan.row] = plan.tree[0];
+                register(plan.tree);
+                return;
+            }
+            if (let memo = plan.leaf; memo != nil) {
+                last view = plan.leaf_view as ui.View;
+                let ancestor = plan.parent;
+                while (ancestor != nil && ancestor.reconciled is Memo) {
+                    last enclosing = ancestor.reconciled as Memo;
+                    for (let i = 0; i < enclosing.views.length; i++) {
+                        if (enclosing.views[i] === memo.views[0]) {
+                            enclosing.views[i] = view;
+                            break;
+                        }
+                    }
+                    ancestor = ancestor.parent;
+                }
+                memo.views[0].pass = 0;
+                memo.views[0].owner = nil;
+                memo.views[0] = view;
+                view.owner = instance;
+                view.pass = mounted_pass;
+                // The parent's tree points to these exact top-level nodes.
+                for (let i = 0; i < plan.tree.length; i++) {
+                    last target = memo.nodes[i];
+                    last source = plan.tree[i];
+                    target.text = source.text;
+                    target.attributes = source.attributes;
+                    target.variables = source.variables;
+                    target.properties = source.properties;
+                    target.classes = source.classes;
+                    target.listeners = source.listeners;
+                    target.children = source.children;
+                    target.fresh = source.fresh;
+                }
+                register(memo.nodes);
+                return;
+            }
+            for (let claimed in plan.claims) {
+                claimed.owner = instance;
+                claimed.pass = plan.pass;
+            }
+            for (let entry in plan.memos) {
+                last memo = entry as Memo;
+                memo.pass = plan.pass;
+                memo.component.reconciled = memo;
+            }
+            root_view = plan.root;
             mounted = plan.tree;
             mounted_pass = plan.pass;
-            handlers = string_maps.create<storage.Slot>();
-            targets = string_maps.create<ui.Component?>();
+            handlers = string_maps.create<Listener>();
             register(mounted);
         };
 
         /// @brief Forgets the mounted tree and its handlers, as after the host emptied the root.
         export const reset = func {
+            root_view = nil;
             mounted = new();
-            handlers = string_maps.create<storage.Slot>();
-            targets = string_maps.create<ui.Component?>();
+            handlers = string_maps.create<Listener>();
             mounted_pass = 0;
             passes += 1;
         };
@@ -1217,12 +1782,18 @@ export let Reconcile = module (
         /// takes another record type.
         export const deliver = func<E>(handler: uint64, event: E) -> bool {
             last found = handlers.get(handler.to_string());
-            if (optional.is_none<storage.Slot>(found)) {
+            if (optional.is_none<Listener>(found)) {
                 return false;
             }
-            last slot = optional.expect<storage.Slot>(found, "handler");
+            last listener = optional.expect<Listener>(found, "handler");
+            last slot = listener.callable;
             if (slot is storage.Payload<func(E) -> void>) {
-                (slot as storage.Payload<func(E) -> void>).value(event);
+                if (listener.once) {
+                    listener.delivered = true;
+                    handlers.remove(handler.to_string());
+                }
+                last callback = (slot as storage.Payload<func(E) -> void>).value;
+                callback(event);
                 return true;
             }
             return false;
@@ -1236,11 +1807,11 @@ export let Reconcile = module (
 
         /// @brief The component whose view holds the listener `handler`, or nil.
         export const target_of = func(handler: uint64) -> ui.Component? {
-            last found = targets.get(handler.to_string());
-            if (optional.is_none<ui.Component?>(found)) {
+            last found = handlers.get(handler.to_string());
+            if (optional.is_none<Listener>(found)) {
                 return nil;
             }
-            return optional.expect<ui.Component?>(found, "target");
+            return optional.expect<Listener>(found, "target").component;
         };
 
         /// @brief The number of template descriptors parsed so far.
@@ -1292,6 +1863,11 @@ export let Reconcile = module (
         last out: List<uint8> = new();
         put_u8(out, 1);
         put_u32(out, operations.length as uint32);
+        write_operations(out, operations);
+        return out;
+    };
+
+    let write_operations = func(out: List<uint8>, operations: List<Operation>) {
         for (let operation in operations) {
             last code: uint8 = match (operation.kind) {
                 OpKind.Remove => 1,
@@ -1343,7 +1919,9 @@ export let Reconcile = module (
                 OpKind.Handler => {
                     put_text(out, operation.name);
                     put_u64(out, if (operation.present) operation.handler else 0);
-                    put_u8(out, (if (operation.prevent_default) 1 else 0) | (if (operation.stop_propagation) 2 else 0));
+                    put_u8(out, (if (operation.prevent_default) 1 else 0) | (if (operation.stop_propagation) 2 else 0)
+                        | (if (operation.capture) 4 else 0) | (if (operation.passive) 8 else 0)
+                        | (if (operation.once) 16 else 0));
                 },
                 OpKind.Property => {
                     put_text(out, operation.name);
@@ -1357,6 +1935,5 @@ export let Reconcile = module (
                 OpKind.Remove => {},
             }
         }
-        return out;
     };
 );

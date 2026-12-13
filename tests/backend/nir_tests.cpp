@@ -1061,7 +1061,8 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
     // The minor after the newest is newer than this reader, which accepts
     // the minors 0.3.0 released and its own.
     const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) + ", 1.24, 1." +
-                          std::to_string(nir_modules_minor) + " and 1." + std::to_string(nir_minor_version);
+                          std::to_string(nir_modules_minor) + ", 1." + std::to_string(nir_comptime_minor) + " and 1." +
+                          std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
     expect_nir_error(newer, "NeuraIR format 1." + std::to_string(nir_minor_version + 1) + " is not supported; " +
@@ -1657,6 +1658,9 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
          "*[t y *s *y u]"},
         {AttributeId::ComptimeInstance, 42, "comptime.instance",
          on_class | symbol_kind_bit(SymbolKind::Interface) | symbol_kind_bit(SymbolKind::Enum), false, "[s *[y *s]]"},
+        // FullStack.md, The sql island: NeuraIR 1.27.
+        {AttributeId::SqlWrite, 43, "sql.write", on_function, false, "p"},
+        {AttributeId::SqlSchema, 44, "sql.schema", symbol_kind_bit(SymbolKind::File), true, "[t t]"},
         {AttributeId::Comptime, 50, "module.comptime", symbol_kind_bit(SymbolKind::Global), false, "b"},
         {AttributeId::ContractDigest, 51, "module.digest", symbol_kind_bit(SymbolKind::Module), false, "t"},
         {AttributeId::PublicPayload, 52, "module.public_payload", symbol_kind_bit(SymbolKind::Variant), false, "*y"},
@@ -4246,7 +4250,25 @@ NEURA_TEST(nir, an_unused_generated_dependency_changes_only_the_startup_order) {
     // same type shapes and constant payloads, and the same graphs, imports
     // and callbacks.
     check_equal(forged_image.graphs == honest_image.graphs, true, "the same graphs");
-    check_equal(forged_image.imports == honest_image.imports, true, "the same imports");
+    // An import names its types by number, so it is compared through the
+    // shapes of those types: the numbering is the converter's, not the import's.
+    const auto import_shapes = [](const nvr::Image& image) {
+        std::vector<std::tuple<std::string, std::uint32_t, std::vector<std::pair<int, int>>>> result;
+        const auto shape = [&](std::uint32_t index) {
+            return index < image.types.size()
+                       ? std::pair{static_cast<int>(image.types[index].kind), static_cast<int>(image.types[index].width)}
+                       : std::pair{-1, static_cast<int>(index)};
+        };
+        for (const auto& import : image.imports) {
+            std::vector<std::pair<int, int>> types;
+            for (const auto parameter : import.parameter_types) types.push_back(shape(parameter));
+            types.push_back(shape(import.success_type));
+            types.push_back(shape(import.error_type));
+            result.emplace_back(import.name, import.interface_version, std::move(types));
+        }
+        return result;
+    };
+    check_equal(import_shapes(forged_image) == import_shapes(honest_image), true, "the same imports");
     check_equal(forged_image.callbacks == honest_image.callbacks, true, "the same callbacks");
     check_equal(forged_image.types.size(), honest_image.types.size(), "as many types");
     check_equal(forged_image.constants.size(), honest_image.constants.size(), "as many constants");
@@ -6355,9 +6377,23 @@ export let Main = module : program.Entry (
         // current_view gives `View?` and render_now a `View`: the forged
         // call is lifted into the optional the honest one gave, as lowering
         // lifts a `View` where a `View?` is expected.
+        // render_now takes the journal of a commit: the forge passes a new
+        // one, built as the library builds it (`new Journal()`).
+        std::optional<IrNode> journal;
+        const std::function<void(const IrNode&)> find = [&](const IrNode& node) {
+            if (!journal && node.op == IrOp::Allocate && node.type.symbol != no_symbol &&
+                program.symbols[node.type.symbol].name == "Journal")
+                journal = node;
+            for (const auto* region : {&node.operands, &node.body, &node.alternative})
+                for (const auto& child : *region) find(child);
+        };
+        for (const auto& body : program.bodies)
+            for (const auto& node : body.instructions) find(node);
+        check(journal.has_value(), "the library builds a Journal");
         return program_body(program, in, [&](IrNode& node) {
             if (node.symbol != current) return false;
             node.symbol = render;
+            if (journal) node.operands.push_back(*journal);
             if (node.type.kind != TypeKind::Enum || node.type.arguments.size() != 1) return true;
             SymbolId some = no_symbol;
             for (SymbolId id = 0; id < program.symbols.size() && some == no_symbol; ++id) {

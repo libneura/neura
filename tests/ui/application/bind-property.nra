@@ -1,0 +1,4 @@
+import Std.Ui as ui;
+let view = html(value: ui.Signal<string>) {
+    <input bind:value={value} prop:value={"already set"}>
+};

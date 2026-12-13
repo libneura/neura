@@ -1,6 +1,7 @@
 #include "runner.hpp"
 
 #include "nvm/schedule.hpp"
+#include "nvm/credential_headers.hpp"
 #include "nvm/tier1.hpp"
 
 #include "nvm/trace.hpp"
@@ -361,6 +362,67 @@ nvm::RunResult result_of(const nvm::Trace& trace) {
     return result;
 }
 
+// Keep credential headers out of persisted server traces. The generated
+// dispatcher replays its principal from neura.app.session, without a secret.
+// Do not write any part of a login, renewal, logout or explicitly private
+// request. Such a trace may also contain credentials in its body or SQL.
+// Returns why the trace is not written, or nothing.
+std::optional<std::string> recording_refusal(nvm::Trace& trace) {
+    nvm::CredentialHeaders credentials;
+    const char* refusal = nullptr;
+    const auto redact = [&](nvm::HostValue& list, bool incoming) {
+        for (std::size_t i = 0; i + 1 < list.elements.size(); i += 2) {
+            auto key = list.elements[i].bytes;
+            for (auto& c : key) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            if (key == "neura-sensitive") {
+                refusal = "the request or its response is marked Neura-Sensitive";
+                return false;
+            }
+            if (nvm::CredentialHeaders::field(key)) {
+                // Outgoing credentials are program arguments. Replacing
+                // them could neither hide the source nor replay the call.
+                if (!incoming) {
+                    refusal = "the program sends a credential header";
+                    return false;
+                }
+                credentials.collect(key, list.elements[i + 1].bytes);
+                list.elements[i + 1].bytes = "[redacted]";
+            }
+        }
+        return true;
+    };
+    bool server = false;
+    for (auto& entry : trace.entries) {
+        if (entry.import == "neura.app.session" &&
+            entry.arguments.at(0).bits != static_cast<std::uint32_t>(nvm::SessionOperation::Validate))
+            return "the request logs in, renews or logs out a session";
+        if (entry.import == "neura.http.server.next" && entry.completion.success) {
+            server = true;
+            if (entry.abandoned) return "the request was abandoned";
+            if (!redact(entry.completion.value.elements.at(4), true)) return refusal;
+        }
+        if (entry.import == "neura.http.server.respond" && !redact(entry.arguments.at(1), false)) return refusal;
+        if (server && entry.import == "neura.http.fetch" &&
+            (!redact(entry.arguments.at(2), false) ||
+             (!entry.abandoned && entry.completion.success &&
+              !redact(entry.completion.value.elements.at(1), false)))) return refusal;
+    }
+    if (credentials.empty()) return std::nullopt;
+    const auto contains = [&](const auto& self, const nvm::HostValue& value) -> bool {
+        if (credentials.mentions(value.bytes)) return true;
+        for (const auto& element : value.elements) if (self(self, element)) return true;
+        return false;
+    };
+    constexpr const char* copied = "a request credential appears elsewhere in the trace";
+    if (credentials.mentions(trace.outcome.message)) return copied;
+    for (const auto& entry : trace.entries) {
+        if (!entry.callbacks.empty()) return "a request with credentials has host callbacks";
+        if (contains(contains, entry.completion.value)) return copied;
+        for (const auto& arg : entry.arguments) if (contains(contains, arg)) return copied;
+    }
+    return std::nullopt;
+}
+
 nvm::Trace read_trace_file(const fs::path& path) {
     const auto bytes = read_file(path);
     try {
@@ -486,10 +548,15 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
         host.secrets.set_recording(true);
         const auto bindings = nvm::bind(image, host.registry);
         begin();
-        const auto trace = nvm::record(image, bindings, arguments, limits, clock);
+        auto trace = nvm::record(image, bindings, arguments, limits, clock);
         end_run(host);
-        const auto text = nvm::write_trace(trace);
-        write_file(*options.record, std::vector<std::uint8_t>(text.begin(), text.end()));
+        if (const auto refusal = recording_refusal(trace)) {
+            if (options.record_refused) options.record_refused(*refusal);
+            else std::cerr << "neura: --record wrote no trace to " << options.record->string() << ": " << *refusal << '\n';
+        } else {
+            const auto text = nvm::write_trace(trace);
+            write_file(*options.record, std::vector<std::uint8_t>(text.begin(), text.end()));
+        }
         result = result_of(trace);
     } else {
         const auto bindings = nvm::bind(image, host.registry);

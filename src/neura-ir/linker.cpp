@@ -816,20 +816,32 @@ void erase_laws(IrProgram& program, std::span<SymbolId> entries) {
             (owner == no_symbol || program.symbols[owner].kind != SymbolKind::Law))
             mapping[id] = count++;
     }
+    {
+        const Remapping remapping(IrProgram{}, program, mapping);
+        for (auto& entry : entries) entry = remapping.reference(entry);
+    }
+    // A pure requirement remains a contract for inherited defaults after its
+    // proof-only callers are erased, so no tag is removed here.
+    retain_symbols(program, mapping);
+}
+
+void retain_symbols(IrProgram& program, const std::vector<SymbolId>& mapping) {
+    const auto count = program.symbols.size() - std::ranges::count(mapping, no_symbol);
     const Remapping remapping(IrProgram{}, program, mapping);
-    for (auto& entry : entries) entry = remapping.reference(entry);
     std::vector<IrSymbol> symbols;
     symbols.reserve(count);
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         if (mapping[id] == no_symbol) continue;
         auto& entry = program.symbols[id];
-        // A pure requirement remains a contract for inherited defaults
-        // after its proof-only callers are erased.
         remapping.symbol(entry, id);
         symbols.push_back(std::move(entry));
     }
     program.symbols = std::move(symbols);
-    program.laws.clear();
+    std::erase_if(program.laws, [&](const auto& law) { return mapping[law.law_symbol] == no_symbol; });
+    for (auto& law : program.laws) remapping.law(law);
+    std::erase_if(program.bodies, [&](const auto& body) { return mapping[body.owner] == no_symbol; });
+    std::erase_if(program.static_constants, [&](const auto& value) { return mapping[value.field] == no_symbol; });
+    std::erase_if(program.derived_codecs, [&](const auto& codec) { return mapping[codec.module] == no_symbol; });
     for (auto& body : program.bodies) {
         body.owner = remapping.reference(body.owner);
         for (auto& instruction : body.instructions) remapping.node(instruction);

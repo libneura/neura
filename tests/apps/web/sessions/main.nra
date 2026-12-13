@@ -1,0 +1,26 @@
+import Accounts as api;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+
+const journey = func -> Result<bool> {
+    if (!api.login()?) {
+        return Result<bool>.Ok(false);
+    }
+    console.print_line(api.who()?);
+    console.print_line(api.renew()?);
+    if (!api.login()?) {
+        return Result<bool>.Ok(false);
+    }
+    console.print_line(api.who()?);
+    return api.logout();
+};
+
+const Main = module:program.Entry (
+    export const main = func(args: string[]) -> program.ExitCode {
+        return match (journey()) {
+            Result.Ok(true) => program.ExitCode.Ok,
+            _ => program.ExitCode.Failure,
+        };
+    };
+);

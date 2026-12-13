@@ -212,6 +212,7 @@ CASES: list[tuple[list[str], bytes | None, list[str]]] = [
     (["c-bindings", "{HEADER}"], None, []),
     (["c-bindings", "/nonexistent/header.h"], None, []),
     (["explain", "E0401"], None, []),
+    (["contracts", "{HELLO}"], None, []),
     (["explain", "--list"], None, []),
     (["explain"], None, []),
     (["explain", "E9999"], None, []),

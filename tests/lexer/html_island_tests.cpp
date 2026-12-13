@@ -79,10 +79,15 @@ void boundaries() {
            "@if (test(\"}\")) { <p>{func() { return \"}\"; }}</p> "
            "@if (true) { <span>{x}</span> } } @else { <p>no</p> }",
            ";", TokenKind::HtmlIsland);
+    island("let f = html() ",
+           "@match (page) { Page.Part { id } if (test(\"=>}\")) => {"
+           "<Part id={id} /><p>don't split here</p>}, /* => */ _ => {"
+           "@for (const x in ids; key: x) {<i>{x}</i>} @empty {<b>None</b>}},}",
+           ";", TokenKind::HtmlIsland);
     island("const styles = css ",
            "\r\n.a { content: \"}\"; /* } */ background: url(data:x,}); "
            "--shape: { a: b }; }\r\n", ";", TokenKind::CssIsland);
-    island("const styles = css.module ",
+    island(".Scoped const styles = css ",
            "@media (min-width: 1px) { .a { color: red; } }", ";", TokenKind::CssIsland);
     island("const styles = css ", " ", ";", TokenKind::CssIsland);
     island("const styles = css ",

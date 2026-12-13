@@ -1,0 +1,138 @@
+import Std.Ui as ui;
+import Std.Ui.ModelHost as model;
+import Std.Test as test;
+import Std.Text.Strings as strings;
+
+let setups = 0;
+let external = ui.signal<int>(20);
+let captured: ui.Signal<int>? = nil;
+let divisor = 2;
+let empty: int[] = [];
+
+.Scoped
+const Styles = css { .low { color: red; } };
+const Page = enum (Home, Part { id: int64 });
+.Component
+const Card = func(title: string, header: ui.View, children: ui.View, active: bool = true) -> ui.View {
+    let view = html() {
+        <section class={Styles.low} class:active={active}>{header}<b>{title}</b>{children}</section>
+    };
+    return view();
+};
+.Component
+const App = func() -> ui.View {
+    setups += 1;
+    last count = ui.signal<int>(1);
+    captured = count;
+    last change = new func(event: ui.ClickEvent) {
+        count.update(func(n: int) -> int => n + 11);
+    };
+    last value = ui.signal<string>("x");
+    last flag = ui.signal<bool>(true);
+    last page: Page = Page.Part { id: 7 };
+    let view = html() {
+        <p>{external.get() / divisor}</p>
+        @for (const item in empty; key: item) { <span>{item}</span> }
+        @empty { <b>No entries</b> }
+        <Card title="Hello">
+            <slot:header><h2>Parts</h2></slot:header>
+            <button on:click(capture, once)={change} class:Styles.low={count.get() < 5}>{count.get()}</button>
+            <input bind:value={value}>
+            <input type="checkbox" bind:checked={flag}>
+            @match (page) {
+                Page.Home => { <div>Home</div> },
+                Page.Part { id } => { <p>{id}</p> },
+            }
+            @for (const item in [3, 4]; key: item) { <span>{item}</span> }
+            @empty { <span>Empty</span> }
+        </Card>
+    };
+    return view();
+};
+
+let Reactive = module (
+    let contains = func(host: model.Host, expected: string) -> bool {
+        for (const line in host.log) {
+            if (strings.index_of(line, expected) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    export let test_reactive_slots = func {
+        last host = new model.Host();
+        host.reconcile_commits();
+        last root = test.assert_ok<ui.Root>(ui.mount(host, "#app", App));
+        test.assert(contains(host, "\"Parts\""));
+        test.assert(contains(host, "\"Hello\""));
+        test.assert(contains(host, Styles.low + " active"));
+        test.assert(contains(host, "\"7\""));
+        test.assert(contains(host, "\"No entries\""));
+        test.assert(!contains(host, "\"Empty\""));
+        test.assert(contains(host, "\"capture\":true,\"once\":true"));
+        test.assert(external.subscriber_count() == 1);
+        host.clear_log();
+
+        // The unrelated division must not be evaluated in either update.
+        divisor = 0;
+        host.click(1, root.component(), new func(event: ui.ClickEvent) {
+            host.dispatch_click(root, 1, event);
+            host.dispatch_click(root, 1, event);
+        });
+        host.end_batch();
+        root.run();
+        test.assert(contains(host, "1 render, 2 operations"));
+        test.assert(host.log.length == 3);
+        test.assert(root.host_stats().listeners == 2);
+        test.assert(contains(host, "\"name\":\"class\",\"value\":null"));
+        test.assert(contains(host, "\"value\":\"12\""));
+        test.assert(!contains(host, "\"23\""));
+        host.clear_log();
+
+        test.assert(host.dispatch_input(root, 2, "edited"));
+        test.assert(host.dispatch_change(root, 3, "", false));
+        root.run();
+        test.assert(contains(host, "\"name\":\"value\",\"value\":\"edited\""));
+        test.assert(contains(host, "\"name\":\"checked\",\"value\":false"));
+        test.assert(host.log.length == 4);
+        test.assert(setups == 1);
+        divisor = 2;
+        root.close();
+        test.assert(external.subscriber_count() == 0);
+        if (let count = captured; count) {
+            test.assert(count.subscriber_count() == 0);
+            count.set(5);
+            test.assert(count.get() == 12);
+        } else {
+            test.assert(false);
+        }
+    };
+
+    export let test_computed_dependencies = func {
+        last left = ui.signal(2);
+        last right = ui.signal(8);
+        last first = ui.signal(true);
+        last doubled = ui.computed(new func() -> int =>
+            if (first.get()) left.get() + left.get() else right.get() * 2);
+        last values: List<int> = new;
+        last watcher = ui.effect(new func() {
+            values.append(doubled.get());
+        });
+        test.assert(left.subscriber_count() == 1);
+        test.assert(right.subscriber_count() == 0);
+        left.set(3);
+        first.set(false);
+        test.assert(left.subscriber_count() == 0);
+        test.assert(right.subscriber_count() == 1);
+        left.set(7);
+        right.set(9);
+        watcher.close();
+        right.set(10);
+        doubled.close();
+        test.assert(right.subscriber_count() == 0);
+        test.assert(first.subscriber_count() == 0);
+        test.assert(values.length == 4);
+        test.assert(values[0] == 4 && values[1] == 6 && values[2] == 16 && values[3] == 18);
+    };
+);

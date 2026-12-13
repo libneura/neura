@@ -1,0 +1,152 @@
+import Std.Core.Error as errors;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Data.Sql as sql;
+import Std.Time.SystemClock as clocks;
+
+/// @brief A transactional job queue using the neura_jobs and neura_failed_jobs tables in
+/// examples/server/jobs-storage/migrations. Enqueue in the transaction that makes the business change. A separate
+/// consumer calls run_next. A handler can run again after rollback. Give external side effects their own
+/// idempotency key.
+export const Jobs = module (
+    /// @brief A caller-assigned unique ID, a handler name and its text payload.
+    export const Job = record (id: string, kind: string, payload: string);
+
+    /// @brief What one run_next call did. Retrying and Failed carry the handler's error message, which is also
+    /// stored with the job.
+    export const Outcome = enum (Empty, Done, Retrying(string), Failed(string));
+
+    /// @brief The attempts a job gets before run_next moves it to neura_failed_jobs: run_next's default.
+    export const DefaultMaxAttempts: int32 = 5;
+
+    /// @brief Seconds a failed job waits after its first failed attempt; the wait grows by this much with each
+    /// further failed attempt: run_next's default.
+    export const DefaultBackoffSeconds: int64 = 30;
+
+    /// @brief A claimed job and the attempts recorded before this one.
+    const Claim = record (job: Job, attempts: int32);
+
+    /// @brief Adds a job to an open transaction, due at once. Duplicate pending IDs fail the insert.
+    .NoDiscard
+    export const enqueue = func(transaction: sql.Transaction, job: Job) -> Result<Unit> {
+        if (job.id == "" || job.kind == "") {
+            return Result<Unit>.Err(errors.custom("jobs.invalid", "a job needs an id and a kind"));
+        }
+        last _ = transaction.execute("INSERT INTO neura_jobs(id, kind, payload) VALUES ($1, $2, $3)",
+            job.id, job.kind, job.payload)?;
+        return Result<Unit>.Ok(Unit.Value);
+    };
+
+    /// @brief Claims the due job with the lowest ID and runs the handler in the same transaction as its removal.
+    /// Empty means no job is due; a job that is waiting for its retry is skipped. Done means the handler's SQL
+    /// and the removal committed together. When the handler or that commit fails, both roll back and a second,
+    /// separate transaction records the attempt and the error message: the job is due again after
+    /// backoff_seconds times the number of failed attempts (Retrying), or, at max_attempts, moves to
+    /// neura_failed_jobs with its last error (Failed). An Err result means the queue itself could not be read or
+    /// updated; nothing is recorded then. The handler must leave the transaction open so this function can commit
+    /// or roll back. On PostgreSQL the claim locks the row with FOR UPDATE SKIP LOCKED, so consumers take
+    /// different jobs; SQLite serializes them on its write lock.
+    .NoDiscard
+    export const run_next = func(pool: sql.Pool, perform: func(sql.Transaction, Job) -> Result<Unit>,
+        max_attempts: int32 = 5, backoff_seconds: int64 = 30)
+        -> Result<Outcome> {
+        if (max_attempts < 1 || backoff_seconds < 0) {
+            return Result<Outcome>.Err(errors.custom("jobs.invalid",
+                "expected at least one attempt and a nonnegative backoff"));
+        }
+        last now = epoch_seconds()?;
+        last transaction = pool.begin()?;
+        last found: Claim;
+        match (claim(transaction, now)) {
+            Result.Err(problem) => {
+                let _ = transaction.close();
+                return Result<Outcome>.Err(problem);
+            },
+            Result.Ok(candidate) => {
+                match (candidate) {
+                    Optional.Some(claimed) => {
+                        found = claimed;
+                    },
+                    Optional.None => {
+                        let _ = transaction.close();
+                        return Result<Outcome>.Ok(Outcome.Empty);
+                    },
+                }
+            },
+        }
+        last handled = complete(transaction, perform(transaction, found.job));
+        return match (handled) {
+            Result.Ok(_) => Result<Outcome>.Ok(Outcome.Done),
+            Result.Err(problem) => record_failure(pool, found, errors.message(problem), now, max_attempts,
+                backoff_seconds),
+        };
+    };
+
+    /// @brief The current wall-clock time in whole seconds since the Unix epoch.
+    const epoch_seconds = func -> Result<int64> {
+        last clock: clocks.SystemClock = new;
+        return Result<int64>.Ok((clock.now()?).epoch_seconds);
+    };
+
+    /// @brief Selects and removes the first due job. A comparison reads as Bool only on PostgreSQL, which is the
+    /// one provider here that accepts FOR UPDATE SKIP LOCKED; the probe cannot fail and leave a PostgreSQL
+    /// transaction failed.
+    const claim = func(transaction: sql.Transaction, now: int64) -> Result<Claim?> {
+        last probe = transaction.query_one("SELECT 1 = 1 AS t")?;
+        last postgres = probe.at(0).kind == sql.ValueKind.Bool;
+        last lock = if (postgres) " FOR UPDATE SKIP LOCKED" else "";
+        last rows = transaction.query_page("SELECT id, kind, payload, attempts FROM neura_jobs "
+            + "WHERE run_after <= $1 ORDER BY id LIMIT 1" + lock, 1, now)?;
+        if (rows.size() == 0) {
+            return Result<Claim?>.Ok(Optional<Claim>.None);
+        }
+        last row = rows.get(0);
+        last job = Job(row.text("id")?, row.text("kind")?, row.text("payload")?);
+        last _ = transaction.execute("DELETE FROM neura_jobs WHERE id = $1", job.id)?;
+        return Result<Claim?>.Ok(Optional<Claim>.Some(Claim(job, row.int32("attempts")?)));
+    };
+
+    /// @brief Commits after the handler's Ok, rolls back after its Err, and closes the transaction.
+    const complete = func(transaction: sql.Transaction, outcome: Result<Unit>) -> Result<Unit> {
+        let result = outcome;
+        match (outcome) {
+            Result.Ok(_) => {
+                if (transaction.is_active()) {
+                    match (transaction.commit()) {
+                        Result.Ok(_) => {},
+                        Result.Err(problem) => {
+                            result = Result<Unit>.Err(problem);
+                        },
+                    }
+                }
+            },
+            Result.Err(_) => {},
+        }
+        let _ = transaction.close();
+        return result;
+    };
+
+    /// @brief Records a failed attempt in its own transaction. The attempts guard makes a concurrent consumer
+    /// that ran the same attempt record nothing.
+    const record_failure = func(pool: sql.Pool, found: Claim, message: string, now: int64, max_attempts: int32,
+        backoff_seconds: int64) -> Result<Outcome> {
+        last attempts = found.attempts + 1;
+        return sql.in_transaction<Outcome>(pool, new func(transaction: sql.Transaction) -> Result<Outcome> {
+            if (attempts >= max_attempts) {
+                last removed = transaction.execute("DELETE FROM neura_jobs WHERE id = $1 AND attempts = $2",
+                    found.job.id, found.attempts)?;
+                if (removed == 1) {
+                    last _ = transaction.execute("INSERT INTO neura_failed_jobs(id, kind, payload, attempts, "
+                        + "last_error, failed_at) VALUES ($1, $2, $3, $4, $5, $6)", found.job.id, found.job.kind,
+                        found.job.payload, attempts, message, now)?;
+                }
+                return Result<Outcome>.Ok(Outcome.Failed(message));
+            }
+            last due = now + backoff_seconds * (attempts as int64);
+            last _ = transaction.execute("UPDATE neura_jobs SET attempts = $1, last_error = $2, run_after = $3 "
+                + "WHERE id = $4 AND attempts = $5", attempts, message, due, found.job.id, found.attempts)?;
+            return Result<Outcome>.Ok(Outcome.Retrying(message));
+        });
+    };
+);

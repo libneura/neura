@@ -5,6 +5,7 @@
 
 #ifdef NEURA_HAS_SQL
 #include "sql/sql_engine.hpp"
+#include "sql/sql_providers.hpp"
 #endif
 
 #include <algorithm>
@@ -90,14 +91,29 @@ bool SqlHost::enabled() const { return engine_ && !engine_->empty(); }
 
 std::optional<std::string> SqlHost::prepare(bool apply_all, std::vector<std::string>& messages) {
     if (!engine_) return std::nullopt;
-    for (auto* pool : engine_->pools()) {
+    // Check every pool before opening any of them. A digest mismatch on
+    // one pool must not apply on-start migrations to a different pool.
+    const auto pools = engine_->pools();
+    std::vector<std::vector<sql::Migration>> snapshots(pools.size());
+    for (std::size_t i = 0; i < pools.size(); ++i) {
+        const auto& config = pools[i]->config();
+        auto& migrations = snapshots[i];
+        if (config.migrations) {
+            if (const auto problem = sql::read_migrations(*config.migrations, migrations))
+                return "error[E1044]: " + *problem;
+        }
+        if (config.migrations_sha256 &&
+            *config.migrations_sha256 != sql::migration_digest(migrations, sql::is_sqlite_url(config.url)))
+            return "pool " + config.name + ": provider or migrations differ from the schema checked at build time";
+    }
+    for (std::size_t i = 0; i < pools.size(); ++i) {
+        auto* pool = pools[i];
         const auto& config = pool->config();
+        const auto& migrations = snapshots[i];
         if (const auto status = pool->check(); !status.ok()) {
             return "pool " + config.name + " (" + config.redacted_url() + "): " + status.detail;
         }
         if (!config.migrations) continue;
-        std::vector<sql::Migration> migrations;
-        if (const auto problem = sql::read_migrations(*config.migrations, migrations)) return *problem;
         const bool apply = apply_all || config.migrate == sql::MigrateMode::OnStart;
         sql::MigrationReport report;
         if (const auto status = sql::migrate(*pool, migrations, apply, report); !status.ok()) {
@@ -114,9 +130,9 @@ std::optional<std::string> SqlHost::prepare(bool apply_all, std::vector<std::str
     return std::nullopt;
 }
 
-std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point deadline) {
+std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point deadline, bool read_only) {
     if (!enabled()) return nullptr;
-    return std::make_shared<sql::Session>(*engine_, deadline);
+    return std::make_shared<sql::Session>(*engine_, deadline, read_only);
 }
 
 std::vector<std::uint8_t> SqlHost::answer(sql::Session* session, std::span<const std::uint8_t> body) {
@@ -170,7 +186,7 @@ SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::str
 SqlHost::~SqlHost() = default;
 bool SqlHost::enabled() const { return false; }
 std::optional<std::string> SqlHost::prepare(bool, std::vector<std::string>&) { return std::nullopt; }
-std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point) { return nullptr; }
+std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point, bool) { return nullptr; }
 
 std::vector<std::uint8_t> SqlHost::answer(sql::Session*, std::span<const std::uint8_t> body) {
     std::uint32_t number = 0;

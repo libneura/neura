@@ -1,0 +1,7 @@
+error[E0249]: malformed template control block
+ --> $DIR/template-empty-orphan.nra:1:21
+  |
+1 | let view = html() { @empty { <p>Empty</p> } };
+  |                     ^^^^^^^ '@empty' must follow a '@for' block
+
+For more information about this error, try `neura explain E0249`.

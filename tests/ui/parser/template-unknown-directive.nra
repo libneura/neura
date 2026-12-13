@@ -1,1 +1,1 @@
-let view = html() { <input bind:value={x}> };
+let view = html() { <input link:value={x}> };

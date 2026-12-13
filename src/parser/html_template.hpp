@@ -22,15 +22,16 @@ struct TemplateHole { Expr expression; };
 struct TemplateElement;
 struct TemplateIf;
 struct TemplateFor;
+struct TemplateMatch;
 
 struct TemplateNode {
     Span span;
     std::variant<TemplateText, TemplateHole, std::shared_ptr<TemplateElement>,
-                 std::shared_ptr<TemplateIf>, std::shared_ptr<TemplateFor>> value;
+                 std::shared_ptr<TemplateIf>, std::shared_ptr<TemplateFor>, std::shared_ptr<TemplateMatch>> value;
 };
 
 struct TemplateAttribute {
-    enum class Kind { Attribute, Event, Property, Variable };
+    enum class Kind { Attribute, Event, Property, Variable, Class, Binding };
     Kind kind;
     std::string name;
     Span name_span;
@@ -75,7 +76,17 @@ struct TemplateForHead {
 struct TemplateFor {
     TemplateForHead head;
     std::vector<TemplateNode> children;
+    std::optional<std::vector<TemplateNode>> empty{};
 };
+
+struct TemplateMatch {
+    Statement match{};
+    // Indexed by the corresponding arm of the ordinary Neura match.
+    std::vector<std::vector<TemplateNode>> bodies;
+};
+
+MatchArm parse_template_pattern(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils,
+                                std::vector<Diagnostic>* retired);
 
 struct TemplateSyntax {
     Span span;

@@ -1,0 +1,13 @@
+// status: 134
+// stderr: invalid route path '//evil.example': a path does not begin with '//' or
+// A link to '//host' would be scheme-relative, another site: it traps.
+import Std.Program as program;
+import Std.Ui.Routing as routing;
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let router = new routing.Router();
+        last _ = router.href("//evil.example");
+        return program.ExitCode.Ok;
+    };
+);

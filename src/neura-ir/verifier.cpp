@@ -885,6 +885,16 @@ private:
                     report(entry.span, "a host-effects contract belongs to a host binding without a body, not " +
                                            name(id));
                 break;
+            case AttributeId::SqlWrite:
+                if (!entry.has_body) report(entry.span, "a SQL write belongs to a function with a body");
+                break;
+            case AttributeId::SqlSchema: {
+                const auto& digest = attribute.value.items[1].text;
+                if (attribute.value.items[0].text.empty() || digest.size() != 64 ||
+                    digest.find_first_not_of("0123456789abcdef") != std::string::npos)
+                    report(entry.span, "invalid SQL schema digest");
+                break;
+            }
             case AttributeId::UiFactory: {
                 const auto descriptor = attribute.value.symbol;
                 if (valid(descriptor) && (symbol(descriptor).kind != SymbolKind::Global ||
@@ -966,7 +976,11 @@ private:
             }
             case AttributeId::Generated: {
                 const auto& generator = attribute.value.items[0].text;
-                if (generator != "record" && generator != "property.adapter" && generator != "derive:json.codec")
+                const bool endpoint = entry.kind == SymbolKind::Module && entry.name == "$endpoint_adapter" &&
+                    (generator == "endpoint.web" || generator == "endpoint.server" || generator == "endpoint.desktop");
+                if (generator != "record" && generator != "property.adapter" && generator != "derive:json.codec" &&
+                    !endpoint &&
+                    !(generator == "route" && entry.kind == SymbolKind::Function && entry.name.starts_with("$routes_")))
                     report(entry.span, name(id) + " names the unknown generator '" + generator + "'");
                 break;
             }
@@ -1444,7 +1458,12 @@ private:
             check_region(node.alternative, context);
             break;
         case IrOp::TaskScope:
-            expect_operands(node, 0, "task scope");
+            if (!node.operands.empty() && expect_operands(node, 1, "budgeted task scope")) {
+                const auto& budget = node.operands.front();
+                check_expression(budget, context, false);
+                if (budget.op != IrOp::Integer || budget.type != IrType{TypeKind::Integer, "uint64", no_symbol, {}})
+                    report(budget.span, "a task scope budget must be a uint64 constant");
+            }
             if (!node.alternative.empty()) {
                 report(node.span, "a task scope has an else region");
             }

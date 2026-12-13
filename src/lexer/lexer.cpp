@@ -290,8 +290,27 @@ private:
         if (!close) {
             auto opening = span;
             opening.length = 1;
-            report(Diagnostic(opening, "unterminated template or stylesheet").with_code("E0241")
-                .label("this body has no closing '}'"));
+            if (body.kind == TokenKind::SqlIsland) {
+                auto problem = Diagnostic(opening, "unterminated SQL island").with_code("E1045");
+                if (const auto open = island::unclosed_sql(source_, begin)) {
+                    // Point at the construct that swallowed the closing '}'.
+                    Span at = opening;
+                    for (auto i = span.offset; i < open->first; ++i) {
+                        const char c = source_[i];
+                        if (c == '\n' || (c == '\r' && (i + 1 >= source_.size() || source_[i + 1] != '\n'))) {
+                            ++at.line;
+                            at.column = 1;
+                        } else if (c != '\r') ++at.column;
+                    }
+                    at.offset = open->first;
+                    at.length = 1;
+                    problem.label(at, open->second);
+                } else problem.label("this SQL island has no closing '}'");
+                report(std::move(problem));
+            }
+            else
+                report(Diagnostic(opening, "unterminated template or stylesheet").with_code("E0241")
+                    .label("this body has no closing '}'"));
             if (!recovering) throw combined();
             end = island::recover(source_, span.offset, body.declaration);
         }

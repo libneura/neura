@@ -1,0 +1,7 @@
+error[E1016]: invalid scoped stylesheet
+ --> $DIR/style-invalid-scoped.nra:2:7
+  |
+2 | const Names = 1;
+  |       ^^^^^ '.Scoped' requires a stylesheet constant initialized with 'css'
+
+For more information about this error, try `neura explain E1016`.

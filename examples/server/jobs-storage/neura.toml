@@ -1,0 +1,22 @@
+schema = 1
+
+[project]
+name = "jobs-storage"
+id = "example.jobs-storage"
+version = "1.0.0"
+language = "0.3"
+
+[packages.server]
+root = "server"
+
+[targets.server]
+kind = "server"
+package = "server"
+entry = "Server.Main"
+capabilities = ["http_server", "app", "sql"]
+providers = ["sqlite"]
+
+[targets.server.sql.main]
+provider = "sqlite"
+migrations = "migrations"
+migrate = "on_start"

@@ -239,15 +239,16 @@ export let Web = module (
             if (!mounted.open) {
                 return result.Result<ui.RenderOutcome>.Err(error.custom("ui.web", "the root is closed"));
             }
-            last plan = mounted.reconciler.prepare_turn(batch.top, batch.rendered);
+            last plan = mounted.reconciler.prepare_turn(batch.top, batch.rendered, true);
             if (plan.diagnostic != nil) {
                 return result.Result<ui.RenderOutcome>.Ok(ui.RenderOutcome.Invalid(plan.diagnostic as ui.Diagnostic));
             }
             while (mounted.registered < mounted.reconciler.template_count()) {
                 last descriptor = mounted.reconciler.template_at(mounted.registered);
-                mounted.registered += 1;
                 match (host.register_template(mounted.provider, descriptor)) {
-                    host.HandleOutcome.Ok(_) => {},
+                    host.HandleOutcome.Ok(_) => {
+                        mounted.registered += 1;
+                    },
                     host.HandleOutcome.Error(code) => {
                         last refusal = new ui.Diagnostic(ui.DiagnosticKind.LimitExceeded,
                             "U-1 to U-3: the browser refused a template (error " + code.to_string() + ")", 0, -1, "");
@@ -545,5 +546,7 @@ export let Web = module (
     /// when the root is closed. `tasks` is the enclosing scope's handle. The root starts no long-lived task of its own:
     /// each wait for events, navigations and completions runs in a scope of its own.
     export let mount = func(selector: string, component: ui.Component, tasks: scopes.Scope) -> result.Result<ui.Root> =>
-        ui.mount(new Host(), selector, component);
+        ui.mount(new Host(), selector, component)
+        or func(selector: string, component: func() -> ui.View, tasks: scopes.Scope) -> result.Result<ui.Root> =>
+            ui.mount(new Host(), selector, component);
 );

@@ -9,6 +9,13 @@ import Std.Core.Optional as optional;
 /// another task: the image format admits no list in a transferable layout (E0602).
 .Since("0.3.0")
 export let Frozen = module (
+    // Identity is separate from storage. An edit can name its base
+    // without retaining any other element of the old list.
+    .[Internal, Immutable]
+    export const Revision = class (
+        export override const to_string = func -> string => "Revision";
+    );
+
     /// @brief An ordered list of deeply immutable elements in storage that no other code holds.
     /// Indexes are zero-based `int` positions; an index out of range traps as a list index does.
     .[Immutable, Frozen, NoDiscard]
@@ -16,6 +23,13 @@ export let Frozen = module (
         /// @brief The private copy of the elements. Only this class reads it, by index and length.
         .Frozen
         last storage: List<T>;
+
+        .Internal
+        export last revision: Revision = new;
+        .Internal
+        export last base: Revision?;
+        .Internal
+        export last changed: int;
 
         /// @brief Copies `values` into new storage.
         .Internal
@@ -28,6 +42,19 @@ export let Frozen = module (
                 i += 1;
             }
             storage = copy;
+            base = nil;
+            changed = -1;
+        } or func(source: FrozenList<T>, index: int, replacement: T) {
+            // Validate before copying, including for an empty source.
+            last previous = source.get(index);
+            last copy: List<T> = new;
+            last count = source.length();
+            for (let i = 0; i < count; i++) {
+                copy.append(if (i == index) replacement else source.get(i));
+            }
+            storage = copy;
+            base = source.revision;
+            changed = index;
         };
 
         /// @brief Returns the number of elements.
@@ -119,9 +146,7 @@ export let Frozen = module (
 
         /// @brief A new FrozenList with `value` at `index`. An index out of range traps as a list index does.
         export const replaced = func(index: int, value: T) -> FrozenList<T> {
-            last next = to_list();
-            next[index] = value;
-            return new(next);
+            return new(instance, index, value);
         };
 
         /// @brief A new FrozenList without the element at `index`. An index out of range traps as a list index does.

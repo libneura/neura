@@ -1,0 +1,7 @@
+import Std.Ui as ui;
+.Component
+const Badge = func(title: string) -> ui.View {
+    let view = html() { <span>{title}</span> };
+    return view();
+};
+let screen = html() { <Badge typo="Stock" /> };

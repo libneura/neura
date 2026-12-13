@@ -93,7 +93,8 @@ NEURA_ATTRIBUTE(AccessorVirtual, 20, "accessor.virtual", on_function, false, "b"
 // conformance]. Repeatable.
 NEURA_ATTRIBUTE(StaticImplements, 21, "static.implements", on_function, true, "[s y]")
 // A symbol a generator produced: [the generator, one of "record",
-// "property.adapter" or "derive:json.codec", and the span of the declaration
+// "property.adapter", "derive:json.codec", "route", "endpoint.web",
+// "endpoint.server" or "endpoint.desktop", and the span of the declaration
 // that caused it].
 NEURA_ATTRIBUTE(Generated, 22, "generated", on_function | on_class | symbol_kind_bit(SymbolKind::Module), false, "[t p]")
 // On the `$resume` method of a generator's state class (docs/design/
@@ -122,6 +123,10 @@ NEURA_ATTRIBUTE(ComptimeTemplate, 39, "comptime.template", on_declarations, fals
 NEURA_ATTRIBUTE(ComptimeTypes, 40, "comptime.types", on_function, false, "*y")
 NEURA_ATTRIBUTE(ComptimeSnapshot, 41, "comptime.snapshot", symbol_kind_bit(SymbolKind::Global), false, "*[t y *s *y u]")
 NEURA_ATTRIBUTE(ComptimeInstance, 42, "comptime.instance", on_class | symbol_kind_bit(SymbolKind::Interface) | symbol_kind_bit(SymbolKind::Enum), false, "[s *[y *s]]")
+// NeuraIR 1.27 (full-stack applications). The span of a SQL island which writes. Checked through linked call graphs.
+NEURA_ATTRIBUTE(SqlWrite, 43, "sql.write", on_function, false, "p")
+// The pool and digest of migrations used to check this file's SQL.
+NEURA_ATTRIBUTE(SqlSchema, 44, "sql.schema", symbol_kind_bit(SymbolKind::File), true, "[t t]")
 // NeuraIR 1.25: marks a module requirement written with `comptime`, which
 // has no value of its own to carry comptime.value (Comptime.md, Module
 // requirements). A provider's fulfilment is a comptime binding.

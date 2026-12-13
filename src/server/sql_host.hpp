@@ -39,7 +39,9 @@ public:
 
     // A session for one request; its destructor rolls back and returns what
     // the request still holds.
-    std::shared_ptr<sql::Session> session(std::chrono::steady_clock::time_point deadline);
+    // With `read_only` (a GET or HEAD request), every connection the
+    // session leases rejects writes at the database.
+    std::shared_ptr<sql::Session> session(std::chrono::steady_clock::time_point deadline, bool read_only = false);
     // Answers a Call body of operation 2 with a Return body.
     static std::vector<std::uint8_t> answer(sql::Session* session, std::span<const std::uint8_t> body);
 

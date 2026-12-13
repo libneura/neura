@@ -1,0 +1,113 @@
+import Std.Ui.Routing as routing;
+import Std.Test as test;
+
+const Page = enum (
+    Home,
+    New,
+    Cafe,
+    Part { id: int64 },
+    Edit { id: uint64, tab: string?, urgent: bool? },
+    Search { text: string },
+    Flag { value: bool },
+    Number { value: int8 }
+);
+
+.Route
+const Pages = table<Page, string> (
+    Page.Home => "/",
+    Page.Cafe => "/café",
+    Page.New => "/parts/new",
+    Page.Part => "/parts/{id}",
+    Page.Edit => "/parts/{id}/edit?tab={tab}&urgent={urgent}",
+    Page.Search => "/search/{text}",
+    Page.Flag => "/tag/{value}",
+    Page.Number => "/tag/{value}",
+);
+
+let GenericTableCall = module (
+    let table = func<T>(value: T) -> T => value;
+
+    export let test_generic_call = func {
+        test.assert(GenericTableCall.table<int>(42) == 42);
+    };
+);
+
+let TypedRoutes = module (
+    let table = func -> int => 9 or func(value: int) -> int => value;
+
+    export let test_contextual_table = func {
+        test.assert(TypedRoutes.table() == 9 && TypedRoutes.table(17) == 17);
+    };
+
+    let check = func(page: Page, path: string) {
+        test.assert_equal_string(path, routing.path(page));
+        test.assert(routing.parse<Page>(path) == page);
+    };
+
+    export let test_links = func {
+        check(Page.Home, "/");
+        check(Page.New, "/parts/new");
+        check(Page.Cafe, "/caf%C3%A9");
+        check(Page.Part { id: -9223372036854775808 }, "/parts/-9223372036854775808");
+        check(Page.Part { id: 9223372036854775807 }, "/parts/9223372036854775807");
+        check(Page.Edit { id: 18446744073709551615, tab: nil, urgent: nil }, "/parts/18446744073709551615/edit");
+        check(Page.Edit { id: 7, tab: "stock", urgent: nil }, "/parts/7/edit?tab=stock");
+        check(Page.Edit { id: 0, tab: "", urgent: false }, "/parts/0/edit?tab=&urgent=false");
+        check(Page.Edit { id: 2, tab: nil, urgent: true }, "/parts/2/edit?urgent=true");
+        check(Page.Edit { id: 1, tab: "1+2&/?#= ", urgent: true }, "/parts/1/edit?tab=1%2B2%26%2F%3F%23%3D%20&urgent=true");
+        check(Page.Search { text: "a/b?✓" }, "/search/a%2Fb%3F%E2%9C%93");
+        check(Page.Search { text: "" }, "/search/!");
+        check(Page.Search { text: "!" }, "/search/%21");
+        check(Page.Search { text: "." }, "/search/!.");
+        check(Page.Search { text: ".." }, "/search/!..");
+        check(Page.Flag { value: false }, "/tag/false");
+        check(Page.Number { value: -128 }, "/tag/-128");
+        check(Page.Number { value: 127 }, "/tag/127");
+    };
+
+    export let test_invalid = func {
+        last invalid = [
+            "", "é", "parts/7", "/parts/x", "/parts/007", "/parts/-0", "/parts/+1", "/parts/7/",
+            "/parts/9223372036854775808", "/parts/-9223372036854775809", "/parts/18446744073709551616/edit",
+            "/parts/-1/edit", "/parts/1/edit?tab=one&tab=two", "/parts/1/edit?unknown=x",
+            "/parts/1/edit?urgent=1", "/parts/1/edit?urgent=true&tab=x", "/parts/1/edit?",
+            "/parts/1/edit?tab=+", "/search/%", "/search/%xz", "/search/%C0%80", "/search/%FF",
+            "/search/../x", "/search/%41", "/search/a%2fb", "/tag/128", "/tag/-129", "/tag/True", "/missing"
+        ];
+        for (const path in invalid) {
+            test.assert(routing.parse<Page>(path) == nil);
+        }
+    };
+
+    export let test_router = func {
+        last router = new routing.Router<Page>();
+        test.assert(router.page.get() == Page.Home);
+        router.navigate(Page.Part { id: 7 });
+        test.assert(router.page.get() == Page.Part { id: 7 });
+        router.replace(Page.New);
+        test.assert(router.page.get() == Page.New);
+        router.close();
+        router.close();
+    };
+
+    export let test_tables = func {
+        test.assert_equal_string("/parts/{id}", Pages[Page.Part { id: -2 }]);
+        last trace: List<int> = new;
+        last mark = new func(n: int) -> int {
+            trace.append(n);
+            return n;
+        };
+        last lookup: table<Page, int> = table (Page.New => mark(1), Page.Home => mark(2), _ => mark(3));
+        test.assert_equal_int32(2, lookup[Page.Home]);
+        test.assert_equal_int32(1, lookup[Page.New]);
+        test.assert_equal_int32(3, lookup[Page.Part { id: 42 }]);
+        test.assert_equal_int32(3, lookup[Page.Flag { value: true }]);
+        test.assert_equal_int32(3, trace.length);
+        for (let i = 0; i < trace.length; i++) {
+            test.assert_equal_int32(i + 1, trace[i]);
+        }
+        last flags = table (true => 4, false => 8);
+        test.assert_equal_int32(8, flags[false]);
+        test.assert_equal_int32(4, flags[true]);
+    };
+);

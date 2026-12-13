@@ -195,6 +195,64 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # The standalone deployment check (tests/project/standalone.py) needs the
+  # portable-release toolchain and the browser runtime, so it is a job of its
+  # own: a failure of the browser runtime job, or of its size budget, must not
+  # skip the Linux suite. It builds the toolchain itself (no server components,
+  # no tests) and measures the reference web bundle against B-W3.
+  standalone-deployment:
+    name: Standalone deployment (Linux x86-64)
+    needs: [build-and-test, browser-runtime]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev gnupg
+
+      - name: Download the browser runtime
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-runtime
+          path: build/standalone-wasm
+
+      # The deployable build must carry libffi and the C++ runtime with it.
+      - name: Build the portable release
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_PORTABLE_RELEASE=ON
+          cmake --build build --target neura --parallel "$(nproc)"
+
+      # Apps030 B-W3: every initial file of the reference web bundle, with
+      # the runtime files, within 2 MiB as Brotli level 11.
+      - name: Check the size budget of the reference web bundle
+        run: |
+          mkdir "$RUNNER_TEMP/web-runtime" "$RUNNER_TEMP/stock"
+          cp build/standalone-wasm/nvm.mjs build/standalone-wasm/nvm.wasm "$RUNNER_TEMP/web-runtime"
+          for name in early.js boot.mjs dom.mjs fetch.mjs nvm.js ui.mjs ui-wire.mjs; do
+            cp "hosts/web/$name" "$RUNNER_TEMP/web-runtime"
+          done
+          build/neura new "$RUNNER_TEMP/stock/app" --template fullstack
+          (cd "$RUNNER_TEMP/stock/app" && "$GITHUB_WORKSPACE/build/neura" build --target web --update-lock \
+            --web-runtime "$RUNNER_TEMP/web-runtime" --out "$RUNNER_TEMP/stock/web")
+          python3 scripts/check-web-size.py "$RUNNER_TEMP/stock/web" --wasm build/standalone-wasm
+
+      - name: Check standalone deployment on a clean Linux image
+        run: >
+          python3 tests/project/standalone.py --neura build/neura --wasm build/standalone-wasm
+          --browser /usr/bin/google-chrome --browser /usr/bin/firefox
+          --docker debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5
+
   # The execution core alone (docs/design/Products030.md): a build without
   # the SDK needs neither the libclang submodule nor any compiler library.
   runtime-only:
@@ -291,6 +349,7 @@ jobs:
           cmake --build build/wasm-runtime --target neura_wasm --parallel "$(nproc)"
           ls -l build/wasm-runtime/nvm.wasm build/wasm-runtime/nvm.mjs
           sha256sum build/wasm-runtime/nvm.wasm build/wasm-runtime/nvm.mjs
+          python3 scripts/check-web-size.py
       - name: Upload the browser runtime
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -468,6 +527,12 @@ jobs:
           python scripts/check-core-closure.py build-windows-msvc
           sh scripts/check-kernels.sh build-windows-msvc
           python scripts/check-windows-binaries.py build-windows-msvc
+      - name: Check standalone deployment on Windows
+        if: ${{ matrix.shard == 1 }}
+        shell: pwsh
+        run: |
+          $edge, $chrome = $env:NEURA_TEST_BROWSERS -split ';'
+          python -X utf8 tests/project/standalone.py --neura build-windows-msvc/neura.exe --wasm build/wasm-runtime --browser "$edge" --browser "$chrome"
       # The shard's tests: a pure function of the inventory and the weights,
       # so the four shards run every inventoried entry once between them
       # (CTest adds the fixture setups, such as stdlib-install, to each).
@@ -883,6 +948,7 @@ jobs:
       - build-and-test
       - runtime-only
       - browser-runtime
+      - standalone-deployment
       - build-and-test-windows
       - build-and-test-windows-tls
       - runtime-only-windows

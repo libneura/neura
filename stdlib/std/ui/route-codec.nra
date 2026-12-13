@@ -1,0 +1,100 @@
+import Std.Core.Int8 as int8s;
+import Std.Core.Int16 as int16s;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Core.UInt8 as uint8s;
+import Std.Core.UInt16 as uint16s;
+import Std.Core.UInt32 as uint32s;
+import Std.Core.UInt64 as uint64s;
+import Std.Core.Result as result;
+import Std.Net.Core.PercentEncoding as percent;
+import Std.Text.Strings as strings;
+
+/// @brief URL components and scalar readers for compiler-checked page routes.
+export const RouteCodec = module (
+    /// @brief Escapes one value. The path segments "", "." and ".." need a spelling
+    /// that survives a browser's path normalization. A literal ! is encoded as %21.
+    export const encode = func(value: string, query: bool) -> string {
+        if (!query && (value == "" || value == "." || value == "..")) {
+            return "!" + value;
+        }
+        return percent.encode(value, percent.EncodeSet.Unreserved);
+    };
+
+    /// @brief Splits before decoding, so a slash inside a value stays inside its segment.
+    export const segments = func(path: string) -> List<string> {
+        last at = strings.index_of(path, "?");
+        last base = if (at < 0) path else path.slice(0, at);
+        if (base == "/" || base.byte_length == 0 || base.byte_at(0) != 47) {
+            return new;
+        }
+        return strings.split(base.slice(1, base.byte_length), "/");
+    };
+
+    /// @brief The raw query value for one field. Re-encoding the constructed page
+    /// checks duplicates, extra fields, escape case and field order together.
+    export const query = func(path: string, name: string) -> string? {
+        last at = strings.index_of(path, "?");
+        if (at < 0) {
+            return nil;
+        }
+        last prefix = name + "=";
+        for (const pair in strings.split(path.slice(at + 1, path.byte_length), "&")) {
+            if (strings.starts_with(pair, prefix)) {
+                return pair.slice(prefix.byte_length, pair.byte_length);
+            }
+        }
+        return nil;
+    };
+
+    /// @brief Reads one percent-encoded string and rejects invalid UTF-8.
+    export const read_string = func(text: string) -> string? {
+        if (text == "!" || text == "!." || text == "!..") {
+            return text.slice(1, text.byte_length);
+        }
+        return result.to_optional<string>(percent.decode(text));
+    };
+
+    /// @brief Reads a Boolean.
+    export const read_bool = func(text: string) -> bool? {
+        if (text == "true") {
+            return true;
+        }
+        if (text == "false") {
+            return false;
+        }
+        return nil;
+    };
+
+    /// @brief Reads a decimal int8 without an intermediate floating-point value.
+    export const read_int8 = func(text: string) -> int8? =>
+        result.to_optional<int8>(int8s.parse(text));
+
+    /// @brief Reads a decimal int16 without an intermediate floating-point value.
+    export const read_int16 = func(text: string) -> int16? =>
+        result.to_optional<int16>(int16s.parse(text));
+
+    /// @brief Reads a decimal int32 without an intermediate floating-point value.
+    export const read_int32 = func(text: string) -> int32? =>
+        result.to_optional<int32>(int32s.parse(text));
+
+    /// @brief Reads a decimal int64 without an intermediate floating-point value.
+    export const read_int64 = func(text: string) -> int64? =>
+        result.to_optional<int64>(int64s.parse(text));
+
+    /// @brief Reads a decimal uint8 without an intermediate floating-point value.
+    export const read_uint8 = func(text: string) -> uint8? =>
+        result.to_optional<uint8>(uint8s.parse(text));
+
+    /// @brief Reads a decimal uint16 without an intermediate floating-point value.
+    export const read_uint16 = func(text: string) -> uint16? =>
+        result.to_optional<uint16>(uint16s.parse(text));
+
+    /// @brief Reads a decimal uint32 without an intermediate floating-point value.
+    export const read_uint32 = func(text: string) -> uint32? =>
+        result.to_optional<uint32>(uint32s.parse(text));
+
+    /// @brief Reads a decimal uint64 without an intermediate floating-point value.
+    export const read_uint64 = func(text: string) -> uint64? =>
+        result.to_optional<uint64>(uint64s.parse(text));
+);

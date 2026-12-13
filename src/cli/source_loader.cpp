@@ -4,6 +4,7 @@
 #include "lexer/lexer.hpp"
 #include "module_path.hpp"
 #include "neura-ir/host_binding.hpp"
+#include "neura-ir/endpoints.hpp"
 #include "neura-ir/ir.hpp"
 #include "neura-ir/legacy_optional.hpp"
 #include "neura-ir/linker.hpp"
@@ -468,6 +469,10 @@ void collect_template_imports(std::vector<TemplateNode>& nodes, SourceDependenci
             collect_imports((*loop)->head.input, dependencies);
             collect_imports((*loop)->head.key, dependencies);
             collect_template_imports((*loop)->children, dependencies);
+            if ((*loop)->empty) collect_template_imports(*(*loop)->empty, dependencies);
+        } else if (const auto* match = std::get_if<std::shared_ptr<TemplateMatch>>(&node.value)) {
+            collect_imports((*match)->match, dependencies);
+            for (auto& body : (*match)->bodies) collect_template_imports(body, dependencies);
         }
     }
 }
@@ -1152,8 +1157,17 @@ LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<
 }
 
 IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<ArtifactInput> artifacts,
-                                const fs::path& library, std::size_t proof_fuel, const BuildInputs& build) {
+                                const fs::path& library, std::size_t proof_fuel, const BuildInputs& build,
+                                const ApplicationOptions& application) {
+    for (const auto& input : artifacts) {
+        const auto target = endpoint_projection(input.program);
+        if (target.empty()) continue;
+        if (!input.selectors.empty() || (application.target == ApplicationTarget::Contracts && target == "web"))
+            throw Diagnostic(input.span, "a projected endpoint adapter cannot supply shared declarations")
+                .with_code("E0706").help("emit the shared .nir without --app-target");
+    }
     auto linked = link_artifacts(parsed, artifacts, library, proof_fuel);
+    linked.application = application;
     std::set<std::string_view> embedded;
     for (const auto& symbol : linked.program.symbols) {
         if (symbol.kind == SymbolKind::File && symbol.library_path.empty()) embedded.insert(symbol.name);
@@ -1242,16 +1256,38 @@ namespace {
 // One load and lowering of `inputs`. A use of a C declaration that the
 // importer could not map gets a note that names the reason.
 IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::path>& roots,
-                     const fs::path& trusted, std::size_t proof_fuel, const BuildInputs& build) {
+                     const fs::path& trusted, std::size_t proof_fuel, const BuildInputs& build,
+                     const ApplicationOptions& application) {
     CImports c_imports;
     try {
         std::vector<ArtifactInput> artifacts;
-        auto parsed = read_sources_impl(inputs, roots, trusted, &artifacts, &c_imports, proof_fuel);
+        auto sources = inputs;
+        const bool application_artifact = !sources.empty() && sources.front().extension() == ".nir" &&
+            application.target != ApplicationTarget::Shared;
+        if (application_artifact) {
+            const auto path = source_canonical(sources.front());
+            artifacts.push_back(read_artifact(path, Span{path_name(path)}, proof_fuel));
+            sources.erase(sources.begin());
+        }
+        auto parsed = read_sources_impl(sources, roots, trusted, &artifacts, &c_imports, proof_fuel);
+        if (application_artifact)
+            parsed.emplace_back().file = application.target == ApplicationTarget::Contracts
+                ? "<contracts>" : "<application>";
         progress::report(progress::Stage::NeuraIR, "Resolve declarations and imports");
+        LinkedImports linked;
+        linked.application = application;
         auto program = artifacts.empty()
-            ? lower(parsed, {}, proof_fuel, build)
-            : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted, proof_fuel, build);
-        for (auto& unit : c_imports.units) program.native_units.push_back(std::move(unit));
+            ? lower(parsed, std::move(linked), proof_fuel, build)
+            : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted, proof_fuel, build, application);
+        if (application.target == ApplicationTarget::Web) {
+            // A shared artifact may already have linked C imports belonging
+            // to its server handlers. Never package those objects or compile
+            // the server's native wrappers into the browser target.
+            program.native_library.reset();
+            program.native_units.clear();
+        } else {
+            for (auto& unit : c_imports.units) program.native_units.push_back(std::move(unit));
+        }
         return program;
     } catch (const MissingPrimitiveWrapper&) {
         throw;
@@ -1289,7 +1325,8 @@ IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::
 } // namespace
 
 IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs::path>& roots,
-                        const fs::path& library, std::size_t proof_fuel, BuildInputs build) {
+                        const fs::path& library, std::size_t proof_fuel, BuildInputs build,
+                        const ApplicationOptions& application) {
     if (build.roots.empty()) {
         for (const auto& root : roots) if (!root.empty()) build.roots.push_back(root.string());
         for (const auto& file : files) build.roots.push_back(fs::absolute(file).parent_path().string());
@@ -1303,7 +1340,7 @@ IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs
         // next attempt lowers and resolves everything again.
         SpeculativeDiagnostics attempt(SpeculativeDiagnostics::Discard::All);
         try {
-            auto program = lower_once(inputs, roots, trusted, proof_fuel, build);
+            auto program = lower_once(inputs, roots, trusted, proof_fuel, build, application);
             progress::report(progress::Stage::NeuraIR, "Check lowered storage");
             check_storage(program, StorageStage::Lowered);
             attempt.commit();

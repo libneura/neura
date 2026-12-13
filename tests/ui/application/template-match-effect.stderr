@@ -1,0 +1,20 @@
+error[E1010]: effect not allowed while rendering: it reaches 'set', which calls a function value
+    --> $DIR/template-match-effect.nra:8:20
+     |
+   3 |     count.set(1);
+     |     ------------ calls 'set'
+...
+   8 |         0 => { <p>{bump(count)}</p> },
+     |                    ^^^^^^^^^^^ calls 'bump' while the view is built
+    ::: $ROOT/stdlib/std/ui.nra:1205:17
+     |
+ 783 |                 if (same(value, next)) {
+     |                     ----------------- calls a function value here
+...
+1205 |                 state.set(next);
+     |                 --------------- calls 'set'
+     |
+     = note: a template may allocate and read, but it may not write what it did not create, assign a binding, make a host request, start or wait for tasks, or call a function value
+     = help: do it in a handler or a command, and pass the result to the factory
+
+For more information about this error, try `neura explain E1010`.

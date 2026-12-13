@@ -1700,6 +1700,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-worker-wide-arena PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_worker_wide_rollback_test tests/concurrency/worker-region-arena/fault.cpp)
+        target_include_directories(neura_worker_wide_rollback_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_link_libraries(neura_worker_wide_rollback_test PRIVATE Threads::Threads)
+        neura_target_defaults(neura_worker_wide_rollback_test)
+        add_test(NAME nvm-worker-wide-rollback COMMAND neura_worker_wide_rollback_test)
+
         add_executable(neura_escrow_root_test tests/concurrency/escrow-roots/check.cpp)
         target_link_libraries(neura_escrow_root_test PRIVATE neura_nvm)
         neura_target_defaults(neura_escrow_root_test)

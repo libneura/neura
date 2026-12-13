@@ -1421,7 +1421,12 @@ private:
             }
             if (static_cast<std::size_t>(native.end[c] - native.next[c]) < size) {
                 auto* chunk = static_cast<unsigned char*>(::operator new(chunk_bytes));
-                chunks_.push_back(chunk);
+                try {
+                    chunks_.push_back(chunk);
+                } catch (...) {
+                    ::operator delete(chunk);
+                    throw;
+                }
                 poison(chunk, chunk_bytes);
                 native.next[c] = chunk;
                 native.end[c] = chunk + chunk_bytes;

@@ -596,32 +596,39 @@ QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> bytes, Profile 
 
 namespace {
 
-ScalarPairEvidence escrow_probe(Profile profile, EscrowMode mode) {
+ScalarPairEvidence escrow_probe(Profile profile, EscrowMode mode, unsigned width) {
     if (!profile.archive_parked_selects ||
-        (mode != EscrowMode::Single && mode != EscrowMode::Dual && mode != EscrowMode::OverlappedPair)) {
+        (mode != EscrowMode::Single && mode != EscrowMode::Dual && mode != EscrowMode::Overlapped)) {
         throw Error(Failure::unsupported, "escrow proof needs the exact typed park/wake overlap profile");
     }
     ScalarPairEvidence evidence;
     evidence.exclusive_scalar_lease = true;
     evidence.dual_scalar_escrow = mode == EscrowMode::Dual;
-    evidence.overlapping_scalar_escrows = mode == EscrowMode::OverlappedPair;
+    evidence.overlapping_scalar_escrows = mode == EscrowMode::Overlapped;
     evidence.verify_escrow_overlap = evidence.overlapping_scalar_escrows;
+    if (width != 0 && (!evidence.overlapping_scalar_escrows || (width != 2 && width != 4 && width != 8))) {
+        throw Error(Failure::unsupported, "overlapped escrow accepts only real widths 2, 4 or 8");
+    }
+    evidence.overlap_worker_count = width ? width : 2;
     return evidence;
 }
 
 EscrowEvidence verify_escrow(const ScalarPairEvidence& evidence) {
     const auto dual = evidence.dual_scalar_escrow;
     const auto overlap = evidence.overlapping_scalar_escrows;
-    const auto workers = dual || overlap ? 2U : 1U;
+    const auto workers = overlap ? evidence.overlap_worker_count : dual ? 2U : 1U;
     if (evidence.workers_started != workers || evidence.workers_stopped != workers ||
         !evidence.leases_issued || evidence.leases_issued != evidence.leases_settled ||
         !evidence.steps_retired || evidence.steps_reserved != evidence.steps_retired + evidence.steps_returned ||
         !evidence.worker_writes ||
         (dual && (!evidence.dual_waves || evidence.leases_issued != 2 * evidence.dual_waves ||
                   !evidence.secondary_frames_dispatched || !evidence.secondary_steps_retired)) ||
-        (overlap && (evidence.leases_issued % 2 != 0 || evidence.dual_waves ||
-                     !evidence.independent_turns || !evidence.overlap_verified || !evidence.overlap_frames_dispatched ||
-                     !evidence.secondary_steps_retired)) ||
+        (overlap && (evidence.leases_issued <= workers || evidence.dual_waves ||
+                     evidence.peak_overlapping_escrows != workers || evidence.peak_overlap_graphs != workers ||
+                     !evidence.refilled_escrow_slots || !evidence.independent_turns ||
+                     !evidence.overlap_verified || !evidence.overlap_frames_dispatched ||
+                     !evidence.secondary_steps_retired ||
+                     evidence.escrow_packets_registered != evidence.escrow_packets_unpinned)) ||
         (!dual && !overlap && (evidence.dual_waves || evidence.secondary_steps_retired))) {
         throw Error(Failure::unsupported, "escrow replay did not retire and settle all real worker leases: " +
             std::to_string(evidence.leases_issued) + " issued, " + std::to_string(evidence.leases_settled) +
@@ -630,24 +637,31 @@ EscrowEvidence verify_escrow(const ScalarPairEvidence& evidence) {
             std::to_string(evidence.secondary_steps_retired) + " secondary steps, " +
             std::to_string(evidence.worker_writes) + " writes, " +
             std::to_string(evidence.independent_turns) + " authority steps while leased, " +
-            std::to_string(evidence.overlap_verified) + " verified overlapping graph pairs");
+            std::to_string(evidence.overlap_verified) + " verified initial overlap waves, " +
+            std::to_string(evidence.peak_overlapping_escrows) + " peak leases, " +
+            std::to_string(evidence.peak_overlap_graphs) + " peak observed graphs, " +
+            std::to_string(evidence.refilled_escrow_slots) + " independent refills");
     }
     return {workers, evidence.leases_issued, evidence.dual_waves, evidence.steps_retired,
             evidence.secondary_steps_retired, evidence.steps_returned, evidence.worker_writes,
-            evidence.independent_turns, evidence.overlap_verified, evidence.overlap_frames_dispatched};
+            evidence.independent_turns, evidence.overlap_verified, evidence.overlap_frames_dispatched,
+            evidence.peak_overlapping_escrows, evidence.peak_overlap_graphs, evidence.refilled_escrow_slots,
+            evidence.escrow_ordinary_collections, evidence.escrow_ordinary_surviving_roots,
+            evidence.escrow_ordinary_max_rooted_packets};
 }
 
 } // namespace
 
-EscrowCapture record_overlap_escrow(std::span<const std::uint8_t> image, Profile profile, EscrowMode mode) {
-    auto evidence = escrow_probe(profile, mode);
+EscrowCapture record_overlap_escrow(std::span<const std::uint8_t> image, Profile profile, EscrowMode mode,
+                                    unsigned width) {
+    auto evidence = escrow_probe(profile, mode, width);
     auto capture = record_overlap_impl(image, profile, &evidence);
     return {std::move(capture), verify_escrow(evidence)};
 }
 
 EscrowReplay replay_overlap_escrow(std::span<const std::uint8_t> image, Profile profile,
-                                   std::span<const std::uint8_t> bytes, EscrowMode mode) {
-    auto evidence = escrow_probe(profile, mode);
+                                   std::span<const std::uint8_t> bytes, EscrowMode mode, unsigned width) {
+    auto evidence = escrow_probe(profile, mode, width);
     auto report = replay_overlap_impl(image, profile, bytes, &evidence);
     return {std::move(report), verify_escrow(evidence)};
 }

@@ -635,3 +635,22 @@ frame dispatch and retired secondary work. The archive still encodes only
 authoritative typed events and virtual clock/cancellation effects. There
 is no claim that this fixed-pair mode runs one-worker or that these
 diagnostics implement arbitrary parallel replay.
+
+### Variable-width overlapped escrow
+
+The same typed profile now checks 2, 4 and 8 native escrow widths with
+the ordinary rooted lease registry. Each of four logical configurations
+(two quanta, single direct wake or scope cancellation) has two captures
+at each width. All records still come from one effect authority. Each
+capture and original-width replay requires the requested full-width
+initial graph witnesses, subsequent unrelated authority steps, later
+restored dispatch, actual scalar writes, and at least one independent
+slot refill while other leases remain. The test requires joined workers
+and settled roots and step credits, not merely that the thread pool
+could start.
+
+Identical archived observations replay without workers or with the
+distinct one-worker native lease proof as well. Overlapped width 1
+is rejected: the native overlapped mode only supports 2/4/8, while
+the separate single-lease mode retains its own semantics. No worker
+count, migration, or refill order enters the archive identity.

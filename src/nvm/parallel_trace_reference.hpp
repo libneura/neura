@@ -107,7 +107,7 @@ QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> image, Profile 
 
 // Dual escrow has a fixed topology. Single is a distinct, exclusive
 // one-worker lease comparator, not a dual-escrow run with fewer workers.
-enum class EscrowMode { Single, Dual, OverlappedPair };
+enum class EscrowMode { Single, Dual, Overlapped };
 struct EscrowEvidence {
     unsigned workers;
     unsigned leases;
@@ -117,8 +117,14 @@ struct EscrowEvidence {
     unsigned returned_steps;
     unsigned applied_writes;
     unsigned authority_steps_while_leased;
-    unsigned verified_two_graph_overlaps;
+    unsigned verified_initial_overlaps;
     unsigned overlapping_frames_dispatched;
+    unsigned peak_escrows;
+    unsigned peak_initial_graphs;
+    unsigned refilled_slots;
+    unsigned ordinary_collections;
+    unsigned surviving_roots;
+    unsigned max_rooted_packets;
 };
 struct EscrowCapture {
     Recorded capture;
@@ -128,9 +134,12 @@ struct EscrowReplay {
     Report report;
     EscrowEvidence evidence;
 };
-EscrowCapture record_overlap_escrow(std::span<const std::uint8_t> image, Profile profile, EscrowMode mode);
+// For Overlapped only, width selects native escrow width (2/4/8);
+// zero retains that mode's historical default of two. Other modes take zero.
+EscrowCapture record_overlap_escrow(std::span<const std::uint8_t> image, Profile profile, EscrowMode mode,
+                                    unsigned width = 0);
 EscrowReplay replay_overlap_escrow(std::span<const std::uint8_t> image, Profile profile,
-                                   std::span<const std::uint8_t> bytes, EscrowMode mode);
+                                   std::span<const std::uint8_t> bytes, EscrowMode mode, unsigned width = 0);
 
 inline constexpr std::uint64_t step_limit = std::uint64_t{1} << 32;
 

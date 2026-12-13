@@ -141,6 +141,11 @@ laws-ordered-quantifiers
 laws-proof-core
 laws-forged-match
 laws-qualification
+laws-generic
+laws-induction
+laws-invariants
+laws-rejections
+module-certified
 lexer-islands
 lifecycle-archives
 lifecycle-bootstrap

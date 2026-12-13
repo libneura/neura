@@ -107,6 +107,7 @@ void verify_tag_contracts(const IrProgram& program, const std::map<LawKey, IrLaw
         // inherited tag nor a prebuilt module's own tag is evidence.
         std::set<SymbolId> seen;
         std::optional<bool> checked_total;
+        std::string total_failure;
         for (auto target = id; target < symbols.size() && seen.insert(target).second; target = symbols[target].overrides) {
             const auto& contract = symbols[target];
             for (const auto tag : effect_tags) {
@@ -122,7 +123,7 @@ void verify_tag_contracts(const IrProgram& program, const std::map<LawKey, IrLaw
                 if (tag != TagId::NoAlloc && facts && facts->allocation() == PurityAnalysis::Allocation::Free &&
                     effects->pure(id)) {
                     if (!totality) totality = std::make_unique<LawCheckSession>(program, fuel);
-                    if (!checked_total) checked_total = totality->total_operation(id);
+                    if (!checked_total) checked_total = totality->total_operation(id, &total_failure);
                     if (*checked_total) continue;
                 }
                 const auto at = tag_span(contract, tag).value_or(contract.span);
@@ -136,6 +137,8 @@ void verify_tag_contracts(const IrProgram& program, const std::map<LawKey, IrLaw
                     const auto& reason = tag == TagId::NoAlloc ? facts->allocates : facts->traps;
                     if (reason) error.label(reason->span, reason->operation);
                 }
+                if (tag != TagId::NoAlloc && !total_failure.empty())
+                    error.note("checked as a law of every call: " + total_failure);
                 throw error;
             }
         }

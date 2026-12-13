@@ -209,7 +209,18 @@ public:
         out_.ownership_cause = result_cause_;
         // A resource limit can end execution even for a pure expression.
         // Keep its frame and do not delete calls whose result is unused.
-        if (!bodies.empty() && call_step_limit(a_.program_, bodies.front()->owner)) out_.optimizer.traps = true;
+        // The limit is part of the function's meaning: a call that runs out
+        // of its steps traps, so .NoTrap and .Total cannot hold for it.
+        if (!bodies.empty()) {
+            if (const auto limit = call_step_limit(a_.program_, bodies.front()->owner)) {
+                out_.optimizer.traps = true;
+                const auto& function = a_.program_.symbols[bodies.front()->owner];
+                // Report this cause first: it is declared, not a run limit.
+                out_.traps = Cause{"runs under .MaxSteps(steps: " + std::to_string(limit) +
+                                       "), so a call may trap at its step limit",
+                                   tag_span(function, TagId::MaxSteps).value_or(function.span), no_symbol};
+            }
+        }
         return std::move(out_);
     }
 
@@ -1664,6 +1675,8 @@ bool PurityAnalysis::total(SymbolId function) const {
     }
     const auto body = bodies_.find(function);
     if (body == bodies_.end()) return false;
+    // A call of a function under .MaxSteps may end at its step limit.
+    if (call_step_limit(program_, function)) return false;
     bool result = true;
     for (const auto* part : body->second) {
         each_node(part->instructions, [&](const IrNode& node) {

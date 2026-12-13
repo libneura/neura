@@ -29,6 +29,10 @@ using Step = LawProofKind;
 using Value = std::size_t;
 inline constexpr Value no_value = std::numeric_limits<Value>::max();
 inline constexpr std::size_t max_depth = 512;
+// The nesting of one checking session, counted across the nested checks of
+// the laws a proof applies, each of which starts a run of its own. Without
+// it, 512 nested runs of 512 levels each could exhaust the native stack.
+inline constexpr std::size_t max_session_depth = 4 * max_depth;
 const IrType bool_type{TypeKind::Bool, "bool", no_symbol, {}};
 const IrType arm_index_type{TypeKind::Integer, "uint32", no_symbol, {}};
 
@@ -187,9 +191,20 @@ struct LawCheckSession::Checker {
             Run& run;
             explicit Guard(Run& run, const Span& at) : run(run) {
                 run.tick(at);
-                if (++run.depth > max_depth) run.exhausted(at);
+                if (run.depth >= max_depth) run.exhausted(at);
+                if (run.session.depth >= max_session_depth)
+                    throw Diagnostic(at, "law checking nested deeper than " + std::to_string(max_session_depth) +
+                                         " levels across the laws its proofs apply")
+                        .with_code("E1415")
+                        .note("each applied law is checked inside the proof that applies it, and the levels of "
+                              "every nested check count against one limit");
+                ++run.depth;
+                ++run.session.depth;
             }
-            ~Guard() { --run.depth; }
+            ~Guard() {
+                --run.depth;
+                --run.session.depth;
+            }
         };
 
         [[noreturn]] void exhausted(const Span& at) const {
@@ -1403,6 +1418,11 @@ struct LawCheckSession::Checker {
                 expect(inputs[i + first], substituted(session.symbol(actual.parameters[i], at).type, instance), at);
             if (actual.host_binding || actual.external)
                 session.forbidden(at, "calls external function '" + actual.name + "'", target);
+            // .MaxSteps is a limit the program can observe: a call that
+            // runs out of its steps traps. The checker counts no machine
+            // steps, and their number depends on optimization, so a call
+            // that may meet the limit is a possible trap.
+            if (const auto limit = call_step_limit(session.program, target)) step_limited(at, target, limit);
             if (!actual.has_body) {
                 if (!allow_abstract)
                     partial(at, "the bodyless function '" + actual.name + "' without a termination guarantee");
@@ -1410,6 +1430,27 @@ struct LawCheckSession::Checker {
                 validate_function(function_key(target, receiver, inputs, scope, instance), inputs, scope, at);
             }
             return make({Head::Call, result, target, receiver, instance, std::move(inputs)});
+        }
+
+        [[noreturn]] void step_limited(const Span& at, SymbolId function, std::uint64_t limit) const {
+            const auto name = qualified_law_name(session.program, function);
+            auto error = Diagnostic(at, "a total law cannot use a call of '" + name +
+                                        "' because it may trap at its .MaxSteps limit")
+                .with_code("E1411")
+                .note("'" + name + "' runs under .MaxSteps(steps: " + std::to_string(limit) +
+                      "); no static bound on the steps of its calls is established, so a law, a trap claim, "
+                      "decide and .NoTrap or .Total treat each call as one that may trap")
+                .help("remove .MaxSteps from the function, or state the claim about a function without it");
+            // The limit may come from a declaration the function overrides.
+            std::set<SymbolId> seen;
+            for (auto id = function; id < session.program.symbols.size() && seen.insert(id).second;
+                 id = session.program.symbols[id].overrides) {
+                if (const auto span = tag_span(session.program.symbols[id], TagId::MaxSteps)) {
+                    error.label(*span, ".MaxSteps declared here");
+                    break;
+                }
+            }
+            throw error;
         }
 
         Function function_key(SymbolId symbol, SymbolId module, const std::vector<Value>& inputs, const Scope& scope,
@@ -2281,6 +2322,8 @@ struct LawCheckSession::Checker {
     std::map<SymbolId, std::vector<const IrNode*>> initializers;
     std::map<std::pair<SymbolId, std::string>, std::vector<SymbolId>> members;
     std::vector<Instance> active;
+    // The Guard levels open in every run of this session (max_session_depth).
+    std::size_t depth = 0;
     std::map<Instance, std::vector<SymbolId>> results;
     std::map<Instance, std::map<Instance, bool>> law_edges;
     bool mutual = false;
@@ -2542,7 +2585,7 @@ void LawCheckSession::test(const IrLawRecord& law, std::size_t cases) {
     }
 }
 
-bool LawCheckSession::total_operation(SymbolId function) {
+bool LawCheckSession::total_operation(SymbolId function, std::string* failure) {
     const auto& symbols = checker_->program.symbols;
     const auto& item = symbols[function];
     if (!item.has_body || item.owner >= symbols.size() || item.type.kind == TypeKind::Void ||
@@ -2572,7 +2615,8 @@ bool LawCheckSession::total_operation(SymbolId function) {
             return false;
         }
         return true;
-    } catch (const Diagnostic&) {
+    } catch (const Diagnostic& error) {
+        if (failure) *failure = error.what();
         return false;
     }
 }

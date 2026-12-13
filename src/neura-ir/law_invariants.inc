@@ -46,6 +46,21 @@ class InvariantCheck {
         if (!fuel) throw Diagnostic(at, "proof fuel exhausted checking a class invariant").with_code("E1415");
         --fuel;
     }
+    // The recursive walks below follow the nesting of the bodies. Bound
+    // them here too, not only by the reader's nesting limit, so that a
+    // deeper body is a diagnostic rather than a native stack overflow.
+    static constexpr std::size_t max_nesting = 2048;
+    mutable std::size_t nesting = 0;
+    struct Nested {
+        const InvariantCheck& check;
+        Nested(const InvariantCheck& check, const Span& at) : check(check) {
+            if (check.nesting >= max_nesting)
+                throw Diagnostic(at, "class invariant check nested deeper than " + std::to_string(max_nesting) +
+                                     " levels").with_code("E1415");
+            ++check.nesting;
+        }
+        ~Nested() { --check.nesting; }
+    };
     [[noreturn]] void unproven(const Span& at, const std::string& reason) const {
         throw Diagnostic(at, "cannot establish invariant '" + provider_law_name(program, law) + "'")
             .with_code("E1401").label(reason).label(law.statement.span, "invariant declared here");
@@ -205,6 +220,7 @@ class InvariantCheck {
     }
     Range evaluate(const IrNode& node, const State& state) {
         tick(node.span);
+        Nested nested(*this, node.span);
         const auto id = variable(node, state);
         if (const auto it = state.values.find(id); it != state.values.end()) return it->second;
         if (node.op == IrOp::Integer) return literal(node.type, node.text, node.span);
@@ -281,6 +297,7 @@ class InvariantCheck {
     // the path facts on return, even for an indirect or unrelated call.
     bool read_only(const IrNode& node) {
         tick(node.span);
+        Nested nested(*this, node.span);
         bool pure = false;
         switch (node.op) {
         case IrOp::Integer: case IrOp::Boolean: case IrOp::String: case IrOp::Float: case IrOp::Nil:
@@ -320,6 +337,7 @@ class InvariantCheck {
         for (const auto& node : nodes) {
             if (!state.live) break;
             tick(node.span);
+            Nested nested(*this, node.span);
             const auto& operands = node.operands;
             switch (node.op) {
             case IrOp::Initialize:
@@ -401,6 +419,7 @@ class InvariantCheck {
     // have a way to name the field. Examine every body for bypasses,
     // including bodies that do not contribute to the proof footprint.
     bool writes(const IrNode& node) const {
+        Nested nested(*this, node.span);
         if (node.op == IrOp::ReferencePlace && required.contains(node.symbol))
             throw Diagnostic(node.span, "mutable reference to invariant field '" + symbol(node.symbol).name + "'")
                 .with_code("E1418").label(law.statement.span, "guarded by this invariant")

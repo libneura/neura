@@ -30,8 +30,9 @@ public:
     void test(const IrLawRecord& law, std::size_t cases);
 
     // Symbolically validate a pure operation for arbitrary arguments in
-    // each possible module receiver. Unknown operations fail the check.
-    bool total_operation(SymbolId function);
+    // each possible module receiver. Unknown operations fail the check;
+    // `failure`, when given, receives the first reason.
+    bool total_operation(SymbolId function, std::string* failure = nullptr);
 
 private:
     struct Checker;

@@ -299,7 +299,7 @@ A provider cannot replace a law statement (E1405). It may supply an explicit `pr
 | `.Commutative`, `.Associative`, `.Idempotent` | Generate law obligations on the implementation. |
 | `.Pure`, `.NoTrap`, `.Total`, `.NoAlloc` | Static checks reject implementations that cannot establish the requested property. See the [tag catalogue](Tags#catalogue) for limits. |
 | `.Requires`, `.Ensures` | Check preconditions and postconditions at run time, including inherited conditions. |
-| `.MaxSteps` | Enforce a per-call budget at run time. Direct injection also checks a static upper bound against the budget. |
+| `.MaxSteps` | Enforce a per-call budget at run time. Direct injection also checks a static upper bound against the budget. A law, `.NoTrap` and `.Total` treat each call as one that may trap, also when a provider's override adds or lowers the limit ([Resource limits](Laws#resource-limits)). |
 | `.Tested(cases: N)` | Run a reproducible sample of N cases with `neura test`. |
 
 A tested law needs no proof. Its result cannot discharge a proof obligation or justify an optimization. The following example uses a machine integer domain for which enumerating every input would be impractical.
@@ -319,6 +319,8 @@ let Scale = module (
 ```
 
 The compiler records each certificate in the prebuilt module. An importer rechecks it against the recorded bodies. Proof records disappear before optimization and conversion.
+
+The law checker is the only check that `neura check`, `neura build` and the import of a `.nir` file rely on. `neura prove --verdict`, and `neura build --verdict`, add an optional second opinion: an independent checker that reads the statements and bodies again and covers only Boolean and fieldless enum quantifiers with closed checked integer arithmetic and calls to pure functions built from supported expressions; induction over a local recursive function or `while` loop that counts an unsigned counter down to zero; and class invariants made of linear integer and Boolean bounds over paths without calls or loops ([Independent proof checking](Laws#independent-proof-checking)). It reports anything else as [E1419](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1419.md), even a law the law checker proves.
 
 ## Injection
 
@@ -375,6 +377,8 @@ The host prints `false true`. The native runner verifies the provider before ret
 3. The runner checks the certificate's artifact hashes, then invokes the delivered circuit for **every** input row, including rows that no law mentions. It compares every result with the certificate, evaluates missing portable defaults and verifies all the host's contract laws on the resulting tables. A trap, disagreement, unsupported statement or exhausted verification budget prevents admission.
 4. Only the verified tables remain. Calls use a checked lookup, with no further provider execution. A run can hold up to 16 certified handles. The verifier allows up to 1,024 callbacks, 64 arguments per operation, 65,536 total rows, one million NVM block steps and one million expression evaluations.
 
+How admission is verified: the runner neither replays the law certificate nor checks that the image is the conversion of the archived NeuraIR. It checks the provider by its behaviour: the static step bounds of step 2, the run of every input row of step 3 against the certificate's tables, and the host's own law statements evaluated over those tables. This covers only contracts of the profile in step 1: stateless operations without grants whose arguments and results are Booleans or fieldless enums, with at least one law and no sampled law. Whether the image is the conversion of the recorded NeuraIR is checked only by `neura prove file.nmod` in the SDK, which rebuilds the image.
+
 Use `open` for providers requiring state, capabilities or larger domains. An original archive with no finite certificate remains usable through `open`. Rebuild it to obtain a certificate for `inject`. `neura prove --verdict` also checks the circuit when a finite certificate is present. The independent [law checker](Laws) may reject proofs outside its supported fragment.
 
 ### Archive layout
@@ -419,6 +423,22 @@ The executable checks cover the [core and isolated sessions](https://github.com/
 ## Decisions
 
 A module has one base. Module parameters compose contracts. Primitive companions retain [`module implements`](Stdlib-Design#7-primitive-companion-modules). The law certificate format is shared with the rest of the language.
+
+The proposal decided the following. The last two rows mark where the implementation departs from it.
+
+| Decision | Alternative the owner may prefer |
+| --- | --- |
+| One construct: `let` modules are open, `const` modules closed and complete. | A separate `module.contract` form, which the earlier study proposed and this page drops. |
+| A plain declaration fulfils a requirement; `override` only replaces. | Keep today's rule, `override` on both. |
+| Contracts state behaviour with `law`, `given` and `proof let`. | A `proof` declaration form of its own, as the draft proposed. |
+| A missing proof means `decide`. | Require `proof let Name: decide;` written out. |
+| A hidden representation is the tag `.Opaque` on an alias. | The modifier word `opaque`, which would be a new reserved word. |
+| `table` is a reserved word that may still name a member. | A library type with a constructor call, which cannot check exhaustiveness at the literal. |
+| `.Tested` laws never count as certified. | None proposed. |
+| Single inheritance stays: one base per module, composition through module parameters. | Several stateless bases. |
+| Primitive companions keep `module implements` as today ([Stdlib](Stdlib-Design#7-primitive-companion-modules)). | Express their contracts as modules. |
+| **Changed.** Proposed: the law certificate is the only evidence, with no second checker. Implemented: the law checker remains the only check of `check`, `build` and `.nir` import, and `--verdict` adds an optional independent checker over the fragment that [Laws as the module's contract](#laws-as-the-modules-contract) lists. Reason: a second implementation gives an opinion that does not share the law checker's code, for the goals it covers. | Keep the proposal: no second checker, and no E1419. |
+| **Changed.** Proposed: for the direct way the archive carries the NeuraIR behind the certificate and a check that the image's blocks are its conversion, and the loader checks the certificates. Implemented: the runner replays no law certificate and checks no conversion; it bounds the image's steps, runs every input row of a finite Boolean or fieldless-enum contract and checks the host's laws on the resulting tables ([Direct certified injection](#direct-certified-injection)). Reason: the runner has no compiler, and a finite table can be checked against the laws by evaluation, without designing the certificate-to-image link. | Keep the proposal: design the certificate-to-image link and admit any provider whose certificates check. |
 
 ## Deferred
 

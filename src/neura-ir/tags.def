@@ -71,8 +71,11 @@ NEURA_TAG(Immutable, 12, Correctness, Class, implemented, false, "", "0.2.0",
 NEURA_TAG(Pure, 13, Correctness, Callables, implemented, false, "", "0.2.0",
           "checked: no observable effect, and the same result or trap for the same arguments (E0917)", "")
 NEURA_TAG(Total, 14, Correctness, Function, implemented, false, "", "0.2.0",
-          "checked to return normally for every argument", "")
-NEURA_TAG(NoTrap, 15, Correctness, Function, implemented, false, "", "0.2.0", "checked to never trap", "")
+          "checked to return normally for every argument, given unbounded frame depth and heap; "
+          "never holds under .MaxSteps",
+          "")
+NEURA_TAG(NoTrap, 15, Correctness, Function, implemented, false, "", "0.2.0",
+          "checked to never trap, given unbounded frame depth and heap; never holds under .MaxSteps", "")
 NEURA_TAG(Idempotent, 16, Correctness, Function, implemented, false, "", "0.2.0",
           "a law checks f(f(x)) == f(x), or f(x, x) == x for a binary operation", "")
 NEURA_TAG(Commutative, 17, Correctness, Function, implemented, false, "", "0.2.0",
@@ -239,7 +242,7 @@ NEURA_TAG(Resource, 81, Resources, Class, reserved, false, "", "0.2.0",
           "instances must be destroyed before they become unreachable",
           "destroy the instance explicitly or bind it in a scope block")
 NEURA_TAG(NoAlloc, 82, Resources, Function, implemented, false, "", "0.2.0",
-          "checked to never allocate heap cells", "")
+          "checked to never allocate heap cells; a call may still use frames", "")
 NEURA_TAG(MaxSteps, 83, Resources, Callables, implemented, false, "steps:i", "0.2.0",
           "a step budget for each call", "")
 

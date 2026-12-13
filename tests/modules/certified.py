@@ -89,9 +89,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "invert at most 3 steps" in run("inspect", "calls.nmod")
     assert run("run", "host.nvr", "--", "calls.nmod") == "false true\n"
 
-    # A per-call limit covers nested work even when the host allows more.
+    # A law over a function under .MaxSteps is not proved: the checker
+    # establishes no bound on its steps, so each call may trap (Laws.md).
     (root / "toggle.nra").write_text(base.replace(".Pure", ".Pure\n    .MaxSteps(steps: 1)"))
+    refused = run("build", "--no-optimize", "provider.nra", "-o", "budget.nmod", reject=True)
+    assert "E1411" in refused and ".MaxSteps" in refused, refused
+    # A per-call limit covers nested work even when the host allows more.
+    (root / "toggle.nra").write_text(base.replace(
+        "    export let Involution",
+        "    .Pure\n    .MaxSteps(steps: 1)\n    export let twice = func(input: bool) -> bool;\n"
+        "    export let Involution"))
+    (root / "provider.nra").write_text(provider.replace(
+        "    .Pure\n    export const invert",
+        "    .Pure\n    export const twice = func(input: bool) -> bool => invert(invert(input));\n"
+        "    .Pure\n    export const invert"))
     run("build", "--no-optimize", "provider.nra", "-o", "budget.nmod")
+    (root / "provider.nra").write_text(provider)
     assert "cannot establish declared .MaxSteps" in run("inspect", "budget.nmod")
     assert "E1419" in run("prove", "--verdict", "budget.nmod", reject=True)
     run("build", "host.nra", "-o", "budget.nvr")

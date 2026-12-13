@@ -2494,7 +2494,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/programs/recursive-enum-layers.nra"
         -o "${CMAKE_CURRENT_BINARY_DIR}/recursive-enum-layers.nvr")
     set_tests_properties(value-members-layered-enums PROPERTIES TIMEOUT 60)
-    foreach(feature generic induction invariants)
+    foreach(feature generic induction invariants rejections)
         add_test(NAME laws-${feature} COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/laws/${feature}.py" "$<TARGET_FILE:neura>")
     endforeach()

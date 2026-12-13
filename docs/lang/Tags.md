@@ -227,7 +227,7 @@ The optimizer uses the property the compiler infers, so an untagged pure functio
 
 A provider inherits conditions and correctness obligations from its requirements and from replaced implementations. The [law checker](Laws.md#module-inheritance) checks `.Commutative`, `.Associative` and `.Idempotent` over a module operation. Use `proof let combine.Commutative: ...;` to prove an inherited tag when the domain cannot be enumerated.
 
-The compiler checks `.NoAlloc`, `.NoTrap` and `.Total` conservatively from the operations the function can reach. An unknown effect fails the check. For a pure function known to be allocation-free, the law checker can also establish that an operation such as division by two is safe for every input. A global read during startup may still fail and a possible trap must be ruled out for each provider. `.Total` requires purity and a proof of termination without trapping. An unbounded loop or recursion without structural descent fails this check. Limits on frames, memory and execution steps still apply.
+The compiler checks `.NoAlloc`, `.NoTrap` and `.Total` conservatively from the operations the function can reach. An unknown effect fails the check. For a pure function known to be allocation-free, the law checker can also establish that an operation such as division by two is safe for every input. A global read during startup may still fail and a possible trap must be ruled out for each provider. `.Total` requires purity and a proof of termination without trapping. An unbounded loop or recursion without structural descent fails this check. `no_trap`, `.NoTrap`, `.Total` and law equalities are claims about the language semantics with unbounded frame depth and heap: a call can still stop at the machine's frame-depth, heap or whole-run step limit, but the per-call limit of a function under `.MaxSteps` is part of its meaning and counts as a possible trap. So `.NoTrap` and `.Total` fail on a function under `.MaxSteps`, or one that calls such a function, with a note that names it ([Resource limits](Laws.md#resource-limits)). `.NoAlloc` says nothing about frames: a call still uses them, up to the frame-depth limit.
 
 `.Requires` and `.Ensures` accept a string containing a read-only Boolean expression over the parameters. A postcondition of a function that returns a value can also use `result`. A condition may use literals, comparisons, arithmetic, Boolean operations, casts and direct field or index reads. Calls, updates and references to surrounding bindings are unavailable. Each condition runs in declaration order, from the base down to the provider. A false condition traps with its text. A return expression runs once before its postconditions. These checks remain in the executable and supply no proof certificate.
 
@@ -342,8 +342,8 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |
 | `.Opaque` | module aliases | implemented | Gives an alias a distinct type outside its module. |
-| `.Total` | functions | implemented | Checks that a pure function returns normally for every argument. |
-| `.NoTrap` | functions | implemented | Checks that a call cannot trap. |
+| `.Total` | functions | implemented | Checks that a pure function returns normally for every argument, given unbounded frame depth and heap; never holds under `.MaxSteps`. |
+| `.NoTrap` | functions | implemented | Checks that a call cannot trap, given unbounded frame depth and heap; never holds under `.MaxSteps`. |
 | `.Idempotent` | module functions | implemented | Checks `f(f(x)) == f(x)` or `f(x, x) == x`. |
 | `.Commutative` | module functions | implemented | Checks `f(x, y) == f(y, x)`. |
 | `.Associative` | module functions | implemented | Checks `f(f(x, y), z) == f(x, f(y, z))`. |
@@ -458,11 +458,11 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.Resource` | classes | reserved | Instances must be destroyed before they become unreachable. Instead: destroy the instance explicitly or bind it in a scope block. |
-| `.NoAlloc` | functions | implemented | Checks that a call cannot allocate heap cells. |
+| `.NoAlloc` | functions | implemented | Checks that a call cannot allocate heap cells; it may still use frames. |
 | `.MaxSteps(steps: integer)` | functions, methods | implemented | A step budget for each call. |
 | `.HostEffects(allocates: bool = true, traps: bool = true, scheduler: bool = true, retains: bool = true)` | functions | implemented | What a call of this host binding may do; an omitted argument says it may (E0923). |
 
-Each invocation of a function with `.MaxSteps` starts a fresh budget. Supply a positive integer, or the compiler reports `E0905`. A fulfilment or override keeps any limit on the inherited declaration and may impose a smaller one. Nested calls also spend the caller's budget. The first step beyond a limit traps with the [NVM step limit](../runtime/NVM.md#per-call-step-limits). The whole-run limit still applies. This counts steps in the compiled program, so optimization can change how many steps a call needs. [Direct certified injection](ModuleInterfaces.md#direct-certified-injection) additionally requires the static bound of each operation to fit its declared limit. A declaration alone does not establish a bound.
+Each invocation of a function with `.MaxSteps` starts a fresh budget. Supply a positive integer, or the compiler reports `E0905`. A fulfilment or override keeps any limit on the inherited declaration and may impose a smaller one. Nested calls also spend the caller's budget. The first step beyond a limit traps with the [NVM step limit](../runtime/NVM.md#per-call-step-limits). The whole-run limit still applies. This counts steps in the compiled program, so optimization can change how many steps a call needs. [Direct certified injection](ModuleInterfaces.md#direct-certified-injection) additionally requires the static bound of each operation to fit its declared limit. A declaration alone does not establish a bound. The law checker establishes none either: a law, a trap claim, `.NoTrap` and `.Total` treat each call of a function under `.MaxSteps` as one that may trap ([Resource limits](Laws.md#resource-limits)).
 
 <!-- example: check -->
 ```neura

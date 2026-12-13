@@ -31,7 +31,7 @@ The proof considers both Boolean values. In each case `{==}` reduces the two sid
 
 `for` introduces a universal variable, `given` introduces a hypothesis, and `last` names a pure expression. Use `claim` for a proposition or `holds` for a Boolean expression that must be true. More than one claim forms a conjunction. Quantifiers and hypotheses nest in the order they are written. Supply a value for `exists` with a `witness` step. A witness can use only the bindings in scope at that quantifier. Use `intro` for universals and named hypotheses that follow an existential.
 
-A law may quantify over Booleans, enums with or without payloads, tuples, immutable class values and the machine values described below. A [record](Types.md#records) is not covered in this release: a law cannot quantify over a record type, construct a record or call a record's method (E1409). A record is a value with components, which the checker would treat as a named tuple, but its constructor, its component reads and its methods, which take the record as their receiver, are not yet terms of the checker or of a NeuraIR law certificate. Plain `for` and `exists` over a class range over live instances. Write `for?` to include `nil` in a universal quantifier: `for? x: C;` binds `x` as a `C?`, which a test such as `x == nil` narrows as in code ([Narrowing](Types.md#narrowing)), and a `for?` law takes a `C?` argument, `nil` included. As a witness for an `exists` over `C`, the binder stands for itself and the proof checker requires it to be non-nil there. Elsewhere an untested binder is a `C?` where a `C` is expected, which is [E1409](../diagnostics/E1409.md): as an argument to a function that takes a `C`, and as a side of an equality typed at `C`, so `{ x == x : C }` is an error and `{ x == x : C? }` compares the optionals. A `.nir` artifact whose statement compares such a binder at `C` is refused by the proof checker the same way. Propositional equality compares the contents of values according to their types. Laws can call pure functions whose admissible operations terminate without trapping.
+A law may quantify over Booleans, enums with or without payloads, tuples, immutable class values and the machine values described below. A [record](Types.md#records) is not covered in this release: a law cannot quantify over a record type, construct a record or call a record's method (E1409). A record is a value with components, which the checker would treat as a named tuple, but its constructor, its component reads and its methods, which take the record as their receiver, are not yet terms of the checker or of a NeuraIR law certificate. Plain `for` and `exists` over a class range over live instances. Write `for?` to include `nil` in a universal quantifier: `for? x: C;` binds `x` as a `C?`, which a test such as `x == nil` narrows as in code ([Narrowing](Types.md#narrowing)), and a `for?` law takes a `C?` argument, `nil` included. As a witness for an `exists` over `C`, the binder stands for itself and the proof checker requires it to be non-nil there. Elsewhere an untested binder is a `C?` where a `C` is expected, which is [E1409](../diagnostics/E1409.md): as an argument to a function that takes a `C`, and as a side of an equality typed at `C`, so `{ x == x : C }` is an error and `{ x == x : C? }` compares the optionals. A `.nir` artifact whose statement compares such a binder at `C` is refused by the proof checker the same way. Propositional equality compares the contents of values according to their types. A law can call a function declared `.Pure`, or one tagged only `.Commutative`, `.Associative` or `.Idempotent`, since those tags already require purity. In either case the checker verifies that each body the call reaches is pure and that its admissible operations terminate without trapping.
 
 Use `match` to refine an enum or Boolean. Within a constructor arm, a recursive law call can serve as an induction hypothesis if it uses a strictly smaller structural subterm. `rewrite proof in { ... }` requires a motive with a hole written `_`. `reverse rewrite` reverses the direction. Use `have` to name an intermediate proof, `calc` for an equality chain, and `split` for a conjunction. `decide` checks closed or finite goals within the proof fuel budget.
 
@@ -205,9 +205,9 @@ Use `holds` for Boolean fields and comparisons of integer fields with literals, 
 
 ## Machine values and arithmetic outcomes
 
-A typed integer literal and an integer operation use the same widths, signedness, checked arithmetic, shift bounds and rounding of integer division as [ordinary code](Numbers.md). An equality requires two total expressions, even if both sides spell the same expression. The checker evaluates closed operations and permits symbolic operations it can establish as safe, including comparisons, Boolean bit operations and division by a positive constant. It rejects a possible trap it cannot rule out ([E1411](../diagnostics/E1411.md)).
+A typed integer literal and an integer operation use the same widths, signedness, checked arithmetic, shift bounds and rounding of integer division as [ordinary code](Numbers.md). An equality requires two total expressions, even if both sides spell the same expression ([Resource limits](#resource-limits)). The checker evaluates closed operations and permits symbolic operations it can establish as safe, including comparisons, Boolean bit operations and division by a positive constant. It rejects a possible trap it cannot rule out ([E1411](../diagnostics/E1411.md)).
 
-`no_trap` claims normal termination. `traps` requires a trap, optionally naming the class. `outcome` requires equal results or the same trap class on both sides. The checker recognizes `ArithmeticError` from integer operations. An unresolved possible trap remains an error.
+`no_trap` claims normal termination. `traps` requires a trap, optionally naming the class. `outcome` requires equal results or the same trap class on both sides. The checker recognizes `ArithmeticError` from integer operations. An unresolved possible trap remains an error. Each of these claims is scoped as [Resource limits](#resource-limits) describes.
 
 <!-- example: check -->
 ```neura
@@ -225,6 +225,25 @@ let Division = module (
 
     let SameTrap = law (
         outcome: { 1 / 0 == 2147483647 + 1 : int32 };
+    );
+        | proof: {==};
+);
+```
+
+### Resource limits
+
+`no_trap`, `.NoTrap`, `.Total` and law equalities are claims about the language semantics with unbounded frame depth and heap: a call can still stop at the machine's frame-depth, heap or whole-run step limit, but the per-call limit of a function under `.MaxSteps` is part of its meaning and counts as a possible trap. So a law about a recursive function without `.MaxSteps` can be proved even where a run of the same call would need more frames than the machine allows.
+
+A law, a trap claim, `decide`, `.NoTrap` and `.Total` treat a call of a function under `.MaxSteps` as a call that may trap ([E1411](../diagnostics/E1411.md)), whether the law calls it directly, through another function, or through the override that a provider supplies when an inherited law is checked again for that provider. The note names the function and the label points at its `.MaxSteps`. The checker counts no machine steps, and the steps of a call depend on optimization ([Tags](Tags.md#resource-management)), so it establishes no static bound for such a call. An override that adds or lowers `.MaxSteps` therefore fails every inherited law that reaches it.
+
+<!-- example: error: E1411 -->
+```neura
+let Counter = module (
+    .[Pure, MaxSteps(steps: 5)]
+    export let drain = func(n: uint32) -> uint32 => if (n == 0) 0 else drain(n - 1);
+
+    export let Drains = law (
+        no_trap: drain(100);
     );
         | proof: {==};
 );
@@ -259,7 +278,7 @@ const Half = module:Scale (
 
 ## Independent proof checking
 
-Use `neura prove --verdict` to require a second check of every proven law. The SDK first checks the ordinary certificates. A separate checker then reads the typed statements and function bodies before proof erasure. It resolves inherited calls against each provider, including overrides that reuse an inherited proof. Abstract and sampled laws keep their original status.
+`neura check`, `neura build` and the import of a `.nir` file rely on the law checker alone. Use `neura prove --verdict` to require an optional second check of every proven law. The SDK first checks the ordinary certificates. A separate checker then reads the typed statements and function bodies before proof erasure. It resolves inherited calls against each provider, including overrides that reuse an inherited proof. Abstract and sampled laws keep their original status.
 
 For example, `neura prove --verdict examples/laws/boolean.nra` evaluates both possible inputs to `invert` and checks the result of two calls against the input. It reaches its verdict without replaying the author's `match` proof.
 
@@ -269,7 +288,7 @@ The second checker covers the following cases.
 - For [induction](#induction) it checks a local recursive function that tests an unsigned counter against zero and calls itself with the predecessor. For a `while` loop with an unsigned countdown and straight-line local assignments, it verifies an equality invariant at entry and after one arbitrary step, then checks the return value at exit. Mutual induction, lexicographic measures and inherited induction proofs are outside this check.
 - For [class invariants](#class-invariants) it checks for writes and mutable aliases, then follows paths through initialization, constructors and methods that write guarded fields. It uses linear inequalities to rule out a violation on each normal return. It handles Boolean and integer bounds, branches, addition and subtraction, as in [the account example](../../examples/laws/account.nra). Calls and loops in these paths fall outside this check.
 
-An unsupported operation, a counterexample or an exhausted verification budget fails the command with [E1419](../diagnostics/E1419.md). For example, the ordinary checker supports arithmetic trap claims and floating-point operations that the second checker cannot verify. See [Check proofs](Tooling.md#check-proofs) for build and archive options. [Direct injection](ModuleInterfaces.md#injection) has its own requirements for verifying a provider against a host contract.
+In short, the second checker covers Boolean and fieldless enum quantifiers with closed checked integer arithmetic and calls to pure functions built from supported expressions; induction over a local recursive function or `while` loop that counts an unsigned counter down to zero; and class invariants made of linear integer and Boolean bounds over paths without calls or loops. Everything else, a law the law checker proves included, is outside it. An unsupported operation, a counterexample or an exhausted verification budget fails the command with [E1419](../diagnostics/E1419.md). For example, the ordinary checker supports arithmetic trap claims and floating-point operations that the second checker cannot verify. See [Check proofs](Tooling.md#check-proofs) for build and archive options. [Direct injection](ModuleInterfaces.md#direct-certified-injection) does not use either checker at run time: the runner runs every input row of a finite Boolean or fieldless-enum provider and checks the host's laws on the resulting tables. Both points depart from the original proposal ([Decisions](ModuleInterfaces.md#decisions)).
 
 ## Diagnostics and later phases
 
